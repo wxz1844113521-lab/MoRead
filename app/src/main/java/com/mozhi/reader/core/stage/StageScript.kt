@@ -1,5 +1,7 @@
 package com.mozhi.reader.core.stage
 
+import com.mozhi.reader.core.novel.NovelMarkResult
+
 /**
  * 演出模式的「场记」：把一章原文切成一拍一拍，并标出每拍的镜头、说话人、版式与效果。
  *
@@ -75,7 +77,7 @@ enum class ScreenEffect { SHAKE, FLASH, DIM, HEARTBEAT, VIGNETTE, BLACKOUT }
 enum class SpanStyle { STRIKE, STRESS, NAME, TERM, WHISPER, SHOUT, SHAKE, WAVE, GLOW, GLITCH, COLD, WARM, SLOW, SPACED }
 
 /** 每个字段由哪一层给出；回看与调试用，也决定合并优先级（USER > DIRECTOR > AUDIOBOOK > DOSSIER > RULE）。 */
-enum class StageSource { RULE, DOSSIER, AUDIOBOOK, DIRECTOR, USER }
+enum class StageSource { RULE, DOSSIER, AUDIOBOOK, DIRECTOR, USER, NOVEL_MARKS }
 
 enum class LetterLineRole { SALUTATION, BODY, VERSE, SIGNATURE }
 
@@ -164,6 +166,8 @@ data class StageBeat(
     val speaker: StageSpeaker? = null,
     val voice: DialogueVoice? = null,
     val emotion: StageEmotion? = null,
+    /** 整理模型认得的八种中文表情；保留原值供读小说叠加层，不改写正文。 */
+    val face: String? = null,
     /** 情绪强度 0–3。 */
     val intensity: Int = 0,
     /** 语气短语，沿用有声书：轻声、低声、高声、急促、缓慢、颤抖、哽咽、句末短停。 */
@@ -257,7 +261,9 @@ data class StageCompileContext(
     /** EPUB 精排书自带的结构（聊天框、楼层、弹幕、报纸……）与图片；TXT 为 null。 */
     val book: StageBookLayout? = null,
     /** 核心编译默认逐句；应用设置可选择合句或整段。 */
-    val narration: StageNarrationRhythm = StageNarrationRhythm.SENTENCE
+    val narration: StageNarrationRhythm = StageNarrationRhythm.SENTENCE,
+    /** 读小说整理结果；非空时优先采用其中的说话人、表情与地点。 */
+    val novelMarks: NovelMarkResult? = null
 )
 
 /**

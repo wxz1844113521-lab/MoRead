@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.mozhi.reader.core.speech.TtsEngineMode
 import com.mozhi.reader.core.speech.TtsSettings
 import com.mozhi.reader.core.speech.TtsSynthesisGranularity
+import com.mozhi.reader.ui.theme.SemanticSlot
 import kotlin.math.roundToInt
 
 data class TtsTuningActions(
@@ -155,9 +156,10 @@ fun TtsTuningSections(
 
 @Composable
 private fun TuningSection(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        content()
+    MoReadSection(title = title, tone = SemanticSlot.KNOWLEDGE) {
+        MoReadBlock {
+            content()
+        }
     }
 }
 

@@ -1,6 +1,11 @@
 package com.mozhi.reader.feature.reader
 
 import android.view.KeyEvent
+import android.view.InputDevice
+import android.os.SystemClock
+import android.os.Build
+import android.view.View
+import android.view.inspector.WindowInspector
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,21 +43,71 @@ class ReaderInputDeviceTest {
                 { live.value = live.value.copy(volumeKeysPageTurn = it) },
                 { live.value = live.value.copy(physicalKeyBindings = it) })
         } }
+        val beforePreviousDialog = windowViews()
         compose.onNodeWithTag("record-PREVIOUS_PAGE").performClick()
         compose.onNodeWithText("录制上一页按键").assertIsDisplayed()
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_VOLUME_DOWN)
+        sendPhysicalKeyPress(KeyEvent.KEYCODE_VOLUME_DOWN, beforePreviousDialog, "音量减")
         compose.onNodeWithTag("key-binding-conflict").assertTextEquals("此按键当前用于下一页，保存后改为上一页。")
         compose.onNodeWithTag("save-recorded-key").assertIsEnabled().performClick()
         compose.onNodeWithTag("save-recorded-key").assertDoesNotExist()
         compose.runOnIdle { assertTrue(live.value.physicalKeyBindings.all { it.action == ReaderKeyAction.PREVIOUS_PAGE }) }
         compose.onNodeWithTag("physical-keys-list").performScrollToNode(hasTestTag("record-NEXT_PAGE"))
+        val beforeNextDialog = windowViews()
         compose.onNodeWithTag("record-NEXT_PAGE").performClick()
         compose.onNodeWithText("录制下一页按键").assertIsDisplayed()
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_PAGE_DOWN)
+        sendPhysicalKeyPress(KeyEvent.KEYCODE_PAGE_DOWN, beforeNextDialog, "Page Down")
         compose.onNodeWithText("Page Down").assertIsDisplayed()
         compose.onNodeWithTag("save-recorded-key").performClick()
         compose.runOnIdle {
             assertEquals(ReaderKeyAction.NEXT_PAGE, live.value.physicalKeyBindings.single { it.key.keyCode == KeyEvent.KEYCODE_PAGE_DOWN }.action)
+        }
+    }
+
+    private fun windowViews(): Set<View> = compose.runOnIdle {
+        if (Build.VERSION.SDK_INT >= 29) WindowInspector.getGlobalWindowViews().toSet() else emptySet()
+    }
+
+    private fun sendPhysicalKeyPress(keyCode: Int, previousWindows: Set<View>, expectedLabel: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val dialogRoot = if (Build.VERSION.SDK_INT >= 29) {
+            compose.waitUntil(5000) {
+                compose.runOnIdle {
+                    WindowInspector.getGlobalWindowViews().any {
+                        it !in previousWindows && it.context.packageName == instrumentation.targetContext.packageName && it.hasWindowFocus()
+                    }
+                }
+            }
+            compose.runOnIdle {
+                WindowInspector.getGlobalWindowViews().first {
+                    it !in previousWindows && it.context.packageName == instrumentation.targetContext.packageName && it.hasWindowFocus()
+                }
+            }
+        } else null
+        val wasInTouchMode = dialogRoot?.isInTouchMode == true
+        if (wasInTouchMode) instrumentation.setInTouchMode(false)
+        try {
+            val downTime = SystemClock.uptimeMillis()
+            val uiAutomation = instrumentation.uiAutomation
+            // Both halves of a physical press share downTime; sendKeyDownUpSync creates
+            // independent zero-time events which Android can stamp with different times.
+            // UiAutomation synchronizes input windows before DOWN, and leaving touch mode
+            // makes Android route navigation keys like Page Down through the focused dialog.
+            fun event(action: Int) = KeyEvent(downTime, SystemClock.uptimeMillis(), action, keyCode, 0,
+                0, -1, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD)
+            assertTrue("Could not inject key down", uiAutomation.injectInputEvent(
+                event(KeyEvent.ACTION_DOWN), true))
+            try {
+                compose.waitUntil(5000) {
+                    compose.onAllNodes(hasText(expectedLabel) and hasAnyAncestor(hasTestTag("recorded-key")))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+            } finally {
+                assertTrue("Could not inject key up", uiAutomation.injectInputEvent(
+                    event(KeyEvent.ACTION_UP), true))
+            }
+            instrumentation.waitForIdleSync()
+        } finally {
+            if (wasInTouchMode) instrumentation.setInTouchMode(true)
         }
     }
 

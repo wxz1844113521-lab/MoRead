@@ -74,13 +74,33 @@ import java.io.File
 fun AudiobookRoleScreen(
     onBack: () -> Unit,
     onContinue: (Long, Int) -> Unit,
+    focusName: String? = null,
     viewModel: AudiobookRoleViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val voiceSuggestion by viewModel.voiceSuggestion.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<AudiobookRoleEntity?>(null) }
+    var focusHandled by remember(focusName) { mutableStateOf(false) }
+    var focusCreationRequested by remember(focusName) { mutableStateOf(false) }
     var policyMenu by remember { mutableStateOf(false) }
     var confirmCasting by remember { mutableStateOf(false) }
     PlayGeneratedPreview(state.previewPath, viewModel::consumePreview)
+
+    LaunchedEffect(focusName, state.book, state.roles) {
+        val target = focusName?.trim()?.takeIf(String::isNotBlank) ?: return@LaunchedEffect
+        if (focusHandled || state.book == null) return@LaunchedEffect
+        val matched = state.roles.firstOrNull { role ->
+            role.kind == AudiobookRoleKind.CHARACTER.name &&
+                (role.name == target || role.aliases.split(',', '，').any { it.trim() == target })
+        }
+        if (matched != null) {
+            editing = matched
+            focusHandled = true
+        } else if (!focusCreationRequested) {
+            focusCreationRequested = true
+            viewModel.ensureCharacter(target)
+        }
+    }
 
     val narrators = state.roles.filter { it.kind == AudiobookRoleKind.NARRATOR.name }
     val characters = state.roles.filter { it.kind != AudiobookRoleKind.NARRATOR.name }
@@ -254,7 +274,12 @@ fun AudiobookRoleScreen(
             role = role,
             voices = state.voices,
             systemVoices = state.systemVoices,
+            isWorking = state.isWorking,
+            statusMessage = state.message,
+            voiceSuggestion = voiceSuggestion,
             onRefresh = viewModel::refreshVoices,
+            onAssignVoice = viewModel::assignVoice,
+            onSuggestionConsumed = viewModel::consumeVoiceSuggestion,
             onDismiss = { editing = null },
             onSave = {
                 viewModel.saveRole(it)
@@ -337,7 +362,12 @@ private fun RoleEditDialog(
     role: AudiobookRoleEntity,
     voices: List<TtsVoiceEntity>,
     systemVoices: List<SystemTtsVoiceInfo>,
+    isWorking: Boolean,
+    statusMessage: String?,
+    voiceSuggestion: AudiobookRoleEntity?,
     onRefresh: () -> Unit,
+    onAssignVoice: (AudiobookRoleEntity) -> Unit,
+    onSuggestionConsumed: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (AudiobookRoleEntity) -> Unit
 ) {
@@ -347,6 +377,14 @@ private fun RoleEditDialog(
     var engine by remember(role.id) { mutableStateOf(role.engine) }
     var voiceId by remember(role.id) { mutableStateOf(role.voiceId) }
     var voiceMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(voiceSuggestion?.id, voiceSuggestion?.engine, voiceSuggestion?.voiceId) {
+        val suggestion = voiceSuggestion ?: return@LaunchedEffect
+        if (suggestion.id == role.id) {
+            engine = suggestion.engine
+            voiceId = suggestion.voiceId
+            onSuggestionConsumed()
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("编辑角色", style = MaterialTheme.typography.titleMedium) },
@@ -397,6 +435,33 @@ private fun RoleEditDialog(
                     else voices.firstOrNull { it.voiceId == voiceId }?.displayName ?: voiceId.ifBlank { "默认音色" },
                     onClick = { voiceMenu = true }
                 )
+                OutlinedButton(
+                    onClick = {
+                        onAssignVoice(
+                            role.copy(
+                                name = name.trim().ifBlank { role.name },
+                                aliases = aliases.trim(),
+                                gender = gender,
+                                engine = engine,
+                                voiceId = voiceId
+                            )
+                        )
+                    },
+                    enabled = !isWorking,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MoReadTokens.CapsuleShape
+                ) {
+                    AudiobookSmallIcon(Icons.Outlined.AutoAwesome, null)
+                    Spacer(Modifier.size(6.dp))
+                    Text(if (isWorking) "AI 正在挑选…" else "让 AI 帮我选音色")
+                }
+                if (!statusMessage.isNullOrBlank()) {
+                    Text(
+                        statusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 if (engine == AudiobookEngine.SYSTEM.name) Button(onClick = onRefresh) { Text("刷新本地音色") }
                 if (voiceMenu) VoiceChoiceDialog(
                     title = "选择角色音色",

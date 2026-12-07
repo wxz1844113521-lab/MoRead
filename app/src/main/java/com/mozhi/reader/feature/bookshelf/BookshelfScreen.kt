@@ -313,64 +313,73 @@ fun BookshelfScreen(
                     if (state.isSelectionMode) viewModel.toggleSelection(book.id)
                     else longPressTarget = BookLongPressTarget(book, bounds)
                 }
-                Crossfade(
-                    targetState = state.layout,
-                    animationSpec = tween(durationMillis = 260),
-                    label = "bookshelf-layout"
-                ) { layout ->
-                    when (layout) {
-                        ShelfLayout.GRID -> BookGrid(
-                            entries = previewEntries,
-                            bookCount = filteredBooks.size,
-                            state = state,
-                            searchQuery = searchQuery,
-                            onSearchChange = viewModel::setSearchQuery,
-                            onOpenBook = onOpenBook,
-                            onBookEntryClick = onBookEntryClick,
-                            onCollectionEntryClick = onCollectionEntryClick,
-                            onLongPress = onLongPress,
-                            collectionDragState = collectionDragState,
-                            onShelfDrop = onShelfDrop,
-                            onSetLayout = viewModel::setLayout,
-                            onSetGridColumns = viewModel::setGridColumns,
-                            onSetReadStateFilter = viewModel::setReadStateFilter,
-                            onSelectGroup = viewModel::selectGroup,
-                            onToggleTagFilter = viewModel::toggleTagFilter,
-                            onSetTagMatchMode = viewModel::setTagMatchMode,
-                            onSetReadingOrderAffectsShelf =
-                                viewModel::setReadingOrderAffectsShelf,
-                            onClearFilter = viewModel::clearFilter,
-                            onStartSelection = { viewModel.enterSelection() },
-                            onOpenShelfGroups = onOpenShelfGroups,
-                            onOpenShelfTags = onOpenShelfTags,
-                            onImport = requestImport
+                if (!state.isLoaded) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.5.dp
                         )
-                        ShelfLayout.LIST -> BookList(
-                            entries = previewEntries,
-                            bookCount = filteredBooks.size,
-                            state = state,
-                            searchQuery = searchQuery,
-                            onSearchChange = viewModel::setSearchQuery,
-                            onOpenBook = onOpenBook,
-                            onBookEntryClick = onBookEntryClick,
-                            onCollectionEntryClick = onCollectionEntryClick,
-                            onLongPress = onLongPress,
-                            collectionDragState = collectionDragState,
-                            onShelfDrop = onShelfDrop,
-                            onSetLayout = viewModel::setLayout,
-                            onSetGridColumns = viewModel::setGridColumns,
-                            onSetReadStateFilter = viewModel::setReadStateFilter,
-                            onSelectGroup = viewModel::selectGroup,
-                            onToggleTagFilter = viewModel::toggleTagFilter,
-                            onSetTagMatchMode = viewModel::setTagMatchMode,
-                            onSetReadingOrderAffectsShelf =
-                                viewModel::setReadingOrderAffectsShelf,
-                            onClearFilter = viewModel::clearFilter,
-                            onStartSelection = { viewModel.enterSelection() },
-                            onOpenShelfGroups = onOpenShelfGroups,
-                            onOpenShelfTags = onOpenShelfTags,
-                            onImport = requestImport
-                        )
+                    }
+                } else {
+                    Crossfade(
+                        targetState = state.layout,
+                        animationSpec = tween(durationMillis = 260),
+                        label = "bookshelf-layout"
+                    ) { layout ->
+                        when (layout) {
+                            ShelfLayout.GRID -> BookGrid(
+                                entries = previewEntries,
+                                bookCount = filteredBooks.size,
+                                state = state,
+                                searchQuery = searchQuery,
+                                onSearchChange = viewModel::setSearchQuery,
+                                onOpenBook = onOpenBook,
+                                onBookEntryClick = onBookEntryClick,
+                                onCollectionEntryClick = onCollectionEntryClick,
+                                onLongPress = onLongPress,
+                                collectionDragState = collectionDragState,
+                                onShelfDrop = onShelfDrop,
+                                onSetLayout = viewModel::setLayout,
+                                onSetGridColumns = viewModel::setGridColumns,
+                                onSetReadStateFilter = viewModel::setReadStateFilter,
+                                onSelectGroup = viewModel::selectGroup,
+                                onToggleTagFilter = viewModel::toggleTagFilter,
+                                onSetTagMatchMode = viewModel::setTagMatchMode,
+                                onSetReadingOrderAffectsShelf =
+                                    viewModel::setReadingOrderAffectsShelf,
+                                onClearFilter = viewModel::clearFilter,
+                                onStartSelection = { viewModel.enterSelection() },
+                                onOpenShelfGroups = onOpenShelfGroups,
+                                onOpenShelfTags = onOpenShelfTags,
+                                onImport = requestImport
+                            )
+                            ShelfLayout.LIST -> BookList(
+                                entries = previewEntries,
+                                bookCount = filteredBooks.size,
+                                state = state,
+                                searchQuery = searchQuery,
+                                onSearchChange = viewModel::setSearchQuery,
+                                onOpenBook = onOpenBook,
+                                onBookEntryClick = onBookEntryClick,
+                                onCollectionEntryClick = onCollectionEntryClick,
+                                onLongPress = onLongPress,
+                                collectionDragState = collectionDragState,
+                                onShelfDrop = onShelfDrop,
+                                onSetLayout = viewModel::setLayout,
+                                onSetGridColumns = viewModel::setGridColumns,
+                                onSetReadStateFilter = viewModel::setReadStateFilter,
+                                onSelectGroup = viewModel::selectGroup,
+                                onToggleTagFilter = viewModel::toggleTagFilter,
+                                onSetTagMatchMode = viewModel::setTagMatchMode,
+                                onSetReadingOrderAffectsShelf =
+                                    viewModel::setReadingOrderAffectsShelf,
+                                onClearFilter = viewModel::clearFilter,
+                                onStartSelection = { viewModel.enterSelection() },
+                                onOpenShelfGroups = onOpenShelfGroups,
+                                onOpenShelfTags = onOpenShelfTags,
+                                onImport = requestImport
+                            )
+                        }
                     }
                 }
             }

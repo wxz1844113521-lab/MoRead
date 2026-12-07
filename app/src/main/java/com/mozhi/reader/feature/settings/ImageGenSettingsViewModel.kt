@@ -7,27 +7,41 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.core.media.ImageApiPreset
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.ImageGenerationDispatchSettings
+import com.mozhi.reader.core.media.ImageProviderProfile
 import com.mozhi.reader.core.media.defaultBaseUrl
 import com.mozhi.reader.core.media.defaultModel
+import com.mozhi.reader.core.media.usesNovelAiDialect
 import com.mozhi.reader.core.security.ApiKeyStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class ImageGenSettingsUiState(
+    val isLoaded: Boolean = false,
     val settings: ImageApiSettings = ImageApiSettings(),
+    val presets: List<ImageApiPreset> = emptyList(),
+    val dispatchSettings: ImageGenerationDispatchSettings = ImageGenerationDispatchSettings(),
+    val savedProviders: Set<ImageApiProvider> = emptySet(),
+    val savedKeyProviders: Set<ImageApiProvider> = emptySet(),
     val hasApiKey: Boolean = false,
     val isTesting: Boolean = false,
     val testImagePath: String? = null,
@@ -40,12 +54,11 @@ class ImageGenSettingsViewModel @Inject constructor(
     private val store: ImageApiSettingsStore,
     private val apiKeyStore: ApiKeyStore,
     private val clientFactory: AiClientFactory,
+    private val mediaGeneration: AiMediaGenerationService,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) : ViewModel() {
 
-    private val hasKey = MutableStateFlow(
-        !apiKeyStore.get(ImageApiSettingsStore.API_KEY_ALIAS).isNullOrBlank()
-    )
+    private val keyRevision = MutableStateFlow(0)
     private val testing = MutableStateFlow(false)
     private val testImage = MutableStateFlow<String?>(null)
     private val message = MutableStateFlow<String?>(null)
@@ -62,68 +75,224 @@ class ImageGenSettingsViewModel @Inject constructor(
 
     fun discardFailedWrites() { writes.discardFailures() }
 
+    private val storeSnapshot = flow {
+        store.migrateCredentials(apiKeyStore)
+        emitAll(store.snapshot)
+    }
+
     val uiState = combine(
-        store.settings,
-        hasKey,
+        storeSnapshot,
+        store.generationDispatchSettings,
+        keyRevision,
         testing,
         testImage,
         message
-    ) { settings, key, isTesting, imagePath, msg ->
-        ImageGenSettingsUiState(settings, key, isTesting, imagePath, msg)
+    ) { values ->
+        val (settings, presets, profiles) = values[0] as com.mozhi.reader.core.media.ImageApiSettingsSnapshot
+        val dispatchSettings = values[1] as ImageGenerationDispatchSettings
+        val isTesting = values[3] as Boolean
+        val imagePath = values[4] as String?
+        val msg = values[5] as String?
+        val currentKey = apiKeyStore.get(settings.apiKeyAlias)
+        val keyProviders = ImageApiProvider.entries.filterTo(mutableSetOf()) { provider ->
+            !apiKeyStore.get(ImageApiSettingsStore.apiKeyAlias(provider)).isNullOrBlank() ||
+                presets.any { it.provider == provider &&
+                    !apiKeyStore.get(ImageApiSettingsStore.presetApiKeyAlias(it.id)).isNullOrBlank() }
+        }
+        val configuredProviders = profiles.filterValues { p: ImageProviderProfile ->
+            p.baseUrl.isNotBlank() || p.model.isNotBlank()
+        }.keys
+        ImageGenSettingsUiState(
+            isLoaded = true,
+            settings = settings,
+            presets = presets,
+            dispatchSettings = dispatchSettings.normalized(),
+            savedProviders = configuredProviders,
+            savedKeyProviders = keyProviders,
+            hasApiKey = !currentKey.isNullOrBlank(),
+            isTesting = isTesting,
+            testImagePath = imagePath,
+            message = msg
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = ImageGenSettingsUiState()
     )
 
-    fun setProvider(provider: ImageApiProvider) = update("setProvider") {
-        it.copy(
-            provider = provider,
-            baseUrl = provider.defaultBaseUrl(),
-            model = provider.defaultModel(),
-            size = ""
-        )
+    fun setProvider(provider: ImageApiProvider) {
+        writes.enqueue("switchProvider") {
+            store.migrateCredentials(apiKeyStore)
+            store.switchProvider(provider)
+            testImage.value = null
+            keyRevision.value++
+        }
     }
 
     fun setBaseUrl(value: String) = update("setBaseUrl") { it.copy(baseUrl = value) }
     fun setModel(value: String) = update("setModel") { it.copy(model = value) }
     fun setSize(value: String) = update("setSize") { it.copy(size = value) }
+    fun setAspectRatio(value: String) = update("setAspectRatio") { it.copy(aspectRatio = value) }
+    fun setResolution(value: String) = update("setResolution") { it.copy(resolution = value) }
+    fun setWorkflow(value: String) = update("setWorkflow") {
+        it.copy(workflow = value.take(MAX_WORKFLOW_CHARS))
+    }
     fun setPositivePrompt(value: String) = update("setPositivePrompt") { it.copy(positivePrompt = value) }
     fun setNegativePrompt(value: String) = update("setNegativePrompt") { it.copy(negativePrompt = value) }
     fun setSampler(value: String) = update("setSampler") { it.copy(sampler = value) }
-    fun setSteps(value: Int) = update("setSteps") { it.copy(steps = value.coerceIn(1, 50)) }
+    fun setSteps(value: Int) = update("setSteps") {
+        val maxSteps = if (it.usesSafeSizeLock()) ImageApiSettingsStore.FREE_TIER_MAX_STEPS else 50
+        it.copy(steps = value.coerceIn(1, maxSteps))
+    }
     fun setScale(value: Float) = update("setScale") { it.copy(scale = value.coerceIn(0f, 10f)) }
-
-    fun saveApiKey(raw: String) {
-        val key = raw.trim()
-        if (key.isEmpty()) return
-        apiKeyStore.put(ImageApiSettingsStore.API_KEY_ALIAS, key)
-        hasKey.value = true
-        message.value = "API Key 已保存"
+    fun setFreeTierOnly(enabled: Boolean) = update("setFreeTierOnly") { current ->
+        if (!enabled) current.copy(freeTierOnly = false)
+        else current.copy(
+            freeTierOnly = true,
+            steps = current.steps.coerceIn(1, ImageApiSettingsStore.FREE_TIER_MAX_STEPS),
+            size = if (current.size.isNotBlank() && current.usesNovelAiDialect()) {
+                ImageApiSettingsStore.clampToNovelAiFreeTier(current.size)
+            } else {
+                current.size
+            }
+        )
+    }
+    fun setPromptAssistant(value: String) = update("setPromptAssistant") {
+        it.copy(promptAssistant = value.take(MAX_PROMPT_ASSISTANT_CHARS))
     }
 
-    fun clearApiKey() {
-        apiKeyStore.remove(ImageApiSettingsStore.API_KEY_ALIAS)
-        hasKey.value = false
-        message.value = "已删除 API Key"
+    fun saveApiKey(raw: String) = writes.enqueue("apiKey") {
+        val key = raw.trim()
+        if (key.isEmpty()) return@enqueue
+        store.migrateCredentials(apiKeyStore)
+        val config = store.current()
+        apiKeyStore.put(config.apiKeyAlias, key)
+        keyRevision.value++
+        message.value = "当前方案的 API Key 已保存"
+    }
+
+    fun clearApiKey() = writes.enqueue("apiKey") {
+        store.migrateCredentials(apiKeyStore)
+        apiKeyStore.remove(store.current().apiKeyAlias)
+        keyRevision.value++
+        message.value = "已删除当前方案的 API Key"
+    }
+
+    fun saveAllSettings() {
+        writes.enqueue("savePreset") {
+            val current = store.current()
+            val active = store.presets.first().firstOrNull { it.id == current.activePresetId }
+            if (active == null) createPreset("")
+            else store.saveNamedPreset(active.name, active.id)
+            message.value = "已保存当前方案"
+        }
+    }
+
+    fun savePreset(name: String) {
+        writes.enqueue("savePreset") {
+            val saved = createPreset(name)
+            message.value = "已保存预设「${saved.name}」"
+        }
+    }
+
+    fun applyPreset(presetId: String) {
+        writes.enqueue("applyPreset") {
+            store.migrateCredentials(apiKeyStore)
+            val applied = store.applyPreset(presetId)
+            testImage.value = null
+            keyRevision.value++
+            if (applied != null) {
+                message.value = "已切换到预设「${applied.name}」"
+            }
+        }
+    }
+
+    fun deletePreset(presetId: String) {
+        writes.enqueue("deletePreset") {
+            store.migrateCredentials(apiKeyStore)
+            store.deletePreset(presetId)
+            apiKeyStore.remove(ImageApiSettingsStore.presetApiKeyAlias(presetId))
+            keyRevision.value++
+            testImage.value = null
+            message.value = "已删除预设"
+        }
+    }
+
+    fun setDispatchEnabled(enabled: Boolean) = writes.enqueue("dispatchEnabled") {
+        store.updateGenerationDispatchSettings { it.copy(enabled = enabled) }
+    }
+
+    fun toggleDispatchPreset(presetId: String) = writes.enqueue("dispatchPreset") {
+        store.updateGenerationDispatchSettings { current ->
+            current.copy(
+                presetIds = if (presetId in current.presetIds) {
+                    current.presetIds - presetId
+                } else {
+                    current.presetIds + presetId
+                }
+            )
+        }
+    }
+
+    fun setDispatchConcurrency(concurrency: Int) = writes.enqueue("dispatchConcurrency") {
+        store.updateGenerationDispatchSettings { it.copy(maxConcurrency = concurrency) }
+    }
+
+    fun renamePreset(presetId: String, name: String) {
+        writes.enqueue("renamePreset") {
+            val saved = store.renamePreset(presetId, name)
+            if (saved != null) message.value = "已重命名为「${saved.name}」"
+        }
+    }
+
+    fun newPreset(provider: ImageApiProvider, name: String) {
+        writes.enqueue("newPreset") {
+            val defaults = ImageApiSettings(
+                provider = provider,
+                baseUrl = provider.defaultBaseUrl(),
+                model = provider.defaultModel()
+            )
+            createPreset(name, defaults, copyKey = false)
+            testImage.value = null
+            message.value = "已新建方案，请填写当前方案的 API Key"
+        }
+    }
+
+    private suspend fun createPreset(
+        name: String,
+        config: ImageApiSettings? = null,
+        copyKey: Boolean = true
+    ): ImageApiPreset {
+        store.migrateCredentials(apiKeyStore)
+        val source = config ?: store.current()
+        val id = UUID.randomUUID().toString()
+        if (copyKey) apiKeyStore.copyAlias(source.apiKeyAlias, ImageApiSettingsStore.presetApiKeyAlias(id))
+        val resolvedName = name.ifBlank { ImageApiSettingsStore.suggestedPresetName(source.provider, store.presets.first()) }
+        val saved = store.saveNamedPreset(resolvedName, id, source)
+        keyRevision.value++
+        return saved
     }
 
     /** 测试当前生效的生图出口（独立配置优先，未配置则回落模型分配）。 */
-    fun testGenerate() {
+    fun testGenerate(allowPaidRequest: Boolean = false) {
         if (testing.value) return
         viewModelScope.launch {
             if (!writes.flush() || testing.value) return@launch
             testing.value = true
             message.value = null
             try {
+                val billing = mediaGeneration.authorizeImageRequest(
+                    requestedSize = store.current().effectiveSize,
+                    allowPaidRequest = allowPaidRequest,
+                    automation = false
+                )
                 val resolved = clientFactory.imageGeneration()
-                val current = store.current()
-                val prompt = if (current.configured && current.provider == ImageApiProvider.NOVELAI) {
+                val prompt = if (resolved.client.capabilities.tags) {
                     TEST_NOVELAI_PROMPT
                 } else {
                     TEST_PROMPT
                 }
-                val generated = resolved.client.generateImages(prompt).first()
+                val generated = resolved.client.generateImages(prompt, size = billing.effectiveSize).first()
                 val bytes = resolved.client.materializeImage(generated)
                 val path = withContext(Dispatchers.IO) {
                     val directory = File(context.cacheDir, "image-api-test").apply { mkdirs() }
@@ -133,7 +302,7 @@ class ImageGenSettingsViewModel @Inject constructor(
                     output.absolutePath
                 }
                 testImage.value = path
-                message.value = "测试成功：${resolved.label}"
+                message.value = "测试成功：${resolved.label} · ${billing.summary}"
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -152,7 +321,11 @@ class ImageGenSettingsViewModel @Inject constructor(
         writes.enqueue(key) { store.update(transform) }
 
     private companion object {
-        const val TEST_PROMPT = "安静的书斋一角，暖色台灯下摊开的线装书，水墨插画风格，无文字"
+        const val MAX_PROMPT_ASSISTANT_CHARS = 6_000
+        const val MAX_WORKFLOW_CHARS = 200_000
+        const val TEST_PROMPT =
+            "a quiet study corner, an open thread-bound book under a warm desk lamp, " +
+                "Chinese ink-wash illustration, no text"
         const val TEST_NOVELAI_PROMPT =
             "masterpiece, best quality, absurdres, 1girl, reading, book, indoors, study, warm_lighting, detailed_background"
     }

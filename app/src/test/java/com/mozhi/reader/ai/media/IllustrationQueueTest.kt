@@ -4,10 +4,17 @@ import android.app.Application
 import androidx.room.Room
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.*
+import com.mozhi.reader.ai.client.ImageGenerationClient
+import com.mozhi.reader.ai.client.ResolvedImageGeneration
 import com.mozhi.reader.core.library.*
+import com.mozhi.reader.core.media.ImageBillingDecision
+import com.mozhi.reader.core.media.ImageBillingRisk
+import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.ImageGenerationDispatchSettings
 import io.mockk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -23,6 +30,8 @@ class IllustrationQueueTest {
     private val library = mockk<LibraryRepository>()
     private val media = mockk<AiMediaGenerationService>()
     private val recipes = mockk<ImageConsistencyRepository>()
+    private val imageApiSettings = mockk<ImageApiSettingsStore>()
+    private val channelResolver = mockk<ImageGenerationChannelResolver>()
     private lateinit var queue: IllustrationQueue
     @Before fun setup() = runBlocking {
         db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), MoReadDatabase::class.java).build()
@@ -31,7 +40,11 @@ class IllustrationQueueTest {
         coEvery { library.getBook(1) } returns book
         coEvery { library.getChapter(1, any()) } answers { ChapterEntity(bookId = 1, chapterIndex = arg(1), title = "chapter", href = "", charCount = 6) }
         coEvery { library.readChapterText(1, any()) } returns "source"
-        queue = IllustrationQueue(db, library, recipes, media, scope)
+        coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } returns
+            ImageBillingDecision(ImageBillingRisk.FREE_SAFE, "1024x1024", 28, "安全档")
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings()
+        queue = IllustrationQueue(db, library, recipes, media, imageApiSettings, channelResolver, scope)
     }
     @After fun close() { scope.cancel(); db.close() }
     private fun row(index: Int, status: String = "pending") = IllustrationQueueEntity("job-$index", 1, index, "source",
@@ -40,7 +53,7 @@ class IllustrationQueueTest {
 
     @Test fun pauseFinishesPaidRequestAndResumeSkipsCompletedChapters() = runBlocking {
         var calls = 0
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             calls++
             if (calls == 1) queue.pause(1)
             IllustrationEntity(bookId = 1, chapterIndex = arg(1), prompt = "prompt", imagePath = "candidate-$calls.png", createdAt = 1)
@@ -55,7 +68,7 @@ class IllustrationQueueTest {
     }
     @Test fun restartDoesNotAutomaticallyReplayUnknownPaidRequestsAndFailureIsIndividuallyRetryable() = runBlocking {
         var calls = 0
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             calls++
             if (calls == 1) error("network failed")
             IllustrationEntity(bookId = 1, prompt = "prompt", imagePath = "image.png", createdAt = 1)
@@ -74,7 +87,7 @@ class IllustrationQueueTest {
     @Test fun twentyChapterBatchResumesAndRetriesOnlyTheFailedChapter() = runBlocking {
         val calls = mutableListOf<Int>()
         var failedOnce = false
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             val chapter = arg<Int>(1)
             calls += chapter
             if (chapter == 7 && !failedOnce) { failedOnce = true; error("temporary network failure") }
@@ -92,5 +105,325 @@ class IllustrationQueueTest {
         assertEquals(2, calls.count { it == 7 })
         assertTrue((0 until 20).filter { it != 7 }.all { chapter -> calls.count { it == chapter } == 1 })
         assertTrue(db.imageConsistencyDao().queue(1).all { it.status == "done" })
+    }
+
+    @Test fun batchRetryTouchesOnlyFailedRowsAndKeepsDoneRowsAndAssets() = runBlocking {
+        val calls = mutableListOf<Int>()
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            val chapter = arg<Int>(1)
+            calls += chapter
+            IllustrationEntity(bookId = 1, chapterIndex = chapter, prompt = "prompt",
+                imagePath = "retry-$chapter.png", createdAt = 1)
+        }
+        val keptId = db.illustrationDao().insert(IllustrationEntity(
+            bookId = 1,
+            chapterIndex = 0,
+            prompt = "kept",
+            imagePath = "kept.png",
+            createdAt = 1
+        ))
+        db.imageConsistencyDao().saveQueue(listOf(
+            row(0, "done").copy(illustrationId = keptId),
+            row(1, "failed"),
+            row(2, "failed"),
+            row(3, "pending")
+        ))
+
+        queue.retryFailed(1)
+        done()
+
+        assertEquals(listOf(1, 2), calls.sorted())
+        val rows = db.imageConsistencyDao().queue(1).associateBy { it.chapterIndex }
+        assertEquals("done", rows.getValue(0).status)
+        assertEquals(keptId, rows.getValue(0).illustrationId)
+        assertEquals("done", rows.getValue(1).status)
+        assertEquals("done", rows.getValue(2).status)
+        assertEquals("pending", rows.getValue(3).status)
+        assertEquals(2, db.illustrationDao().getForBook(1).count { it.chapterIndex in 1..2 })
+    }
+
+    @Test fun duplicateStartWhileQueueIsRunningDoesNotReplayPendingRows() = runBlocking {
+        var calls = 0
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            calls++
+            IllustrationEntity(bookId = 1, chapterIndex = arg(1), prompt = "prompt",
+                imagePath = "duplicate-$calls.png", createdAt = 1)
+        }
+        queue.enqueue(listOf(row(0)))
+
+        queue.start(1)
+        queue.start(1)
+        done()
+        queue.start(1)
+        done()
+
+        assertEquals(1, calls)
+        assertEquals("done", db.imageConsistencyDao().queue(1).single().status)
+    }
+
+    @Test fun dispatchUsesTwoChannelsConcurrentlyWithoutExceedingTheLimit() = runBlocking {
+        val active = java.util.concurrent.atomic.AtomicInteger()
+        val peak = java.util.concurrent.atomic.AtomicInteger()
+        val channels = listOf(
+            channel("primary", "NovelAI nai-diffusion-4-5-full"),
+            channel("relay-a", "NovelAI nai-diffusion-4-5-full")
+        )
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("relay-a"), maxConcurrency = 2)
+        coEvery { channelResolver.resolve(any(), any()) } returns channels
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            val chapter = arg<Int>(1)
+            val current = active.incrementAndGet()
+            peak.updateAndGet { old -> maxOf(old, current) }
+            delay(80)
+            active.decrementAndGet()
+            IllustrationEntity(bookId = 1, chapterIndex = chapter, prompt = "prompt",
+                imagePath = "parallel-$chapter.png", createdAt = 1)
+        }
+
+        queue.enqueue(listOf(row(0), row(1), row(2), row(3)))
+        queue.start(1)
+        done()
+
+        assertEquals(
+            db.imageConsistencyDao().queue(1).joinToString { "${it.chapterIndex}:${it.status}:${it.error}" },
+            2,
+            peak.get()
+        )
+        assertTrue(db.imageConsistencyDao().queue(1).all { it.status == "done" })
+        val boundPresetIds = db.imageConsistencyDao().queue(1)
+            .mapNotNull { ImageRecipeCodec.decode(it.recipeJson)?.generationChannelPresetId }
+            .toSet()
+        assertEquals(setOf("primary", "relay-a"), boundPresetIds)
+    }
+
+    @Test fun oneQueueFailureDoesNotCancelConcurrentRows() = runBlocking {
+        val channels = listOf(
+            channel("primary", "NovelAI nai-diffusion-4-5-full"),
+            channel("relay-a", "NovelAI nai-diffusion-4-5-full")
+        )
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("relay-a"), maxConcurrency = 2)
+        coEvery { channelResolver.resolve(any(), any()) } returns channels
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            val chapter = arg<Int>(1)
+            if (chapter == 0) error("relay timed out")
+            IllustrationEntity(bookId = 1, chapterIndex = chapter, prompt = "prompt",
+                imagePath = "partial-$chapter.png", createdAt = 1)
+        }
+
+        queue.enqueue(listOf(row(0), row(1), row(2), row(3)))
+        queue.start(1)
+        done()
+
+        val rows = db.imageConsistencyDao().queue(1).associateBy { it.chapterIndex }
+        assertEquals("failed", rows.getValue(0).status)
+        assertTrue((1..3).all { rows.getValue(it).status == "done" })
+        assertEquals(3, db.illustrationDao().getForBook(1).size)
+    }
+
+    @Test fun queueResolvesCompatibleChannelsPerRowRequirements() = runBlocking {
+        val primary = channel("primary", "NovelAI nai-diffusion-4-5-full", maxCharacters = 1)
+        val relay = channel("relay-a", "NovelAI nai-diffusion-4-5-full", maxCharacters = 4)
+        val boundChannels = mutableMapOf<Int, String?>()
+        val highRequirement = row(1).copy(
+            recipeJson = ImageRecipe(
+                shot = ShotSpec(action = "scene"),
+                cast = (1..3).map { LookSpec(id = "look-$it", characterKey = "character-$it", name = "Character $it") }
+            ).encode()
+        )
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("relay-a"), maxConcurrency = 2)
+        coEvery {
+            channelResolver.resolve(any(), match { it.characterCount == 0 })
+        } returns listOf(primary)
+        coEvery {
+            channelResolver.resolve(any(), match { it.characterCount == 3 })
+        } returns listOf(relay)
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            val chapter = arg<Int>(1)
+            boundChannels[chapter] = arg<ImageRecipe>(10).generationChannelPresetId
+            IllustrationEntity(
+                bookId = 1,
+                chapterIndex = chapter,
+                prompt = "prompt",
+                imagePath = "compatible-$chapter.png",
+                createdAt = 1
+            )
+        }
+
+        queue.enqueue(listOf(row(0), highRequirement))
+        queue.start(1)
+        done()
+
+        assertEquals("primary", boundChannels[0])
+        assertEquals("relay-a", boundChannels[1])
+        assertTrue(db.imageConsistencyDao().queue(1).all { it.status == "done" })
+        coVerify(exactly = 1) {
+            channelResolver.resolve(any(), match { it.characterCount == 0 })
+        }
+        coVerify(exactly = 1) {
+            channelResolver.resolve(any(), match { it.characterCount == 3 })
+        }
+    }
+
+    @Test fun enabledDispatchWithoutCompatibleChannelFailsWithoutSendingRequest() = runBlocking {
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("relay-a"), maxConcurrency = 2)
+        coEvery { channelResolver.resolve(any(), any()) } returns emptyList()
+
+        queue.enqueue(listOf(row(0)))
+        queue.start(1)
+        done()
+
+        val saved = db.imageConsistencyDao().queue(1).single()
+        assertEquals("failed", saved.status)
+        assertTrue(saved.error.contains("没有兼容的生图渠道"))
+        coVerify(exactly = 0) {
+            media.generateIllustration(
+                any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        }
+    }
+
+    @Test fun pauseStopsSchedulingNewRowsWhileInFlightRowsFinish() = runBlocking {
+        val channels = listOf(
+            channel("primary", "NovelAI nai-diffusion-4-5-full"),
+            channel("relay-a", "NovelAI nai-diffusion-4-5-full")
+        )
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("relay-a"), maxConcurrency = 2)
+        coEvery { channelResolver.resolve(any(), any()) } returns channels
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            val call = calls.incrementAndGet()
+            if (call == 2) queue.pause(1)
+            delay(40)
+            IllustrationEntity(bookId = 1, chapterIndex = arg(1), prompt = "prompt",
+                imagePath = "pause-$call.png", createdAt = 1)
+        }
+
+        queue.enqueue((0 until 6).map(::row))
+        queue.start(1)
+        done()
+
+        assertEquals(2, calls.get())
+        assertEquals(2, db.imageConsistencyDao().queue(1).count { it.status == "done" })
+        assertEquals(4, db.imageConsistencyDao().queue(1).count { it.status == "pending" })
+    }
+
+    @Test fun retryKeepsThePersistedChannelAndNeverRegeneratesDoneRows() = runBlocking {
+        val primary = channel("primary", "NovelAI nai-diffusion-4-5-full")
+        val relay = channel("relay-a", "NovelAI nai-diffusion-4-5-full")
+        val calls = mutableListOf<String>()
+        val bound = row(1, "failed").copy(
+            recipeJson = ImageRecipe(
+                shot = ShotSpec(action = "scene"),
+                backend = relay.resolved.label,
+                generationChannelPresetId = "relay-a"
+            ).encode()
+        )
+        db.imageConsistencyDao().saveQueue(listOf(row(0, "done"), bound))
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("primary"), maxConcurrency = 2)
+        coEvery { channelResolver.resolve(any(), any()) } returns listOf(primary, relay)
+        coEvery { channelResolver.resolveOne("relay-a", any()) } returns relay
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            calls += "relay-a"
+            IllustrationEntity(bookId = 1, chapterIndex = arg(1), prompt = "prompt",
+                imagePath = "retry-relay.png", createdAt = 1)
+        }
+
+        queue.retry(bound)
+        done()
+
+        assertEquals(listOf("relay-a"), calls)
+        val rows = db.imageConsistencyDao().queue(1).associateBy { it.chapterIndex }
+        assertEquals("done", rows.getValue(0).status)
+        assertEquals("done", rows.getValue(1).status)
+        assertEquals("relay-a", ImageRecipeCodec.decode(rows.getValue(1).recipeJson)?.generationChannelPresetId)
+    }
+
+    @Test fun missingPersistedChannelFailsInsteadOfSilentlySwitching() = runBlocking {
+        val primary = channel("primary", "NovelAI nai-diffusion-4-5-full")
+        val bound = row(1, "failed").copy(
+            recipeJson = ImageRecipe(
+                shot = ShotSpec(action = "scene"),
+                backend = "NovelAI nai-diffusion-4-5-full",
+                generationChannelPresetId = "deleted-relay"
+            ).encode()
+        )
+        db.imageConsistencyDao().saveQueue(bound)
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("primary"), maxConcurrency = 2)
+        coEvery { channelResolver.resolve(any(), any()) } returns listOf(primary)
+        coEvery { channelResolver.resolveOne("deleted-relay", any()) } returns null
+
+        queue.retry(bound)
+        done()
+
+        val saved = db.imageConsistencyDao().queue(1).single()
+        assertEquals("failed", saved.status)
+        assertTrue(saved.error.contains("原生成渠道不可用"))
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test fun summaryCountsEveryDurableQueueState() {
+        val summary = IllustrationQueueSummary.from(listOf(
+            row(0, "done"),
+            row(1, "failed"),
+            row(2, "pending"),
+            row(3, "running")
+        ))
+
+        assertEquals(4, summary.total)
+        assertEquals(1, summary.done)
+        assertEquals(1, summary.failed)
+        assertEquals(1, summary.waiting)
+        assertEquals(1, summary.running)
+        assertEquals(.5f, summary.fraction, .0001f)
+    }
+
+    /** 移出队列只清队列记录；已生成的插图仍在作品页，不能连带删掉用户资产。 */
+    @Test fun removingAQueueRowKeepsTheFinishedIllustration() = runBlocking {
+        val illustrationId = db.illustrationDao().insert(IllustrationEntity(bookId = 1, chapterIndex = 3,
+            prompt = "prompt", imagePath = "kept.png", createdAt = 1))
+        val done = row(3, status = "done").copy(illustrationId = illustrationId)
+        db.imageConsistencyDao().saveQueue(done)
+        queue.remove(done)
+        assertTrue(db.imageConsistencyDao().queue(1).isEmpty())
+        assertEquals(illustrationId, db.illustrationDao().getForBook(1).single().id)
+    }
+
+    /** 运行中的任务删除会与完成回写竞争，必须拒绝，并提示先暂停。 */
+    @Test fun removingARunningRowIsRejected() = runBlocking {
+        val running = row(4, status = "running")
+        db.imageConsistencyDao().saveQueue(running)
+        val error = runCatching { queue.remove(running) }.exceptionOrNull()
+        assertTrue(error is IllegalStateException)
+        val rows = db.imageConsistencyDao().queue(1)
+        assertEquals(1, rows.size)
+        assertEquals(running.id, rows.single().id)
+        assertEquals("running", rows.single().status)
+    }
+
+    private fun channel(
+        id: String,
+        label: String,
+        maxCharacters: Int = 10
+    ): ImageGenerationChannel {
+        val client = mockk<ImageGenerationClient>(relaxed = true)
+        every { client.capabilities } returns ImageCapabilities(
+            maxCharacters = maxCharacters,
+            maxReferences = 10,
+            maxCharacterReferences = 10,
+            seed = true
+        )
+        return ImageGenerationChannel(
+            name = id,
+            presetId = id,
+            resolved = ResolvedImageGeneration(client = client, label = label, presetId = id)
+        )
     }
 }

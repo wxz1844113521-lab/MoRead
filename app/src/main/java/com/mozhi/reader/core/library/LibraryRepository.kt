@@ -269,6 +269,8 @@ class LibraryRepository @Inject constructor(
         )
     }
 
+    val readingProgress: ReadingProgressRepository by lazy { ReadingProgressRepository(database, bookDao) }
+
     /**
      * Advances only the monotonic spoiler boundary to the end of text actually displayed.
      * Reader callers must supply original-source UTF-16 coordinates, never prefetched/generated text.

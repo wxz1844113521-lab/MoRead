@@ -53,7 +53,7 @@ internal fun StagePortraitMedallion(
     size: Dp = StagePortraitSize,
     seal: @Composable () -> Unit
 ) {
-    val bitmap = rememberStageImage(StageImage(path), maxEdge = 192)
+    val bitmap = rememberStageSprite(StageImage(path), maxEdge = 192)
     val shown = remember(key) { Animatable(if (animate) 0f else 1f) }
     LaunchedEffect(key, bitmap != null) {
         if (bitmap != null && shown.value < 1f) shown.animateTo(1f, tween(320, easing = FastOutSlowInEasing))

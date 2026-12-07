@@ -23,7 +23,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  instrumented-tests:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android-device-tests.yml
+    with:
+      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
   release:
+    needs: instrumented-tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

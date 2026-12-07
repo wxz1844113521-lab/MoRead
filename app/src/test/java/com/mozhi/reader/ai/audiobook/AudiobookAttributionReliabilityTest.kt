@@ -40,4 +40,26 @@ class AudiobookAttributionReliabilityTest {
         listOf("说", "问", "开口", "他又", "苏晚没有回", "这个").forEach { assertFalse(isPlausibleRuleSpeaker(it)) }
         assertTrue(isPlausibleRuleSpeaker("苏晚"))
     }
+
+    @Test fun actionPhrasesAreReducedToARealNameOrRejected() {
+        assertEquals("沐恩", normalizeRuleSpeaker("沐恩赶紧安慰"))
+        assertEquals("沐恩", normalizeRuleSpeaker("沐恩微笑"))
+        assertEquals("侍女", normalizeRuleSpeaker("侍女转头"))
+        assertNull(normalizeRuleSpeaker("尝试着将所有知"))
+        assertNull(normalizeRuleSpeaker("行礼"))
+    }
+
+    @Test fun ruleDialogueDoesNotCreateActionPhraseSpeakers() {
+        val text = listOf(
+            "沐恩赶紧安慰道：“别怕。”",
+            "沐恩微笑道：“没事。”",
+            "侍女转头道：“请稍等。”",
+            "尝试着将所有知识都回忆了一遍。",
+            "侍从行礼道：“大人。”"
+        ).joinToString("\n")
+        val speakers = DialogueRuleSegmenter.segment(text)
+            .filter { it.kind == AudiobookSegmentKind.DIALOGUE }
+            .map(DraftAudiobookSegment::roleName)
+        assertEquals(listOf("沐恩", "沐恩", "侍女", "侍从"), speakers)
+    }
 }

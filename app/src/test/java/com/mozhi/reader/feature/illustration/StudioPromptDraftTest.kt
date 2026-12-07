@@ -1,0 +1,105 @@
+package com.mozhi.reader.feature.illustration
+
+import com.mozhi.reader.ai.media.ImageRecipe
+import com.mozhi.reader.ai.media.StyleSpec
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StudioPromptDraftTest {
+    private val body = "第一段。\n\n第二段。\n第三段。\n\n\n第四段。"
+    private val paragraphs = StudioSegmentSelection.paragraphs(body)
+
+    @Test
+    fun `paragraphs skip blank lines and keep source order`() {
+        assertEquals(4, paragraphs.size)
+        assertEquals(listOf("第一段。", "第二段。", "第三段。", "第四段。"),
+            paragraphs.map { body.substring(it.start, it.end) })
+    }
+
+    @Test
+    fun `assemble joins selected paragraphs in original order`() {
+        assertEquals("第一段。\n第三段。", StudioSegmentSelection.assemble(body, paragraphs, setOf(2, 0)))
+        assertEquals("第二段。\n第三段。", StudioSegmentSelection.assemble(body, paragraphs, setOf(1, 2)))
+    }
+
+    @Test
+    fun `assemble ignores empty selection and out of range indexes`() {
+        assertEquals("", StudioSegmentSelection.assemble(body, paragraphs, emptySet()))
+        assertEquals("", StudioSegmentSelection.assemble(body, paragraphs, setOf(9, -1)))
+        assertEquals("第一段。", StudioSegmentSelection.assemble(body, paragraphs, setOf(0, 0)))
+    }
+
+    @Test
+    fun `assemble drops duplicate paragraph text`() {
+        val repeated = "同样的话。\n同样的话。"
+        val spans = StudioSegmentSelection.paragraphs(repeated)
+        assertEquals("同样的话。", StudioSegmentSelection.assemble(repeated, spans, spans.indices.toSet()))
+    }
+
+    @Test
+    fun `assemble respects the source limit`() {
+        val long = "一二三四五\n六七八九十"
+        val spans = StudioSegmentSelection.paragraphs(long)
+        assertEquals(5, StudioSegmentSelection.assemble(long, spans, spans.indices.toSet(), limit = 5).length)
+    }
+
+    @Test
+    fun `range spans from first to last selected paragraph`() {
+        val range = StudioSegmentSelection.range(paragraphs, setOf(1, 2))!!
+        assertEquals(paragraphs[1].start, range.first)
+        assertEquals(paragraphs[2].end, range.last + 1)
+        assertNull(StudioSegmentSelection.range(paragraphs, emptySet()))
+        assertNull(StudioSegmentSelection.range(paragraphs, setOf(7)))
+    }
+
+    @Test
+    fun `prompt overrides write positive and negative into the recipe`() {
+        val recipe = ImageRecipe(style = StyleSpec(negative = "old negative"))
+        val edited = recipe.withPromptOverrides("  new prompt  ", "  new negative  ")
+        assertEquals("new prompt", edited.promptOverride)
+        assertEquals("new negative", edited.style.negative)
+    }
+
+    @Test
+    fun `blank negative keeps the original style negative`() {
+        val recipe = ImageRecipe(style = StyleSpec(negative = "keep me"))
+        assertEquals("keep me", recipe.withPromptOverrides("p", "   ").style.negative)
+        assertEquals("", recipe.withPromptOverrides("p", "").promptOverride.takeIf { it.isBlank() }.orEmpty())
+    }
+
+    @Test
+    fun `draft tracks manual edits`() {
+        val draft = StudioPromptDraft()
+        assertFalse(draft.dirty)
+        assertTrue(draft.isEmpty)
+
+        val edited = draft.promptEdited("手改提示词")
+        assertTrue(edited.promptDirty)
+        assertTrue(edited.dirty)
+        assertFalse(edited.isEmpty)
+
+        val cleared = edited.promptEdited("   ")
+        assertFalse(cleared.promptDirty)
+        assertFalse(cleared.dirty)
+
+        val generated = cleared.negativeEdited("bad hands").withGenerated("自动提示词", "默认负向")
+        assertEquals("自动提示词", generated.prompt)
+        assertEquals("默认负向", generated.negative)
+        assertFalse(generated.dirty)
+    }
+
+    @Test
+    fun `invalidate prompt clears recipe and manual flags`() {
+        val state = StudioState(recipe = ImageRecipe(), promptOverride = "p", negativeOverride = "n",
+            promptDirty = true, negativeDirty = true, regenerateConfirm = true)
+        val cleared = state.invalidatePrompt()
+        assertNull(cleared.recipe)
+        assertEquals("", cleared.promptOverride)
+        assertEquals("", cleared.negativeOverride)
+        assertFalse(cleared.hasManualPrompt)
+        assertFalse(cleared.regenerateConfirm)
+    }
+}

@@ -72,6 +72,7 @@ class BookDetailAnnotationReaderTest {
         every { detail.coverSearchAgentEnhanced } returns MutableStateFlow(false)
         every { detail.pendingCover } returns MutableStateFlow(null)
         every { detail.coverGenerationProgress } returns MutableStateFlow(null)
+        every { detail.coverBillingConfirm } returns MutableStateFlow(null)
         every { detail.events } returns emptyFlow()
         compose.setContent {
             nav = rememberNavController()

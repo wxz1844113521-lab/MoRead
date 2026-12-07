@@ -41,6 +41,25 @@ class TtsHttpTransportTest {
         assertTrue(call.get().isCanceled())
     }
 
+    @Test fun timeoutCancelsTheHttpCallAndMapsToTimeout() = runBlocking {
+        val call = AtomicReference<Call>()
+        val http = OkHttpClient.Builder().addInterceptor {
+            call.set(it.call())
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!it.call().isCanceled() && System.nanoTime() < deadline) Thread.sleep(5)
+            response(it.request(), byteArrayOf(1).toResponseBody())
+        }.build()
+
+        val error = withTimeout(5_000) {
+            runCatching {
+                TtsHttpTransport(http, "test-key", readTimeoutMillis = 100).read(request())
+            }.exceptionOrNull()
+        }
+
+        assertTrue(error is AiClientException.Timeout)
+        assertTrue(call.get().isCanceled())
+    }
+
     private fun request() = Request.Builder().url("https://tts.example.test/v1/tts").build()
     private fun response(request: Request, body: ResponseBody) = Response.Builder().request(request)
         .code(200).message("OK").protocol(Protocol.HTTP_1_1).body(body).build()

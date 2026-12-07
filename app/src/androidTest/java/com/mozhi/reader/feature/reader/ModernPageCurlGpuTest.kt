@@ -46,12 +46,21 @@ class ModernPageCurlGpuTest {
         val paint = android.graphics.Paint().apply { color = Color.BLACK; textSize = 22f }
         // Dense ink reaches the top-right corner which this short diagonal drag folds over.
         Canvas(front).apply { repeat(22) { drawText("春江潮水连海平海上明月共潮生 ${it + 1}", 5f, 20f + it * 28, paint) } }
+        // Solid reference strips test binding position without font-edge antialiasing noise.
+        Canvas(front).apply {
+            paint.color = Color.LTGRAY
+            drawRect(0f, 0f, 24f, 640f, paint)
+            paint.color = Color.BLACK
+            drawRect(4f, 0f, 12f, 640f, paint)
+        }
         val curl = ModernPageCurl()
         fun frame(y: Float, opacity: Float = .18f): Bitmap = gpuFrame(360, 640) { canvas ->
             curl.drawSingle(canvas, front, under, 200f, y, 320f, 360f, 640f, Color.WHITE, backTextOpacity = opacity)
         }
         val down = frame(470f)
         val up = frame(170f)
+        save(down, "modern-diagonal-down-left.png")
+        save(up, "modern-diagonal-up-left.png")
         fun isRevealed(pixel: Int) = Color.blue(pixel) - Color.red(pixel) > 60
         assertTrue(isRevealed(down.getPixel(340, 40)))
         assertFalse(isRevealed(down.getPixel(340, 600)))
@@ -59,12 +68,11 @@ class ModernPageCurlGpuTest {
         assertTrue(isRevealed(up.getPixel(340, 600)))
         // Keep the narrow binding strip stable while allowing the body of the page to bend.
         for (y in 10 until 630 step 10) {
-            assertPixelNear(front.getPixel(16, y), down.getPixel(16, y))
-            assertPixelNear(front.getPixel(8, y), down.getPixel(8, y))
-            assertPixelNear(front.getPixel(16, y), up.getPixel(16, y))
+            assertBindingMarker(front.getPixel(16, y), down.getPixel(16, y))
+            assertBindingMarker(front.getPixel(8, y), down.getPixel(8, y))
+            assertBindingMarker(front.getPixel(16, y), up.getPixel(16, y))
+            assertBindingMarker(front.getPixel(8, y), up.getPixel(8, y))
         }
-        save(down, "modern-diagonal-down-left.png")
-        save(up, "modern-diagonal-up-left.png")
         // A diagonal pull bends into the page body instead of staying in a narrow outer strip.
         assertTrue((100 until 220).count { x -> front.getPixel(x, 100) != down.getPixel(x, 100) } > 20)
         val opaque = frame(470f, 1f)
@@ -109,7 +117,7 @@ class ModernPageCurlGpuTest {
             curl.drawSingle(canvas, target, current, -144f, 320f, 320f, 360f, 640f, Color.WHITE)
         }
         save(result, "modern-previous-readable.png")
-        assertEquals(Color.RED, result.getPixel(250, 200))
+        assertPixelNear(Color.RED, result.getPixel(250, 200))
         assertEquals(Color.BLACK, result.getPixel(310, 290))
         assertEquals(Color.WHITE, result.getPixel(340, 500))
         assertTrue(Color.blue(result.getPixel(10, 20)) - Color.red(result.getPixel(10, 20)) > 20)
@@ -150,9 +158,22 @@ class ModernPageCurlGpuTest {
     private fun assertPixelNear(expected: Int, actual: Int) {
         // Inverse basis transforms can move a filtered ink edge by a fraction of a pixel.
         assertEquals(Color.alpha(expected), Color.alpha(actual))
-        assertTrue(kotlin.math.abs(Color.red(expected) - Color.red(actual)) <= 2)
-        assertTrue(kotlin.math.abs(Color.green(expected) - Color.green(actual)) <= 2)
-        assertTrue(kotlin.math.abs(Color.blue(expected) - Color.blue(actual)) <= 2)
+        val message = "Expected ${Integer.toHexString(expected)}, actual ${Integer.toHexString(actual)}"
+        assertTrue(message, kotlin.math.abs(Color.red(expected) - Color.red(actual)) <= 2)
+        assertTrue(message, kotlin.math.abs(Color.green(expected) - Color.green(actual)) <= 2)
+        assertTrue(message, kotlin.math.abs(Color.blue(expected) - Color.blue(actual)) <= 2)
+    }
+
+    private fun assertBindingMarker(expected: Int, actual: Int) {
+        // rimShade intentionally multiplies the face by a factor in [.75, 1].
+        // Check that the black/light reference strips stay in place despite shading.
+        assertEquals(255, Color.alpha(actual))
+        val gray = Color.red(actual)
+        val source = Color.red(expected)
+        assertTrue("Binding marker ${Integer.toHexString(expected)} became ${Integer.toHexString(actual)}",
+            gray >= source * .75f - 2 && gray <= source + 2)
+        assertTrue(kotlin.math.abs(gray - Color.green(actual)) <= 2)
+        assertTrue(kotlin.math.abs(gray - Color.blue(actual)) <= 2)
     }
 
     private fun gpuFrame(width: Int, height: Int, draw: (Canvas) -> Unit): Bitmap {

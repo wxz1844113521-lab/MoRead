@@ -16,6 +16,11 @@ internal object StageAssertions {
             val r = requireNotNull(beat.range)
             assertTrue("${beat.kind}: $r", r.start >= 0 && r.end <= body.length && r.start >= previous)
             previous = r.end
+            if (beat.sources["place"] == StageSource.NOVEL_MARKS) {
+                assertEquals(r.start, r.end)
+                occupied += r
+                continue
+            }
             val raw = body.substring(r.start, r.end)
             val plain = raw.replace(imageMark, "")
             assertFalse("${beat.kind} 跨行: $raw", plain.contains('\n'))
@@ -271,6 +276,32 @@ class StageCompilerTest {
         val history = listOf("李智慧道：“走吧。”\n李智慧说：“好。”\n李智慧问：“去哪？”\n")
         val script = compile("这时，静静听着对话的李智慧开了口。\n“所以说，你是要把小说送过去？”", StageCompileContext(history = history))
         assertEquals("李智慧", script.beats.last().speaker?.label)
+    }
+
+    @Test fun `引号前的说话提示也能认出说话人`() {
+        val body = """
+            江南的雨落在旧书页上，墨色缓慢晕开。
+
+            林砚说：“你终于来了。”
+
+            沈知微轻声道：“路上耽搁了，巷口的灯又灭了一盏。”
+
+            林砚把窗推开一条缝，听见远处钟声穿过巷陌。
+
+            “先进来吧。”他侧过身，让出门口。
+
+            沈知微收伞进门，衣角还带着潮湿的凉意：“这间书店，比我想的还要旧。”
+
+            “旧一点好。”林砚笑了笑，“旧书才有耐心等人。”
+
+            “你听见了吗？”林砚问。
+
+            沈知微望向纸页上缓缓流动的墨色：“听见了。像是有人在很远的地方说话。”
+        """.trimIndent()
+        val script = compile(body)
+        assertEquals("林砚", script.beats.first { it.text == "你终于来了。" }.speaker?.label)
+        assertEquals("林砚", script.beats.first { it.text == "你听见了吗？" }.speaker?.label)
+        assertEquals("沈知微", script.beats.first { it.text.startsWith("听见了。") }.speaker?.label)
     }
 
     companion object {

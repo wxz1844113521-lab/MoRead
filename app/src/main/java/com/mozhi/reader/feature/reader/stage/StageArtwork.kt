@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import com.mozhi.reader.R
 import com.mozhi.reader.core.library.EpubArchiveAsset
 import com.mozhi.reader.core.library.EpubArchivePool
+import com.mozhi.reader.core.media.SpriteCutoutCache
 import com.mozhi.reader.core.stage.StageImage
 import com.mozhi.reader.ui.theme.MoReadSpacing
 import java.io.File
@@ -97,6 +99,25 @@ internal object StageImages {
 internal fun rememberStageImage(image: StageImage?, maxEdge: Int = 1280): ImageBitmap? {
     val state by produceState<ImageBitmap?>(null, image?.path, maxEdge) {
         value = image?.let { StageImages.load(it.path, maxEdge) }
+    }
+    return state
+}
+
+/**
+ * Character sprites use the same transparent cache as the full-screen visual novel.
+ * Archive-backed book images and ordinary illustrations keep their original pixels.
+ */
+@Composable
+internal fun rememberStageSprite(image: StageImage?, maxEdge: Int = 1280): ImageBitmap? {
+    val context = LocalContext.current
+    val state by produceState<ImageBitmap?>(null, image?.path, maxEdge, context) {
+        val sourcePath = image?.path
+        value = if (sourcePath.isNullOrBlank()) {
+            null
+        } else {
+            val displayPath = SpriteCutoutCache.resolvePath(context, sourcePath)
+            StageImages.load(displayPath, maxEdge)
+        }
     }
     return state
 }

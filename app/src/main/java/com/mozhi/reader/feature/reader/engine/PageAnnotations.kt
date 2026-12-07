@@ -21,7 +21,9 @@ data class ReaderIllustrationMark(
     val id: Long,
     val chapterIndex: Int,
     val startCharOffset: Int,
-    val endCharOffset: Int
+    val endCharOffset: Int,
+    /** 插图生成时间（毫秒）；用于把进入本章之后新画的图立即排进正文。 */
+    val createdAt: Long = 0L
 )
 
 /**
@@ -32,6 +34,37 @@ data class TransientHighlightSpan(
     val chapterIndex: Int,
     val startCharOffset: Int,
     val endCharOffset: Int
+)
+
+/** 读小说模式的说话人名牌；坐标为当前显示正文的 UTF-16 下标。 */
+data class ReaderNovelQuoteMark(
+    val chapterIndex: Int,
+    val startCharOffset: Int,
+    val endCharOffset: Int,
+    val speaker: String,
+    val face: String
+)
+
+/** 读小说模式的地点行；锚定段首，不改变原文排版。 */
+data class ReaderNovelPlaceMark(
+    val chapterIndex: Int,
+    val charOffset: Int,
+    val place: String,
+    val time: String
+)
+
+data class NovelQuoteRect(
+    val markIndex: Int,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float
+)
+
+data class NovelPlacePoint(
+    val markIndex: Int,
+    val x: Float,
+    val y: Float
 )
 
 data class AnnotationHighlightRect(
@@ -114,6 +147,54 @@ fun TextPage.annotationGeometry(
             }
         }
     )
+}
+
+/** 读小说名牌只按已有排版求矩形；不占位、不换行、不参与分页。 */
+fun TextPage.novelQuoteGeometry(
+    quotes: List<ReaderNovelQuoteMark>
+): List<NovelQuoteRect> {
+    val layout = PageInlineMarkerLayout(emptyList(), emptyList(), emptyMap(), emptyMap())
+    return buildList {
+        quotes.forEachIndexed { markIndex, quote ->
+            if (quote.endCharOffset <= quote.startCharOffset) return@forEachIndexed
+            lines.forEachIndexed { lineIndex, line ->
+                if (line.charLength <= 0 || line.columns.isEmpty()) return@forEachIndexed
+                val lineStart = line.chapterPosition
+                val lineEnd = lineStart + line.charLength
+                val from = maxOf(quote.startCharOffset, lineStart)
+                val to = minOf(quote.endCharOffset, lineEnd)
+                if (from >= to) return@forEachIndexed
+                val left = line.xBoundaryAt(from, false, lineIndex, layout)
+                val right = line.xBoundaryAt(to, true, lineIndex, layout)
+                if (right > left) {
+                    add(NovelQuoteRect(markIndex, left, line.lineTop, right, line.lineBottom))
+                }
+            }
+        }
+    }
+}
+
+fun TextPage.novelPlacePoints(
+    places: List<ReaderNovelPlaceMark>
+): List<NovelPlacePoint> {
+    val layout = PageInlineMarkerLayout(emptyList(), emptyList(), emptyMap(), emptyMap())
+    return buildList {
+        places.forEachIndexed { markIndex, place ->
+            val lineIndex = lines.indexOfFirst { line ->
+                line.charLength > 0 && place.charOffset >= line.chapterPosition &&
+                    place.charOffset < line.chapterPosition + line.charLength
+            }
+            if (lineIndex < 0) return@forEachIndexed
+            val line = lines[lineIndex]
+            add(
+                NovelPlacePoint(
+                    markIndex = markIndex,
+                    x = line.xBoundaryAt(place.charOffset, false, lineIndex, layout),
+                    y = (line.lineTop + line.lineBottom) / 2f
+                )
+            )
+        }
+    }
 }
 
 /**

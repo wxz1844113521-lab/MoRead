@@ -15,7 +15,7 @@ feature/bookshelf/BookshelfScreen.kt	15
 feature/bookshelf/BookshelfViewModel.kt	31
 feature/bookshelf/ShelfCollectionDrag.kt	3
 feature/bookshelf/ShelfOrganizationComponents.kt	28
-feature/bookshelf/TabletBookshelfComponents.kt	13
+feature/bookshelf/TabletBookshelfComponents.kt	14
 feature/bookshelf/manage/ShelfGroupScreen.kt	27
 feature/bookshelf/manage/ShelfManageViewModel.kt	20
 feature/bookshelf/manage/TagManageScreen.kt	53
@@ -55,8 +55,8 @@ feature/importer/TxtMetadataDetector.kt	18
 feature/listen/AudiobookPageShell.kt	1
 feature/listen/AudiobookProductionScreen.kt	30
 feature/listen/AudiobookProductionViewModel.kt	10
-feature/listen/AudiobookRoleScreen.kt	47
-feature/listen/AudiobookRoleViewModel.kt	20
+feature/listen/AudiobookRoleScreen.kt	49
+feature/listen/AudiobookRoleViewModel.kt	34
 feature/listen/AudiobookScriptScreen.kt	28
 feature/listen/AudiobookScriptViewModel.kt	17
 feature/listen/ListenChapterGrouping.kt	3
@@ -84,6 +84,7 @@ feature/reader/DictionaryManagerDialog.kt	17
 feature/reader/DictionaryWebContent.kt	6
 feature/reader/EnglishLearningViewModel.kt	11
 feature/reader/ExtractedCharacterCardDialog.kt	9
+feature/reader/NovelStageArtBoard.kt	57
 feature/reader/ReaderAiSheet.kt	6
 feature/reader/ReaderAiViewModel.kt	4
 feature/reader/ReaderAnnotationNoticeCapsule.kt	1
@@ -97,7 +98,7 @@ feature/reader/ReaderCustomThemeEditor.kt	31
 feature/reader/ReaderEpubImageDialog.kt	12
 feature/reader/ReaderHardwareKeys.kt	16
 feature/reader/ReaderKnowledgeSheet.kt	111
-feature/reader/ReaderKnowledgeViewModel.kt	5
+feature/reader/ReaderKnowledgeViewModel.kt	3
 feature/reader/ReaderListenOrb.kt	13
 feature/reader/ReaderNavigationSheets.kt	9
 feature/reader/ReaderPane.kt	2
@@ -106,7 +107,7 @@ feature/reader/ReaderScreen.kt	11
 feature/reader/ReaderScrollPane.kt	2
 feature/reader/ReaderSearch.kt	10
 feature/reader/ReaderSelectionController.kt	1
-feature/reader/ReaderSelectionMediaViewModel.kt	19
+feature/reader/ReaderSelectionMediaViewModel.kt	6
 feature/reader/ReaderSettingsSheet.kt	2
 feature/reader/ReaderStyleEditorComponents.kt	17
 feature/reader/ReaderSyntaxHighlightEditor.kt	59
@@ -117,16 +118,16 @@ feature/reader/ReaderTextTools.kt	35
 feature/reader/ReaderTitleStyleEditor.kt	42
 feature/reader/ReaderTitleStyleSheet.kt	26
 feature/reader/ReaderToolPage.kt	2
-feature/reader/ReaderTransientOverlays.kt	27
-feature/reader/ReaderTypographyBehaviorPages.kt	52
+feature/reader/ReaderTransientOverlays.kt	24
+feature/reader/ReaderTypographyBehaviorPages.kt	98
 feature/reader/ReaderTypographyCard.kt	38
 feature/reader/ReaderTypographyControls.kt	6
 feature/reader/ReaderTypographyFontPage.kt	8
 feature/reader/ReaderTypographyMainPanel.kt	19
-feature/reader/ReaderTypographySheet.kt	7
+feature/reader/ReaderTypographySheet.kt	8
 feature/reader/ReaderTypographyStepper.kt	3
 feature/reader/ReaderTypographyThemePage.kt	25
-feature/reader/ReaderViewModel.kt	63
+feature/reader/ReaderViewModel.kt	102
 feature/reader/ScrollPaneHolder.kt	1
 feature/reader/ScrollSelectionController.kt	1
 feature/reader/TextCleanupPreviewDialog.kt	10
@@ -139,6 +140,8 @@ feature/reader/engine/ImmersiveArtworkFit.kt	1
 feature/reader/engine/PageSpread.kt	3
 feature/reader/engine/ReaderContentController.kt	4
 feature/reader/engine/epub/EpubFlowModel.kt	11
+feature/reader/novelvn/NovelVnScreen.kt	53
+feature/reader/novelvn/NovelVnViewModel.kt	37
 feature/reader/render/PageBitmapRenderer.kt	4
 feature/reader/render/ReaderPageStyle.kt	1
 feature/review/ReadingReviewComposer.kt	29
@@ -167,8 +170,8 @@ feature/settings/FontLibraryScreen.kt	32
 feature/settings/FontLibraryViewModel.kt	7
 feature/settings/GlobalPresetSettingsScreen.kt	20
 feature/settings/GlobalPresetSettingsViewModel.kt	3
-feature/settings/ImageGenSettingsScreen.kt	30
-feature/settings/ImageGenSettingsViewModel.kt	10
+feature/settings/ImageGenSettingsScreen.kt	60
+feature/settings/ImageGenSettingsViewModel.kt	15
 feature/settings/ImageLibraryScreen.kt	32
 feature/settings/ImageLibraryViewModel.kt	13
 feature/settings/ModelParameterFields.kt	16
@@ -182,7 +185,7 @@ feature/settings/SpeechCacheViewModel.kt	4
 feature/settings/StorageDistributionChart.kt	11
 feature/settings/TtsSettingsScreen.kt	56
 feature/settings/TtsSettingsViewModel.kt	12
-feature/settings/TtsVoiceLibraryScreen.kt	77
+feature/settings/TtsVoiceLibraryScreen.kt	61
 feature/settings/UserMaskSettingsScreen.kt	22
 feature/settings/VoiceDesignScreen.kt	53
 feature/settings/VoiceDesignViewModel.kt	16

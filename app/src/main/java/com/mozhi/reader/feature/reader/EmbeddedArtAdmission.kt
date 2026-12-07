@@ -13,16 +13,27 @@ internal const val EMBEDDED_ART_ENTRY_GRACE_MS = 2_500L
  * 等读者换章时再一起排进去。排在前方（当前页之后）的图不会动到眼前的字，来了就排。
  *
  * 刚进入一章的头一小会儿（[fresh]）全部放行：那时页面还在进场，插图记录也可能刚从库里读出来。
+ *
+ * 进入本章之后新生成的插图不受「眼前这一页」限制，立即排进正文：读者刚生完图，
+ * 期待的就是现在看到它，而不是等换章。
  */
 internal class EmbeddedArtAdmission {
     private var chapter = Int.MIN_VALUE
+    private var chapterEnteredAt = Long.MIN_VALUE
     private val admitted = HashSet<Long>()
     private val held = HashSet<Long>()
 
     /** 返回此刻应当排进正文的插图 id；其余的仍显示为按钮。 */
-    fun admit(currentChapter: Int, readerOffset: Int, fresh: Boolean, marks: List<ReaderIllustrationMark>): Set<Long> {
+    fun admit(
+        currentChapter: Int,
+        readerOffset: Int,
+        fresh: Boolean,
+        marks: List<ReaderIllustrationMark>,
+        now: Long = System.currentTimeMillis()
+    ): Set<Long> {
         if (currentChapter != chapter) {
             chapter = currentChapter
+            chapterEnteredAt = now
             admitted.clear()
             held.clear()
         }
@@ -34,7 +45,8 @@ internal class EmbeddedArtAdmission {
             }
             when {
                 mark.id in admitted -> result += mark.id
-                fresh || (mark.id !in held && mark.startCharOffset > readerOffset + PAGE_GUARD_CHARS) -> {
+                fresh || mark.createdAt >= chapterEnteredAt ||
+                    (mark.id !in held && mark.startCharOffset > readerOffset + PAGE_GUARD_CHARS) -> {
                     held -= mark.id
                     admitted += mark.id
                     result += mark.id

@@ -11,6 +11,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.companion.ProactiveAnnotationScheduler
+import com.mozhi.reader.ai.novel.NovelStageStatus
+import com.mozhi.reader.ai.novel.NovelStageRepository
 import com.mozhi.reader.ai.companion.ProactiveAnnotationNoticeComposer
 import com.mozhi.reader.ai.companion.annotationNoticeEligible
 import com.mozhi.reader.ai.companion.dailyAnnotationBudgetNotice
@@ -33,7 +35,9 @@ import com.mozhi.reader.core.datastore.ReaderSettingsRepository
 import com.mozhi.reader.core.datastore.ReaderTextReplacementRule
 import com.mozhi.reader.core.datastore.ReaderTheme
 import com.mozhi.reader.core.datastore.ReaderThemeSlot
+import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.core.datastore.chineseConversionModeFor
+import com.mozhi.reader.core.datastore.isArtEmbedded
 import com.mozhi.reader.core.datastore.validationError
 import com.mozhi.reader.core.library.AnnotationRepository
 import com.mozhi.reader.core.epub.dom.EpubDomFragmentLocator
@@ -47,6 +51,7 @@ import com.mozhi.reader.core.library.ReaderTextAnchor
 import com.mozhi.reader.core.library.ReaderTextAnchorCodec
 import com.mozhi.reader.core.library.ReaderTextAnchors
 import com.mozhi.reader.core.library.ResolvedTextAnchor
+import com.mozhi.reader.core.novel.NovelStagePresentation
 import com.mozhi.reader.core.text.ChineseTextConverter
 import com.mozhi.reader.feature.importer.TxtChapterSplitter
 import com.mozhi.reader.feature.importer.TxtTocRuleLoader
@@ -56,6 +61,8 @@ import com.mozhi.reader.feature.reader.engine.InlineImageSource
 import com.mozhi.reader.feature.reader.engine.ReaderChapterContent
 import com.mozhi.reader.feature.reader.engine.ReaderChapterSource
 import com.mozhi.reader.feature.reader.engine.ReaderContentController
+import com.mozhi.reader.feature.reader.engine.ReaderNovelPlaceMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelQuoteMark
 import com.mozhi.reader.feature.reader.engine.ReaderPageLink
 import com.mozhi.reader.feature.reader.engine.ReaderParagraphTranslation
 import com.mozhi.reader.feature.reader.engine.RenderPage
@@ -70,8 +77,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,15 +115,104 @@ class ReaderViewModel @Inject constructor(
     private val chapterPresenter: ChineseChapterPresenter,
     private val chineseTextConverter: ChineseTextConverter,
     private val paragraphTranslations: ParagraphTranslationRepository,
+    private val novelStageRepository: NovelStageRepository,
     private val translationClients: AiClientFactory
 ) : ViewModel(), ReaderContentController.Listener {
     private val bookId: Long = savedStateHandle.requireBookId()
+    private var progressSession = libraryRepository.readingProgress.begin(bookId, com.mozhi.reader.core.library.ReadingProgressType.Shared)
 
     // 首帧就用热缓存里的真实设置：默认值画一帧再换纸色，进场会可见地跳一下。
     private val mutableState = MutableStateFlow(
         ReaderUiState(settings = settingsRepository.cachedSettings.value)
     )
     val uiState = mutableState.asStateFlow()
+    /** 读小说叠加层：开关、当前章和整理/图库变化都会自动重算；所有坐标是原始正文 UTF-16 下标。 */
+    val novelStagePresentation = uiState
+        .map { it.currentChapterIndex }
+        .distinctUntilChanged()
+        .flatMapLatest { chapterIndex ->
+            novelStageRepository.observeChapterPresentation(bookId, chapterIndex)
+        }
+
+    val stageSettings: StateFlow<StageSettings> = settingsRepository.stageSettings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StageSettings())
+
+    /** 当前章读小说状态：整理中/结果/CG/素材缺项都会自动刷新，不触发付费请求。 */
+    val novelStageStatus: StateFlow<NovelStageStatus?> = uiState
+        .map { it.currentChapterIndex }
+        .distinctUntilChanged()
+        .flatMapLatest { chapterIndex ->
+            novelStageRepository.observeStatus(bookId, chapterIndex)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** 手动整理/补图的任务状态；自动调度进度由 [NovelStageStatus.working] 单独反映。 */
+    private val mutableNovelOperation = MutableStateFlow(NovelStageOperationState())
+    val novelOperation: StateFlow<NovelStageOperationState> =
+        mutableNovelOperation.asStateFlow()
+
+    /** 读小说实际会使用的文本模型与生图模型；解析失败时保留可读的配置错误。 */
+    val novelStageConfig: StateFlow<NovelStageConfigState> = flow {
+        val marking = try {
+            translationClients.forRole(ModelRole.CHEAP).modelName
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            error.message ?: "未配置"
+        }
+        val imageResolved = try {
+            val res = translationClients.imageGeneration()
+            res.label to res.billingSummary
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            (error.message ?: "未配置") to ""
+        }
+        emit(
+            NovelStageConfigState(
+                markingModel = marking,
+                imageModel = imageResolved.first,
+                billingSummary = imageResolved.second
+            )
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = NovelStageConfigState(
+            markingModel = "读取中…",
+            imageModel = "读取中…"
+        )
+    )
+
+    /** 渲染层坐标：已转换成当前显示正文的 UTF-16 下标；正文修订变化时自动重算。 */
+    val novelOverlayMarks: StateFlow<ReaderNovelOverlayMarks> = combine(
+        uiState
+            .map {
+                ReaderNovelOverlayInput(
+                    chapterIndex = it.currentChapterIndex,
+                    contentRevision = it.contentRevision,
+                    isContentReady = it.isContentReady
+                )
+            }
+            .distinctUntilChanged(),
+        novelStagePresentation
+    ) { input, presentation -> input to presentation }
+        .map { (input, presentation) ->
+            if (!input.isContentReady || presentation == null ||
+                presentation.chapterIndex != input.chapterIndex
+            ) {
+                ReaderNovelOverlayMarks.EMPTY
+            } else {
+                resolveNovelOverlayMarks(presentation)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReaderNovelOverlayMarks.EMPTY)
+
+    private data class ReaderNovelOverlayInput(
+        val chapterIndex: Int,
+        val contentRevision: Int,
+        val isContentReady: Boolean
+    )
     private val bookmarkMutex = Mutex()
     private val eventChannel = Channel<ReaderEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -157,11 +261,49 @@ class ReaderViewModel @Inject constructor(
     /** Guards against overwriting stored progress from a session that never opened a position. */
     private var hasOpenedPosition = false
 
+    internal fun resolveNovelOverlayMarks(
+        presentation: NovelStagePresentation
+    ): ReaderNovelOverlayMarks {
+        val quotes = presentation.quotes.mapNotNull { anchor ->
+            val source = contentController.chapterSource(presentation.chapterIndex)
+                ?: return@mapNotNull null
+            val range = chapterPresenter.resolveDisplayedRange(
+                source,
+                anchor.startCharOffset,
+                anchor.endCharOffset
+            ) ?: return@mapNotNull null
+            ReaderNovelQuoteMark(
+                chapterIndex = presentation.chapterIndex,
+                startCharOffset = range.start,
+                endCharOffset = range.end,
+                speaker = anchor.speaker,
+                face = anchor.face
+            )
+        }
+        val places = presentation.places.mapNotNull { anchor ->
+            val source = contentController.chapterSource(presentation.chapterIndex)
+                ?: return@mapNotNull null
+            val range = chapterPresenter.resolveDisplayedRange(
+                source,
+                anchor.startCharOffset,
+                anchor.endCharOffset
+            ) ?: return@mapNotNull null
+            ReaderNovelPlaceMark(
+                chapterIndex = presentation.chapterIndex,
+                charOffset = range.start,
+                place = anchor.place,
+                time = anchor.time
+            )
+        }
+        return ReaderNovelOverlayMarks(quotes = quotes, places = places)
+    }
+
     init {
         observeLibraryState()
         observeAnnotationState()
         observeReadingPreferences()
         observeAnnotationNotices()
+        observeNovelStageConfig()
         loadBook()
     }
 
@@ -427,9 +569,9 @@ class ReaderViewModel @Inject constructor(
     fun setBilingualVisible(visible: Boolean) = viewModelScope.launch { settingsRepository.setBilingual(bookId, visible) }
     fun toggleBilingualVisible() { setBilingualVisible(bookId !in mutableState.value.settings.bilingualBooks) }
 
-    /** 本书插图的两种看法之间切换：排进正文 / 点开查看。 */
+    /** 本书插图的两种看法之间切换：排进正文（默认） / 仅点开查看。 */
     fun toggleArtEmbedded() = viewModelScope.launch {
-        settingsRepository.setArtEmbedded(bookId, bookId !in mutableState.value.settings.embeddedArtBooks)
+        settingsRepository.setArtEmbedded(bookId, !mutableState.value.settings.isArtEmbedded(bookId))
     }
 
     fun stopTranslation() { translationJob?.cancel() }
@@ -755,9 +897,10 @@ class ReaderViewModel @Inject constructor(
             )
         }
         progressSaveJob?.cancel()
+        val progressEvent = libraryRepository.readingProgress.event(progressSession)
         progressSaveJob = viewModelScope.launch {
             delay(PROGRESS_SAVE_DEBOUNCE_MS)
-            persistPosition(chapterIndex, charOffset)
+            persistPosition(chapterIndex, charOffset, event = progressEvent)
         }
     }
 
@@ -768,11 +911,12 @@ class ReaderViewModel @Inject constructor(
         annotationScheduler.onChapterCompleted(bookId, contentController.chapterIndex)
         mutableState.update { it.copy(readingProgress = 1f) }
         progressSaveJob?.cancel()
+        val progressEvent = libraryRepository.readingProgress.event(progressSession)
         progressSaveJob = viewModelScope.launch {
             delay(PROGRESS_SAVE_DEBOUNCE_MS)
             persistPosition(
                 contentController.chapterIndex,
-                contentController.charOffset
+                contentController.charOffset, event = progressEvent
             )
         }
     }
@@ -781,9 +925,13 @@ class ReaderViewModel @Inject constructor(
         if (readerVisible == visible) return
         readerVisible = visible
         readerVisibilityEpoch++
-        if (visible) annotationScheduler.setReaderBook(bookId) else annotationScheduler.clearReaderBook(bookId)
+        if (visible) annotationScheduler.setReaderBook(bookId) else {
+            annotationScheduler.clearReaderBook(bookId)
+            novelStageRepository.stop(bookId, NovelStageRepository.OWNER_READER)
+        }
         if (!visible) {
             enqueuedReadyChapter = null
+            novelStageRepository.stopAll(bookId)
             visibleReadJob?.cancel()
             dismissAnnotationNotice()
         } else enqueueReadyChapter()
@@ -796,6 +944,7 @@ class ReaderViewModel @Inject constructor(
         if (enqueuedReadyChapter == chapter) return
         enqueuedReadyChapter = chapter
         annotationScheduler.onChapterEntered(bookId, chapter)
+        novelStageRepository.onChapterEntered(bookId, chapter)
     }
 
     fun dismissAnnotationNotice() {
@@ -804,6 +953,229 @@ class ReaderViewModel @Inject constructor(
 
     fun setCompanionSidePaneEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setCompanionSidePaneEnabled(enabled) }
+    }
+
+    fun setNovelOverlay(enabled: Boolean) {
+        updateStageSettings { it.copy(novelOverlay = enabled).normalized() }
+    }
+
+    fun setNovelMarking(enabled: Boolean) {
+        updateStageSettings { it.copy(novelMarking = enabled).normalized() }
+        if (enabled && readerVisible && contentController.isReady) {
+            novelStageRepository.onChapterEntered(bookId, contentController.chapterIndex)
+        }
+    }
+
+    fun setNovelAhead(value: Int) {
+        updateStageSettings { it.copy(novelAhead = value).normalized() }
+    }
+
+    fun setNovelParallel(value: Int) {
+        updateStageSettings { it.copy(novelParallel = value).normalized() }
+    }
+
+    fun setNovelCg(enabled: Boolean) {
+        updateStageSettings { it.copy(novelCg = enabled).normalized() }
+        if (enabled) refreshNovelArt()
+    }
+
+    fun setNovelBackgroundMode(mode: com.mozhi.reader.core.datastore.NovelArtMode) {
+        updateStageSettings { it.copy(novelBackgroundMode = mode).normalized() }
+        if (mode == com.mozhi.reader.core.datastore.NovelArtMode.ALWAYS) refreshNovelArt()
+    }
+
+    fun setNovelSpriteMode(mode: com.mozhi.reader.core.datastore.NovelArtMode) {
+        updateStageSettings { it.copy(novelSpriteMode = mode).normalized() }
+        if (mode == com.mozhi.reader.core.datastore.NovelArtMode.ALWAYS) refreshNovelArt()
+    }
+
+    fun setNovelPregenerateArt(enabled: Boolean) {
+        updateStageSettings { it.copy(novelPregenerateArt = enabled).normalized() }
+        if (enabled) refreshNovelArt()
+    }
+
+    fun retryNovelStage() {
+        if (!readerVisible || !contentController.isReady) return
+        if (mutableNovelOperation.value.marking) return
+        mutableNovelOperation.update { it.copy(marking = true) }
+        viewModelScope.launch {
+            try {
+                when (val outcome = novelStageRepository.remark(bookId, contentController.chapterIndex)) {
+                    is com.mozhi.reader.ai.novel.NovelMarkOutcome.Failed -> {
+                        eventChannel.send(ReaderEvent.ShowMessage("重新整理失败：${outcome.message}"))
+                    }
+                    is com.mozhi.reader.ai.novel.NovelMarkOutcome.Success,
+                    com.mozhi.reader.ai.novel.NovelMarkOutcome.Unchanged -> {
+                        eventChannel.send(ReaderEvent.ShowMessage("本章重新整理完成"))
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                eventChannel.send(
+                    ReaderEvent.ShowMessage("重新整理失败：${error.message ?: "未知错误"}")
+                )
+            } finally {
+                mutableNovelOperation.update { it.copy(marking = false) }
+            }
+        }
+    }
+
+    fun refreshNovelArt() {
+        if (!readerVisible || !contentController.isReady) return
+        if (mutableNovelOperation.value.art) return
+        mutableNovelOperation.update { it.copy(art = true) }
+        viewModelScope.launch {
+            try {
+                val result = novelStageRepository.refreshArt(bookId, contentController.chapterIndex)
+                val message = when {
+                    result.failures.isNotEmpty() && result.generatedCount == 0 -> {
+                        val first = result.failures.first()
+                        "补图失败：${first.first}（${first.second}）"
+                    }
+                    result.failures.isNotEmpty() -> {
+                        val first = result.failures.first()
+                        "补图部分完成（新增 ${result.generatedCount} 张，${result.failures.size} 项失败：${first.first}）"
+                    }
+                    result.generatedCount == 0 -> "本章素材已齐或暂无可补图片"
+                    else -> "本章补图完成（新增 ${result.generatedCount} 张）"
+                }
+                eventChannel.send(ReaderEvent.ShowMessage(message))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                eventChannel.send(
+                    ReaderEvent.ShowMessage("补图失败：${error.message ?: "未知错误"}")
+                )
+            } finally {
+                mutableNovelOperation.update { it.copy(art = false) }
+            }
+        }
+    }
+
+    fun startNovelBatchMark(startChapterIndex: Int, endChapterIndex: Int, generateArt: Boolean) {
+        if (!readerVisible) return
+        novelStageRepository.startBatchMark(bookId, startChapterIndex, endChapterIndex, generateArt)
+    }
+
+    fun stopNovelBatchMark() {
+        novelStageRepository.stopBatchMark(bookId)
+    }
+
+    fun confirmNovelOutfit(pending: com.mozhi.reader.ai.novel.NovelPendingOutfit) {
+        if (!readerVisible || mutableNovelOperation.value.art) return
+        mutableNovelOperation.update { it.copy(art = true) }
+        viewModelScope.launch {
+            try {
+                val result = novelStageRepository.confirmOutfitSprite(bookId, pending)
+                val message = when {
+                    result.failures.isNotEmpty() -> {
+                        val first = result.failures.first()
+                        "生成新服装立绘失败：${first.second}"
+                    }
+                    result.generatedCount > 0 -> "已为 ${pending.characterName} 生成新服装立绘"
+                    else -> "${pending.characterName} 的服装立绘已存在"
+                }
+                eventChannel.send(ReaderEvent.ShowMessage(message))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                eventChannel.send(
+                    ReaderEvent.ShowMessage("生成新服装立绘失败：${error.message ?: "未知错误"}")
+                )
+            } finally {
+                mutableNovelOperation.update { it.copy(art = false) }
+            }
+        }
+    }
+
+    fun ignoreNovelOutfit(pending: com.mozhi.reader.ai.novel.NovelPendingOutfit) {
+        viewModelScope.launch {
+            novelStageRepository.ignoreOutfitChange(bookId, pending)
+            eventChannel.send(ReaderEvent.ShowMessage("已保留 ${pending.characterName} 的现有立绘"))
+        }
+    }
+
+    fun retrySingleNovelArt(kind: String, name: String, promptOverride: String? = null, sizeOverride: String? = null) {
+        if (!readerVisible || !contentController.isReady) return
+        if (mutableNovelOperation.value.art) return
+        mutableNovelOperation.update { it.copy(art = true) }
+        viewModelScope.launch {
+            try {
+                val res = novelStageRepository.retrySingleArt(
+                    bookId = bookId,
+                    chapterIndex = contentController.chapterIndex,
+                    kind = kind,
+                    name = name,
+                    promptOverride = promptOverride,
+                    sizeOverride = sizeOverride
+                )
+                val msg = when {
+                    res.failures.isNotEmpty() -> "${res.failures.first().first} 失败：${res.failures.first().second}"
+                    res.generatedCount > 0 -> "「$name」已生成"
+                    else -> "「$name」未产生新图片"
+                }
+                eventChannel.send(ReaderEvent.ShowMessage(msg))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                eventChannel.send(ReaderEvent.ShowMessage("重试失败：${error.message ?: "未知错误"}"))
+            } finally {
+                mutableNovelOperation.update { it.copy(art = false) }
+            }
+        }
+    }
+
+    fun retryFailedNovelArt() {
+        if (!readerVisible || !contentController.isReady) return
+        if (mutableNovelOperation.value.art) return
+        mutableNovelOperation.update { it.copy(art = true) }
+        viewModelScope.launch {
+            try {
+                val res = novelStageRepository.retryFailedArt(bookId, contentController.chapterIndex)
+                val msg = when {
+                    res.failures.isNotEmpty() && res.generatedCount == 0 ->
+                        "重试失败项失败：${res.failures.first().first}（${res.failures.first().second}）"
+                    res.failures.isNotEmpty() ->
+                        "部分补救成功（成功 ${res.generatedCount} 张，仍失败 ${res.failures.size} 张）"
+                    res.generatedCount > 0 -> "失败素材已全部补救完成（${res.generatedCount} 张）"
+                    else -> "当前没有失败的素材"
+                }
+                eventChannel.send(ReaderEvent.ShowMessage(msg))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                eventChannel.send(ReaderEvent.ShowMessage("补救失败：${error.message ?: "未知错误"}"))
+            } finally {
+                mutableNovelOperation.update { it.copy(art = false) }
+            }
+        }
+    }
+
+    fun cancelNovelArt() {
+        novelStageRepository.cancelArt(bookId)
+        mutableNovelOperation.update { it.copy(art = false) }
+    }
+
+    private fun observeNovelStageConfig() {
+        viewModelScope.launch { novelStageConfig.collect { } }
+    }
+
+    data class NovelStageOperationState(
+        val marking: Boolean = false,
+        val art: Boolean = false
+    )
+
+    data class NovelStageConfigState(
+        val markingModel: String,
+        val imageModel: String,
+        val billingSummary: String = ""
+    )
+
+    private fun updateStageSettings(transform: (StageSettings) -> StageSettings) {
+        viewModelScope.launch {
+            settingsRepository.setStageSettings(transform(stageSettings.value))
+        }
     }
 
     /** Only the page(s) actually displayed may expand spoiler scope, never prefetch or generation.
@@ -874,15 +1246,17 @@ class ReaderViewModel @Inject constructor(
         progressSaveJob?.cancel()
         val chapterIndex = contentController.chapterIndex
         val charOffset = contentController.charOffset
+        val progressEvent = libraryRepository.readingProgress.event(progressSession)
         viewModelScope.launch(kotlinx.coroutines.NonCancellable) {
-            persistPosition(chapterIndex, charOffset, forceCompletion = reachedEnd)
+            persistPosition(chapterIndex, charOffset, forceCompletion = reachedEnd, event = progressEvent)
         }
     }
 
     private suspend fun persistPosition(
         chapterIndex: Int,
         charOffset: Int,
-        forceCompletion: Boolean = false
+        forceCompletion: Boolean = false,
+        event: com.mozhi.reader.core.library.ProgressEvent
     ) {
         // Never write from a session that failed to open (e.g. text still materializing) —
         // clearing locatorJson would permanently break the pending legacy migration.
@@ -897,12 +1271,12 @@ class ReaderViewModel @Inject constructor(
             anchor,
             source
         ) ?: return
-        libraryRepository.saveProgress(
-            bookId = bookId,
-            locatorJson = ReaderTextAnchorCodec.encode(anchor),
-            chapterIndex = chapterIndex,
-            charOffset = sourceOffset,
-            reachedEnd = forceCompletion || reachedEnd
+        libraryRepository.readingProgress.saveShared(
+            event = event,
+            locator = ReaderTextAnchorCodec.encode(anchor),
+            chapter = chapterIndex,
+            offset = sourceOffset,
+            end = forceCompletion || reachedEnd
         )
     }
 
@@ -1248,25 +1622,82 @@ class ReaderViewModel @Inject constructor(
 
     fun resolveIllustrationRange(illustration: IllustrationEntity): ResolvedTextAnchor? {
         val chapter = illustration.chapterIndex ?: return null
+        val source = contentController.chapterSource(chapter) ?: return null
         val anchor = ReaderTextAnchorCodec.decode(illustration.textAnchorJson)
-            ?: ReaderTextAnchors.create(
-                body = illustration.sourceText,
-                start = 0,
-                end = illustration.sourceText.length,
-                mode = ChineseConversionMode.OFF
-            ).copy(
-                prefix = "",
-                suffix = "",
-                ratio = (illustration.charOffset ?: 0).toFloat() /
-                    (chapterEntities.getOrNull(chapter)?.charCount ?: 0).coerceAtLeast(1)
-            )
-        val start = illustration.charOffset ?: 0
-        return resolveStoredRange(
-            chapter,
-            start,
-            start + illustration.sourceText.length,
-            anchor
+
+        // A real text anchor is the strongest evidence. Never fall back to its ratio here:
+        // legacy prompt text was historically stored as sourceText and would otherwise land
+        // silently at the beginning of the chapter.
+        if (anchor != null) {
+            if (anchor.mode == source.mode && source.mode != ChineseConversionMode.OFF) {
+                val displayed = ReaderTextAnchors.resolveTextMatch(
+                    source.displayedBody,
+                    anchor,
+                    source.mode,
+                    chineseTextConverter
+                )
+                if (displayed != null && displayed.end > displayed.start) return displayed
+            }
+            if (anchor.mode == ChineseConversionMode.OFF) {
+                val original = ReaderTextAnchors.resolveTextMatch(
+                    source.body,
+                    anchor,
+                    ChineseConversionMode.OFF,
+                    chineseTextConverter
+                )
+                if (original != null && original.end > original.start) {
+                    return chapterPresenter.resolveDisplayedRange(source, original.start, original.end)
+                }
+            }
+        }
+
+        // Older rows do not have anchor JSON. Recover them only when their saved source text
+        // still occurs in the actual chapter, preferring the occurrence nearest the old offset.
+        val matchedStart = illustrationSourceTextStart(
+            source.body,
+            illustration.sourceText,
+            illustration.charOffset
         )
+        if (matchedStart != null) {
+            return chapterPresenter.resolveDisplayedRange(
+                source,
+                matchedStart,
+                matchedStart + illustration.sourceText.length
+            )
+        }
+
+        // A non-null offset remains a valid legacy locator. Null must stay unresolved rather
+        // than being coerced to zero, which used to turn prompt text into a chapter-start image.
+        val explicitStart = illustration.charOffset ?: return null
+        if (explicitStart !in 0..source.body.length) return null
+        val explicitEnd = if (
+            illustration.sourceText.isNotBlank() &&
+            source.body.startsWith(illustration.sourceText, explicitStart)
+        ) {
+            explicitStart + illustration.sourceText.length
+        } else {
+            (explicitStart + 1).coerceAtMost(source.body.length)
+        }
+        return chapterPresenter.resolveDisplayedRange(source, explicitStart, explicitEnd)
+    }
+
+    private fun illustrationSourceTextStart(
+        body: String,
+        sourceText: String,
+        preferredStart: Int?
+    ): Int? {
+        if (sourceText.isBlank()) return null
+        var start = body.indexOf(sourceText)
+        if (start < 0) return null
+        if (preferredStart == null) return start
+        var closest = start
+        while (start >= 0) {
+            if (kotlin.math.abs(start - preferredStart) < kotlin.math.abs(closest - preferredStart)) {
+                closest = start
+            }
+            start = body.indexOf(sourceText, start + 1)
+        }
+        return closest
     }
 
     private fun resolveStoredRange(
@@ -1832,6 +2263,14 @@ class ReaderViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setKeepScreenOn(value) }
     }
 
+    fun setTapSentenceToSpeak(value: Boolean) {
+        viewModelScope.launch { settingsRepository.setTapSentenceToSpeak(value) }
+    }
+
+    fun setTapDialogueOnly(value: Boolean) {
+        viewModelScope.launch { settingsRepository.setTapDialogueOnly(value) }
+    }
+
     fun setImmersiveReading(value: Boolean) {
         viewModelScope.launch { settingsRepository.setImmersiveReading(value) }
     }
@@ -1840,8 +2279,8 @@ class ReaderViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setVolumeKeysPageTurn(value) }
     }
 
-    fun setSelectionToolbarExtras(extras: Set<String>) {
-        viewModelScope.launch { settingsRepository.setSelectionToolbarExtras(extras) }
+    fun setSelectionToolbarFirstRow(firstRow: Set<String>) {
+        viewModelScope.launch { settingsRepository.setSelectionToolbarFirstRow(firstRow) }
     }
 
     fun setPhysicalKeyBindings(bindings: List<com.mozhi.reader.core.datastore.ReaderKeyBinding>) {
@@ -1898,6 +2337,7 @@ class ReaderViewModel @Inject constructor(
     // ---- reading-time accounting ----
 
     fun onReaderResumed() {
+        progressSession = libraryRepository.readingProgress.begin(bookId, com.mozhi.reader.core.library.ReadingProgressType.Shared)
         if (readingResumedAt == null) {
             readingResumedAt = System.currentTimeMillis()
         }
@@ -1922,6 +2362,7 @@ class ReaderViewModel @Inject constructor(
         if (paneHolderDelegate.isInitialized()) paneHolder.release()
         if (scrollPaneHolderDelegate.isInitialized()) scrollPaneHolder.release()
         if (readerVisible) annotationScheduler.clearReaderBook(bookId)
+        novelStageRepository.stop(bookId, NovelStageRepository.OWNER_READER)
         visibleReadJob?.cancel()
         progressSaveJob?.cancel()
     }

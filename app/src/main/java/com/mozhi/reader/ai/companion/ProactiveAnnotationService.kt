@@ -341,10 +341,12 @@ class ProactiveAnnotationService @Inject constructor(
                         val scene = draft.imagePrompt?.trim()?.takeIf(String::isNotEmpty)
                             ?: request.body.substring(paragraph.start, paragraph.end)
                         detachedImage = optionalMedia("image") {
+                            val billing = mediaService.authorizeImageRequest(automation = true)
                             mediaService.generateIllustration(
                                 bookId = request.bookId, chapterIndex = request.chapterIndex,
                                 charOffset = location.startCharOffset, sourceText = quote,
                                 prompt = scene, personaId = request.persona.id, persist = false,
+                                size = billing.effectiveSize,
                                 beforePaidRequest = { allowance() != null && contextValid() }
                             )
                         }

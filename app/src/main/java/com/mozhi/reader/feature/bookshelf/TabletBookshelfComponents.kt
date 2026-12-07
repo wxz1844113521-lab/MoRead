@@ -27,7 +27,9 @@ import com.mozhi.reader.core.library.readPercent
 internal fun TabletLibraryTitle(state: BookshelfUiState) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("我的书库", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        Text("${state.totalBooks} 本藏书 · 总有一本，值得再翻开",
+        Text(
+            if (state.isLoaded) "${state.totalBooks} 本藏书 · 总有一本，值得再翻开"
+            else "正在整理书架…",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

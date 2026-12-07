@@ -1,0 +1,113 @@
+package com.mozhi.reader.ai.client
+
+import com.mozhi.reader.ai.media.ImageCapabilities
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * Stable Diffusion WebUI（A1111 / Forge）客户端：`POST /sdapi/v1/txt2img`。
+ * 本地部署通常不校验 Key，允许留空；远程实例可填 Bearer。
+ */
+class SdWebUiImageClient(
+    baseUrl: String,
+    private val apiKey: String,
+    private val model: String,
+    private val defaultSize: String,
+    private val negativePrompt: String = "",
+    private val sampler: String = "",
+    private val steps: Int = 28,
+    private val scale: Float = 5.5f,
+    private val httpClient: OkHttpClient
+) : ImageGenerationClient {
+
+    private val base = normalizeBase(baseUrl.ifBlank { DEFAULT_BASE_URL })
+    override val defaultImageSize: String get() = defaultSize
+    override val capabilities: ImageCapabilities get() = ImageCapabilities(tags = true, seed = true)
+
+    override suspend fun generateImages(prompt: String, count: Int, size: String?): List<GeneratedImage> =
+        generateImages(ImageRequest(prompt = prompt, count = count, size = size))
+
+    override suspend fun generateImages(request: ImageRequest): List<GeneratedImage> {
+        require(request.count in 1..4)
+        return (0 until request.count).map { index ->
+            currentCoroutineContext().ensureActive()
+            generateOne(request, index)
+        }
+    }
+
+    private suspend fun generateOne(request: ImageRequest, index: Int): GeneratedImage {
+        require(request.prompt.isNotBlank()) { "生图提示词不能为空" }
+        val payload = buildPayload(request, request.size ?: defaultSize, index)
+        val httpRequest = Request.Builder()
+            .url("$base/sdapi/v1/txt2img")
+            .header("Accept", "application/json")
+            .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        val body = execute(httpClient, httpRequest)
+        val images = runCatching {
+            AiJson.parseToJsonElement(body).jsonObject["images"]?.jsonArray
+        }.getOrNull() ?: throw AiClientException.Malformed("无法解析 SD-WebUI 生图响应")
+        val first = images.firstOrNull()?.let { it as? JsonPrimitive }?.contentOrNull
+            ?: throw AiClientException.Empty()
+        return ImageClientSupport.decodeImage(first)
+    }
+
+    override suspend fun materializeImage(image: GeneratedImage): ByteArray =
+        image.bytes?.takeIf(ByteArray::isNotEmpty) ?: throw AiClientException.Empty()
+
+    internal fun buildPayload(request: ImageRequest, size: String, index: Int = 0): JsonObject {
+        val (width, height) = parseSize(size)
+        val seed = request.seed?.plus(index)?.and(0xffffffffL)
+            ?: ((System.nanoTime() and 0x7fffffffL) + index)
+        val fields = linkedMapOf<String, JsonElement>(
+            "prompt" to JsonPrimitive(request.prompt),
+            "negative_prompt" to JsonPrimitive(
+                listOf(negativePrompt, request.negative)
+                    .map { it.trim() }
+                    .filter(String::isNotBlank)
+                    .joinToString(", ")
+            ),
+            "width" to JsonPrimitive(width),
+            "height" to JsonPrimitive(height),
+            "steps" to JsonPrimitive(steps.coerceIn(1, 150)),
+            "cfg_scale" to JsonPrimitive(scale.coerceIn(1f, 30f)),
+            "sampler_name" to JsonPrimitive(sampler.trim().ifBlank { DEFAULT_SAMPLER }),
+            "batch_size" to JsonPrimitive(1),
+            "n_iter" to JsonPrimitive(1),
+            "seed" to JsonPrimitive(seed),
+            "save_images" to JsonPrimitive(false)
+        )
+        if (model.isNotBlank()) {
+            fields["override_settings"] = JsonObject(mapOf("sd_model_checkpoint" to JsonPrimitive(model)))
+            fields["override_settings_restore_afterwards"] = JsonPrimitive(true)
+        }
+        return JsonObject(fields)
+    }
+
+    private fun parseSize(size: String): Pair<Int, Int> {
+        val parts = size.lowercase().split('x', '×')
+        val width = parts.getOrNull(0)?.trim()?.toIntOrNull()
+        val height = parts.getOrNull(1)?.trim()?.toIntOrNull()
+        if (width == null || height == null || width <= 0 || height <= 0) return 832 to 1216
+        fun align(value: Int): Int = (value / 8 * 8).coerceIn(64, 4096)
+        return align(width) to align(height)
+    }
+
+    companion object {
+        const val DEFAULT_BASE_URL = "http://127.0.0.1:7860"
+        const val DEFAULT_SAMPLER = "Euler a"
+    }
+}

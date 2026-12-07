@@ -2,11 +2,18 @@ package com.mozhi.reader.ai.media
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import com.mozhi.reader.R
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.di.ApplicationScope
 import com.mozhi.reader.core.library.IllustrationRepository
+import com.mozhi.reader.core.media.ImageBillingDecision
+import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.ImageGenerationParameters
+import com.mozhi.reader.core.media.ImageMetadataWriter
+import com.mozhi.reader.core.media.ImageStorageSettingsStore
+import com.mozhi.reader.core.media.ImageStorageTranscoder
 import com.mozhi.reader.core.speech.SpeechCacheStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -15,6 +22,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -88,6 +97,8 @@ class AiMediaGenerationService @Inject constructor(
     private val illustrations: IllustrationRepository,
     private val speechCache: SpeechCacheStore,
     private val imageConsistency: com.mozhi.reader.core.library.ImageConsistencyRepository,
+    private val storageSettings: ImageStorageSettingsStore,
+    private val imageApiSettings: ImageApiSettingsStore,
     @ApplicationScope applicationScope: CoroutineScope
 ) {
     private val sharedSpeechGenerations =
@@ -103,6 +114,43 @@ class AiMediaGenerationService @Inject constructor(
         false
     }
 
+    /** The explicit Keep action is the only path from the hidden preview directory into Room. */
+    suspend fun keepSelectionIllustration(candidate: IllustrationEntity): IllustrationEntity =
+        illustrations.keepStudioCandidate(candidate)
+
+    suspend fun discardSelectionCandidate(bookId: Long, imagePath: String) =
+        illustrations.discardStudioCandidate(bookId, imagePath)
+
+    suspend fun billingDecision(requestedSize: String? = null): ImageBillingDecision =
+        imageApiSettings.current().billingDecision(requestedSize)
+
+    suspend fun billingDecision(
+        requestedSize: String? = null,
+        resolved: com.mozhi.reader.ai.client.ResolvedImageGeneration
+    ): ImageBillingDecision =
+        (resolved.settings ?: imageApiSettings.current()).billingDecision(requestedSize)
+
+    /**
+     * 统一付费边界。手工生图在确认后放行；后台任务遇到已知或未知付费档时暂停。
+     * 返回的 effectiveSize 必须传回生成服务，保证中转站和官方端点都先经过本地钳位。
+     */
+    suspend fun authorizeImageRequest(
+        requestedSize: String? = null,
+        allowPaidRequest: Boolean = false,
+        automation: Boolean = false,
+        resolved: com.mozhi.reader.ai.client.ResolvedImageGeneration? = null
+    ): ImageBillingDecision {
+        val decision = resolved?.let { billingDecision(requestedSize, it) }
+            ?: billingDecision(requestedSize)
+        if (decision.pausesAutomation && automation) {
+            throw IllegalStateException(context.getString(R.string.image_billing_automation_paused, decision.summary))
+        }
+        if (decision.requiresManualConfirmation && !allowPaidRequest) {
+            throw IllegalStateException(context.getString(R.string.image_billing_confirmation_required, decision.summary))
+        }
+        return decision
+    }
+
     suspend fun generateIllustration(
         bookId: Long,
         chapterIndex: Int?,
@@ -113,31 +161,82 @@ class AiMediaGenerationService @Inject constructor(
         textAnchorJson: String = "",
         persist: Boolean = true,
         beforePaidRequest: suspend () -> Boolean = { true },
-        recipe: ImageRecipe? = null
+        beforePersist: suspend () -> Unit = {},
+        recipe: ImageRecipe? = null,
+        /** 期望尺寸（如 1536x1024 横版、1024x1536 竖版）；null 用生图服务的默认。 */
+        size: String? = null,
+        /** 显式指定参与出图的人物 key，跳过二次模型猜人并直接注入其定妆参考图。 */
+        castKeys: List<String>? = null,
+        /** 分发调度已解析的渠道；为空时保持原来的当前渠道行为。 */
+        resolvedClient: com.mozhi.reader.ai.client.ResolvedImageGeneration? = null,
+        /** Explicit workbench scope captured when the user plans this task. */
+        authorizedScope: com.mozhi.reader.core.retrieval.ReadingScope? = null
     ): IllustrationEntity {
         val cleanPrompt = prompt.trim().take(MAX_PROMPT_CHARS)
         require(cleanPrompt.isNotEmpty()) { "生图提示词不能为空" }
         check(beforePaidRequest()) { "生成条件已改变" }
-        val resolved = clientFactory.imageGeneration()
-        val actualRecipe = recipe ?: imageConsistency.plan(bookId, chapterIndex, cleanPrompt)
-        imageConsistency.validateRecipe(bookId, actualRecipe, chapterIndex)
-        require(actualRecipe.backend.isBlank() || actualRecipe.backend == resolved.label) { "生图服务已更换，请重新调整配方" }
+        val api = resolvedClient?.settings ?: imageApiSettings.current()
+        val resolved = resolvedClient ?: clientFactory.imageGeneration()
+        val effectiveSize = api.effectiveSizeFor(size ?: recipe?.size)
+        val plannedRecipe = recipe ?: imageConsistency.plan(
+            bookId,
+            chapterIndex,
+            cleanPrompt,
+            castKeys = castKeys,
+            size = effectiveSize
+        )
+        val sampling = api.provider in setOf(com.mozhi.reader.core.media.ImageApiProvider.NOVELAI,
+            com.mozhi.reader.core.media.ImageApiProvider.SD_WEBUI) || com.mozhi.reader.core.media.isNovelAiDialectModel(api.model)
+        val actualRecipe = plannedRecipe.copy(
+            generation = RecipeGenerationParameters(api.effectiveSteps().takeIf { sampling },
+                api.sampler.takeIf { sampling && it.isNotBlank() }, api.scale.takeIf { sampling },
+                api.aspectRatio.takeIf(String::isNotBlank), api.resolution.takeIf(String::isNotBlank)),
+            size = effectiveSize.takeIf(String::isNotBlank) ?: plannedRecipe.size,
+            generationChannelPresetId = resolved.presetId ?: plannedRecipe.generationChannelPresetId
+        )
+        imageConsistency.validateRecipe(bookId, actualRecipe, chapterIndex, authorizedScope)
+        // 分发到同一模型族的不同中转渠道时，后端 label 不同但请求方言一致；配方仍可按目标能力重新组装。
+        require(actualRecipe.backend.isBlank() || actualRecipe.backend == resolved.label ||
+            actualRecipe.backend.substringBefore(' ').equals(resolved.label.substringBefore(' '), ignoreCase = true)) {
+            "生图服务已更换，请重新调整配方"
+        }
         check(beforePaidRequest()) { "生成条件已改变" }
-        val request = imageConsistency.request(actualRecipe, resolved.client)
+        val request = imageConsistency.request(actualRecipe, resolved.client, bookId)
         val generatedPrompt = request.prompt
         check(beforePaidRequest()) { "生成条件已改变" }
-        val generated = resolved.client.generateImages(request).first()
-        val bytes = resolved.client.materializeImage(generated)
+        val bytes = ImageGenerationLanes.withLane(resolved) {
+            check(beforePaidRequest()) { "生成条件已改变" }
+            val generated = resolved.client.generateImages(request).first()
+            resolved.client.materializeImage(generated)
+        }
         require(bytes.size <= MAX_MEDIA_BYTES) { "生成图片超过 30 MB，已取消保存" }
+        val storage = storageSettings.current()
+        beforePersist()
         return withContext(Dispatchers.IO) {
             val directory = File(context.filesDir, if (persist) "illustrations/$bookId" else "illustrations/$bookId/annotations").apply { mkdirs() }
+            val stored = ImageStorageTranscoder.transcode(bytes, storage.quality)
             val output = File(
                 directory,
-                "illustration-${System.currentTimeMillis()}-${System.nanoTime()}.${imageExtension(generated.mediaType, bytes)}"
+                "illustration-${System.currentTimeMillis()}-${System.nanoTime()}.${stored.extension}"
             )
-            output.writeBytes(bytes)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(output.absolutePath, bounds)
+            BitmapFactory.decodeByteArray(stored.bytes, 0, stored.bytes.size, bounds)
+            val parameters = if (storage.writeParameters) ImageGenerationParameters.format(
+                prompt = generatedPrompt,
+                negative = request.negative,
+                steps = actualRecipe.generation?.steps,
+                sampler = actualRecipe.generation?.sampler.orEmpty(),
+                scale = actualRecipe.generation?.scale,
+                seed = actualRecipe.seed,
+                width = bounds.outWidth,
+                height = bounds.outHeight,
+                model = resolved.label,
+                engine = resolved.label.substringBefore(' ')
+            ) else ""
+            output.writeBytes(
+                if (parameters.isNotBlank()) ImageMetadataWriter.write(stored.bytes, parameters)
+                else stored.bytes
+            )
             try {
                 require(bounds.outWidth > 0 && bounds.outHeight > 0) { "生图服务返回的内容不是可识别的图片" }
                 val asset = IllustrationEntity(
@@ -148,7 +247,7 @@ class AiMediaGenerationService @Inject constructor(
                     sourceText = sourceText,
                     prompt = generatedPrompt,
                     imagePath = output.absolutePath,
-                    mediaType = generated.mediaType,
+                    mediaType = stored.mimeType,
                     pixelWidth = bounds.outWidth.coerceAtLeast(0),
                     pixelHeight = bounds.outHeight.coerceAtLeast(0),
                     createdByPersonaId = personaId,
@@ -208,16 +307,22 @@ class AiMediaGenerationService @Inject constructor(
                 null
             } ?: run {
                 check(beforePaidRequest()) { "生成条件已改变" }
-                val generated = resolved.client.synthesizeSpeech(
-                    text = cleanText,
-                    voice = voiceId,
-                    responseFormat = format,
-                    speed = speed,
-                    volume = volume,
-                    pitch = pitch,
-                    emotion = emotion,
-                    instruction = instruction
-                )
+                val generated = try {
+                    withTimeout(TTS_SYNTHESIS_TIMEOUT_MS) {
+                        resolved.client.synthesizeSpeech(
+                            text = cleanText,
+                            voice = voiceId,
+                            responseFormat = format,
+                            speed = speed,
+                            volume = volume,
+                            pitch = pitch,
+                            emotion = emotion,
+                            instruction = instruction
+                        )
+                    }
+                } catch (timeout: TimeoutCancellationException) {
+                    throw com.mozhi.reader.ai.client.AiClientException.Timeout()
+                }
                 require(generated.bytes.size <= MAX_MEDIA_BYTES) { "生成语音超过 30 MB，已取消缓存" }
                 withContext(Dispatchers.IO) {
                     val directory = speechCache.directoryFor(bookId)
@@ -293,13 +398,6 @@ class AiMediaGenerationService @Inject constructor(
         instruction = instruction
     )
 
-    private fun imageExtension(mediaType: String?, bytes: ByteArray): String = when {
-        mediaType?.contains("png", true) == true -> "png"
-        mediaType?.contains("webp", true) == true -> "webp"
-        bytes.size >= 4 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() -> "png"
-        else -> "jpg"
-    }
-
     private fun audioExtension(mediaType: String?, requested: String?): String = when {
         mediaType?.contains("ogg", true) == true || mediaType?.contains("opus", true) == true -> "ogg"
         mediaType?.contains("wav", true) == true || requested == "wav" -> "wav"
@@ -320,5 +418,7 @@ class AiMediaGenerationService @Inject constructor(
         const val MAX_PROMPT_CHARS = 8_000
         const val MAX_SPEECH_CHARS = 8_000
         const val MAX_MEDIA_BYTES = 30 * 1024 * 1024
+        /** Fish 冷启动实测可超过 30 秒；留足余量，但绝不无限停留在“正在合成”。 */
+        const val TTS_SYNTHESIS_TIMEOUT_MS = 120_000L
     }
 }

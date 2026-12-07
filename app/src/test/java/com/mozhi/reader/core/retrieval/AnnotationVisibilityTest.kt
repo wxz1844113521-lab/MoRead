@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AnnotationVisibilityTest {
+    @Test fun keptReaderSelectionInLegacyPendingDirectoryIsVisibleWithoutAnnotation() {
+        val image = com.mozhi.reader.core.database.entity.IllustrationEntity(id = 45, bookId = 6,
+            chapterIndex = 5, charOffset = 0, sourceText = "选中的原文", textAnchorJson = "{\"quote\":\"选中的原文\"}",
+            prompt = "prompt", imagePath = "/files/illustrations/6/annotations/kept.png", createdAt = 0)
+        assertTrue(AnnotationVisibility.isIllustrationVisible(image, emptyList(), ReadingScope.upto(5, 0), false))
+    }
+
     private val row = AnnotationEntity(id = 1, bookId = 1, personaId = 2, chapterIndex = 3,
         startCharOffset = 20, endCharOffset = 30, selectedText = "原文", createdAt = 0,
         sourceScopeChapterIndex = 3, sourceScopeCharOffset = 80)

@@ -16,6 +16,7 @@
 | [`app/objectbox-models`](../app/objectbox-models) | ObjectBox 向量存储模型 |
 | [`gradle/libs.versions.toml`](../gradle/libs.versions.toml) | 依赖与构建插件版本目录 |
 | [`scripts/gradle.ps1`](../scripts/gradle.ps1) | Windows 构建入口，处理含中文路径的工作区；优先复用同一工作区已有盘符映射，避免增量缓存跨根失效，不删除外部创建的映射 |
+| [`scripts/test.ps1`](../scripts/test.ps1) | 单元测试入口；支持按测试类通配符筛选，完整回归使用 `-All` |
 | [`.github/workflows`](../.github/workflows) | PR/主分支 CI 与正式 APK 发布工作流 |
 
 应用是单 `app` 模块：Kotlin、Jetpack Compose、Hilt、Room、DataStore、WorkManager；网络使用 OkHttp，向量数据使用 ObjectBox。最低 Android 版本与构建 SDK 以 [`app/build.gradle.kts`](../app/build.gradle.kts) 为准。
@@ -34,13 +35,14 @@
 - `ui/BookOpenTransition`：「翻开书」转场。`bookCoverCapture` 记录封面画面与根布局位置，`openBook` 在 `BookOpenOverlay` 里让纸页从封面位置长满屏幕、封面沿书脊翻开，中途进入阅读页后淡出；系统动画时长为 0 时直接进入。入口为书架续读卡与书籍详情的继续阅读。
 - `ui/components/MoReadSurfaces` 统一处理原有玻璃、磨砂与不透明表面及页面背景，浮层不绘制阴影，`MoReadControls` 提供分段、滑条、数字输入（`MoReadNumberRow`，支持「不限」）与胶囊按钮；`SemanticPalettes` 是内置标签与角色配色的公共入口。手机导航支持悬浮舱与通栏，平板保持侧栏；阅读目的地通过 `ReaderAppearanceScope` 保留纸色及原有浮层尺寸。
 - [平板与窗口适配](TABLET_UI.md)：根导航在底部导航、紧凑导航栏与完整侧栏之间切换。`TabletSettingsNavigation` 组织设置分类与详情，`CompanionWorkspace` 为书库和单书聊天复用常驻会话列表，`MoReadDetailLayout` 为书籍详情和听书提供摘要／内容分栏。`NavigationSheet` 统一宽屏侧面板与窄屏底部弹层，避免各功能复制窗口判断。
+- `feature/workbench/` 与 `ai/novel/NovelWorkbenchRepository.kt`：小说制作工作台入口位于底部「工作台」根页，项目概览进入章节、角色、画面和任务独立页面；从 `ui/MoReadApp.kt` 装配导航，数据与生成协调由工作台 ViewModel、Repository 提供。专题页面与角色立绘库说明见 [工作台页面与立绘库](WORKBENCH_PAGES_AND_PORTRAIT_LIBRARY.md)。
 - `core/di/`：应用协程、网络、数据库和向量存储等依赖注入。
 
 ## 3. 数据与设置
 
 | 入口 | 职责与修改注意事项 |
 | --- | --- |
-| [`core/database/MoReadDatabase.kt`](../app/src/main/java/com/mozhi/reader/core/database/MoReadDatabase.kt) | Room 实体/DAO 集合与版本常量；当前 schema 为 **35** |
+| [`core/database/MoReadDatabase.kt`](../app/src/main/java/com/mozhi/reader/core/database/MoReadDatabase.kt) | Room 实体/DAO 集合与版本常量；当前 schema 为 **42** |
 | [`core/database/DatabaseMigrations.kt`](../app/src/main/java/com/mozhi/reader/core/database/DatabaseMigrations.kt) | 数据库迁移；新增迁移后在 `core/di/StorageModule.kt` 注册，并提交导出的 schema |
 | `core/database/entity/`、`core/database/dao/` | 书籍、章节、合集、标签、批注、对话、角色与有声书的数据定义和查询 |
 | [`core/datastore/ReaderSettingsRepository.kt`](../app/src/main/java/com/mozhi/reader/core/datastore/ReaderSettingsRepository.kt) | 阅读排版、主题、书架顺序及按书保存的设置 |
@@ -167,7 +169,7 @@ Room 结构、迁移、备份版本校验和实际数据文件要保持一致。
 - `StageAssetMerger` 合入已确认且修订号一致的有声书分镜（说话人、情绪、语气）。`StageEffects` 把情绪与语气换成视觉倾向，并执行硬限：一拍最多一个强效果、行内强调最多两处（人名与专有名词不计）、屏幕效果按强度档限频，「克制」档与系统「移除动画」退化为淡入。海报（整屏竖排朱砂大字）很稀少：`StageFigures.posterStrength` 只认独立成段、两半同位同字的三三/四四对句（「粗看离谱，细看合理。」），对白、惊叹、带人名或口语虚词的句子都不算，`StageEffectBudget.figures` 再限每章至多一张（华丽档两张，相隔 40 拍以上），AI 导演核对过的金句优先。`StageReveal` 给出逐字揭示时间表与自动播放停留时长。`StageTextRules` 放界面会用到的原文判断，界面代码里不出现中文字面量。
 - 场景氛围：`StageAtmosphere` 按拍维护天气、布景（山野、江河、海、树林、竹林、城市、室内、古风庭院、校园、乡村、沙漠）、时段、光源与有限时长（14 拍）的情绪，只从已出现的原文更新；布景、时段与光源只认旁白、字幕与提示语（对白和心声里提到的地点不算），并排除比喻、回忆、否定、目的地与成语/人名里的跨词；章首可承接上一章末尾的环境，`era` 按现代/古代标志词密度给整本书的年代感。可选的 AI 导演（`ai/stage/StageDirector`，默认关，走廉价模型）按约 1600 字的段落窗口返回封闭词表里的场景标签与逐字摘录的金句，不跨窗前瞻、按章缓存在 `filesDir/stage-director/`；`StageDirections.merge` 只把结果并进还没演到的拍，金句只有与某拍原文逐字相同时才提成海报。
 - 声音：`core/stage/sound/` 是不依赖 Android 的确定性合成器（环境层：雨、暴雨、风、浪、溪、虫、鸟、火、城市、树叶、风铃；程序配乐六种；提示音六种；Freeverb 混响、DC 阻断与软限幅），`StageSoundMatcher` 把场景换成各层音量与配乐风格。低频为主的声音会把能量放到 250 Hz–4 kHz，保证手机外放可听。`feature/reader/stage/StageSoundPlayer` 独占 AudioTrack 与音频焦点，参数在音频块边界交接；`StageSound` 只在打开声景时创建播放器，跟随生命周期暂停与释放。
-- `feature/reader/stage/`：`StageViewModel` 编译当前章并预编译下一章，保存进度（拍起点）、推进阅读水位（`markVisibleReadEnd`，一拍完整显示后才推进）、记阅读时长，退出时经 `ReaderLocateRequest` 把当前拍的原文范围交回阅读页定位并短亮。`StageScreen` 负责手势（点按、长按快进到已读处、上滑回看、下滑退出；「全屏演出」`StageSettings.fullscreen` 打开时顶栏与底栏收起，上滑先呼出工具栏、几秒不碰或点屏幕继续读即收起）、音量键、自动播放、屏幕效果（压暗是四周的墨向中间收拢）、雷雨闪电、场景分隔的化开转场与沉浸系统栏；`StageKineticText`/`StageParagraphText` 整段排版一次、按字形簇逐个绘制，揭示进度与颤动相位只在绘制阶段读取，逐字动效（含墨晕：字形影子由洇开收拢到清晰）是纯函数 `StageGlyphMotion`；文字显示效果默认关（直接显示），句末呼吸的墨点提示可以点按继续。
+- `feature/reader/stage/`：`StageViewModel` 编译当前章并预编译下一章，保存进度（拍起点）、推进阅读水位（`markVisibleReadEnd`，一拍完整显示后才推进）、记阅读时长，退出时经 `ReaderLocateRequest` 把当前拍的原文范围交回阅读页定位并短亮。`StageScreen` 负责手势（点按、长按快进到已读处、上滑回看、下滑退出；首次进入弹一次 `StageGuide` 手势小笺并写回 `guideSeen`；「全屏演出」`StageSettings.fullscreen` 打开时顶栏与底栏停手 3 秒自动收起，上滑先呼出工具栏、点屏幕继续读即收起）、音量键、自动播放、屏幕效果（压暗是四周的墨向中间收拢）、雷雨闪电、场景分隔的化开转场与沉浸系统栏；`StageKineticText`/`StageParagraphText` 整段排版一次、按字形簇逐个绘制，揭示进度与颤动相位只在绘制阶段读取，逐字动效（含墨晕：字形影子由洇开收拢到清晰）是纯函数 `StageGlyphMotion`；文字显示效果默认关（直接显示），句末呼吸的墨点提示可以点按继续。
 - 布景与笔墨：`StageScenery` 按（布景、时段、阴天、年代、明暗、尺寸、章种子）确定性地生成两层水墨位图（屏幕 1/3 分辨率，远景与近景，主体压在下方一角、中间留白给文字），镜头以每秒 15 次的低频更新缓慢错动，换景时交叉化开，光源（烛火摇曳、灯光、篝火、霓虹）与情绪颜料在运行时叠加；`StageSceneryPainter.paintPixels` 是纯 Kotlin，单测可出图核对。`StageInk` 放印章（说话人名牌、章名卡章序）、开章墨滴、场景分隔的飞白横画、溅墨与竖排工具；内置行书 `res/font/stage_brush.ttf`（志莽行书，OFL）用于章名、海报、拟声、喊叫、书信与印章，可在设置里关掉。`StagePalette` 定舞台配色（宣纸、墨夜、跟随阅读），国画颜料（朱砂、藤黄、花青、赭石、石绿、胭脂）在 `StagePigments`。
 - 人物小像与已生成的插图：两者都只用已有的资产，不产生模型调用。`core/stage/StagePortraits` 把原文此处的称呼对到人物档案里的人——正名直接算，别称只认与正名共用字的，「黑衣人」这类代称不给，同一称呼对上两人时都不给，免得头像在原文揭晓之前把人认出来；`StageViewModel.portraits` 再按章取该人物此时生效的定妆图，名牌（`StageNameTag`）经 `LocalStagePortraits` 读到后画一枚收了大半颜色的圆像，原来的印缩小压在角上。`StageGeneratedArt.merge` 把读者生成与伴读配的插图按原文锚点排成独立的插图拍（原文区间长度为 0），跟在整句对白、整个版式容器或整组特写之后，并同步后移场景分段与特写组的拍序；图注标明是 AI 配图。设置里各有开关（`StageSettings.showPortraits` / `generatedArt`）。回归见 `StagePortraitsTest`。
 - 配音跟读（`StageSettings.voiceOver`，默认开）：章节做过有声书、分镜修订号与当前正文一致时，`StageViewModel` 把已合成的分段读成 `StageVoiceClip` 挂在 `StageChapter.voice` 上；`core/stage/StageVoice.clipsFor` 规定每段配音在它开始的那一拍放、只放一次，`feature/reader/stage/StageVoice` 的播放器翻走即停、退到后台即停，自动播放等配音念完再走。快进与回看时不放。回归见 `StageVoiceTest`。
@@ -248,7 +250,7 @@ Room 结构、迁移、备份版本校验和实际数据文件要保持一致。
 
 ## 8. 构建与回归验证
 
-准备 JDK 21、Android SDK 37 和本地 SDK 配置后，在仓库根目录执行。应用字节码目标仍为 Java 17；聊天 Markdown 依赖的 JVM 类需要 Java 21，因此包含实际富文本绘制的单测不能在 JDK 17 上运行。
+准备 JDK 21、Android SDK 37 和本地 SDK 配置后执行。Windows 仓库路径含中文时，通过 `scripts/gradle.ps1` 启动 Gradle；该包装脚本会处理临时盘符映射。应用字节码目标仍为 Java 17；聊天 Markdown 依赖的 JVM 类需要 Java 21，因此包含实际富文本绘制的单测不能在 JDK 17 上运行。
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
@@ -260,9 +262,19 @@ Room 结构、迁移、备份版本校验和实际数据文件要保持一致。
 ./gradlew :app:testDebugUnitTest :app:assembleRelease :app:assemblePerformance
 ```
 
-`release` 的正式签名需要自行配置密钥；仓库不提供密钥。`performance` 使用 debug 签名并启用优化，仅用于开发机性能验证，不是正式发布包。Windows 可将上述任务传给 `scripts/gradle.ps1`。
+`release` 的正式签名需要自行配置密钥；仓库不提供密钥。`performance` 使用 debug 签名并启用优化，仅用于开发机性能验证，不是正式发布包。Windows 可将上述任务传给 `scripts/gradle.ps1`。开发中优先运行相关测试类，避免每次改动重跑完整套件：
+
+```powershell
+.\scripts\test.ps1 -ClassPattern "*ReaderTapZonesTest*"
+.\scripts\test.ps1 -ClassPattern '*Workbench*Test*','*NovelStage*Test*'
+.\scripts\test.ps1 -All -PmoreadTestForks=1 --no-configuration-cache
+```
+
+`-ClassPattern` 接受逗号分隔的字符串数组，并按 Gradle `--tests` 通配符匹配类名。不传筛选参数时保留原有完整 JVM 单测行为；需要显式表达完整回归时可用 `-All`，它不能与 `-ClassPattern` 同时使用。局部测试在编译缓存命中时以 30 秒内反馈为目标；首次编译或大量类匹配可能超出预算，应进一步缩小测试范围。正式发布或收尾时再按上文运行构建及全量验证。
 
 连接模拟器或测试设备后，Android 数据库与 Compose 测试使用 `:app:connectedDebugAndroidTest`。JVM 测试不能代替这类设备测试。部分真实 EPUB 样书测试依赖外部 fixture；缺少样书时可能跳过，应在测试报告中区分跳过与通过。
+
+`.github/workflows/android-ci.yml` 在 PR 与 `main` 推送时另启 API 35 x86_64 模拟器运行 `:app:connectedDebugAndroidTest`，并上传设备测试报告；发布工作流复用同一设备测试工作流，并在对应 tag 的设备测试通过后运行 JVM 单测和签名构建。设备测试失败时，从 `android-instrumented-test-diagnostics` 工件查看结果；本地数据库迁移、恢复或设备交互变更也应运行相应设备验证。
 
 EPUB 兼容回归包括 `EpubImportCompatibilityTest`（资源 URI 与目录）、`EpubImportPipelineTest`（导入和资源落盘）、`EpubArtworkPaginationTest`（内嵌 CSS、背景与分页）及 `EpubBackgroundRenderTest`（真实像素和图片比例）。真实样书可通过 `MOREAD_EPUB_FIXTURE` 或按平台路径分隔符拼接的 `MOREAD_EPUB_FIXTURES` 提供；可选的 `MOREAD_EPUB_RENDER_DIR` 接收日间与夜间画面，书籍内容不进入仓库测试样例。
 

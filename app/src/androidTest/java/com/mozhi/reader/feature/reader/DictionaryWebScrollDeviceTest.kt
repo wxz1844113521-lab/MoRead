@@ -40,14 +40,20 @@ class DictionaryWebScrollDeviceTest {
             hit = DictionaryLookupHit("故", "温故而知新", 2, 4),
             definitions = listOf(DictionaryDefinition("a", "古汉语", html), DictionaryDefinition("b", "汉语", html))
         ))
+        val visible = mutableStateOf(true)
         val repository = LocalDictionaryRepository(InstrumentationRegistry.getInstrumentation().context)
         var dismissed = 0
         compose.setContent {
             MoReadTheme {
-                DictionaryLookupSheet(live.value, companionChatPalette(), emptyList(), {}, {}, { _, _ -> }, {}, { dismissed++ }) { entry, modifier ->
-                    val view = LocalView.current
-                    SideEffect { dialogView = view }
-                    DictionaryWebContent(entry, false, repository, {}, modifier)
+                if (visible.value) {
+                    DictionaryLookupSheet(live.value, companionChatPalette(), emptyList(), {}, {}, { _, _ -> }, {}, {
+                        dismissed++
+                        visible.value = false
+                    }) { entry, modifier ->
+                        val view = LocalView.current
+                        SideEffect { dialogView = view }
+                        DictionaryWebContent(entry, false, repository, {}, modifier)
+                    }
                 }
             }
         }
@@ -88,7 +94,9 @@ class DictionaryWebScrollDeviceTest {
         assertFalse("Long definition must be readable to the end", compose.runOnIdle { web().canScrollVertically(1) })
         repeat(2) { swipeWeb(up = true, duration = 100); settleWebScroll() }
         assertSheetStable()
-        swipeWeb(up = false, duration = 500)
+        // Gesture travel depends on viewport size and density. Use a known interior
+        // anchor for restoration, after exercising real gestures in both directions.
+        compose.runOnIdle { web().scrollTo(0, web().scrollY / 2) }
         settleWebScroll()
         val anchor = compose.runOnIdle { web().scrollY }
         assertTrue(anchor > 0)
@@ -104,6 +112,7 @@ class DictionaryWebScrollDeviceTest {
         assertSheetStable()
         compose.onNodeWithContentDescription("关闭词典").performClick()
         assertEquals(1, dismissed)
+        compose.waitUntil(5000) { compose.runOnIdle { !dialogView.isAttachedToWindow } }
     }
 
     // Material translates the sheet's root. Window coordinates include that translation.

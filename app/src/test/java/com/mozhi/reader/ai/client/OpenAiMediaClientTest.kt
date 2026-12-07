@@ -337,6 +337,70 @@ class OpenAiMediaClientTest {
         assertEquals("image/png", result.mediaType)
     }
 
+    @Test
+    fun bareRelayBaseGetsV1Prefix() = runBlocking {
+        var capturedPath = ""
+        val encoded = Base64.getEncoder().encodeToString(byteArrayOf(1))
+        val media = OpenAiMediaClient(
+            provider = provider(AiProviderAdapter.CUSTOM).copy(baseUrl = "https://api.cunzaijiang.cn"),
+            model = model(AiModelType.IMAGE).copy(modelName = "nai-diffusion-4-5-full"),
+            apiKey = "secret",
+            httpClient = fakeClient { request ->
+                capturedPath = request.url.encodedPath
+                """{"data":[{"b64_json":"$encoded"}]}""".toByteArray() to "application/json"
+            }
+        )
+
+        media.generateImages("1girl")
+
+        assertEquals("/v1/images/generations", capturedPath)
+    }
+
+    @Test
+    fun baseWithExistingPathKeepsV1Unchanged() {
+        assertEquals(
+            "https://relay.test/api/v1",
+            openAiCompatibleBase("https://relay.test/api/v1")
+        )
+        assertEquals(
+            "https://relay.test",
+            openAiCompatibleBase("https://relay.test", "/v1/images/generations")
+        )
+        assertEquals(
+            "https://relay.test",
+            openAiCompatibleBase("https://relay.test", "", skipVersionPrefix = true)
+        )
+    }
+
+    @Test
+    fun novelAiRelayRequestsOneImageAtATimeAndForcesBase64() = runBlocking {
+        val bodies = mutableListOf<String>()
+        val expected = byteArrayOf(7, 8, 9)
+        val encoded = Base64.getEncoder().encodeToString(expected)
+        val client = fakeClient { request ->
+            bodies += Buffer().also { request.body?.writeTo(it) }.readUtf8()
+            """{"data":[{"b64_json":"$encoded"}]}""".toByteArray() to "application/json"
+        }
+        val media = OpenAiMediaClient(
+            provider = provider(AiProviderAdapter.CUSTOM).copy(baseUrl = "https://relay.test/v1"),
+            model = model(AiModelType.IMAGE).copy(modelName = "nai-diffusion-4-5-full"),
+            apiKey = "secret",
+            httpClient = client
+        )
+
+        val result = media.generateImages("1girl, silver hair", count = 2)
+
+        assertEquals(2, bodies.size)
+        bodies.forEach { body ->
+            val payload = Json.parseToJsonElement(body).jsonObject
+            assertEquals(1, payload.getValue("n").jsonPrimitive.int)
+            assertEquals("b64_json", payload.getValue("response_format").jsonPrimitive.content)
+            assertEquals("nai-diffusion-4-5-full", payload.getValue("model").jsonPrimitive.content)
+        }
+        assertEquals(2, result.size)
+        assertArrayEquals(expected, result.first().bytes)
+    }
+
     private fun provider(adapter: AiProviderAdapter) = AiProviderEntity(
         id = 1,
         name = adapter.name,

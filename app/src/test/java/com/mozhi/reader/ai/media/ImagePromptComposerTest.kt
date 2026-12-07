@@ -21,4 +21,27 @@ class ImagePromptComposerTest {
         assertEquals("masterpiece, 1girl, reading_book, warm light", tags)
         assertFalse(tags.contains("```"))
     }
+
+    @Test
+    fun customAssistantDirectionIsAppendedWithoutReplacingOutputContract() {
+        val instruction = ImagePromptComposer.systemInstruction(
+            format = ImagePromptFormat.NOVELAI_DANBOORU,
+            custom = "Prefer muted colors and rainy atmosphere."
+        )
+
+        assertTrue(instruction.contains("Output only comma-separated tags"))
+        assertTrue(instruction.contains("never change the required output format"))
+        assertTrue(instruction.contains("Prefer muted colors and rainy atmosphere."))
+    }
+
+    @Test
+    fun negativePromptUsesNegativeOnlyContract() {
+        val instruction = ImagePromptComposer.systemInstruction(
+            format = ImagePromptFormat.NOVELAI_DANBOORU,
+            negative = true
+        )
+
+        assertTrue(instruction.contains("negative tags"))
+        assertFalse(instruction.contains("Convert the supplied novel scene"))
+    }
 }

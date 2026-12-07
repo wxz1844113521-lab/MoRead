@@ -219,6 +219,9 @@ class ReaderImageImporter @Inject constructor(
         require(database.personaDao().getPersonas().none { it.avatarPath == image.filePath }) {
             "图片正在用作伴读头像，请先更换头像后再删除"
         }
+        require(database.studioLibraryDao().materialsReferencing(quotedId).isEmpty()) {
+            "图片正在用作素材参考，请先从素材中移除后再删除"
+        }
         settingsRepository.removeReaderImage(image.id)
         val file = File(image.filePath).canonicalFile
         val legacyRoot = File(context.filesDir, "reader-custom").canonicalFile

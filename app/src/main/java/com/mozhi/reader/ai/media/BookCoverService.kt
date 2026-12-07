@@ -10,6 +10,7 @@ import com.mozhi.reader.ai.search.WebSearchService
 import com.mozhi.reader.ai.search.WebSearchSettingsStore
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.core.media.ImageBillingDecision
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -57,10 +58,15 @@ class BookCoverService @Inject constructor(
     private val agentLoop: AgentLoop,
     private val webSearchService: WebSearchService,
     private val webSearchSettingsStore: WebSearchSettingsStore,
-    private val imageConsistency: com.mozhi.reader.core.library.ImageConsistencyRepository
+    private val imageConsistency: com.mozhi.reader.core.library.ImageConsistencyRepository,
+    private val mediaGeneration: AiMediaGenerationService
 ) {
     private data class CachedCoverSearch(val savedAt: Long, val result: OnlineBookCoverSearchResult)
     private val searchCache = ConcurrentHashMap<String, CachedCoverSearch>()
+
+    /** 供封面入口在真正生图前查询费用风险，避免静默调用付费档。 */
+    suspend fun billingDecision(requestedSize: String? = null): ImageBillingDecision =
+        mediaGeneration.billingDecision(requestedSize)
 
     suspend fun search(bookId: Long): OnlineBookCoverSearchResult = withContext(Dispatchers.IO) {
         val book = libraryRepository.getBook(bookId) ?: error("书籍不存在")
@@ -269,6 +275,7 @@ class BookCoverService @Inject constructor(
     suspend fun generate(
         bookId: Long,
         customPrompt: String,
+        allowPaidRequest: Boolean = false,
         onProgress: (BookCoverGenerationProgress) -> Unit = {}
     ): File {
         onProgress(BookCoverGenerationProgress(0.06f, "正在读取书籍信息"))
@@ -279,15 +286,17 @@ class BookCoverService @Inject constructor(
                 ?: fallbackPrompt(bookId)
         }
         onProgress(BookCoverGenerationProgress(0.34f, "正在整理封面构图提示词"))
+        // 计费边界与工作台/选区保持一致：默认不静默放行付费档，由调用方确认后显式放行。
+        val billing = mediaGeneration.authorizeImageRequest(allowPaidRequest = allowPaidRequest)
         val recipe = imageConsistency.plan(bookId, book.maxReachedChapterIndex,
             """
             为小说《${book.title}》创作竖版 2:3 书籍封面主视觉。
             ${prompt.trim()}
             构图需适合缩略图，主体清晰，留出安全边距；不要生成文字、水印、边框、出版社标识。
             """.trimIndent()
-        , useReferences = true)
+        , useReferences = true, size = billing.effectiveSize)
         val resolved = clientFactory.imageGeneration()
-        onProgress(BookCoverGenerationProgress(0.48f, "正在调用 ${resolved.label} 生成图片"))
+        onProgress(BookCoverGenerationProgress(0.48f, "正在调用 ${resolved.label} · ${billing.summary}"))
         val generated = resolved.client.generateImages(imageConsistency.request(recipe, resolved.client)).firstOrNull()
             ?: error("生图 API 已响应，但没有返回可用图片")
         onProgress(

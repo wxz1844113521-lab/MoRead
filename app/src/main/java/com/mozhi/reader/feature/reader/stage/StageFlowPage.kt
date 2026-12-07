@@ -115,7 +115,11 @@ internal fun StageFlowPage(
     typography: StageTypography,
     reduceMotion: Boolean,
     /** 当前拍已完整显示、在等点按：在它末尾亮一颗朱砂墨点。 */
-    cue: Boolean = false
+    cue: Boolean = false,
+    /** 对白气泡上的朗读键：点哪句读哪句。 */
+    onSpeak: (StageBeat) -> Unit = {},
+    /** 正在读的那一句（说话人 + 文本）；只让这一颗键起伏。 */
+    speakingKey: String? = null
 ) {
     val upTo = minOf(current, shot.last)
     val blocks = remember(shot, upTo, plan) { flowBlocks(beats, plan, shot, upTo) }
@@ -142,12 +146,12 @@ internal fun StageFlowPage(
                 if (box != null) {
                     Column(Modifier.fillMaxWidth().stageBookBox(box, palette), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         for (block in members) key(block.first) {
-                            FlowBlockView(block, shot, plan, beats, presentations, current, upTo, clock, instant, settings, palette, fonts, names, typography, reduceMotion, single, cue)
+                            FlowBlockView(block, shot, plan, beats, presentations, current, upTo, clock, instant, settings, palette, fonts, names, typography, reduceMotion, single, cue, onSpeak, speakingKey)
                         }
                     }
                 } else {
                     for (block in members) key(block.first) {
-                        FlowBlockView(block, shot, plan, beats, presentations, current, upTo, clock, instant, settings, palette, fonts, names, typography, reduceMotion, single, cue)
+                        FlowBlockView(block, shot, plan, beats, presentations, current, upTo, clock, instant, settings, palette, fonts, names, typography, reduceMotion, single, cue, onSpeak, speakingKey)
                     }
                 }
             }
@@ -173,7 +177,9 @@ private fun FlowBlockView(
     typography: StageTypography,
     reduceMotion: Boolean,
     single: Boolean,
-    cue: Boolean
+    cue: Boolean,
+    onSpeak: (StageBeat) -> Unit,
+    speakingKey: String?
 ) {
     val isCurrent = current in block.first..block.last
     val target = if (!settings.focusDim || single || isCurrent) 1f else if (block is ProseBlock) 0.72f else 0.78f
@@ -219,7 +225,12 @@ private fun FlowBlockView(
                     fontScale = typography.fontScale,
                     reduceMotion = reduceMotion,
                     ink = ink,
-                    cue = cue && isCurrent
+                    cue = cue && isCurrent,
+                    // 旁白不显示；对白即使没认出说话人也要能读，音色会回落到旁白。
+                    onSpeak = if (beat.kind == BeatKind.DIALOGUE && settings.speakButtons) {
+                        { onSpeak(beat) }
+                    } else null,
+                    speaking = speakingKey != null && speakingKey == stageSpeakingKey(beat.speaker?.label, beat.text)
                 )
             }
             is NoteBlock -> Text(

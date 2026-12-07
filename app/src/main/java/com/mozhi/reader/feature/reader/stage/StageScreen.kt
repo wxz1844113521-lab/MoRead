@@ -1,6 +1,10 @@
 package com.mozhi.reader.feature.reader.stage
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +55,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Pause
@@ -68,6 +74,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -105,6 +112,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.core.datastore.ReaderKeyAction
 import com.mozhi.reader.core.datastore.ReaderSettings
 import com.mozhi.reader.core.datastore.StageSettings
+import com.mozhi.reader.core.i18n.resolve
 import com.mozhi.reader.core.stage.BeatEnter
 import com.mozhi.reader.core.stage.BeatKind
 import com.mozhi.reader.core.stage.RevealSchedule
@@ -118,6 +126,9 @@ import com.mozhi.reader.core.stage.StageReveal
 import com.mozhi.reader.core.stage.sound.StageSoundCue
 import com.mozhi.reader.feature.reader.ReaderHardwareKeyDispatcher
 import com.mozhi.reader.feature.reader.ReaderLocateRequest
+import com.mozhi.reader.feature.reader.ReaderSelectionMediaViewModel
+import com.mozhi.reader.feature.reader.SelectionMediaEvent
+import com.mozhi.reader.feature.reader.SelectionMediaUiState
 import com.mozhi.reader.feature.reader.readerPalette
 import com.mozhi.reader.ui.theme.MoReadSpacing
 import com.mozhi.reader.ui.theme.isDarkTheme
@@ -138,7 +149,14 @@ private class StageControls {
     var auto by mutableStateOf(false)
     var skipping by mutableStateOf(false)
     var backlogOpen by mutableStateOf(false)
+    var catalogOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
+    var imageOpen by mutableStateOf(false)
+    /** 已出过图的这一屏；同一屏再点「生图」直接复看，不重复付费。 */
+    var imageScreenKey by mutableStateOf<String?>(null)
+    /** 当前这一镜的拍范围，供底栏「生图」取这一屏的原文。 */
+    var imageFirst by mutableIntStateOf(-1)
+    var imageLast by mutableIntStateOf(-1)
     var toast by mutableStateOf<String?>(null)
     /** 下一拍是否直接整句出现：后退、回看跳转、快进时为真。 */
     var nextInstant by mutableStateOf(false)
@@ -150,6 +168,8 @@ private class StageControls {
     var chromeTouch by mutableIntStateOf(0)
     /** 本次进入演出已经提示过「上滑呼出工具栏」。 */
     var chromeHinted by mutableStateOf(false)
+    /** 本次进入演出是否已经收起过手势引导。 */
+    var guideOpen by mutableStateOf(false)
 }
 
 /**
@@ -159,9 +179,12 @@ private class StageControls {
 @Composable
 fun StageScreen(
     onExit: (ReaderLocateRequest?) -> Unit,
-    viewModel: StageViewModel = hiltViewModel()
+    viewModel: StageViewModel = hiltViewModel(),
+    /** 复用阅读页的点句朗读：按「这句话是谁说的」解析音色、合成并播放。 */
+    speechViewModel: ReaderSelectionMediaViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val speechState by speechViewModel.uiState.collectAsStateWithLifecycle()
     val settings by viewModel.stageSettings.collectAsStateWithLifecycle()
     val readerSettings by viewModel.readerSettings.collectAsStateWithLifecycle()
     val portraits by viewModel.portraits.collectAsStateWithLifecycle()
@@ -170,17 +193,86 @@ fun StageScreen(
         stageFonts(readerSettings, settings.typeface).copy(brush = StageBrushFamily.takeIf { settings.brush })
     }
     val context = LocalContext.current
+    // 演出是一屏一拍地看下去：自动播放时息屏会把节奏打断，所以演出期间保持亮屏，退出即还回系统。
+    val activity = context.findStageActivity()
+    DisposableEffect(activity) {
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     val reduceMotion = remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
     val controls = remember { StageControls() }
     val sound = rememberStageSound()
     val voice = rememberStageVoice()
+    // 舞台里只允许一句在响：换句、换拍或退出都先停掉上一句。
+    val speakingKey = remember(speechState.tapSpeak, speechState.isWorking, speechState.isPlaying) {
+        speechState.tapSpeak?.takeIf { speechState.isWorking || speechState.isPlaying }
+            ?.let { stageSpeakingKey(it.speaker, it.text) }
+    }
+    LaunchedEffect(state.index, state.chapterGeneration) { speechViewModel.stopAudio() }
+    LaunchedEffect(speechViewModel, context) {
+        speechViewModel.events.collect { event ->
+            when (event) {
+                is SelectionMediaEvent.Message -> controls.toast = event.text.resolve(context)
+            }
+        }
+    }
+    // 面板收起后图才画完：给一句提示，读者知道去哪再看。
+    var imageWasWorking by remember { mutableStateOf(false) }
+    LaunchedEffect(speechState.isImageWorking, speechState.imagePath, controls.imageOpen) {
+        if (imageWasWorking && !speechState.isImageWorking && !controls.imageOpen && speechState.imagePath != null) {
+            controls.toast = context.getString(R.string.stage_image_ready)
+        }
+        imageWasWorking = speechState.isImageWorking
+    }
     val exit: () -> Unit = {
         controls.auto = false
         controls.skipping = false
         viewModel.flushProgress()
         onExit(viewModel.exitRequest())
+    }
+    /** 舞台生图：按当前这一镜的原文取词，先停朗读免得叠音。 */
+    val stageScope = rememberCoroutineScope()
+    val generateStageImage: (Int, Int) -> Unit = generateImage@ { first, last ->
+        controls.auto = false
+        controls.skipping = false
+        val source = viewModel.imageSource(first, last)
+        if (source == null) {
+            controls.toast = context.getString(R.string.stage_image_empty)
+            return@generateImage
+        }
+        speechViewModel.stopAudio()
+        // 同一屏已经画过就直接复看，不必为同一段原文再付一次生成费用。
+        val screenKey = "${source.chapterIndex}:${source.charOffset}:${source.selection.hashCode()}"
+        // 同一屏正在画：只把面板打开看进度，不能重开一次请求再付一次费用。
+        if (speechState.isImageWorking && controls.imageScreenKey == screenKey) {
+            controls.imageOpen = true
+            return@generateImage
+        }
+        if (speechState.imagePath != null && controls.imageScreenKey == screenKey) {
+            controls.imageOpen = true
+            return@generateImage
+        }
+        stageScope.launch {
+            if (!speechViewModel.imageBackendReady()) {
+                controls.toast = context.getString(R.string.stage_image_unavailable)
+                return@launch
+            }
+            controls.imageScreenKey = screenKey
+            speechViewModel.generateImage(
+                bookId = source.bookId,
+                bookTitle = source.bookTitle,
+                chapterTitle = source.chapterTitle,
+                chapterIndex = source.chapterIndex,
+                charOffset = source.charOffset,
+                textAnchorJson = source.textAnchorJson,
+                selection = source.selection,
+                contextText = source.contextText
+            )
+            // 确认后端可用后才开面板，免得没有配置时只剩一个空白框。
+            controls.imageOpen = true
+        }
     }
 
     StageSystemBars()
@@ -202,12 +294,22 @@ fun StageScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             viewModel.onPaused()
+            speechViewModel.stopAudio()
         }
     }
     BackHandler {
         when {
+            controls.guideOpen -> {
+                controls.guideOpen = false
+                viewModel.updateSettings { it.copy(guideSeen = true) }
+            }
             controls.backlogOpen -> controls.backlogOpen = false
+            controls.catalogOpen -> controls.catalogOpen = false
             controls.settingsOpen -> controls.settingsOpen = false
+            controls.imageOpen -> {
+                controls.imageOpen = false
+                // 只收起面板，保留这一屏的结果：再点「生图」可直接复看，不重复付费。
+            }
             else -> exit()
         }
     }
@@ -237,7 +339,22 @@ fun StageScreen(
                     onThunder = { delayMillis -> sound.thunder(delayMillis) },
                     onTitleImpact = { sound.cue(StageSoundCue.INK_DROP) },
                     onCue = sound::cue,
-                    voice = voice
+                    voice = voice,
+                    speechState = speechState,
+                    speakingKey = speakingKey,
+                    onGenerateImage = generateStageImage,
+                    onRerollImage = speechViewModel::rerollImage,
+                    onCancelImage = speechViewModel::cancelOperation,
+                    onSpeak = { beat ->
+                        val speaker = beat.speaker?.label
+                        val key = stageSpeakingKey(speaker, beat.text)
+                        if (speakingKey == key) speechViewModel.stopAudio()
+                        else {
+                            // 手动读这一句时先让出声道，免得和「配音跟读」叠在一起。
+                            voice?.stop()
+                            speechViewModel.speakSentence(viewModel.bookId, chapter.index, beat.text, speaker)
+                        }
+                    }
                 )
             }
             StageSoundBinding(sound, settings, chapter, state.index)
@@ -281,7 +398,13 @@ private fun BoxScope.StageStage(
     onThunder: (Long) -> Unit = {},
     onTitleImpact: () -> Unit = {},
     onCue: (StageSoundCue) -> Unit = {},
-    voice: StageVoiceController? = null
+    voice: StageVoiceController? = null,
+    speechState: SelectionMediaUiState = SelectionMediaUiState(),
+    speakingKey: String? = null,
+    onGenerateImage: (Int, Int) -> Unit = { _, _ -> },
+    onRerollImage: (String, String) -> Unit = { _, _ -> },
+    onCancelImage: () -> Unit = {},
+    onSpeak: (StageBeat) -> Unit = {}
 ) {
     // 精排书的内嵌字体随章加载；没有时就是阅读页的字体。
     val bookFonts = rememberBookFonts(chapter.fonts)
@@ -297,6 +420,7 @@ private fun BoxScope.StageStage(
     val presentation = presentations.getOrNull(index)
     val beatKey = "${state.chapterGeneration}:$index"
     val names = remember(chapter.script) { chapter.script.names.toSet() }
+    val imageEmptyText = stringResource(R.string.stage_image_empty)
 
     // —— 揭示时钟：每拍一个；后退、跳转、快进时直接整句出现 ——
     val instant = remember(beatKey) { controls.nextInstant || controls.skipping }
@@ -335,8 +459,10 @@ private fun BoxScope.StageStage(
     // 第一次收起时轻提示一次怎么叫回来，免得读者以为按钮没了。
     val chromeHint = stringResource(R.string.stage_fullscreen_toast)
     LaunchedEffect(settings.fullscreen) { controls.chromeShown = true }
-    LaunchedEffect(settings.fullscreen, controls.chromeShown, controls.chromeTouch, controls.backlogOpen, controls.settingsOpen, controls.auto) {
-        if (settings.fullscreen && controls.chromeShown && !controls.backlogOpen && !controls.settingsOpen) {
+    // 第一次进演出：把几个手势一次说清，看过就不再打扰。
+    LaunchedEffect(Unit) { if (!settings.guideSeen) controls.guideOpen = true }
+    LaunchedEffect(settings.fullscreen, controls.chromeShown, controls.chromeTouch, controls.backlogOpen, controls.catalogOpen, controls.settingsOpen, controls.imageOpen, controls.auto) {
+        if (settings.fullscreen && controls.chromeShown && !controls.backlogOpen && !controls.catalogOpen && !controls.settingsOpen && !controls.imageOpen) {
             delay(CHROME_HIDE_MILLIS)
             controls.chromeShown = false
             if (!controls.chromeHinted) {
@@ -436,19 +562,26 @@ private fun BoxScope.StageStage(
         if (!settings.voiceOver || beat == null) emptyList() else com.mozhi.reader.core.stage.StageVoice.clipsFor(beat, chapter.voice)
     }
     var voiceDone by remember(beatKey) { mutableStateOf(voiceClips.isEmpty()) }
-    LaunchedEffect(beatKey, voiceClips, controls.skipping, controls.backlogOpen) {
-        if (voice == null || voiceClips.isEmpty() || controls.skipping || controls.backlogOpen) {
+    LaunchedEffect(beatKey, voiceClips, controls.skipping, controls.backlogOpen, controls.catalogOpen) {
+        if (voice == null || voiceClips.isEmpty() || controls.skipping || controls.backlogOpen || controls.catalogOpen) {
             voiceDone = true
             return@LaunchedEffect
         }
         try { voice.play(voiceClips) } finally { voice.stop(); voiceDone = true }
     }
+    val skipStopped = stringResource(R.string.stage_skip_stopped)
+    val nextChapterToast = stringResource(R.string.stage_next_chapter_toast)
     // 自动播放：揭示完成后按字数停留；有配音时等它念完再走。章末卡停一会儿接着下一章。
-    LaunchedEffect(beatKey, controls.auto, revealed, voiceDone, controls.backlogOpen, controls.settingsOpen) {
-        if (!controls.auto || !revealed || !voiceDone || controls.backlogOpen || controls.settingsOpen) return@LaunchedEffect
+    LaunchedEffect(beatKey, controls.auto, revealed, voiceDone, controls.backlogOpen, controls.catalogOpen, controls.settingsOpen) {
+        if (!controls.auto || !revealed || !voiceDone || controls.backlogOpen || controls.catalogOpen || controls.settingsOpen) return@LaunchedEffect
         if (beat == null) {
             delay(2_000)
-            if (viewModel.hasNextChapter) viewModel.nextChapter() else controls.auto = false
+            if (viewModel.hasNextChapter) {
+                controls.toast = nextChapterToast
+                viewModel.nextChapter()
+            } else {
+                controls.auto = false
+            }
         } else if (!beat.isSkipped()) {
             // 念完配音之后只留一小口气，不再按字数整段地停。
             delay(if (voiceClips.isEmpty()) StageReveal.autoHoldMillis(beat, settings.autoSpeed) else VOICE_TAIL_MS)
@@ -457,7 +590,6 @@ private fun BoxScope.StageStage(
         }
     }
     // 快进：只快进到读过的地方，未读处停下。
-    val skipStopped = stringResource(R.string.stage_skip_stopped)
     LaunchedEffect(controls.skipping, beatKey) {
         if (!controls.skipping) return@LaunchedEffect
         if (beat != null && index < state.skipLimit) {
@@ -515,7 +647,7 @@ private fun BoxScope.StageStage(
                 keys.dispatch(
                     event.nativeKeyEvent,
                     readerSettings.volumeKeysPageTurn,
-                    !controls.backlogOpen && !controls.settingsOpen,
+                    !controls.backlogOpen && !controls.catalogOpen && !controls.settingsOpen,
                     readerSettings.physicalKeyBindings
                 ) { action ->
                     controls.auto = false
@@ -535,6 +667,11 @@ private fun BoxScope.StageStage(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // 气泡上的声波键与工具按钮自己处理点击：这里不能把它们当成「下一拍」。
+                    if (down.isConsumed) {
+                        while (awaitPointerEvent().changes.any { it.pressed }) Unit
+                        return@awaitEachGesture
+                    }
                     val start = down.position
                     var moved = false
                     var consumed = down.isConsumed
@@ -593,6 +730,14 @@ private fun BoxScope.StageStage(
                 val plan = remember(chapter.script, size, typography, single, promoted) {
                     StagePlanner.plan(beats, chapter.body, stageMetrics(size, density, typography), single, promoted)
                 }
+                // 底栏「生图」取的是这一镜已经出现的原文；镜头由分页决定，只有这里知道范围。
+                LaunchedEffect(plan, index) {
+                    val shot = plan.shotAt(index)
+                    if (shot != null) {
+                        controls.imageFirst = shot.first
+                        controls.imageLast = minOf(index, shot.last).coerceAtLeast(shot.first)
+                    }
+                }
                 val shotIndex = if (index >= beats.size) -1 else plan.shotIndex(index)
                 AnimatedContent(
                     targetState = shotIndex,
@@ -607,7 +752,15 @@ private fun BoxScope.StageStage(
                     val shot = plan.shots.getOrNull(target)
                     if (target < 0 || shot == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            StageEndCard(chapter.script.title, palette, fonts, viewModel.hasNextChapter, viewModel::nextChapter, exit)
+                            StageEndCard(
+                                chapter.script.title,
+                                palette,
+                                fonts,
+                                viewModel.hasNextChapter,
+                                viewModel::nextChapter,
+                                { controls.catalogOpen = true },
+                                exit
+                            )
                         }
                         return@AnimatedContent
                     }
@@ -619,7 +772,9 @@ private fun BoxScope.StageStage(
                     when (shot.kind) {
                         StageShotKind.FLOW -> StageFlowPage(
                             shot, plan, beats, presentations, upTo, shotClock, still, settings, palette, fonts, names, typography, reduceMotion,
-                            cue = live && revealed && !controls.auto && !controls.skipping
+                            cue = live && revealed && !controls.auto && !controls.skipping,
+                            onSpeak = onSpeak,
+                            speakingKey = speakingKey
                         )
                         StageShotKind.FIGURE -> StageViewport {
                             if (beats[shot.first].figure == StageFigure.LADDER) {
@@ -712,16 +867,31 @@ private fun BoxScope.StageStage(
         palette = palette,
         fonts = fonts,
         onExit = exit,
+        onCatalog = {
+            controls.auto = false
+            controls.skipping = false
+            controls.catalogOpen = true
+        },
         modifier = Modifier.graphicsLayer { alpha = chromeAlpha }
     )
     if (chromeAlpha > 0.01f) StageToolbar(
         auto = controls.auto,
         skipping = controls.skipping,
         sound = settings.sound,
+        imageWorking = speechState.isImageWorking,
         palette = palette,
         fonts = fonts,
         onSound = { onToggleSound() },
         onBacklog = { controls.auto = false; controls.backlogOpen = true },
+        onImage = {
+            val first = controls.imageFirst
+            val last = controls.imageLast
+            if (first < 0 || last < first) {
+                controls.toast = imageEmptyText
+            } else {
+                onGenerateImage(first, last)
+            }
+        },
         onAuto = { controls.auto = !controls.auto; controls.skipping = false },
         onSkip = {
             controls.auto = false
@@ -760,6 +930,45 @@ private fun BoxScope.StageStage(
             onChange = viewModel::updateSettings,
             onImportBackground = { backgroundPicker.launch("image/*") },
             onDismiss = { controls.settingsOpen = false }
+        )
+    }
+    if (controls.catalogOpen) {
+        StageCatalogSheet(
+            catalog = state.catalog,
+            current = chapter.index,
+            readThrough = state.readThroughChapter,
+            palette = palette,
+            fonts = fonts,
+            onJump = { target ->
+                controls.catalogOpen = false
+                controls.direction = 1
+                controls.nextInstant = true
+                viewModel.jumpChapter(target)
+            },
+            onDismiss = { controls.catalogOpen = false }
+        )
+    }
+    if (controls.imageOpen) {
+        StageImageSheet(
+            state = speechState,
+            palette = palette,
+            fonts = fonts,
+            onReroll = onRerollImage,
+            onCancel = onCancelImage,
+            onDismiss = {
+                controls.imageOpen = false
+            }
+        )
+    }
+    if (controls.guideOpen) {
+        StageGuide(
+            palette = palette,
+            fonts = fonts,
+            reduceMotion = reduceMotion,
+            onDismiss = {
+                controls.guideOpen = false
+                viewModel.updateSettings { it.copy(guideSeen = true) }
+            }
         )
     }
 }
@@ -954,9 +1163,17 @@ private fun StageGhost(ghost: StageBeat?, palette: StagePalette, fonts: StageFon
     )
 }
 
-/** 章末：一道细墨线、行书「本章完」、章名，下面两个按钮（下一章是实心墨色，回到阅读是描边）。 */
+/** 章末：一道细墨线、行书「本章完」、章名，下面三个按钮（下一章是实心墨色，目录与回到阅读是描边）。 */
 @Composable
-private fun StageEndCard(title: String, palette: StagePalette, fonts: StageFonts, hasNext: Boolean, onNext: () -> Unit, onBack: () -> Unit) {
+private fun StageEndCard(
+    title: String,
+    palette: StagePalette,
+    fonts: StageFonts,
+    hasNext: Boolean,
+    onNext: () -> Unit,
+    onCatalog: () -> Unit,
+    onBack: () -> Unit
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.stageEnter(BeatEnter.FADE, title, false)) {
         Box(Modifier.width(1.dp).height(44.dp).background(Brush.verticalGradient(listOf(Color.Transparent, palette.inkSoft))))
         Spacer(Modifier.height(MoReadSpacing.l))
@@ -974,6 +1191,7 @@ private fun StageEndCard(title: String, palette: StagePalette, fonts: StageFonts
         Spacer(Modifier.height(MoReadSpacing.xxl))
         Row(horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.m)) {
             StagePillButton(stringResource(R.string.stage_back_to_reading), palette, fonts, primary = !hasNext, onClick = onBack)
+            StagePillButton(stringResource(R.string.stage_catalog), palette, fonts, primary = false, onClick = onCatalog)
             if (hasNext) StagePillButton(stringResource(R.string.stage_next_chapter), palette, fonts, primary = true, onClick = onNext)
         }
     }
@@ -998,7 +1216,7 @@ private fun StagePillButton(text: String, palette: StagePalette, fonts: StageFon
 /** 顶栏：左边收起，中间章名（宋体、疏朗字距），章名下一道细墨线标进度，朱砂一点是当前位置。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BoxScope.StageTopBar(title: String, progress: Float, auto: Boolean, directing: Boolean, palette: StagePalette, fonts: StageFonts, onExit: () -> Unit, modifier: Modifier = Modifier) {
+private fun BoxScope.StageTopBar(title: String, progress: Float, auto: Boolean, directing: Boolean, palette: StagePalette, fonts: StageFonts, onExit: () -> Unit, onCatalog: () -> Unit, modifier: Modifier = Modifier) {
     val animatedProgress by animateFloatAsState(progress, tween(420), label = "progress")
     Box(
         modifier
@@ -1042,16 +1260,23 @@ private fun BoxScope.StageTopBar(title: String, progress: Float, auto: Boolean, 
                 }
             }
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                // 目录键常在：自动播放时也不该被一个小标签顶掉，只在右上角点一颗朱砂，表示正在自动往下走。
+                IconButton(onClick = onCatalog) {
+                    Icon(
+                        Icons.Outlined.MenuBook,
+                        contentDescription = stringResource(R.string.stage_catalog),
+                        tint = if (auto) palette.accent else palette.chrome,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
                 if (auto) {
-                    Text(
-                        stringResource(R.string.stage_auto),
-                        color = palette.accent,
-                        fontFamily = fonts.body,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.14.em,
-                        modifier = Modifier
-                            .border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 9.dp, end = 9.dp)
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent)
                     )
                 }
             }
@@ -1059,17 +1284,19 @@ private fun BoxScope.StageTopBar(title: String, progress: Float, auto: Boolean, 
     }
 }
 
-/** 底栏：五个低对比的小按钮（回看、自动、快进、声景、设置），开着的那项染朱砂、下方一点；底下一层纸色渐隐，压在布景上也看得清。 */
+/** 底栏：六个低对比的小按钮（回看、自动、快进、生图、声景、设置），开着的那项染朱砂、下方一点；底下一层纸色渐隐，压在布景上也看得清。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StageToolbar(
     auto: Boolean,
     skipping: Boolean,
     sound: Boolean,
+    imageWorking: Boolean,
     palette: StagePalette,
     fonts: StageFonts,
     onSound: () -> Unit,
     onBacklog: () -> Unit,
+    onImage: () -> Unit,
     onAuto: () -> Unit,
     onSkip: () -> Unit,
     onMore: () -> Unit,
@@ -1092,6 +1319,15 @@ private fun StageToolbar(
             StageToolButton(Icons.Outlined.History, stringResource(R.string.stage_backlog), false, palette, fonts) { onTouched(); onBacklog() }
             StageToolButton(if (auto) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, stringResource(R.string.stage_auto), auto, palette, fonts) { onTouched(); onAuto() }
             StageToolButton(Icons.Outlined.FastForward, stringResource(R.string.stage_skip), skipping, palette, fonts) { onTouched(); onSkip() }
+            StageToolButton(
+                Icons.Outlined.AutoAwesome,
+                stringResource(R.string.stage_image),
+                imageWorking,
+                palette,
+                fonts,
+                busy = imageWorking,
+                onClick = { onTouched(); onImage() }
+            )
             StageToolButton(if (sound) Icons.Outlined.MusicNote else Icons.Outlined.MusicOff, stringResource(R.string.stage_sound), sound, palette, fonts) { onTouched(); onSound() }
             StageToolButton(Icons.Outlined.Tune, stringResource(R.string.stage_more), false, palette, fonts) { onTouched(); onMore() }
         }
@@ -1099,7 +1335,15 @@ private fun StageToolbar(
 }
 
 @Composable
-private fun StageToolButton(icon: ImageVector, label: String, active: Boolean, palette: StagePalette, fonts: StageFonts, onClick: () -> Unit) {
+private fun StageToolButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    palette: StagePalette,
+    fonts: StageFonts,
+    busy: Boolean = false,
+    onClick: () -> Unit
+) {
     val tint = if (active) palette.accent else palette.chrome
     Column(
         Modifier
@@ -1108,7 +1352,11 @@ private fun StageToolButton(icon: ImageVector, label: String, active: Boolean, p
             .padding(horizontal = MoReadSpacing.m, vertical = MoReadSpacing.xs + 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        if (busy) {
+            CircularProgressIndicator(color = tint, strokeWidth = 1.6.dp, modifier = Modifier.size(19.dp))
+        } else {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        }
         Spacer(Modifier.height(4.dp))
         Text(label, color = tint, fontFamily = fonts.body, fontSize = 10.sp, letterSpacing = 0.14.em)
         Spacer(Modifier.height(3.dp))
@@ -1171,4 +1419,83 @@ private fun StageSystemBars() {
             controller?.show(WindowInsetsCompat.Type.navigationBars())
         }
     }
+}
+
+/**
+ * 第一次进演出时的一次性手势引导：一张压在舞台上的小笺，四行说清点、长按、上滑与下滑。
+ * 点「知道了」或点旁边都收起，收起后写回 guideSeen，之后不再打扰。
+ */
+@Composable
+private fun BoxScope.StageGuide(
+    palette: StagePalette,
+    fonts: StageFonts,
+    reduceMotion: Boolean,
+    onDismiss: () -> Unit
+) {
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, tween(if (reduceMotion) 0 else 320)) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(palette.ink.copy(alpha = 0.24f * enter.value))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier
+                .graphicsLayer {
+                    alpha = enter.value
+                    translationY = (1f - enter.value) * 16.dp.toPx()
+                }
+                .widthIn(max = 292.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(palette.slip)
+                .border(0.5.dp, palette.inkFaint.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.l),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                stringResource(R.string.stage_guide_title),
+                color = palette.ink,
+                fontFamily = fonts.body,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.3.em
+            )
+            Spacer(Modifier.height(MoReadSpacing.l))
+            listOf(
+                R.string.stage_guide_tap,
+                R.string.stage_guide_long_press,
+                R.string.stage_guide_swipe_up,
+                R.string.stage_guide_swipe_down
+            ).forEach { line ->
+                Text(
+                    stringResource(line),
+                    color = palette.inkSoft,
+                    fontFamily = fonts.body,
+                    fontSize = 13.sp,
+                    letterSpacing = 0.08.em,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                )
+            }
+            Spacer(Modifier.height(MoReadSpacing.l))
+            StagePillButton(stringResource(R.string.stage_guide_got_it), palette, fonts, primary = true, onClick = onDismiss)
+        }
+    }
+}
+
+/** 从 Compose 的 Context 里找出宿主 Activity：保持亮屏的窗口标记要挂在它上面。 */
+private tailrec fun Context.findStageActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findStageActivity()
+    else -> null
 }

@@ -46,6 +46,17 @@ class TtsVoiceRepository @Inject constructor(
         dao.insertAll(voices.distinctBy { it.voiceId.lowercase() }.filterNot { it.voiceId.lowercase() in existing })
     }
 
+    /** 按服务商导入在线音色；已存在的条目保留用户改过的名称与标签。 */
+    suspend fun importProviderVoices(providerHint: String, voices: List<TtsVoiceEntity>) {
+        val existing = dao.getVoices().filter { it.providerHint == providerHint }
+            .map { it.voiceId.lowercase() }.toSet()
+        dao.insertAll(
+            voices.filter { it.providerHint == providerHint }
+                .distinctBy { it.voiceId.lowercase() }
+                .filterNot { it.voiceId.lowercase() in existing }
+        )
+    }
+
     suspend fun importMiniMaxPresets() {
         dao.insertAll(
             listOf(

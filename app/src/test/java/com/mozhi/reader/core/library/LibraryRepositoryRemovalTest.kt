@@ -105,7 +105,12 @@ class LibraryRepositoryRemovalTest {
             old.version = 28
         }
         val migrated = Room.databaseBuilder(context, MoReadDatabase::class.java, "knowledge-migration.db")
-            .addMigrations(DatabaseMigrations.Migration28To29, DatabaseMigrations.Migration29To30, DatabaseMigrations.Migration30To31, DatabaseMigrations.Migration31To32, DatabaseMigrations.Migration32To33, DatabaseMigrations.Migration33To34, DatabaseMigrations.Migration34To35).build()
+            .addMigrations(DatabaseMigrations.Migration28To29, DatabaseMigrations.Migration29To30, DatabaseMigrations.Migration30To31, DatabaseMigrations.Migration31To32, DatabaseMigrations.Migration32To33, DatabaseMigrations.Migration33To34, DatabaseMigrations.Migration34To35, DatabaseMigrations.Migration35To36, DatabaseMigrations.Migration36To37,
+                DatabaseMigrations.Migration37To38,
+                DatabaseMigrations.Migration38To39,
+                DatabaseMigrations.Migration39To40,
+                DatabaseMigrations.Migration40To41,
+                DatabaseMigrations.Migration41To42).build()
         try {
             assertEquals("旧版章节资料", migrated.chapterKnowledgeDao().get(1, 0)?.contentJson)
             assertEquals(MoReadDatabase.VERSION, migrated.openHelper.writableDatabase.version)
@@ -134,7 +139,12 @@ class LibraryRepositoryRemovalTest {
             old.version = 25
         }
         val migrated = Room.databaseBuilder(context, MoReadDatabase::class.java, "migration.db")
-            .addMigrations(DatabaseMigrations.Migration25To26, DatabaseMigrations.Migration26To27, DatabaseMigrations.Migration27To28, DatabaseMigrations.Migration28To29, DatabaseMigrations.Migration29To30, DatabaseMigrations.Migration30To31, DatabaseMigrations.Migration31To32, DatabaseMigrations.Migration32To33, DatabaseMigrations.Migration33To34, DatabaseMigrations.Migration34To35).build()
+            .addMigrations(DatabaseMigrations.Migration25To26, DatabaseMigrations.Migration26To27, DatabaseMigrations.Migration27To28, DatabaseMigrations.Migration28To29, DatabaseMigrations.Migration29To30, DatabaseMigrations.Migration30To31, DatabaseMigrations.Migration31To32, DatabaseMigrations.Migration32To33, DatabaseMigrations.Migration33To34, DatabaseMigrations.Migration34To35, DatabaseMigrations.Migration35To36, DatabaseMigrations.Migration36To37,
+                DatabaseMigrations.Migration37To38,
+                DatabaseMigrations.Migration38To39,
+                DatabaseMigrations.Migration39To40,
+                DatabaseMigrations.Migration40To41,
+                DatabaseMigrations.Migration41To42).build()
         try {
             val book = requireNotNull(migrated.bookDao().getBook(1))
             assertEquals("旧书", book.title)
@@ -148,3 +158,4 @@ class LibraryRepositoryRemovalTest {
         } finally { migrated.close() }
     }
 }
+

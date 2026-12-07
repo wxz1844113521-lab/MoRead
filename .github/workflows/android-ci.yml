@@ -39,3 +39,5 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  instrumented-tests:
+    uses: ./.github/workflows/android-device-tests.yml

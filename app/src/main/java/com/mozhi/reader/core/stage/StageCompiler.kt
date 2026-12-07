@@ -1,5 +1,10 @@
 package com.mozhi.reader.core.stage
 
+import com.mozhi.reader.core.novel.NovelChapterParagraph
+import com.mozhi.reader.core.novel.NovelChapterText
+import com.mozhi.reader.core.novel.NovelMarkResult
+import com.mozhi.reader.core.novel.NovelQuoteMark
+
 private val systemSpeech = Regex("系统[^，。]{0,6}道[：:]")
 private val bookTitleTerm = Regex("《[^》]{1,20}》|『[^』]{1,20}』")
 private val shortDashSignature = Regex("^——+[^，。]{1,8}$")
@@ -38,6 +43,53 @@ object StageCompiler {
         val names: List<String>
         val colorNames: Set<String>
         val protagonist: String?
+
+        /** 整理模型的段号按正文非空行计算；舞台行用源偏移对回它，兼容 EPUB 的合并行。 */
+        val novelParagraphs = context.novelMarks?.let { NovelChapterText.paragraphs(body, title) }.orEmpty()
+        val novelPlaces = context.novelMarks?.places?.associateBy { it.paragraphNo }.orEmpty()
+
+        fun novelParagraph(line: StageLine): NovelChapterParagraph? {
+            val start = line.start
+            return novelParagraphs.firstOrNull { start >= it.start && start < it.end }
+        }
+
+        fun novelQuotes(line: StageLine, quotes: List<com.mozhi.reader.core.stage.StageQuote>): Map<Int, NovelQuoteMark> {
+            val paragraph = novelParagraph(line) ?: return emptyMap()
+            val marks = context.novelMarks?.lines?.get(paragraph.paragraphNo).orEmpty()
+            val ranges = NovelChapterText.quoteRanges(paragraph.text)
+            val used = mutableSetOf<Int>()
+            val resolved = mutableMapOf<Int, NovelQuoteMark>()
+            quotes.forEachIndexed { index, quote ->
+                val start = line.start + quote.start
+                val match = ranges.withIndex().firstOrNull { (position, range) ->
+                    position !in used && start in paragraph.start + range.first..paragraph.start + range.last
+                } ?: return@forEachIndexed
+                used += match.index
+                marks.getOrNull(match.index)?.let { resolved[index] = it }
+            }
+            return resolved
+        }
+
+        fun novelFace(face: String): StageEmotion? = when (face) {
+            "微笑", "开心" -> StageEmotion.HAPPY
+            "生气" -> StageEmotion.ANGRY
+            "难过" -> StageEmotion.SAD
+            "惊讶" -> StageEmotion.SURPRISE
+            "平静", "害羞", "思考" -> StageEmotion.NEUTRAL
+            else -> null
+        }
+
+        fun emitNovelPlace(line: StageLine) {
+            val paragraph = novelParagraph(line) ?: return
+            val place = novelPlaces[paragraph.paragraphNo] ?: return
+            val text = if (place.time.isNotBlank()) "时间：${place.time}｜地点：${place.place}" else "地点：${place.place}"
+            beats += StageBeat(
+                BeatKind.NARRATION,
+                text,
+                SourceRange(line.start, line.start),
+                sources = mapOf("place" to StageSource.NOVEL_MARKS)
+            )
+        }
 
         init {
             if ("系统" !in lexicon && (body.contains("系统道") || body.contains("系统：") || systemSpeech.containsMatchIn(body))) lexicon["系统"] = 4
@@ -97,6 +149,7 @@ object StageCompiler {
             val t = l.text
             val base = l.start
             val qs = StageQuotes.findQuotes(t)
+            emitNovelPlace(l)
             if (qs.isEmpty()) {
                 if (t.startsWith("——") && t.length > 3 && !shortDashSignature.matches(t)) {
                     val inner = t.replace(leadingDashes, "")
@@ -148,17 +201,24 @@ object StageCompiler {
             }
             var lastSpeaker: StageSpeaker? = null
             var quoteNo = 0
+            val markedQuotes = novelQuotes(l, qs)
             for (u in units) {
                 if (!u.quote) { if (!u.used) narration(t.substring(u.start + u.skip, u.end), base + u.start + u.skip); continue }
                 val raw = t.substring(u.start, u.end)
                 val inner = if (u.open) raw.drop(1) else raw.substring(1, raw.length - 1)
                 val asideText = u.before?.text.orEmpty() + u.after?.text.orEmpty()
                 val cue = crossCue[lineIndex]?.takeIf { quoteNo == 0 && u.start == 0 && u.before == null }
+                val marked = markedQuotes[quoteNo]
                 val sp = StageNames.inferSpeaker(u.before, names, true) ?: StageNames.inferSpeaker(u.after, names, false)
                     ?: cue?.let { StageSpeakerMatch(it, CROSS_CUE_CONFIDENCE) }
                 var who: StageSpeaker? = null
                 val sources = linkedMapOf<String, StageSource>()
-                if (sp != null) { who = speaker(sp.name, sp.confidence); sources["speaker"] = who.source; lastSpeaker = who }
+                if (marked != null && marked.who.isNotBlank() && marked.who != "-") {
+                    who = speaker(marked.who, 1f, StageSource.NOVEL_MARKS)
+                    sources["speaker"] = StageSource.NOVEL_MARKS
+                    lastSpeaker = who
+                }
+                else if (sp != null) { who = speaker(sp.name, sp.confidence); sources["speaker"] = who.source; lastSpeaker = who }
                 else if (lastSpeaker != null && quoteNo > 0 && u.before == null && u.after == null) {
                     who = lastSpeaker.copy(confidence = .7f, source = nameSource(lastSpeaker.label))
                     sources["speaker"] = who.source
@@ -173,7 +233,10 @@ object StageCompiler {
                     else -> DialogueVoice.QUOTE
                 }
                 val emo = StageQuotes.emotionFrom(listOf(u.before, u.after), inner)
-                if (emo.emotion != null) sources["emotion"] = StageSource.RULE
+                val faceEmotion = novelFace(marked?.face.orEmpty())
+                val emotion = faceEmotion ?: emo.emotion
+                if (faceEmotion != null) sources["emotion"] = StageSource.NOVEL_MARKS
+                else if (emo.emotion != null) sources["emotion"] = StageSource.RULE
                 if (emo.instruction != null) sources["instruction"] = StageSource.RULE
                 val chunks = StageQuotes.chunkDialogue(inner, base + u.start + 1, StageRules.maxDialogue)
                 for ((n, c) in chunks.withIndex()) beats += StageBeat(
@@ -185,7 +248,7 @@ object StageCompiler {
                     },
                     asideBefore = u.before.takeIf { n == 0 }, asideAfter = u.after.takeIf { n == chunks.lastIndex },
                     speaker = who?.takeIf { it.confidence >= .65f && !thought }, voice = voice,
-                    emotion = emo.emotion, intensity = emo.intensity, instruction = emo.instruction,
+                    emotion = emotion, face = marked?.face?.takeIf(String::isNotBlank), intensity = emo.intensity, instruction = emo.instruction,
                     continued = n < chunks.lastIndex, sources = sources.toMap(), spans = nameSpans(StageRules.clean(c.text))
                 )
             }

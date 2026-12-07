@@ -7,6 +7,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.ui.res.stringResource
+import com.mozhi.reader.R
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,11 +27,14 @@ import com.mozhi.reader.ui.components.PersonaAvatarImage
 internal fun TabletCompanionHome(
     state: CompanionUiState, padding: PaddingValues,
     onActivate: (Long) -> Unit, onEdit: (Long) -> Unit, onCreate: () -> Unit,
-    onChat: () -> Unit, onStats: () -> Unit
+    onChat: () -> Unit, onStats: () -> Unit, onBack: (() -> Unit)? = null
 ) {
     val active = state.personas.firstOrNull { it.id == state.activePersonaId } ?: state.orderedPersonas.firstOrNull()
     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 40.dp, vertical = 28.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.reader_menu_back))
+            }
             Column(Modifier.weight(1f)) {
                 Text("伴读", style = MaterialTheme.typography.headlineLarge)
                 Text("读到的，想到的，都可以聊聊。", style = MaterialTheme.typography.bodyMedium,

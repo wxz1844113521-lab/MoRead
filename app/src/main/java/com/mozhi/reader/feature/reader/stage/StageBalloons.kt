@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -85,6 +86,8 @@ internal fun balloonForm(beat: StageBeat, presentation: StagePresentation?): Bal
 private val TailHeight = 7.dp
 /** 爆炸边向外突出的幅度。 */
 private val BurstAmplitude = 5.dp
+/** 句尾朗读键占的横向留白：让最后一行的字不会钻到波纹底下。 */
+private val SpeakReserve = 32.dp
 
 // 普通对白是平整的圆角块（不画尾巴，更像书页上的排版而不是漫画）；只有喊叫与发抖保留尾巴强调说话人。
 private fun BalloonForm.hasTail() = this == BalloonForm.SHOUT || this == BalloonForm.TREMBLE
@@ -112,7 +115,11 @@ internal fun StageBalloon(
     /** 精排书给这句定的字体与颜色。 */
     ink: StageInk? = null,
     /** 已完整显示、在等点按：句末亮一颗朱砂墨点。 */
-    cue: Boolean = false
+    cue: Boolean = false,
+    /** 点这句的声波键；旁白与系统提示不传，就不显示。 */
+    onSpeak: (() -> Unit)? = null,
+    /** 正在读这一句：声波键染朱砂并起伏。 */
+    speaking: Boolean = false
 ) {
     val form = remember(beat, presentation) { balloonForm(beat, presentation) }
     val align = when (side) {
@@ -147,7 +154,7 @@ internal fun StageBalloon(
             if (showAsides) beat.asideBefore?.let {
                 Text(it.text, style = caption, modifier = Modifier.widthIn(max = full * 0.88f).padding(horizontal = 10.dp).padding(bottom = 6.dp))
             }
-            BalloonBody(beat, presentation, form, side, animate, clock, reveal, palette, fonts, fontScale, reduceMotion, full * StagePlanner.BALLOON_WIDTH, ink, cue)
+            BalloonBody(beat, presentation, form, side, animate, clock, reveal, palette, fonts, fontScale, reduceMotion, full * StagePlanner.BALLOON_WIDTH, ink, cue, onSpeak, speaking)
             if (beat.continued) {
                 Text("···", color = palette.inkFaint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp))
             }
@@ -173,7 +180,9 @@ private fun BalloonBody(
     reduceMotion: Boolean,
     maxWidth: Dp,
     ink: StageInk?,
-    cue: Boolean
+    cue: Boolean,
+    onSpeak: (() -> Unit)?,
+    speaking: Boolean
 ) {
     val known = beat.speaker?.takeIf { !it.unknown }
     // 说话人的颜色：主角朱砂，其他人各有一味颜料；认不出的人用淡墨。
@@ -240,82 +249,96 @@ private fun BalloonBody(
     val burst = if (form == BalloonForm.SHOUT) BurstAmplitude else 0.dp
     val horizontal = (if (form == BalloonForm.REACTION) 18.dp else if (form == BalloonForm.THOUGHT) 6.dp else 20.dp) + burst
     val vertical = (if (form == BalloonForm.REACTION) 6.dp else 10.dp) + burst
-    Box(
-        Modifier
-            .widthIn(max = maxWidth)
-            .graphicsLayer {
-                val p = pop.value
-                alpha = (p * 1.6f).coerceIn(0f, 1f)
-                val s = if (form == BalloonForm.SHOUT) 1.14f - 0.14f * p else 0.94f + 0.06f * p
-                scaleX = s
-                scaleY = s
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
-                    when (side) { StageSide.LEFT -> 0.08f; StageSide.RIGHT -> 0.92f; StageSide.CENTER -> 0.5f }, 1f
-                )
-                translationY = (1f - p) * 6.dp.toPx()
-            }
-            .drawWithCache {
-                val path = balloonPath(size, form, side, density = this)
-                val dashed = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
-                val inner = if (form == BalloonForm.BRACKET) {
-                    val inset = 3.5.dp.toPx()
-                    Path().apply {
-                        addRoundRect(RoundRect(inset, inset, size.width - inset, size.height - inset, CornerRadius(4.dp.toPx())))
-                    }
-                } else null
-                val shadowStep = 1.5.dp.toPx()
-                val lineInset = 9.dp.toPx()
-                val lineWidth = 2.5.dp.toPx()
-                val tailPx = if (form.hasTail()) TailHeight.toPx() else 0f
-                onDrawBehind {
-                    if (slip && fill.alpha > 0f) {
-                        // 纸笺的影：两层错开的淡影代替模糊，像一张小笺微微浮在纸上。
-                        translate(shadowStep * 0.6f, shadowStep * 1.4f) { drawPath(path, palette.slipShadow) }
-                        translate(shadowStep * 0.2f, shadowStep * 0.6f) { drawPath(path, palette.slipShadow.copy(alpha = palette.slipShadow.alpha * 0.8f)) }
-                    }
-                    if (form == BalloonForm.THOUGHT) {
-                        // 心声：身后一团极淡的墨晕，没有框。
-                        drawOval(
-                            androidx.compose.ui.graphics.Brush.radialGradient(
-                                listOf(palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.045f), Color.Transparent),
-                                center = Offset(size.width / 2f, size.height / 2f),
-                                radius = maxOf(size.width, size.height) * 0.62f
-                            ),
-                            topLeft = Offset(-size.width * 0.1f, -size.height * 0.25f),
-                            size = Size(size.width * 1.2f, size.height * 1.5f)
-                        )
-                    }
-                    if (fill.alpha > 0f) drawPath(path, fill)
-                    if (slip && side != StageSide.CENTER) {
-                        val x = if (side == StageSide.LEFT) lineInset else size.width - lineInset - lineWidth
-                        val bodyH = size.height - tailPx
-                        drawRoundRect(
-                            voiceColor.copy(alpha = 0.85f),
-                            topLeft = Offset(x, bodyH * 0.24f),
-                            size = Size(lineWidth, bodyH * 0.52f),
-                            cornerRadius = CornerRadius(lineWidth / 2f)
-                        )
-                    }
-                    if (edge.alpha > 0f) {
-                        val width = (if (form == BalloonForm.SHOUT) 1.6.dp else 1.dp).toPx()
-                        drawPath(path, edge, style = Stroke(width, pathEffect = if (form == BalloonForm.WHISPER) dashed else null))
-                    }
-                    inner?.let { drawPath(it, edge.copy(alpha = edge.alpha * 0.6f), style = Stroke(1.dp.toPx())) }
+    Box(Modifier.widthIn(max = maxWidth)) {
+        Box(
+            Modifier
+                .graphicsLayer {
+                    val p = pop.value
+                    alpha = (p * 1.6f).coerceIn(0f, 1f)
+                    val s = if (form == BalloonForm.SHOUT) 1.14f - 0.14f * p else 0.94f + 0.06f * p
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                        when (side) { StageSide.LEFT -> 0.08f; StageSide.RIGHT -> 0.92f; StageSide.CENTER -> 0.5f }, 1f
+                    )
+                    translationY = (1f - p) * 6.dp.toPx()
                 }
-            }
-            .padding(start = horizontal, end = horizontal, top = vertical, bottom = vertical + tail)
-    ) {
-        StageParagraphText(
-            segments = listOf(StageTextSegment(beat.text, presentation?.spans ?: beat.spans)),
-            animate = if (animate) 0 else -1,
-            clock = clock,
-            style = style,
-            palette = palette,
-            reveal = reveal,
-            motion = StageTextMotion(expression?.tremble == true || form == BalloonForm.TREMBLE, expression?.pop == true, reduceMotion),
-            fonts = fonts,
-            cue = cue
-        )
+                .drawWithCache {
+                    val path = balloonPath(size, form, side, density = this)
+                    val dashed = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
+                    val inner = if (form == BalloonForm.BRACKET) {
+                        val inset = 3.5.dp.toPx()
+                        Path().apply {
+                            addRoundRect(RoundRect(inset, inset, size.width - inset, size.height - inset, CornerRadius(4.dp.toPx())))
+                        }
+                    } else null
+                    val shadowStep = 1.5.dp.toPx()
+                    val lineInset = 9.dp.toPx()
+                    val lineWidth = 2.5.dp.toPx()
+                    val tailPx = if (form.hasTail()) TailHeight.toPx() else 0f
+                    onDrawBehind {
+                        if (slip && fill.alpha > 0f) {
+                            // 纸笺的影：两层错开的淡影代替模糊，像一张小笺微微浮在纸上。
+                            translate(shadowStep * 0.6f, shadowStep * 1.4f) { drawPath(path, palette.slipShadow) }
+                            translate(shadowStep * 0.2f, shadowStep * 0.6f) { drawPath(path, palette.slipShadow.copy(alpha = palette.slipShadow.alpha * 0.8f)) }
+                        }
+                        if (form == BalloonForm.THOUGHT) {
+                            // 心声：身后一团极淡的墨晕，没有框。
+                            drawOval(
+                                androidx.compose.ui.graphics.Brush.radialGradient(
+                                    listOf(palette.ink.copy(alpha = if (palette.isDark) 0.08f else 0.045f), Color.Transparent),
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    radius = maxOf(size.width, size.height) * 0.62f
+                                ),
+                                topLeft = Offset(-size.width * 0.1f, -size.height * 0.25f),
+                                size = Size(size.width * 1.2f, size.height * 1.5f)
+                            )
+                        }
+                        if (fill.alpha > 0f) drawPath(path, fill)
+                        // 有朗读键时让开右侧/左侧的朱砂竖线，避免声波和装饰线叠成「山 |」。
+                        if (slip && side != StageSide.CENTER && onSpeak == null) {
+                            val x = if (side == StageSide.LEFT) lineInset else size.width - lineInset - lineWidth
+                            val bodyH = size.height - tailPx
+                            drawRoundRect(
+                                voiceColor.copy(alpha = 0.85f),
+                                topLeft = Offset(x, bodyH * 0.24f),
+                                size = Size(lineWidth, bodyH * 0.52f),
+                                cornerRadius = CornerRadius(lineWidth / 2f)
+                            )
+                        }
+                        if (edge.alpha > 0f) {
+                            val width = (if (form == BalloonForm.SHOUT) 1.6.dp else 1.dp).toPx()
+                            drawPath(path, edge, style = Stroke(width, pathEffect = if (form == BalloonForm.WHISPER) dashed else null))
+                        }
+                        inner?.let { drawPath(it, edge.copy(alpha = edge.alpha * 0.6f), style = Stroke(1.dp.toPx())) }
+                    }
+                }
+                .padding(start = horizontal, end = horizontal, top = vertical, bottom = vertical + tail)
+        ) {
+            StageParagraphText(
+                segments = listOf(StageTextSegment(beat.text, presentation?.spans ?: beat.spans)),
+                animate = if (animate) 0 else -1,
+                clock = clock,
+                style = style,
+                palette = palette,
+                reveal = reveal,
+                motion = StageTextMotion(expression?.tremble == true || form == BalloonForm.TREMBLE, expression?.pop == true, reduceMotion),
+                modifier = if (onSpeak != null) Modifier.padding(end = SpeakReserve) else Modifier,
+                fonts = fonts,
+                // 有朗读键时，句末朱砂点让位给波纹，避免两个提示挤在一起。
+                cue = cue && onSpeak == null
+            )
+        }
+        if (onSpeak != null) {
+            StageSpeakButton(
+                speaking = speaking,
+                palette = palette,
+                onClick = onSpeak,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = (-4).dp, y = (-4).dp)
+            )
+        }
     }
 }
 

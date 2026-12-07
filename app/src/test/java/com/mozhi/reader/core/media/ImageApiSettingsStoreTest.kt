@@ -1,0 +1,432 @@
+package com.mozhi.reader.core.media
+
+import androidx.datastore.core.okio.OkioStorage
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.PreferencesSerializer
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okio.FileSystem
+import okio.Path.Companion.toPath
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import com.mozhi.reader.core.security.ApiKeyStore
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+
+class ImageApiSettingsStoreTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun defaultsUseSafeFreeTierAnd23Steps() {
+        val defaults = ImageApiSettings()
+        assertEquals(23, defaults.steps)
+        assertTrue(defaults.freeTierOnly)
+
+        val nai = ImageApiSettings(
+            provider = ImageApiProvider.NOVELAI,
+            model = "nai-diffusion-4-5-full",
+            size = "1024x1536",
+            steps = 23,
+            freeTierOnly = true
+        )
+        assertEquals("832x1216", nai.effectiveSize)
+        assertEquals(23, nai.effectiveSteps())
+        assertEquals(ImageBillingTier.FREE, nai.estimatedBillingTier())
+
+        val landscape = ImageApiSettingsStore.clampToNovelAiFreeTier("1536x1024")
+        assertEquals("1216x832", landscape)
+
+        val squareClamped = ImageApiSettingsStore.clampToNovelAiFreeTier("2048x2048")
+        assertEquals("1024x1024", squareClamped)
+
+        val paid = nai.copy(freeTierOnly = false, steps = 35)
+        assertEquals("1024x1536", paid.effectiveSize)
+        assertEquals(ImageBillingTier.PAID_ANLAS, paid.estimatedBillingTier())
+    }
+
+    @Test
+    fun officialNovelAiFreeTierIsSafeAndPaidTierRequiresConfirmation() {
+        val official = ImageApiSettings(
+            provider = ImageApiProvider.NOVELAI,
+            baseUrl = "https://image.novelai.net",
+            model = "nai-diffusion-4-5-full",
+            size = "832x1216",
+            steps = 23,
+            freeTierOnly = true
+        )
+        assertEquals(ImageBillingRisk.FREE_SAFE, official.billingRisk())
+        assertFalse(official.billingRisk().requiresManualConfirmation)
+
+        val paid = official.copy(size = "1024x1536", freeTierOnly = false)
+        assertEquals(ImageBillingRisk.OFFICIAL_PAID_OR_UNKNOWN, paid.billingRisk())
+        assertTrue(paid.billingRisk().pausesAutomation)
+    }
+
+    @Test
+    fun novelAiDialectRelaysStayClampedButNeverPromiseFreeBilling() {
+        val relay = ImageApiSettings(
+            provider = ImageApiProvider.NOVELAI,
+            baseUrl = "https://api.example-relay.test",
+            model = "nai-diffusion-4-5-full",
+            size = "1536x1024",
+            steps = 50,
+            freeTierOnly = true
+        )
+        assertEquals("1216x832", relay.effectiveSize)
+        assertEquals(ImageApiSettingsStore.FREE_TIER_MAX_STEPS, relay.effectiveSteps())
+        assertEquals(ImageBillingRisk.RELAY_UNKNOWN, relay.billingRisk())
+        assertTrue(relay.billingSummary().contains("实际费用未知"))
+
+        val passThrough = ImageApiSettings(
+            provider = ImageApiProvider.OPENAI_CHAT,
+            baseUrl = "https://relay.example.test/v1",
+            model = "nai-diffusion-4-5-full",
+            size = "832x1216",
+            steps = 23
+        )
+        assertEquals(ImageBillingRisk.RELAY_UNKNOWN, passThrough.billingRisk())
+    }
+
+    @Test
+    fun nonNovelDialectProviderDoesNotRaiseNovelAiBillingConfirmation() {
+        val openAi = ImageApiSettings(
+            provider = ImageApiProvider.OPENAI_IMAGES,
+            baseUrl = "https://api.openai.test/v1",
+            model = "gpt-image-1",
+            size = "1024x1024"
+        )
+
+        assertEquals(ImageBillingRisk.OTHER_PROVIDER, openAi.billingRisk())
+        assertFalse(openAi.billingRisk().requiresManualConfirmation)
+    }
+
+    @Test
+    fun billingDecisionCarriesEffectiveRequestAndAutomationPolicy() {
+        val safe = ImageApiSettings(
+            provider = ImageApiProvider.NOVELAI,
+            baseUrl = "https://image.novelai.net",
+            model = "nai-diffusion-4-5-full",
+            size = "1536x1024",
+            steps = 50,
+            freeTierOnly = true
+        ).billingDecision("2048x2048")
+        assertEquals("1024x1024", safe.effectiveSize)
+        assertEquals(ImageApiSettingsStore.FREE_TIER_MAX_STEPS, safe.effectiveSteps)
+        assertFalse(safe.requiresManualConfirmation)
+        assertFalse(safe.pausesAutomation)
+
+        val paid = ImageApiSettings(
+            provider = ImageApiProvider.NOVELAI,
+            baseUrl = "https://image.novelai.net",
+            model = "nai-diffusion-4-5-full",
+            size = "1024x1536",
+            steps = 35,
+            freeTierOnly = false
+        ).billingDecision()
+        assertEquals("1024x1536", paid.effectiveSize)
+        assertEquals(35, paid.effectiveSteps)
+        assertTrue(paid.requiresManualConfirmation)
+        assertTrue(paid.pausesAutomation)
+        assertTrue(paid.summary.contains("可能触发"))
+
+        val relay = ImageApiSettings(
+            provider = ImageApiProvider.NOVELAI,
+            baseUrl = "https://relay.example.test",
+            model = "nai-diffusion-4-5-full",
+            size = "1536x1024",
+            steps = 50,
+            freeTierOnly = true
+        ).billingDecision()
+        assertEquals("1216x832", relay.effectiveSize)
+        assertTrue(relay.requiresManualConfirmation)
+        assertTrue(relay.summary.contains("实际费用未知"))
+    }
+
+    @Test
+    fun switchingProviderPreservesPreviousConfigAndPresetsRoundTrip() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = createStore(scope, "image_api_test.preferences_pb")
+
+        store.update {
+            it.copy(
+                provider = ImageApiProvider.NOVELAI,
+                baseUrl = "https://relay.example.com",
+                model = "nai-diffusion-4-5-full",
+                size = "832x1216",
+                positivePrompt = "masterpiece",
+                steps = 23,
+                freeTierOnly = true
+            )
+        }
+        val savedPreset = store.saveNamedPreset("NAI 免费方案")
+
+        store.switchProvider(ImageApiProvider.OPENAI_IMAGES)
+        val afterOpenAi = store.current()
+        assertEquals(ImageApiProvider.OPENAI_IMAGES, afterOpenAi.provider)
+        assertEquals("gpt-image-1", afterOpenAi.model)
+        store.update { it.copy(baseUrl = "https://openai.custom.test/v1") }
+
+        store.switchProvider(ImageApiProvider.NOVELAI)
+        val restoredNai = store.current()
+        assertEquals(ImageApiProvider.NOVELAI, restoredNai.provider)
+        assertEquals("https://relay.example.com", restoredNai.baseUrl)
+        assertEquals("nai-diffusion-4-5-full", restoredNai.model)
+        assertEquals("masterpiece", restoredNai.positivePrompt)
+        assertEquals(23, restoredNai.steps)
+
+        store.switchProvider(ImageApiProvider.OPENAI_IMAGES)
+        assertEquals("https://openai.custom.test/v1", store.current().baseUrl)
+
+        store.applyPreset(savedPreset.id)
+        val viaPreset = store.current()
+        assertEquals(ImageApiProvider.NOVELAI, viaPreset.provider)
+        assertEquals("https://relay.example.com", viaPreset.baseUrl)
+        assertEquals(1, store.presets.first().size)
+
+        scope.cancel()
+    }
+
+    @Test
+    fun duplicatePresetNamesCreateDistinctProfilesAndKeepAssistantPrompt() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "duplicate_names.preferences_pb")
+            val first = store.saveNamedPreset(
+                "NovelAI",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://first.example",
+                    model = "nai-diffusion-4-5-full",
+                    promptAssistant = "first assistant rules"
+                )
+            )
+            val second = store.saveNamedPreset(
+                "NovelAI",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://second.example",
+                    model = "nai-diffusion-4-5-full",
+                    promptAssistant = "second assistant rules"
+                )
+            )
+
+            assertNotEquals(first.id, second.id)
+            assertEquals("NovelAI (2)", second.name)
+            assertEquals(2, store.presets.first().size)
+            assertEquals(second.id, store.current().activePresetId)
+            assertEquals("https://second.example", store.current().baseUrl)
+            assertEquals("second assistant rules", store.current().promptAssistant)
+            assertNotEquals(
+                ImageApiSettingsStore.presetApiKeyAlias(first.id),
+                ImageApiSettingsStore.presetApiKeyAlias(second.id)
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun deletingActivePresetActivatesNextAndClearsTheLastPreset() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "delete_active.preferences_pb")
+            val first = store.saveNamedPreset(
+                "第一套",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://first.example",
+                    model = "nai-diffusion-4-5-full"
+                )
+            )
+            val next = store.saveNamedPreset(
+                "下一套",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.OPENAI_IMAGES,
+                    baseUrl = "https://next.example/v1",
+                    model = "gpt-image-1"
+                )
+            )
+
+            store.applyPreset(first.id)
+            store.deletePreset(first.id)
+            assertEquals(next.id, store.current().activePresetId)
+            assertEquals(ImageApiProvider.OPENAI_IMAGES, store.current().provider)
+            assertEquals("https://next.example/v1", store.current().baseUrl)
+
+            store.deletePreset(next.id)
+            val cleared = store.current()
+            assertNull(cleared.activePresetId)
+            assertEquals("", cleared.baseUrl)
+            assertEquals("", cleared.model)
+            assertTrue(!cleared.configured)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun dispatchSettingsPersistAndClampConcurrency() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "dispatch_persist.preferences_pb")
+
+            store.updateGenerationDispatchSettings {
+                it.copy(enabled = true, presetIds = setOf("relay-a", "relay-b"), maxConcurrency = 1)
+            }
+            var saved = store.currentGenerationDispatchSettings()
+            assertTrue(saved.enabled)
+            assertEquals(setOf("relay-a", "relay-b"), saved.presetIds)
+            assertEquals(2, saved.maxConcurrency)
+
+            store.updateGenerationDispatchSettings { it.copy(maxConcurrency = 99) }
+            saved = store.currentGenerationDispatchSettings()
+            assertEquals(3, saved.maxConcurrency)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun deletingPresetRemovesItFromDispatchWithoutChangingOtherLanes() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "dispatch_delete.preferences_pb")
+            val relayA = store.saveNamedPreset(
+                "中转 A",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://relay-a.example",
+                    model = "nai-diffusion-4-5-full"
+                )
+            )
+            val relayB = store.saveNamedPreset(
+                "中转 B",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://relay-b.example",
+                    model = "nai-diffusion-4-5-full"
+                )
+            )
+            store.updateGenerationDispatchSettings {
+                it.copy(enabled = true, presetIds = setOf(relayA.id, relayB.id), maxConcurrency = 3)
+            }
+
+            store.deletePreset(relayA.id)
+
+            val dispatch = store.currentGenerationDispatchSettings()
+            assertTrue(dispatch.enabled)
+            assertEquals(setOf(relayB.id), dispatch.presetIds)
+            assertEquals(3, dispatch.maxConcurrency)
+            assertEquals(listOf(relayB.id), store.presets.first().map { it.id })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun eachPresetKeepsItsOwnProviderProfile() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "dispatch_profiles.preferences_pb")
+            val relay = store.saveNamedPreset(
+                "NovelAI 中转",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://relay.example",
+                    model = "nai-diffusion-4-5-full",
+                    size = "1216x832",
+                    steps = 27
+                )
+            )
+            val openAi = store.saveNamedPreset(
+                "OpenAI",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.OPENAI_IMAGES,
+                    baseUrl = "https://api.openai.test/v1",
+                    model = "gpt-image-1",
+                    size = "1536x1024"
+                )
+            )
+
+            val novelProfile = requireNotNull(store.settingsForPreset(relay.id))
+            val openAiProfile = requireNotNull(store.settingsForPreset(openAi.id))
+            assertEquals(ImageApiProvider.NOVELAI, novelProfile.provider)
+            assertEquals("https://relay.example", novelProfile.baseUrl)
+            assertEquals("1216x832", novelProfile.size)
+            assertEquals(27, novelProfile.steps)
+            assertEquals(ImageApiProvider.OPENAI_IMAGES, openAiProfile.provider)
+            assertEquals("https://api.openai.test/v1", openAiProfile.baseUrl)
+            assertEquals("1536x1024", openAiProfile.size)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun credentialMigrationCopiesLegacyKeyToTheActivePresetAlias() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "migrate_key.preferences_pb")
+            val active = store.saveNamedPreset(
+                "active",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://relay.example",
+                    model = "nai-diffusion-4-5-full"
+                )
+            )
+            store.update { it.copy(activePresetId = null) }
+            val keys = mockk<ApiKeyStore>()
+            every {
+                keys.migrateAlias(
+                    ImageApiSettingsStore.API_KEY_ALIAS,
+                    ImageApiSettingsStore.apiKeyAlias(ImageApiProvider.NOVELAI)
+                )
+            } returns "legacy-value"
+            every {
+                keys.copyAlias(
+                    ImageApiSettingsStore.apiKeyAlias(ImageApiProvider.NOVELAI),
+                    ImageApiSettingsStore.presetApiKeyAlias(active.id)
+                )
+            } returns "legacy-value"
+
+            store.migrateCredentials(keys)
+
+            assertEquals(active.id, store.current().activePresetId)
+            verify(exactly = 1) {
+                keys.copyAlias(
+                    ImageApiSettingsStore.apiKeyAlias(ImageApiProvider.NOVELAI),
+                    ImageApiSettingsStore.presetApiKeyAlias(active.id)
+                )
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private fun createStore(scope: CoroutineScope, fileName: String): ImageApiSettingsStore {
+        val dataStore = PreferenceDataStoreFactory.create(
+            storage = OkioStorage(
+                fileSystem = FileSystem.SYSTEM,
+                serializer = PreferencesSerializer,
+                producePath = { File(tempFolder.root, fileName).absolutePath.toPath() }
+            ),
+            scope = scope
+        )
+        return ImageApiSettingsStore(dataStore)
+    }
+}

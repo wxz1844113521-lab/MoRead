@@ -51,7 +51,9 @@ internal data class ReaderKnowledgeActions(
     val saveCharacterCard: (ExtractedCharacterCard) -> Unit = {},
     val saveCharacter: (String?, String, String) -> Unit = { _, _, _ -> },
     val openLook: (String) -> Unit = {},
-    val locateAnchor: (BookCharacterGuideEntity, SourceAnchor) -> Unit = { _, _ -> }
+    val locateAnchor: (BookCharacterGuideEntity, SourceAnchor) -> Unit = { _, _ -> },
+    val syncCharacters: () -> Unit = {},
+    val bindVoice: (BookCharacter) -> Unit = { _ -> }
 )
 
 /** 目录弹层「人物」页签的序号，供进度球直接打开。 */
@@ -65,6 +67,7 @@ internal fun ReaderKnowledgeContentsSheet(
     bookmarks: List<com.mozhi.reader.core.database.entity.BookmarkEntity> = emptyList(),
     onBookmarkClick: (com.mozhi.reader.core.database.entity.BookmarkEntity) -> Unit = {},
     onDeleteBookmark: (Long) -> Unit = {},
+    onOpenAudiobookRoles: (Long, String) -> Unit = { _, _ -> },
     viewModel: ReaderKnowledgeViewModel = hiltViewModel()
 ) {
     val observed by viewModel.state.collectAsStateWithLifecycle()
@@ -89,7 +92,8 @@ internal fun ReaderKnowledgeContentsSheet(
         ReaderKnowledgeActions(viewModel::preview, viewModel::cancel, viewModel::delete, viewModel::locate,
             viewModel::previewCharacters, viewModel::cancelCharacters, viewModel::deleteCharacters, viewModel::locateCharacter,
             viewModel::saveCharacterCard, viewModel::saveCharacter, openLook = { imageCharacter = it },
-            locateAnchor = viewModel::locateAnchor), initialTab = initialTab,
+            locateAnchor = viewModel::locateAnchor, syncCharacters = viewModel::syncCharactersToAudiobook,
+            bindVoice = { person -> onOpenAudiobookRoles(bookId, person.name) }), initialTab = initialTab,
         bookmarks = bookmarks, onBookmarkClick = onBookmarkClick, onDeleteBookmark = onDeleteBookmark)
     // 人物整理会跑好几分钟：开始时顺手要通知权限，切到后台也能在通知栏看到进度（拒绝也不影响整理）。
     val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -444,7 +448,7 @@ internal fun BookCharactersPanel(state: KnowledgeUiState, chapters: List<Chapter
                 saved?.guide?.progressBounded == true, palette, rememberLazyListState(),
                 onBack = { openedIdentity = null }, onOpenPerson = { openedIdentity = it }, onLocate = locateSource,
                 onAvatar = { actions.openLook(person.identity) }, onEdit = { editing = person; editorVisible = true },
-                onCard = { card = ExtractedCharacterCard.from(person) })
+                onCard = { card = ExtractedCharacterCard.from(person) }, onBindVoice = { actions.bindVoice(person) })
         } else Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 20.dp).testTag("character-tools"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -466,6 +470,12 @@ internal fun BookCharactersPanel(state: KnowledgeUiState, chapters: List<Chapter
                 Surface(shape = CircleShape, color = palette.glass) {
                     IconButton(onClick = { editing = null; editorVisible = true }, enabled = !state.loading) {
                         Icon(Icons.Outlined.Add, "新增人物", tint = palette.accent, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Surface(shape = CircleShape, color = palette.glass) {
+                    IconButton(onClick = actions.syncCharacters, enabled = people.isNotEmpty()) {
+                        Icon(Icons.Outlined.RecordVoiceOver, stringResource(R.string.characters_sync_voice_cd),
+                            tint = palette.muted, modifier = Modifier.size(20.dp))
                     }
                 }
                 FilledTonalButton(onClick = { options = true }, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp),
@@ -502,6 +512,7 @@ internal fun BookCharactersPanel(state: KnowledgeUiState, chapters: List<Chapter
                                 }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.dossier_menu_edit)) }, onClick = { menu = false; editing = person; editorVisible = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.dossier_menu_bind_voice)) }, onClick = { menu = false; actions.bindVoice(person) })
                                     DropdownMenuItem(text = { Text(stringResource(R.string.dossier_menu_card)) }, onClick = { menu = false; card = ExtractedCharacterCard.from(person) })
                                 }
                             }

@@ -73,6 +73,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.media.AiMediaGenerationService
 import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.R
+import com.mozhi.reader.core.i18n.UiText
 import com.mozhi.reader.core.speech.GeminiVoicePresets
 import com.mozhi.reader.core.speech.VoiceDesignPreviewStore
 import com.mozhi.reader.core.database.entity.TtsVoiceEntity
@@ -85,6 +87,7 @@ import com.mozhi.reader.ui.components.MoReadMenuItem
 import com.mozhi.reader.ui.components.MoReadRow
 import com.mozhi.reader.ui.components.MoReadSection
 import com.mozhi.reader.ui.components.MoReadStableDropdownMenu
+import com.mozhi.reader.ui.components.asString
 import com.mozhi.reader.ui.theme.MoReadTokens
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -109,7 +112,7 @@ data class TtsVoiceLibraryUiState(
     val previewingVoiceId: Long? = null,
     /** 听书当前用的 AI 音色 ID，用来在列表上标出「默认」。 */
     val defaultVoiceId: String = "",
-    val message: String? = null
+    val message: UiText? = null
 )
 
 private data class VoiceFilters(
@@ -118,7 +121,7 @@ private data class VoiceFilters(
     val pinnedOnly: Boolean,
     val genderFilter: String?,
     val previewingVoiceId: Long?,
-    val message: String?
+    val message: UiText?
 )
 
 @HiltViewModel
@@ -134,7 +137,7 @@ class TtsVoiceLibraryViewModel @Inject constructor(
     private val pinnedOnly = MutableStateFlow(false)
     private val genderFilter = MutableStateFlow<String?>(null)
     private val previewingVoiceId = MutableStateFlow<Long?>(null)
-    private val message = MutableStateFlow<String?>(null)
+    private val message = MutableStateFlow<UiText?>(null)
     private var player: MediaPlayer? = null
 
     private val filters = combine(
@@ -186,18 +189,18 @@ class TtsVoiceLibraryViewModel @Inject constructor(
         selectedTag.value = null
         pinnedOnly.value = false
         genderFilter.value = null
-        message.value = "音色已入库，可设为默认或绑定角色"
+        message.value = UiText.of(R.string.tts_voice_saved_to_library)
     }
 
     fun save(voice: TtsVoiceEntity) = viewModelScope.launch {
         runCatching { repository.save(voice) }
-            .onSuccess { message.value = "音色已保存" }
-            .onFailure { message.value = it.message ?: "保存失败" }
+            .onSuccess { message.value = UiText.of(R.string.tts_voice_saved) }
+            .onFailure { message.value = it.message?.let(UiText::raw) ?: UiText.of(R.string.tts_voice_save_failed) }
     }
 
     fun delete(voice: TtsVoiceEntity) = viewModelScope.launch {
         repository.delete(voice)
-        message.value = "已删除「${voice.displayName}」"
+        message.value = UiText.of(R.string.tts_voice_deleted, voice.displayName)
     }
 
     fun togglePinned(voice: TtsVoiceEntity) = save(voice.copy(pinned = !voice.pinned))
@@ -205,32 +208,48 @@ class TtsVoiceLibraryViewModel @Inject constructor(
     /** 把这个音色设成听书 / AI TTS 的默认发声人——音色库最核心的一步。 */
     fun setAsDefault(voice: TtsVoiceEntity) = viewModelScope.launch {
         settingsStore.update { it.copy(aiVoiceId = voice.voiceId) }
-        message.value = "听书默认音色已设为「${voice.displayName}」"
+        message.value = UiText.of(R.string.tts_voice_default_set, voice.displayName)
     }
 
     fun importPresets() = viewModelScope.launch {
         repository.importMiniMaxPresets()
-        message.value = "已导入 MiniMax 常用音色"
+        message.value = UiText.of(R.string.tts_voice_import_minimax_done)
     }
 
     private var importingGemini = false
     fun importGeminiPresets() = viewModelScope.launch {
         repository.importGeminiVoices(GeminiVoicePresets.voices)
-        message.value = "已导入 Gemini 30 个预设音色"
+        message.value = UiText.of(R.string.tts_voice_import_gemini_done)
     }
 
     fun importGeminiCatalog() = viewModelScope.launch {
         if (importingGemini) return@launch
         importingGemini = true
-        message.value = "正在读取 Gemini 在线音色…"
+        message.value = UiText.of(R.string.tts_voice_gemini_reading)
         try {
             val voices = clientFactory.geminiTtsVoices()
             repository.importGeminiVoices(voices)
-            message.value = if (voices.isEmpty()) "服务暂未返回音色，可先导入 Gemini 预设"
-                else "已导入 ${voices.size} 个 Gemini 在线音色"
+            message.value = if (voices.isEmpty()) UiText.of(R.string.tts_voice_gemini_empty)
+                else UiText.of(R.string.tts_voice_gemini_imported, voices.size)
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { message.value = error.message ?: "导入 Gemini 音色失败" }
+        catch (error: Exception) { message.value = error.message?.let(UiText::raw) ?: UiText.of(R.string.tts_voice_gemini_failed) }
         finally { importingGemini = false }
+    }
+
+    private var importingFish = false
+    /** Fish 音色库按中文标签拉一批常用音色；重名不覆盖用户已改过的条目。 */
+    fun importFishCatalog() = viewModelScope.launch {
+        if (importingFish) return@launch
+        importingFish = true
+        message.value = UiText.of(R.string.tts_voice_fish_reading)
+        try {
+            val voices = clientFactory.fishVoiceCatalog().listVoices(language = "zh")
+            repository.importProviderVoices("FISH_AUDIO", voices)
+            message.value = if (voices.isEmpty()) UiText.of(R.string.tts_voice_fish_empty)
+                else UiText.of(R.string.tts_voice_fish_imported, voices.size)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { message.value = error.message?.let(UiText::raw) ?: UiText.of(R.string.tts_voice_fish_failed) }
+        finally { importingFish = false }
     }
 
     suspend fun exportJson(): String = VoiceJson.encode(repository.getVoices())
@@ -239,9 +258,9 @@ class TtsVoiceLibraryViewModel @Inject constructor(
         runCatching { VoiceJson.decode(raw) }
             .onSuccess { voices ->
                 voices.forEach { repository.save(it.copy(id = 0)) }
-                message.value = "已导入 ${voices.size} 个音色"
+                message.value = UiText.of(R.string.tts_voice_json_imported, voices.size)
             }
-            .onFailure { message.value = it.message ?: "JSON 格式不正确" }
+            .onFailure { message.value = it.message?.let(UiText::raw) ?: UiText.of(R.string.tts_voice_json_invalid) }
     }
 
     fun preview(voice: TtsVoiceEntity) {
@@ -268,7 +287,7 @@ class TtsVoiceLibraryViewModel @Inject constructor(
                         failed.release()
                         player = null
                         previewingVoiceId.value = null
-                        message.value = "试听失败"
+                        message.value = UiText.of(R.string.tts_voice_preview_failed)
                         true
                     }
                     prepareAsync()
@@ -276,7 +295,7 @@ class TtsVoiceLibraryViewModel @Inject constructor(
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 previewingVoiceId.value = null
-                message.value = error.message ?: "试听失败，检查「朗读引擎与音色」里的 AI TTS 配置"
+                message.value = error.message?.let(UiText::raw) ?: UiText.of(R.string.tts_voice_preview_failed_config)
             }
         }
     }
@@ -376,6 +395,11 @@ fun TtsVoiceLibraryScreen(
                             text = "获取 Gemini 在线音色",
                             icon = Icons.Outlined.Download,
                             onClick = { topMenu = false; viewModel.importGeminiCatalog() }
+                        )
+                        MoReadMenuItem(
+                            text = "获取 Fish 中文音色",
+                            icon = Icons.Outlined.Download,
+                            onClick = { topMenu = false; viewModel.importFishCatalog() }
                         )
                         MoReadMenuDivider()
                         MoReadMenuItem(
@@ -547,14 +571,14 @@ fun TtsVoiceLibraryScreen(
                     }
                 }
 
-                state.message?.let {
+                state.message?.let { note ->
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                it,
+                                note.asString(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f)
@@ -653,7 +677,7 @@ private fun EmptyVoiceLibrary(onImportPresets: () -> Unit, onCreate: () -> Unit)
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "右上角菜单可导入 MiniMax 或 Gemini 音色，也可手动添加服务商提供的音色 ID。",
+                "右上角菜单可导入 MiniMax、Gemini 或 Fish 音色，也可手动添加服务商提供的音色 ID。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

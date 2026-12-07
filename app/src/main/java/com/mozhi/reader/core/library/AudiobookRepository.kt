@@ -3,9 +3,14 @@ package com.mozhi.reader.core.library
 import androidx.room.withTransaction
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.dao.AudiobookDao
+import com.mozhi.reader.core.database.dao.TtsVoiceDao
 import com.mozhi.reader.core.database.entity.AudiobookChapterEntity
 import com.mozhi.reader.core.database.entity.AudiobookRoleEntity
 import com.mozhi.reader.core.database.entity.AudiobookSegmentEntity
+import com.mozhi.reader.core.novel.NovelCastMarks
+import com.mozhi.reader.core.novel.NovelCastMark
+import com.mozhi.reader.core.novel.NovelMarkResult
+import com.mozhi.reader.core.speech.TapVoiceRoleNames
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -16,7 +21,8 @@ enum class AudiobookEngine { SYSTEM, AI }
 @Singleton
 class AudiobookRepository @Inject constructor(
     private val database: MoReadDatabase,
-    private val dao: AudiobookDao
+    private val dao: AudiobookDao,
+    private val ttsVoiceDao: TtsVoiceDao
 ) {
     fun observeRoles(bookId: Long) = dao.observeRoles(bookId)
     fun observeSegments(bookId: Long, chapterIndex: Int) = dao.observeSegments(bookId, chapterIndex)
@@ -28,28 +34,89 @@ class AudiobookRepository @Inject constructor(
     suspend fun getChapters(bookId: Long) = dao.getChapters(bookId)
     suspend fun readyChapterCount(bookId: Long) = dao.readyChapterCount(bookId)
 
-    suspend fun replaceRoles(bookId: Long, roles: List<AudiobookRoleEntity>) {
+    suspend fun replaceRoles(
+        bookId: Long,
+        roles: List<AudiobookRoleEntity>,
+        overwriteUserMetadata: Boolean = false,
+        /** 人物档案作为权威名册时，清掉已不在名册里的规则/AI 角色，保留用户手动角色。 */
+        pruneMissingCharacters: Boolean = false
+    ) {
         database.withTransaction {
             val existing = dao.getRoles(bookId).toMutableList()
+            val beforeSync = existing.toList()
+            val matchedRoleIds = mutableSetOf<Long>()
             roles.forEach { proposed ->
                 val aliases = (proposed.aliases.split(',', '，') + proposed.name).map(String::trim).filter(String::isNotBlank).toSet()
-                val matches = existing.filter { old ->
-                    (old.kind == AudiobookRoleKind.NARRATOR.name && proposed.kind == old.kind) ||
-                        (old.aliases.split(',', '，') + old.name).any { it.trim() in aliases }
+                val explicitMatches = existing.filter { old ->
+                    old.id !in matchedRoleIds && (
+                        (old.kind == AudiobookRoleKind.NARRATOR.name && proposed.kind == old.kind) ||
+                            (old.kind != AudiobookRoleKind.NARRATOR.name &&
+                                proposed.kind != AudiobookRoleKind.NARRATOR.name &&
+                                (old.aliases.split(',', '，') + old.name).any { it.trim() in aliases })
+                    )
                 }
+                // A dossier sync is authoritative. Old rule/AI names can be badly romanized,
+                // so when an explicit name match is absent, align the remaining character
+                // entries by their roster order without touching stable ids or casting.
+                val orderMatch = if (overwriteUserMetadata && explicitMatches.isEmpty() &&
+                    proposed.kind != AudiobookRoleKind.NARRATOR.name
+                ) {
+                    existing.filter {
+                        it.id !in matchedRoleIds &&
+                            it.kind != AudiobookRoleKind.NARRATOR.name &&
+                            it.source in DERIVED_ROLE_SOURCES
+                    }.minByOrNull { kotlin.math.abs(it.sortOrder - proposed.sortOrder) }
+                } else {
+                    null
+                }
+                val matches = explicitMatches.ifEmpty { listOfNotNull(orderMatch) }
                 if (matches.isEmpty()) {
                     val id = dao.upsertRoles(listOf(proposed.copy(id = 0))).single()
                     existing += proposed.copy(id = id)
                 } else if (matches.size == 1) {
                     val old = matches.single()
+                    matchedRoleIds += old.id
                     // Preserve stable role IDs, casting, manual corrections and all existing scripts.
-                    if (old.source != "USER") dao.updateRole(old.copy(
-                        aliases = (old.aliases.split(',', '，') + proposed.aliases.split(',', '，') + proposed.name)
-                            .map(String::trim).filter { it.isNotBlank() && it != old.name }.distinct().joinToString(","),
-                        gender = proposed.gender.takeUnless { it == "UNSPECIFIED" } ?: old.gender,
-                        extraJson = proposed.extraJson.ifBlank { old.extraJson }
-                    ))
+                    // Character dossiers are an explicit, authoritative sync: their names and
+                    // aliases replace an earlier low-confidence guess without touching casting.
+                    if (overwriteUserMetadata) {
+                        val updated = old.copy(
+                            name = proposed.name.trim().ifBlank { old.name },
+                            aliases = (proposed.aliases.split(',', '，') + proposed.name)
+                                .map(String::trim)
+                                .filter { it.isNotBlank() && it != proposed.name.trim() }
+                                .distinct()
+                                .joinToString(","),
+                            gender = proposed.gender.takeUnless { it == "UNSPECIFIED" } ?: old.gender,
+                            extraJson = proposed.extraJson.ifBlank { old.extraJson }
+                        )
+                        dao.updateRole(updated)
+                        existing[existing.indexOf(old)] = updated
+                    } else if (old.source != "USER") {
+                        val updated = old.copy(
+                            aliases = (old.aliases.split(',', '，') + proposed.aliases.split(',', '，') + proposed.name)
+                                .map(String::trim).filter { it.isNotBlank() && it != old.name }.distinct().joinToString(","),
+                            gender = proposed.gender.takeUnless { it == "UNSPECIFIED" } ?: old.gender,
+                            extraJson = proposed.extraJson.ifBlank { old.extraJson }
+                        )
+                        dao.updateRole(updated)
+                        existing[existing.indexOf(old)] = updated
+                    }
                 }
+            }
+            if (pruneMissingCharacters && overwriteUserMetadata && roles.any {
+                    it.kind != AudiobookRoleKind.NARRATOR.name
+                }) {
+                beforeSync.asSequence()
+                    .filter {
+                        it.id !in matchedRoleIds &&
+                            it.kind != AudiobookRoleKind.NARRATOR.name &&
+                            it.source in DERIVED_ROLE_SOURCES
+                    }
+                    .forEach { stale ->
+                        dao.clearRoleReferences(stale.id)
+                        dao.deleteRole(stale.id)
+                    }
             }
         }
     }
@@ -80,6 +147,94 @@ class AudiobookRepository @Inject constructor(
         return role.copy(id = id, source = "USER")
     }
 
+    /**
+     * 章节整理后把新出现的人物并进有声书角色名册（移植自 CicaTavern 的 withCast，AGPL-3.0）：
+     * 按名字与别称命中已有角色就跳过（不覆盖用户挑好的音色），没有的才补一条。
+     * 没有长相描述的角色不建档（画不出立绘，配音也认不出人）。
+     */
+    suspend fun mergeMissingRoles(bookId: Long, candidates: List<NovelCastMark>): List<Long> {
+        if (candidates.isEmpty()) return emptyList()
+        return database.withTransaction {
+            val existing = dao.getRoles(bookId).toMutableList()
+            val added = mutableListOf<Long>()
+            var order = existing.count { it.kind == AudiobookRoleKind.CHARACTER.name }
+            val canonicalCandidates = NovelCastMarks.canonical(
+                NovelMarkResult(emptyMap(), emptyList(), candidates, null)
+            )
+            for (person in canonicalCandidates) {
+                if (person.looks.isBlank()) continue
+                val candidateNames = (listOf(person.name) + person.aliases.split(',', '，', ';', '；'))
+                    .map(String::trim).filter(String::isNotEmpty)
+                val matched = existing.any { role ->
+                    role.kind == AudiobookRoleKind.CHARACTER.name &&
+                        candidateNames.any { TapVoiceRoleNames.matches(role.name, role.aliases, it) }
+                }
+                if (matched) continue
+                val voiceId = person.pick.substringAfter(':', "")
+                val provider = person.pick.substringBefore(':', "")
+                val entity = AudiobookRoleEntity(
+                    bookId = bookId,
+                    name = person.name,
+                    aliases = person.aliases,
+                    kind = AudiobookRoleKind.CHARACTER.name,
+                    gender = when (person.kind) {
+                        "girl" -> "FEMALE"
+                        "boy" -> "MALE"
+                        else -> "UNSPECIFIED"
+                    },
+                    engine = if (provider == AudiobookEngine.SYSTEM.name) AudiobookEngine.SYSTEM.name else AudiobookEngine.AI.name,
+                    voiceId = voiceId,
+                    color = "#5C6BC0",
+                    sortOrder = order++,
+                    source = "AI"
+                )
+                val id = dao.upsertRoles(listOf(entity)).single()
+                existing += entity.copy(id = id)
+                added += id
+            }
+            added
+        }
+    }
+
+    /**
+     * 点句换音色时把选择记到本书角色上，而不是只影响这一次朗读：
+     * 已有该人物就改它的配音，没有就补一条，下次点句或下次做有声书都能直接沿用。
+     */
+    suspend fun rememberTapVoice(
+        bookId: Long,
+        speaker: String?,
+        engine: AudiobookEngine,
+        voiceId: String
+    ): Long {
+        val name = speaker?.trim().orEmpty().ifBlank { TapVoiceRoleNames.NARRATOR }
+        val kind = if (name == TapVoiceRoleNames.NARRATOR) {
+            AudiobookRoleKind.NARRATOR
+        } else {
+            AudiobookRoleKind.CHARACTER
+        }
+        val existing = dao.getRoles(bookId)
+        val matched = existing.firstOrNull { role ->
+            role.kind == kind.name && TapVoiceRoleNames.matches(role.name, role.aliases, name)
+        }
+        if (matched != null) {
+            updateCasting(listOf(matched.copy(engine = engine.name, voiceId = voiceId)))
+            return matched.id
+        }
+        val created = addRole(
+            AudiobookRoleEntity(
+                bookId = bookId,
+                name = name,
+                kind = kind.name,
+                engine = engine.name,
+                voiceId = voiceId,
+                color = if (kind == AudiobookRoleKind.NARRATOR) "#607D8B" else "#5C6BC0",
+                sortOrder = if (kind == AudiobookRoleKind.NARRATOR) 0 else existing.count { it.kind == kind.name },
+                source = "USER"
+            )
+        )
+        return created.id
+    }
+
     suspend fun deleteRole(roleId: Long) {
         database.withTransaction {
             val role = dao.getRolesForId(roleId)
@@ -87,6 +242,14 @@ class AudiobookRepository @Inject constructor(
             dao.clearRoleReferences(roleId)
             dao.deleteRole(roleId)
         }
+    }
+
+    private companion object {
+        /**
+         * 只有由识别器自动产生的角色可被权威人物名册清理。用户手加、或改过音色后标成 USER
+         * 的角色永远保留，避免同步一次就丢掉人工整理结果。
+         */
+        val DERIVED_ROLE_SOURCES = setOf("AI", "RULE")
     }
 
     suspend fun applyEnginePolicy(bookId: Long, policy: AudiobookEnginePolicy) {

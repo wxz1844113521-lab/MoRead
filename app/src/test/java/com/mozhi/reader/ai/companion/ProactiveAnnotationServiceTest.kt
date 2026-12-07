@@ -10,6 +10,8 @@ import com.mozhi.reader.core.database.entity.AnnotationEntity
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.database.entity.PersonaEntity
 import com.mozhi.reader.core.datastore.ProactiveAnnotationAllowance
+import com.mozhi.reader.core.media.ImageBillingDecision
+import com.mozhi.reader.core.media.ImageBillingRisk
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -61,6 +63,12 @@ class ProactiveAnnotationServiceTest {
         coEvery { contextRepository.prepare(any(), any()) } returns PreparedAnnotationContext("revision")
         coEvery { contextRepository.isCurrent(any(), any()) } returns true
         coEvery { media.illustrationBackendReady() } returns true
+        coEvery { media.authorizeImageRequest(any(), any(), any()) } returns ImageBillingDecision(
+            risk = ImageBillingRisk.FREE_SAFE,
+            effectiveSize = "832x1216",
+            effectiveSteps = 28,
+            summary = "832x1216 · 28步 · free 免费档"
+        )
     }
 
     @Test fun eachRequestUsesOnlyTargetPrefixAndStoresExactProvenance() = runTest {
@@ -237,7 +245,7 @@ class ProactiveAnnotationServiceTest {
         coEvery { client.chat(any(), any()) } returns """{"quote":"$first","note":"评论","voice":true,"image_prompt":"配图"}"""
         service.generateForChapter(request.copy(candidateLimit = 1, persona = persona.copy(voiceId = "voice")),
             { permit }, { _, _ -> error("no media charge") }, { _, _, _ -> true })
-        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { media.synthesizeSpeech(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
@@ -270,7 +278,7 @@ class ProactiveAnnotationServiceTest {
         var imageCharges = 0
         try {
             coEvery { client.chat(any(), any()) } returns """{"quote":"$scenic","note":"评论","image_prompt":"配图"}"""
-            coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 assertEquals(1, imageCharges)
                 assertEquals("配图", arg<String>(4))
                 assertFalse(arg<Boolean>(7)) // detached, never published by the media service
@@ -294,7 +302,7 @@ class ProactiveAnnotationServiceTest {
                 val quote = if (++calls == 1) scenic else scenicToo
                 """{"quote":"$quote","note":"评论","image_prompt":"配图"}"""
             }
-            coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 assertEquals(1, imageCharges)
                 com.mozhi.reader.core.database.entity.IllustrationEntity(bookId = 1, prompt = "配图", imagePath = file.path, createdAt = 0)
             }
@@ -302,7 +310,7 @@ class ProactiveAnnotationServiceTest {
                 { permit.copy(maxImages = 1 - imageCharges) }, { _, images -> imageCharges += images }, { _, _, _ -> true })
             assertFalse(outcome.failed)
             assertEquals(1, imageCharges)
-            coVerify(exactly = 1) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 1) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
             assertTrue(file.exists())
         } finally { file.delete() }
     }
@@ -434,7 +442,7 @@ class ProactiveAnnotationServiceTest {
                 """{"quote":"$target","note":"评论"}"""
             }
             val prompts = mutableListOf<String>()
-            coEvery { media.generateIllustration(any(), any(), any(), any(), capture(prompts), any(), any(), any(), any()) } returns
+            coEvery { media.generateIllustration(any(), any(), any(), any(), capture(prompts), any(), any(), any(), any(), any(), any(), any(), any()) } returns
                 com.mozhi.reader.core.database.entity.IllustrationEntity(bookId = 1, prompt = "配图", imagePath = file.path, createdAt = 0)
             val withImage = mutableListOf<String>()
             val mixed = "$first\n$scenic"
@@ -455,7 +463,7 @@ class ProactiveAnnotationServiceTest {
         coEvery { client.chat(any(), any()) } returns """{"quote":"$first","note":"评论","image_prompt":"配图"}"""
         service.generateForChapter(request.copy(candidateLimit = 1, imagesPerChapter = 1),
             { permit.copy(maxImages = 3) }, { _, _ -> error("no media charge") }, { _, _, _ -> true })
-        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test fun missingImageServiceAsksForNoPictureAndChargesNothing() = runTest {
@@ -471,19 +479,19 @@ class ProactiveAnnotationServiceTest {
         assertEquals(2, commits)
         assertFalse(requests.any { "image_prompt" in it.first().content.orEmpty() })
         coVerify(exactly = 1) { media.illustrationBackendReady() }
-        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test fun chapterPictureCapCountsPicturesOtherCompanionsAlreadyMade() = runTest {
         coEvery { client.chat(any(), any()) } returns """{"quote":"$scenic","note":"评论"}"""
         service.generateForChapter(scenicRequest.copy(candidateLimit = 1, chapterImageCount = { 1 }),
             { permit.copy(maxImages = 3) }, { _, _ -> error("no media charge") }, { _, _, _ -> true })
-        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test fun failedPictureIsReportedAndTheAnnotationStillCommits() = runTest {
         coEvery { client.chat(any(), any()) } returns """{"quote":"$scenic","note":"评论"}"""
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws
             IllegalStateException("image service down")
         var failures = 0
         var charges = 0
@@ -626,7 +634,7 @@ class ProactiveAnnotationServiceTest {
             listOf("voice", "image_prompt", "禁止注入的预设", "段评预设").any { it in message.content.orEmpty() }
         })
         coVerify(exactly = 0) { media.illustrationBackendReady() }
-        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { media.synthesizeSpeech(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 

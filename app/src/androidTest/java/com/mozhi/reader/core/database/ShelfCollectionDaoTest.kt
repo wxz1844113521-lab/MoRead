@@ -38,7 +38,29 @@ class ShelfCollectionDaoTest {
     fun openMigratedDatabase() {
         helper.createDatabase(DB_NAME, 22).close()
         database = Room.databaseBuilder(context, MoReadDatabase::class.java, DB_NAME)
-            .addMigrations(DatabaseMigrations.Migration22To23)
+            // Room opens the current schema, so exercise the complete upgrade from v22.
+            .addMigrations(
+                DatabaseMigrations.Migration22To23,
+                DatabaseMigrations.Migration23To24,
+                DatabaseMigrations.Migration24To25,
+                DatabaseMigrations.Migration25To26,
+                DatabaseMigrations.Migration26To27,
+                DatabaseMigrations.Migration27To28,
+                DatabaseMigrations.Migration28To29,
+                DatabaseMigrations.Migration29To30,
+                DatabaseMigrations.Migration30To31,
+                DatabaseMigrations.Migration31To32,
+                DatabaseMigrations.Migration32To33,
+                DatabaseMigrations.Migration33To34,
+                DatabaseMigrations.Migration34To35,
+                DatabaseMigrations.Migration35To36,
+                DatabaseMigrations.Migration36To37,
+                DatabaseMigrations.Migration37To38,
+                DatabaseMigrations.Migration38To39,
+                DatabaseMigrations.Migration39To40,
+                DatabaseMigrations.Migration40To41,
+                DatabaseMigrations.Migration41To42
+            )
             .allowMainThreadQueries()
             .build()
     }

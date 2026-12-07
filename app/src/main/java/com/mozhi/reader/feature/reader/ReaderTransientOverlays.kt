@@ -2,6 +2,7 @@ package com.mozhi.reader.feature.reader
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,19 +26,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import coil3.compose.AsyncImage
+import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.AnnotationColors
 import com.mozhi.reader.core.database.entity.AnnotationEntity
 import com.mozhi.reader.core.database.entity.AnnotationStyle
 import com.mozhi.reader.core.datastore.PendingReaderFont
+import com.mozhi.reader.ui.components.asString
 
 @Composable
 internal fun BoxScope.ReaderSelectionMediaStatus(
@@ -45,9 +52,24 @@ internal fun BoxScope.ReaderSelectionMediaStatus(
     palette: ReaderPalette,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onStop: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onChangeVoice: () -> Unit = {}
 ) {
     val status = state.status ?: return
+    val tap = state.tapSpeak
+    // 朗读浮条不抢阅读：3 秒没操作就淡到几乎透明，碰一下恢复；合成中保持可见。
+    var dimmed by remember { mutableStateOf(false) }
+    val alpha by animateFloatAsState(
+        targetValue = if (dimmed && !state.isWorking) 0.32f else 1f,
+        label = "tapSpeakBarAlpha"
+    )
+    LaunchedEffect(status, tap?.text, state.isWorking) {
+        dimmed = false
+        if (!state.isWorking) {
+            delay(3_000)
+            dimmed = true
+        }
+    }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = palette.glassStrong,
@@ -56,6 +78,11 @@ internal fun BoxScope.ReaderSelectionMediaStatus(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(start = 20.dp, end = 20.dp, bottom = bottomPadding)
+            .alpha(alpha)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { dimmed = false }
     ) {
         Row(
             modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
@@ -68,15 +95,30 @@ internal fun BoxScope.ReaderSelectionMediaStatus(
                     modifier = Modifier.size(18.dp)
                 )
             }
-            Text(
-                status,
-                style = MaterialTheme.typography.labelMedium,
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = if (state.isWorking) 9.dp else 0.dp)
-            )
+            ) {
+                Text(status.asString(), style = MaterialTheme.typography.labelMedium)
+                if (tap != null) {
+                    Text(
+                        "${tap.speakerLabel} · ${tap.voiceLabel.asString()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.muted
+                    )
+                }
+            }
+            if (tap != null) {
+                TextButton(onClick = { dimmed = false; onChangeVoice() }) {
+                    Text(androidx.compose.ui.res.stringResource(com.mozhi.reader.R.string.reader_speak_change_voice),
+                        color = palette.accent)
+                }
+            }
             TextButton(onClick = if (state.isPlaying) onStop else onCancel) {
-                Text(if (state.isPlaying) "停止" else "取消", color = palette.accent)
+                Text(androidx.compose.ui.res.stringResource(
+                    if (state.isPlaying) com.mozhi.reader.R.string.reader_speak_stop
+                    else com.mozhi.reader.R.string.reader_speak_cancel), color = palette.accent)
             }
         }
     }
@@ -144,7 +186,8 @@ internal fun ReaderGeneratedImageDialog(
     state: SelectionMediaUiState,
     palette: ReaderPalette,
     onDismiss: () -> Unit,
-    onReroll: (String, String) -> Unit
+    onReroll: (String, String) -> Unit,
+    onKeep: () -> Unit
 ) {
     val imagePath = state.imagePath ?: return
     var editablePrompt by remember(imagePath) { mutableStateOf(state.imagePrompt.orEmpty()) }
@@ -187,7 +230,7 @@ internal fun ReaderGeneratedImageDialog(
                                 )
                             }
                             Text(
-                                status,
+                                status.asString(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(start = if (state.isWorking) 8.dp else 0.dp)
@@ -206,7 +249,13 @@ internal fun ReaderGeneratedImageDialog(
                     }
                 }
                 Text(
-                    "图片已保存到本机应用目录。",
+                    stringResource(
+                        if (state.imageCandidate != null) {
+                            R.string.reader_image_candidate_hidden
+                        } else {
+                            R.string.reader_image_saved_local
+                        }
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -216,6 +265,10 @@ internal fun ReaderGeneratedImageDialog(
         confirmButton = {
             if (imageGeneration != null) {
                 Row {
+                    TextButton(
+                        enabled = !state.isWorking && state.imageCandidate != null,
+                        onClick = onKeep
+                    ) { Text(stringResource(R.string.reader_image_keep)) }
                     TextButton(
                         enabled = !state.isWorking,
                         onClick = { onReroll(imageGeneration.basePrompt, "") }

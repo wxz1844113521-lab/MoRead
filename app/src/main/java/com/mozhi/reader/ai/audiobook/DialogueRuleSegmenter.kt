@@ -143,7 +143,11 @@ object DialogueRuleSegmenter {
         return sequenceOf(
             speakerBefore.find(before)?.groupValues?.getOrNull(1),
             speakerAfter.find(after)?.groupValues?.getOrNull(1)
-        ).filterNotNull().map(String::trim).firstOrNull { it !in invalidSpeakers && isPlausibleRuleSpeaker(it) }
+        ).filterNotNull()
+            .map(String::trim)
+            .filter { it !in invalidSpeakers && isPlausibleRuleSpeaker(it) }
+            .mapNotNull(::normalizeRuleSpeaker)
+            .firstOrNull { it !in invalidSpeakers && isPlausibleRuleSpeaker(it) }
     }
 
     private fun addNarration(
@@ -178,3 +182,31 @@ internal fun isPlausibleRuleSpeaker(name: String): Boolean {
     if (actionFragments.any(name::contains)) return false
     return name !in setOf("他", "她", "它", "我", "你", "祂", "有人", "那人", "这个", "那个", "旁白", "对白")
 }
+
+/**
+ * 规则正则会从分句开头一直捕获到“说/道”前，容易把动作和神情一起当成姓名。
+ * 只在动作词前仍有完整称呼时截取姓名；动作短语本身一律放弃，宁可不识别也不造幽灵角色。
+ */
+internal fun normalizeRuleSpeaker(raw: String): String? {
+    val candidate = raw.trim().trim('，', ',', '。', '！', '!', '？', '?', '；', ';', '：', ':', '、', '“', '”', '「', '」')
+    if (candidate.length !in 2..10) return null
+
+    val actionAt = RULE_SPEAKER_ACTION_MARKERS
+        .map { marker -> candidate.indexOf(marker) to marker }
+        .filter { (index, _) -> index >= 0 }
+        .minByOrNull { (index, marker) -> index * 100 + marker.length }
+        ?.first
+        ?: return candidate
+    if (actionAt == 0) return null
+    if (actionAt < 2) return null
+    return candidate.substring(0, actionAt).trim().takeIf { it.length in 2..10 }
+}
+
+private val RULE_SPEAKER_ACTION_MARKERS = listOf(
+    "赶紧", "连忙", "急忙", "慌忙", "连忙", "忽然", "突然", "随即", "接着", "继续",
+    "补充", "解释", "安慰", "叮嘱", "吩咐", "催促", "提醒", "反问", "回答", "回应",
+    "微笑", "冷笑", "苦笑", "笑着", "点头", "摇头", "转头", "回头", "低头", "抬头",
+    "皱眉", "蹙眉", "叹气", "沉吟", "沉默", "开口", "行礼", "尝试", "看着", "望着",
+    "低声", "轻声", "高声", "大声", "淡淡", "冷冷", "缓缓", "沉声", "柔声",
+    "一边", "不由", "忍不住", "似乎", "难道", "没有", "不再", "这才", "这才"
+).distinct().sortedByDescending(String::length)

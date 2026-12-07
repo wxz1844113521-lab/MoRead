@@ -176,7 +176,7 @@ fun SettingsScreen(
                 MoReadRowDivider()
                 MoReadRow(
                     icon = Icons.Outlined.Psychology,
-                    title = stringResource(R.string.settings_companion),
+                    title = stringResource(R.string.settings_ai_companion_title),
                     subtitle = stringResource(R.string.settings_companion_summary),
                     onClick = onOpenAi
                 )
@@ -226,7 +226,8 @@ fun AiAndCompanionSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
     onOpenChatDisplay: () -> Unit = {},
     onOpenProactive: () -> Unit = {},
-    onOpenMemory: () -> Unit = {}
+    onOpenMemory: () -> Unit = {},
+    onOpenCompanion: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // 一级只放入口与一行状态摘要；开关都收进二级页，第一次打开不必读完二十行。
@@ -246,17 +247,16 @@ fun AiAndCompanionSettingsScreen(
             MoReadSection(title = stringResource(R.string.settings_section_companion_behavior), icon = Icons.Outlined.Psychology, tone = SemanticSlot.READING) {
                 MoReadRow(icon = Icons.Outlined.ChatBubbleOutline, title = stringResource(R.string.settings_chat_display), subtitle = stringResource(R.string.settings_chat_display_summary), onClick = onOpenChatDisplay)
                 MoReadRowDivider()
+                MoReadRow(icon = Icons.Outlined.AutoAwesome, title = stringResource(R.string.nav_companion), subtitle = stringResource(R.string.settings_companion_summary), onClick = onOpenCompanion)
+                MoReadRowDivider()
                 MoReadRow(icon = Icons.Outlined.Bolt, title = stringResource(R.string.settings_section_proactive), subtitle = proactiveSummary(state), onClick = onOpenProactive)
                 MoReadRowDivider()
                 MoReadRow(icon = Icons.Outlined.Bookmarks, title = stringResource(R.string.settings_section_memory), subtitle = memorySummary(state), onClick = onOpenMemory)
             }
         }
         item {
-            MoReadSection(title = stringResource(R.string.settings_section_voice_image), icon = Icons.Outlined.GraphicEq, tone = SemanticSlot.KNOWLEDGE) {
-                // 朗读引擎与首页「朗读」是同一页，这里只留音色库与生图。
-                MoReadRow(icon = Icons.Outlined.LibraryMusic, title = stringResource(R.string.settings_voice_library), subtitle = stringResource(R.string.settings_voice_library_summary), onClick = onOpenVoiceLibrary)
-                MoReadRowDivider()
-                MoReadRow(icon = Icons.Outlined.Brush, title = stringResource(R.string.settings_image_gen), subtitle = stringResource(R.string.settings_image_gen_summary), onClick = onOpenImageGenSettings)
+            MoReadSection(title = stringResource(R.string.settings_section_drawing_workshop), icon = Icons.Outlined.Brush, tone = SemanticSlot.KNOWLEDGE) {
+                MoReadRow(icon = Icons.Outlined.Brush, title = stringResource(R.string.settings_drawing_workshop), subtitle = stringResource(R.string.settings_drawing_workshop_summary), onClick = onOpenImageGenSettings)
             }
         }
     }

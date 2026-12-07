@@ -129,6 +129,8 @@ class ReaderSettingsRepository @Inject constructor(
             shelfBookOrderReadAnchor = preferences[Keys.ShelfBookOrderReadAnchor] ?: 0L,
             readingOrderAffectsShelf = preferences[Keys.ReadingOrderAffectsShelf] ?: true,
             keepScreenOn = preferences[Keys.KeepScreenOn] ?: false,
+            tapSentenceToSpeak = preferences[Keys.TapSentenceToSpeak] ?: true,
+            tapDialogueOnly = preferences[Keys.TapDialogueOnly] ?: true,
             immersiveReading = preferences[Keys.ImmersiveReading] ?: true,
             volumeKeysPageTurn = preferences[Keys.VolumeKeysPageTurn] ?: false,
             physicalKeyBindings = ReaderKeyBindings.decode(preferences[Keys.PhysicalKeyBindings]),
@@ -138,7 +140,11 @@ class ReaderSettingsRepository @Inject constructor(
             englishBionicEnabled = preferences[Keys.EnglishBionic] ?: false,
             bilingualBooks = preferences[Keys.BilingualBooks].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
             embeddedArtBooks = preferences[Keys.EmbeddedArtBooks].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
-            selectionToolbarExtras = preferences[Keys.SelectionToolbarExtras].orEmpty().filter { it in SelectionToolbarItems.OPTIONAL }.toSet(),
+            disabledEmbeddedArtBooks = preferences[Keys.DisabledEmbeddedArtBooks].orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
+            selectionToolbarFirstRow = preferences[Keys.SelectionToolbarFirstRow]
+                ?.filter { it in SelectionToolbarItems.ALL }?.toSet()
+                ?: (SelectionToolbarItems.PRIMARY.toSet() +
+                    preferences[Keys.SelectionToolbarExtras].orEmpty().filter { it in SelectionToolbarItems.OPTIONAL }),
             learningLanguages = preferences[Keys.LearningLanguages].orEmpty().mapNotNull { entry ->
                 entry.substringBefore('=').toLongOrNull()?.let { it to entry.substringAfter('=') }
             }.toMap(),
@@ -832,6 +838,14 @@ class ReaderSettingsRepository @Inject constructor(
         dataStore.edit { it[Keys.KeepScreenOn] = value }
     }
 
+    suspend fun setTapSentenceToSpeak(value: Boolean) {
+        dataStore.edit { it[Keys.TapSentenceToSpeak] = value }
+    }
+
+    suspend fun setTapDialogueOnly(value: Boolean) {
+        dataStore.edit { it[Keys.TapDialogueOnly] = value }
+    }
+
     suspend fun setImmersiveReading(value: Boolean) {
         dataStore.edit { it[Keys.ImmersiveReading] = value }
     }
@@ -985,10 +999,24 @@ class ReaderSettingsRepository @Inject constructor(
         prefs[Keys.BilingualBooks] = if (visible) books + bookId.toString() else books - bookId.toString()
     } }
 
-    /** 这本书的插图排进正文（true）还是点开查看（false，默认）。 */
+    val ignoredNovelOutfits: kotlinx.coroutines.flow.Flow<Set<String>> = dataStore.data
+        .map { prefs -> prefs[Keys.IgnoredNovelOutfits].orEmpty() }
+        .distinctUntilChanged()
+
+    suspend fun ignoreNovelOutfit(bookId: Long, signature: String) {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.IgnoredNovelOutfits].orEmpty()
+            prefs[Keys.IgnoredNovelOutfits] = current + "$bookId:$signature"
+        }
+    }
+
+    /** 这本书的插图排进正文（true，默认）还是点开查看（false）。 */
     suspend fun setArtEmbedded(bookId: Long, embedded: Boolean) { dataStore.edit { prefs ->
-        val books = prefs[Keys.EmbeddedArtBooks].orEmpty()
-        prefs[Keys.EmbeddedArtBooks] = if (embedded) books + bookId.toString() else books - bookId.toString()
+        val enabledBooks = prefs[Keys.EmbeddedArtBooks].orEmpty()
+        val disabledBooks = prefs[Keys.DisabledEmbeddedArtBooks].orEmpty()
+        val key = bookId.toString()
+        prefs[Keys.EmbeddedArtBooks] = if (embedded) enabledBooks + key else enabledBooks - key
+        prefs[Keys.DisabledEmbeddedArtBooks] = if (embedded) disabledBooks - key else disabledBooks + key
     } }
 
     /** AUTO 删除记录，回到自动识别。 */
@@ -997,8 +1025,8 @@ class ReaderSettingsRepository @Inject constructor(
         prefs[Keys.LearningLanguages] = if (language == com.mozhi.reader.core.dictionary.LearningLanguage.AUTO) rest else rest + "$bookId=${language.code}"
     } }
 
-    suspend fun setSelectionToolbarExtras(extras: Set<String>) {
-        dataStore.edit { it[Keys.SelectionToolbarExtras] = extras.filter { id -> id in SelectionToolbarItems.OPTIONAL }.toSet() }
+    suspend fun setSelectionToolbarFirstRow(firstRow: Set<String>) {
+        dataStore.edit { it[Keys.SelectionToolbarFirstRow] = firstRow.filter { id -> id in SelectionToolbarItems.ALL }.toSet() }
     }
 
     suspend fun setTranslationTarget(target: com.mozhi.reader.core.dictionary.TranslationTarget) {
@@ -1369,6 +1397,7 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.BookChineseConversions] = BookChineseConversionCodec.encode(
                 BookChineseConversionCodec.decode(preferences[Keys.BookChineseConversions]).filterKeys { it != bookId })
             preferences[Keys.EmbeddedArtBooks] = preferences[Keys.EmbeddedArtBooks].orEmpty() - bookId.toString()
+            preferences[Keys.DisabledEmbeddedArtBooks] = preferences[Keys.DisabledEmbeddedArtBooks].orEmpty() - bookId.toString()
             preferences[Keys.CompanionAnnotationLimitsByBook] = ProactiveAnnotationLimitsCodec.encodeBooks(
                 ProactiveAnnotationLimitsCodec.decodeBooks(preferences[Keys.CompanionAnnotationLimitsByBook]).filterKeys { it != bookId })
         }
@@ -1429,6 +1458,8 @@ class ReaderSettingsRepository @Inject constructor(
         val ShelfBookOrderReadAnchor = longPreferencesKey("shelf_book_order_read_anchor")
         val ReadingOrderAffectsShelf = booleanPreferencesKey("reading_order_affects_shelf")
         val KeepScreenOn = booleanPreferencesKey("keep_screen_on")
+        val TapSentenceToSpeak = booleanPreferencesKey("reader_tap_sentence_to_speak")
+        val TapDialogueOnly = booleanPreferencesKey("reader_tap_dialogue_only")
         val ImmersiveReading = booleanPreferencesKey("reader_immersive_reading")
         val VolumeKeysPageTurn = booleanPreferencesKey("reader_volume_keys_page_turn")
         val PhysicalKeyBindings = stringPreferencesKey("reader_physical_key_bindings")
@@ -1446,6 +1477,10 @@ class ReaderSettingsRepository @Inject constructor(
         val EnglishBionic = booleanPreferencesKey("reader_english_bionic")
         val BilingualBooks = androidx.datastore.preferences.core.stringSetPreferencesKey("reader_bilingual_books")
         val EmbeddedArtBooks = androidx.datastore.preferences.core.stringSetPreferencesKey("reader_embedded_art_books")
+        val DisabledEmbeddedArtBooks = androidx.datastore.preferences.core.stringSetPreferencesKey("reader_disabled_embedded_art_books")
+        val IgnoredNovelOutfits = androidx.datastore.preferences.core.stringSetPreferencesKey("novel_ignored_outfits")
+        val SelectionToolbarFirstRow = androidx.datastore.preferences.core.stringSetPreferencesKey("reader_selection_toolbar_first_row")
+        /** 旧版「额外提到第一排」的配置；读取时迁移到 [SelectionToolbarFirstRow]。 */
         val SelectionToolbarExtras = androidx.datastore.preferences.core.stringSetPreferencesKey("reader_selection_toolbar_extras")
         val LearningLanguages = androidx.datastore.preferences.core.stringSetPreferencesKey("reader_learning_languages")
         val TranslationTarget = stringPreferencesKey("reader_translation_target")

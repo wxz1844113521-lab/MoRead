@@ -165,14 +165,22 @@ internal class GenerateImageTool(
         if (!readingScope.isWholeBook && chapterIndex == readingScope.maxChapterIndex && charOffset > readingScope.maxCharOffset) {
             return ToolResult.Failure("OUT_OF_SCOPE", "插图锚点超出当前阅读水位（最大字符偏移 ${readingScope.maxCharOffset}）。")
         }
-        val illustration = mediaService.generateIllustration(
-            bookId = bookId,
-            chapterIndex = chapterIndex,
-            charOffset = charOffset,
-            sourceText = arguments["source_text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            prompt = prompt,
-            personaId = personaId
-        )
+        val illustration = try {
+            val billing = mediaService.authorizeImageRequest(automation = true)
+            mediaService.generateIllustration(
+                bookId = bookId,
+                chapterIndex = chapterIndex,
+                charOffset = charOffset,
+                sourceText = arguments["source_text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                prompt = prompt,
+                personaId = personaId,
+                size = billing.effectiveSize
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return ToolResult.Failure("BILLING_CONFIRMATION_REQUIRED", error.message.orEmpty())
+        }
         return ToolResult.Success(AgentMediaResult(
             mediaKind = "image",
             mediaId = illustration.id,

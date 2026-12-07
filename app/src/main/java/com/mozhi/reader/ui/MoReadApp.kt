@@ -21,9 +21,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -85,6 +88,12 @@ import com.mozhi.reader.feature.bookshelf.manage.TagManageScreen
 import com.mozhi.reader.feature.companion.CompanionScreen
 import com.mozhi.reader.feature.companion.PersonaEditorScreen
 import com.mozhi.reader.feature.companion.PersonaMemoryScreen
+import com.mozhi.reader.feature.workbench.NovelWorkbenchScreen
+import com.mozhi.reader.feature.workbench.WorkbenchArtScreen
+import com.mozhi.reader.feature.workbench.WorkbenchCharacterLibraryScreen
+import com.mozhi.reader.feature.workbench.WorkbenchCharactersScreen
+import com.mozhi.reader.feature.workbench.WorkbenchChaptersScreen
+import com.mozhi.reader.feature.workbench.WorkbenchTasksScreen
 import com.mozhi.reader.feature.importer.ImportPickerScreen
 import com.mozhi.reader.feature.importer.ImportPreviewScreen
 import com.mozhi.reader.feature.importer.LanTransferScreen
@@ -100,6 +109,8 @@ import com.mozhi.reader.feature.reader.readerLocateRequests
 import com.mozhi.reader.feature.reader.requestReaderLocate
 import com.mozhi.reader.feature.reader.consumeReaderLocate
 import com.mozhi.reader.feature.reader.ReaderScreen
+import com.mozhi.reader.feature.reader.novelvn.NovelVnScreen
+import com.mozhi.reader.feature.reader.novelvn.NovelVnViewModel
 import com.mozhi.reader.feature.reader.stage.StageScreen
 import com.mozhi.reader.feature.reader.stage.StageViewModel
 import com.mozhi.reader.feature.settings.AboutSettingsScreen
@@ -112,6 +123,8 @@ import com.mozhi.reader.feature.settings.BackupSettingsScreen
 import com.mozhi.reader.feature.settings.DataSettingsScreen
 import com.mozhi.reader.feature.settings.FontLibraryScreen
 import com.mozhi.reader.feature.settings.GlobalPresetSettingsScreen
+import com.mozhi.reader.feature.illustration.DrawingWorkshopScreen
+import com.mozhi.reader.feature.illustration.DrawingWorkshopTab
 import com.mozhi.reader.feature.settings.ImageGenSettingsScreen
 import com.mozhi.reader.feature.settings.ImageLibraryScreen
 import com.mozhi.reader.feature.settings.ProactiveAnnotationSettingsScreen
@@ -158,9 +171,9 @@ internal enum class RootDestination(
         icon = Icons.Outlined.InsertChartOutlined,
         selectedIcon = Icons.Filled.InsertChartOutlined
     ),
-    Companion(
-        route = "companion",
-        labelRes = R.string.nav_companion,
+    Workbench(
+        route = "workbench",
+        labelRes = R.string.nav_workbench,
         icon = Icons.Outlined.AutoAwesome,
         selectedIcon = Icons.Filled.AutoAwesome
     ),
@@ -263,18 +276,57 @@ fun MoReadApp(
                 rootComposable(RootDestination.Stats.route, expanded, medium) {
                     StatsScreen(contentPadding = padding)
                 }
-                rootComposable(RootDestination.Companion.route, expanded, medium) {
-                    Box(Modifier.fillMaxSize()) {
-                        CompanionScreen(
-                            contentPadding = padding,
-                            onEditPersona = { personaId ->
-                                navController.navigate("persona/$personaId")
-                            },
-                            onCreatePersona = { navController.navigate("persona/0") },
-                            onOpenLibraryChat = { navController.navigate("library-companion") },
-                            onOpenStats = { navController.navigate("companion-stats") }
-                        )
-                    }
+                rootComposable(RootDestination.Workbench.route, expanded, medium) { entry ->
+                    NovelWorkbenchScreen(
+                        contentPadding = padding,
+                        viewModel = hiltViewModel(entry),
+                        onOpenChapters = { navController.navigate("workbench-chapters") },
+                        onOpenCharacters = { navController.navigate("workbench-characters") },
+                        onOpenArt = { navController.navigate("workbench-art") },
+                        onOpenTasks = { navController.navigate("workbench-tasks") },
+                        onPreview = { bookId, chapter -> navController.navigate("novel-vn/$bookId?chapter=$chapter&offset=0&preview=true") }
+                    )
+                }
+                pushComposable("workbench-chapters") { entry ->
+                    val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
+                    WorkbenchChaptersScreen(
+                        viewModel = hiltViewModel(owner),
+                        onBack = { navController.popBackStack() },
+                        onOpenTasks = { navController.navigate("workbench-tasks") { launchSingleTop = true } },
+                        onPreview = { bookId, chapter -> navController.navigate("novel-vn/$bookId?chapter=$chapter&offset=0&preview=true") }
+                    )
+                }
+                pushComposable("workbench-characters") { entry ->
+                    val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
+                    WorkbenchCharactersScreen(
+                        viewModel = hiltViewModel(owner),
+                        onBack = { navController.popBackStack() },
+                        onOpenTasks = { navController.navigate("workbench-tasks") { launchSingleTop = true } },
+                        onOpenLibrary = { key -> navController.navigate("workbench-character-library/${Uri.encode(key)}") }
+                    )
+                }
+                pushComposable("workbench-character-library/{characterKey}") { entry ->
+                    val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
+                    WorkbenchCharacterLibraryScreen(
+                        characterKey = entry.arguments?.getString("characterKey").orEmpty(),
+                        viewModel = hiltViewModel(owner),
+                        onBack = { navController.popBackStack() },
+                        onOpenTasks = { navController.navigate("workbench-tasks") { launchSingleTop = true } }
+                    )
+                }
+                pushComposable("workbench-art") { entry ->
+                    val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
+                    WorkbenchArtScreen(
+                        viewModel = hiltViewModel(owner),
+                        onBack = { navController.popBackStack() },
+                        onOpenTasks = { navController.navigate("workbench-tasks") { launchSingleTop = true } },
+                        onOpenLibrary = { key -> navController.navigate("workbench-character-library/${Uri.encode(key)}") },
+                        onPreview = { bookId, chapter -> navController.navigate("novel-vn/$bookId?chapter=$chapter&offset=0&preview=true") }
+                    )
+                }
+                pushComposable("workbench-tasks") { entry ->
+                    val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
+                    WorkbenchTasksScreen(viewModel = hiltViewModel(owner), onBack = { navController.popBackStack() })
                 }
                 rootComposable(RootDestination.Settings.route, expanded, medium) { entry ->
                     if (expanded) SettingsDetailPane(root = true) {
@@ -354,11 +406,22 @@ fun MoReadApp(
                         onOpenUserMasks = { navController.navigate("user-masks") },
                         onOpenTtsSettings = { navController.navigate("tts-settings") },
                         onOpenVoiceLibrary = { navController.navigate("tts-voices") },
-                        onOpenImageGenSettings = { navController.navigate("image-gen-settings") },
+                        onOpenImageGenSettings = { navController.navigate("drawing-workshop?tab=materials") },
                         viewModel = hiltViewModel<SettingsViewModel>(settingsEntry),
                         onOpenChatDisplay = { navController.navigate("settings-chat-display") },
                         onOpenProactive = { navController.navigate("settings-proactive") },
-                        onOpenMemory = { navController.navigate("settings-memory") }
+                        onOpenMemory = { navController.navigate("settings-memory") },
+                        onOpenCompanion = { navController.navigate("companion") }
+                    )
+                }
+                pushComposable("companion") {
+                    CompanionScreen(
+                        contentPadding = WindowInsets.safeDrawing.asPaddingValues(),
+                        onEditPersona = { navController.navigate("persona/$it") },
+                        onCreatePersona = { navController.navigate("persona/0") },
+                        onOpenLibraryChat = { navController.navigate("library-companion") },
+                        onOpenStats = { navController.navigate("companion-stats") },
+                        onBack = { navController.popBackStack() }
                     )
                 }
                 settingsComposable("settings-chat-display", navController) { entry ->
@@ -458,8 +521,26 @@ fun MoReadApp(
                 settingsComposable("web-search-settings", navController) {
                     WebSearchSettingsScreen(onBack = navController::popBackStack)
                 }
+                settingsComposable(
+                    route = "drawing-workshop?tab={tab}",
+                    navController = navController,
+                    arguments = listOf(
+                        navArgument("tab") {
+                            type = NavType.StringType
+                            defaultValue = DrawingWorkshopTab.MATERIALS.routeArg
+                        }
+                    )
+                ) { entry ->
+                    DrawingWorkshopScreen(
+                        onBack = navController::popBackStack,
+                        initialTab = DrawingWorkshopTab.fromRoute(entry.arguments?.getString("tab"))
+                    )
+                }
                 settingsComposable("image-gen-settings", navController) {
-                    ImageGenSettingsScreen(onBack = navController::popBackStack)
+                    DrawingWorkshopScreen(
+                        onBack = navController::popBackStack,
+                        initialTab = DrawingWorkshopTab.API
+                    )
                 }
                 settingsComposable("font-library", navController) {
                     FontLibraryScreen(onBack = navController::popBackStack)
@@ -510,6 +591,12 @@ fun MoReadApp(
                             }
                         },
                         onListen = { bookId -> navController.navigate("listen/$bookId") },
+                        onOpenStage = { bookId ->
+                            navController.navigate("stage/$bookId?chapter=-1&offset=0")
+                        },
+                        onOpenVisualNovel = { bookId ->
+                            navController.navigate("novel-vn/$bookId?chapter=-1&offset=0")
+                        },
                         onPlayAudiobook = { bookId ->
                             navController.navigate("listen/$bookId?source=produced")
                         },
@@ -563,8 +650,22 @@ fun MoReadApp(
                                 navController.navigate("companion-chat/$bookId")
                             },
                             onOpenListenPlayer = { bookId -> navController.navigate("listen/$bookId") },
+                            onOpenAudiobookRoles = { bookId, focusName ->
+                                navController.navigate("audiobook-roles/$bookId?source=reader&focus=${Uri.encode(focusName)}")
+                            },
                             onOpenStage = { bookId, chapterIndex, offset ->
                                 navController.navigate("stage/$bookId?chapter=$chapterIndex&offset=$offset")
+                            },
+                            onOpenVisualNovel = { bookId, chapterIndex, offset ->
+                                navController.navigate("novel-vn/$bookId?chapter=$chapterIndex&offset=$offset")
+                            },
+                            onOpenAiServices = {
+                                navController.navigate("settings") { launchSingleTop = true }
+                                navController.navigate("ai-services") { launchSingleTop = true }
+                            },
+                            onOpenImageGenSettings = {
+                                navController.navigate("settings") { launchSingleTop = true }
+                                navController.navigate("image-gen-settings") { launchSingleTop = true }
                             },
                             pendingLocate = locateRequest,
                             onPendingLocateConsumed = entry.savedStateHandle::consumeReaderLocate
@@ -595,6 +696,39 @@ fun MoReadApp(
                     }
                 }
                 pushComposable(
+                    route = "novel-vn/{bookId}?chapter={chapter}&offset={offset}&preview={preview}",
+                    arguments = listOf(
+                        navArgument(NovelVnViewModel.ARG_CHAPTER) {
+                            type = NavType.IntType
+                            defaultValue = -1
+                        },
+                        navArgument(NovelVnViewModel.ARG_OFFSET) {
+                            type = NavType.IntType
+                            defaultValue = 0
+                        },
+                        navArgument("preview") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        }
+                    )
+                ) {
+                    ReaderAppearanceScope {
+                        NovelVnScreen(
+                            onExit = { _ ->
+                                navController.popBackStack()
+                            },
+                            onOpenAiServices = {
+                                navController.navigate("settings") { launchSingleTop = true }
+                                navController.navigate("ai-services") { launchSingleTop = true }
+                            },
+                            onOpenImageGenSettings = {
+                                navController.navigate("settings") { launchSingleTop = true }
+                                navController.navigate("image-gen-settings") { launchSingleTop = true }
+                            }
+                        )
+                    }
+                }
+                pushComposable(
                     route = "listen/{bookId}?source={source}",
                     arguments = listOf(
                         navArgument("source") {
@@ -613,16 +747,22 @@ fun MoReadApp(
                     )
                 }
                 pushComposable(
-                    route = "audiobook-roles/{bookId}?source={source}",
+                    route = "audiobook-roles/{bookId}?source={source}&focus={focus}",
                     arguments = listOf(
                         navArgument("source") {
                             type = NavType.StringType
                             defaultValue = "production"
+                        },
+                        navArgument("focus") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
                         }
                     )
                 ) { entry ->
                     val source = entry.arguments?.getString("source") ?: "production"
                     AudiobookRoleScreen(
+                        focusName = entry.arguments?.getString("focus"),
                         onBack = navController::popBackStack,
                         onContinue = { bookId, chapterIndex ->
                             navController.navigate("audiobook-script/$bookId/$chapterIndex?source=$source")
@@ -757,11 +897,6 @@ fun MoReadApp(
                 dockState = dockState,
                 trailing = when (currentRoute) {
                     RootDestination.Bookshelf.route -> DockAction.Search(shelfQuery, bookshelfViewModel::setSearchQuery)
-                    RootDestination.Companion.route -> DockAction.Button(
-                        icon = Icons.Outlined.Add,
-                        label = stringResource(R.string.dock_new_library_chat),
-                        onClick = { navController.navigate("library-companion") }
-                    )
                     else -> null
                 },
                 // 四个根页都随滚动收放：下滑收成一粒让出内容，上滑或点一下展开。

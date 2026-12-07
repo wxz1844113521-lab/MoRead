@@ -34,6 +34,15 @@ class ApiKeyStore @Inject constructor(
         preferences.edit { remove(alias) }
     }
 
+    /** Copy a legacy credential without overwriting an already isolated preset credential. */
+    @Synchronized
+    fun copyAlias(oldAlias: String, newAlias: String): String? {
+        get(newAlias)?.let { return it }
+        val key = get(oldAlias) ?: return null
+        check(preferences.edit().putString(newAlias, key).commit()) { "保存 API Key 失败，请重试" }
+        return key
+    }
+
     /** Atomically claim a legacy shared credential for the provider active before switching. */
     @Synchronized
     fun migrateAlias(oldAlias: String, newAlias: String): String? {

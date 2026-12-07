@@ -1,6 +1,7 @@
 package com.mozhi.reader.feature.bookdetail
 
 import com.mozhi.reader.ui.components.MoReadBottomSheet
+import com.mozhi.reader.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -90,6 +91,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -151,6 +153,8 @@ fun BookDetailScreen(
     onBack: () -> Unit,
     onContinueReading: (Long) -> Unit,
     onListen: (Long) -> Unit = {},
+    onOpenStage: (Long) -> Unit = {},
+    onOpenVisualNovel: (Long) -> Unit = {},
     onPlayAudiobook: (Long) -> Unit = {},
     onOpenAudiobookRoles: (Long) -> Unit = {},
     onOpenAudiobookProduction: (Long) -> Unit = {},
@@ -166,6 +170,7 @@ fun BookDetailScreen(
     val coverSearchAgentEnhanced by viewModel.coverSearchAgentEnhanced.collectAsStateWithLifecycle()
     val pendingCover by viewModel.pendingCover.collectAsStateWithLifecycle()
     val coverGenerationProgress by viewModel.coverGenerationProgress.collectAsStateWithLifecycle()
+    val coverBillingConfirm by viewModel.coverBillingConfirm.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showBookmarks by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
@@ -262,6 +267,8 @@ fun BookDetailScreen(
                     description = state.description,
                     onEditReadState = viewModel::setReadState,
                     onListen = { onListen(book.id) },
+                    onOpenStage = { onOpenStage(book.id) },
+                    onOpenVisualNovel = { onOpenVisualNovel(book.id) },
                     onContinueReading = { onContinueReading(book.id) },
                     progress = progress,
                     chapterTitle = chapterTitle
@@ -293,6 +300,8 @@ fun BookDetailScreen(
                     description = state.description,
                     onEditReadState = viewModel::setReadState,
                     onListen = { onListen(book.id) },
+                    onOpenStage = { onOpenStage(book.id) },
+                    onOpenVisualNovel = { onOpenVisualNovel(book.id) },
                     onContinueReading = { onContinueReading(book.id) },
                     progress = progress,
                     chapterTitle = chapterTitle
@@ -516,6 +525,24 @@ fun BookDetailScreen(
                     viewModel.generateCover(prompt)
                 },
                 onDismiss = { showCoverGenerator = false }
+            )
+        }
+
+        coverBillingConfirm?.let { summary ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissCoverBillingConfirm,
+                title = { Text(stringResource(R.string.image_billing_confirm_title)) },
+                text = { Text(stringResource(R.string.image_billing_confirm_message, summary)) },
+                confirmButton = {
+                    TextButton(onClick = viewModel::confirmCoverBillingAndGenerate) {
+                        Text(stringResource(R.string.image_billing_confirm_continue))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::dismissCoverBillingConfirm) {
+                        Text(stringResource(R.string.image_billing_confirm_cancel))
+                    }
+                }
             )
         }
 

@@ -53,7 +53,41 @@ data class ReaderLayoutActions(
     val onSaveTitleStylePreset: (com.mozhi.reader.core.datastore.ReaderTitleStylePreset) -> Unit = {},
     val onDeleteTitleStylePreset: (String) -> Unit = {},
     /** 页眉页脚各槽位的内容（全局，不随阅读主题切换）。 */
-    val onChromeLayoutChange: (com.mozhi.reader.core.datastore.ReaderChromeLayout) -> Unit = {}
+    val onChromeLayoutChange: (com.mozhi.reader.core.datastore.ReaderChromeLayout) -> Unit = {},
+    /** 读小说叠加层：只改变渲染，不触发整理或出图。 */
+    val onNovelOverlayChange: (Boolean) -> Unit = {},
+    /** 小说整理：打开后按后端调度整理当前章并预跑后续章。 */
+    val onNovelMarkingChange: (Boolean) -> Unit = {},
+    /** 提前整理几章（0–3）。 */
+    val onNovelAheadChange: (Int) -> Unit = {},
+    /** 同时整理几章（1–4）。 */
+    val onNovelParallelChange: (Int) -> Unit = {},
+    /** 整理后为本章挑选并生成一张 CG。 */
+    val onNovelCgChange: (Boolean) -> Unit = {},
+    /** 地点背景生成范围（关闭 / 仅独立视觉小说 / 全部模式）。 */
+    val onNovelBackgroundModeChange: (com.mozhi.reader.core.datastore.NovelArtMode) -> Unit = {},
+    /** 角色立绘生成范围（关闭 / 仅独立视觉小说 / 全部模式）。 */
+    val onNovelSpriteModeChange: (com.mozhi.reader.core.datastore.NovelArtMode) -> Unit = {},
+    /** 预整理章也提前画缺失背景/立绘。 */
+    val onNovelPregenerateArtChange: (Boolean) -> Unit = {},
+    /** 确认按新服装生成该角色的一张服装立绘。 */
+    val onConfirmNovelOutfit: (com.mozhi.reader.ai.novel.NovelPendingOutfit) -> Unit = {},
+    /** 忽略本次换装建议，继续沿用该角色已有立绘。 */
+    val onIgnoreNovelOutfit: (com.mozhi.reader.ai.novel.NovelPendingOutfit) -> Unit = {},
+    /** 只补当前章图片，不重新整理文本。 */
+    val onNovelArtRetry: () -> Unit = {},
+    /** 仅重画选中的单张素材，支持修改提示词或尺寸。 */
+    val onNovelSingleArtRetry: (kind: String, name: String, promptOverride: String?, sizeOverride: String?) -> Unit = { _, _, _, _ -> },
+    /** 一键仅重试当前章失败素材。 */
+    val onNovelFailedArtRetry: () -> Unit = {},
+    /** 取消正在进行的生图任务。 */
+    val onNovelArtCancel: () -> Unit = {},
+    /** 强制重新整理当前章并补图。 */
+    val onNovelRetry: () -> Unit = {},
+    /** 指定章节范围批量整理。 */
+    val onNovelBatchMark: (startChapterIndex: Int, endChapterIndex: Int, generateArt: Boolean) -> Unit = { _, _, _ -> },
+    /** 停止进行中的批量整理。 */
+    val onNovelBatchStop: () -> Unit = {}
 )
 
 data class ReaderThemeActions(
@@ -93,7 +127,11 @@ data class ReaderBehaviorActions(
     val onModernBackTextOpacityChange: (Float) -> Unit = {},
     val onModernCurlRadiusScaleChange: (Float) -> Unit = {},
     val onPhysicalKeyBindingsChange: (List<com.mozhi.reader.core.datastore.ReaderKeyBinding>) -> Unit = {},
-    val onSelectionToolbarExtrasChange: (Set<String>) -> Unit = {},
+    val onSelectionToolbarFirstRowChange: (Set<String>) -> Unit = {},
+    /** 点正文句子直接朗读；关闭后单击恢复为纯翻页/呼出菜单。 */
+    val onTapSentenceToSpeakChange: (Boolean) -> Unit = {},
+    /** 只朗读角色对白，旁白不读。 */
+    val onTapDialogueOnlyChange: (Boolean) -> Unit = {},
     /** 打开操作区域（点按分区）配置。 */
     val onOpenTapZones: () -> Unit = {}
 )

@@ -75,7 +75,25 @@ import com.mozhi.reader.core.database.entity.TtsVoiceEntity
         com.mozhi.reader.core.database.entity.ChapterKnowledgeEntity::class,
         com.mozhi.reader.core.database.entity.BookCharacterGuideEntity::class,
         com.mozhi.reader.core.database.entity.BookCharacterPartEntity::class,
-        com.mozhi.reader.core.database.entity.BookCharacterDossierEntity::class
+        com.mozhi.reader.core.database.entity.BookCharacterDossierEntity::class,
+        com.mozhi.reader.core.database.entity.ImagePromptEntity::class,
+        com.mozhi.reader.core.database.entity.ChapterAnalysisEntity::class,
+        com.mozhi.reader.core.database.entity.IllustrationCandidateEntity::class,
+        com.mozhi.reader.core.database.entity.SceneProfileEntity::class,
+        com.mozhi.reader.core.database.entity.CharacterProfileEntity::class,
+        com.mozhi.reader.core.database.entity.StudioMaterialEntity::class,
+        com.mozhi.reader.core.database.entity.StudioLexiconPackEntity::class,
+        com.mozhi.reader.core.database.entity.StudioLexiconEntryEntity::class,
+        com.mozhi.reader.core.database.entity.StudioMacroRuleEntity::class,
+        com.mozhi.reader.core.database.entity.StudioPromptChannelEntity::class,
+        com.mozhi.reader.core.database.entity.ChapterStageMarkEntity::class,
+        com.mozhi.reader.core.database.entity.StageArtAssetEntity::class,
+        com.mozhi.reader.core.database.entity.NovelWorkbenchTaskEntity::class,
+        com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity::class,
+        com.mozhi.reader.core.database.entity.VnReadingProgressEntity::class,
+        com.mozhi.reader.core.database.entity.IllustrationUseEntity::class,
+        com.mozhi.reader.core.database.entity.GenerationPreferenceEntity::class,
+        com.mozhi.reader.core.database.entity.WorkbenchExecutionEntity::class
     ],
     version = MoReadDatabase.VERSION,
     exportSchema = true
@@ -97,8 +115,13 @@ abstract class MoReadDatabase : RoomDatabase() {
     abstract fun audiobookDao(): AudiobookDao
     abstract fun chapterKnowledgeDao(): com.mozhi.reader.core.database.dao.ChapterKnowledgeDao
     abstract fun bookCharacterDao(): com.mozhi.reader.core.database.dao.BookCharacterDao
+    abstract fun studioKnowledgeDao(): com.mozhi.reader.core.database.dao.StudioKnowledgeDao
+    abstract fun studioLibraryDao(): com.mozhi.reader.core.database.dao.StudioLibraryDao
+    abstract fun novelStageDao(): com.mozhi.reader.core.database.dao.NovelStageDao
+    abstract fun novelWorkbenchDao(): com.mozhi.reader.core.database.dao.NovelWorkbenchDao
+    abstract fun workbenchRefinementDao(): com.mozhi.reader.core.database.dao.WorkbenchRefinementDao
 
     companion object {
-        const val VERSION = 35
+        const val VERSION = 42
     }
 }

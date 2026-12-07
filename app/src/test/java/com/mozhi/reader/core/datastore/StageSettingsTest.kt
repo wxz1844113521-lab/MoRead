@@ -68,4 +68,50 @@ class StageSettingsTest {
         assertFalse(StageSettings.decode("""{"theme":"PAPER","revision":3}""").fullscreen)
         assertTrue(StageSettings.decode(StageSettings.encode(StageSettings(fullscreen = true))).fullscreen)
     }
+
+    @Test fun `读小说开关默认值与提前出图范围`() {
+        val defaults = StageSettings()
+        assertFalse(defaults.novelOverlay)
+        assertFalse(defaults.novelMarking)
+        assertEquals(1, defaults.novelAhead)
+        assertEquals(2, defaults.novelParallel)
+        assertEquals(NovelArtMode.VISUAL_NOVEL_ONLY, defaults.novelBackgroundMode)
+        assertEquals(NovelArtMode.VISUAL_NOVEL_ONLY, defaults.novelSpriteMode)
+        assertTrue(defaults.novelCg)
+        assertFalse(defaults.novelPregenerateArt)
+        assertEquals(defaults, StageSettings.decode("""{"revision":3}"""))
+        // v4 默认曾打开读小说叠加层；升级到 v5 时未显式写出的配置收回为关闭，显式选开过的保留。
+        assertFalse(StageSettings.decode("""{"revision":4}""").novelOverlay)
+        assertTrue(StageSettings.decode("""{"novelOverlay":true,"revision":4}""").novelOverlay)
+        assertFalse(defaults.backgroundEnabledFor("reader"))
+        assertFalse(defaults.spriteEnabledFor("reader"))
+        assertTrue(defaults.backgroundEnabledFor(StageSettings.OWNER_VISUAL_NOVEL))
+        assertTrue(defaults.spriteEnabledFor(StageSettings.OWNER_VISUAL_NOVEL))
+    }
+
+    @Test fun `读小说设置往返并归一化章数`() {
+        val value = StageSettings(
+            novelOverlay = true,
+            novelMarking = true,
+            novelAhead = 3,
+            novelParallel = 4,
+            novelBackgroundMode = NovelArtMode.OFF,
+            novelSpriteMode = NovelArtMode.ALWAYS,
+            novelCg = false,
+            novelPregenerateArt = true
+        )
+        assertEquals(value, StageSettings.decode(StageSettings.encode(value)))
+        assertFalse(value.backgroundEnabledFor(StageSettings.OWNER_VISUAL_NOVEL))
+        assertTrue(value.spriteEnabledFor("reader"))
+        val normalized = value.copy(novelAhead = 99, novelParallel = -2).normalized()
+        assertEquals(StageSettings.MAX_NOVEL_AHEAD, normalized.novelAhead)
+        assertEquals(1, normalized.novelParallel)
+        assertEquals(0, value.copy(novelAhead = -1).normalized().novelAhead)
+    }
+
+    @Test fun `正文插图默认开启仅单本关闭`() {
+        val settings = ReaderSettings(disabledEmbeddedArtBooks = setOf(42L))
+        assertTrue(settings.isArtEmbedded(1L))
+        assertFalse(settings.isArtEmbedded(42L))
+    }
 }

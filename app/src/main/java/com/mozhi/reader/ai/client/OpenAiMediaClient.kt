@@ -27,6 +27,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MultipartBody
 import okhttp3.MediaType.Companion.toMediaType
 import com.mozhi.reader.ai.media.ImageCapabilities
+import com.mozhi.reader.core.media.isNovelAiDialectModel
 
 data class GeneratedImage(
     val bytes: ByteArray?,
@@ -40,6 +41,30 @@ data class SynthesizedSpeech(
     val generationId: String?
 )
 
+/**
+ * OpenAI 兼容中转（New API 等）要求 `/v1` 前缀。用户只填 `https://host` 且端点仍是
+ * OpenAI 标准路径时补上；已带路径（`/v1`、OpenRouter 的 `/api/v1`）或端点本身是
+ * 服务商自有路径（如 GMI 的 `/api/v1/ie/requestqueue/...`）时保持原样。
+ */
+internal fun openAiCompatibleBase(
+    baseUrl: String,
+    endpointPath: String = "",
+    skipVersionPrefix: Boolean = false
+): String {
+    val base = normalizeBase(baseUrl)
+    if (skipVersionPrefix) return base
+    val parsed = base.toHttpUrlOrNull() ?: return base
+    if (parsed.encodedPath.trim('/').isNotEmpty()) return base
+    val firstSegment = endpointPath.trim('/').substringBefore('/').lowercase()
+    if (firstSegment !in OPENAI_STANDARD_ROOTS) return base
+    return "$base/v1"
+}
+
+/** OpenAI 兼容服务的标准一级路径；其余一级路径视为服务商自有的绝对路径。 */
+private val OPENAI_STANDARD_ROOTS = setOf(
+    "", "images", "audio", "chat", "embeddings", "models", "responses", "rerank", "completions"
+)
+
 /** OpenAI-compatible media endpoints；OpenRouter 的生图默认路径单独适配为 `/images`。 */
 class OpenAiMediaClient(
     private val provider: AiProviderEntity,
@@ -48,7 +73,11 @@ class OpenAiMediaClient(
     private val httpClient: OkHttpClient,
     private val ttsProvider: TtsApiProvider? = null
 ) : ImageGenerationClient {
-    private val base = normalizeBase(provider.baseUrl)
+    private val base = openAiCompatibleBase(
+        provider.baseUrl,
+        model.endpointPath,
+        skipVersionPrefix = provider.baseUrl.contains("image.novelai.net", ignoreCase = true)
+    )
     private val mergedExtraJson = mergeExtraJson(provider.extraJson, model.extraJson)
     private val overrides = RequestOverrides.parse(mergedExtraJson)
     override val defaultImageSize: String get() = (overrides.body["size"] as? JsonPrimitive)?.contentOrNull ?: "1024x1024"
@@ -66,7 +95,8 @@ class OpenAiMediaClient(
         val gemini3 = gemini && name.contains("gemini-3")
         val max = if (gpt) 16 else if (chat && gemini3) 14 else if (chat && gemini) 3 else if (chat) 4 else 0
         return ImageCapabilities(maxReferences = max,
-            maxCharacterReferences = if (gemini3) { if (name.contains("pro")) 5 else 4 } else max)
+            maxCharacterReferences = if (gemini3) { if (name.contains("pro")) 5 else 4 } else max,
+            tags = isNovelAiDialectModel(name))
     }
 
     override suspend fun generateImages(request: ImageRequest): List<GeneratedImage> {
@@ -79,10 +109,13 @@ class OpenAiMediaClient(
             }
         }
         if (request.references.isEmpty()) return generateImages(request.prompt, request.count, request.size)
+        require(!isNovelAiDialectModel(model.modelName)) {
+            "当前 NovelAI 中转不支持参考图；请关闭参考图，或改用 NovelAI 官方端点"
+        }
         val fields = overrides.body.toMutableMap().apply {
             put("model", JsonPrimitive(model.modelName))
             put("prompt", JsonPrimitive(request.prompt))
-            put("n", JsonPrimitive(request.count))
+            put("n", JsonPrimitive(if (isNovelAiDialectModel(model.modelName)) 1 else request.count))
             request.size?.let { put("size", JsonPrimitive(it)) }
             remove("response_format")
             remove("seed")
@@ -102,7 +135,7 @@ class OpenAiMediaClient(
             .header("Authorization", "Bearer $apiKey").header("Accept", "application/json")
             .apply { overrides.headers.filterKeys { !it.equals("content-type", true) }.forEach { (k, v) -> header(k, v) } }
             .post(form.build()).build()
-        return parseImageResponse(execute(httpClient, httpRequest))
+        return parseImageResponse(execute(httpClient, httpRequest, errorMapper = ::imageHttpError))
     }
 
     override suspend fun generateImages(
@@ -122,6 +155,13 @@ class OpenAiMediaClient(
         if (path.contains("chat/completion", ignoreCase = true)) {
             return generateImagesViaChat(prompt, path)
         }
+        // 部分中转（如 New API 的 NovelAI 通道）只接受 n=1；逐张请求，语义与多张一致。
+        if (isNovelAiDialectModel(model.modelName) && count > 1) {
+            return (0 until count).flatMap {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                generateImages(prompt, 1, size)
+            }
+        }
         val fields = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
             "model" to JsonPrimitive(model.modelName),
             "prompt" to JsonPrimitive(prompt)
@@ -131,7 +171,11 @@ class OpenAiMediaClient(
         fields["prompt"] = JsonPrimitive(prompt)
         fields["n"] = JsonPrimitive(count)
         size?.takeIf(String::isNotBlank)?.let { fields["size"] = JsonPrimitive(it) }
-        val body = execute(httpClient, request(path, JsonObject(fields)))
+        // NovelAI 方言的中转通常只回 b64_json；显式声明可避免默认 URL 形态。
+        if (isNovelAiDialectModel(model.modelName)) {
+            fields["response_format"] = JsonPrimitive("b64_json")
+        }
+        val body = execute(httpClient, request(path, JsonObject(fields)), errorMapper = ::imageHttpError)
         return parseImageResponse(body)
     }
 
@@ -184,7 +228,7 @@ class OpenAiMediaClient(
         overrides.body.forEach { (key, value) ->
             if (key !in setOf("size", "messages", "model", "stream", "n")) fields[key] = value
         }
-        val body = execute(httpClient, request(path, JsonObject(fields)))
+        val body = execute(httpClient, request(path, JsonObject(fields)), errorMapper = ::imageHttpError)
         val images = ChatImageExtractor.extract(body).mapNotNull(::imageFromRef)
         if (images.isEmpty()) {
             throw AiClientException.Malformed("聊天补全响应中没有图片，请确认模型支持生图")

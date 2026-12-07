@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.reader
 
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Theaters
 import androidx.compose.material.icons.outlined.Image
@@ -311,6 +312,7 @@ fun ReaderChrome(
     onTextReplacementRules: () -> Unit,
     onAutoRead: () -> Unit = {},
     onStageMode: () -> Unit = {},
+    onVisualNovelMode: () -> Unit = {},
     onTapZones: () -> Unit = {},
     onEnglishLearning: () -> Unit = {},
     onBilingual: () -> Unit = {},
@@ -350,6 +352,7 @@ fun ReaderChrome(
                 onSearch = onSearch,
                 onAutoRead = onAutoRead,
                 onStageMode = onStageMode,
+                onVisualNovelMode = onVisualNovelMode,
                 onTapZones = onTapZones,
                 onEnglishLearning = onEnglishLearning,
                 onBilingual = onBilingual,
@@ -409,6 +412,7 @@ private fun ReaderTopBar(
     onSearch: () -> Unit,
     onAutoRead: () -> Unit,
     onStageMode: () -> Unit,
+    onVisualNovelMode: () -> Unit,
     onTapZones: () -> Unit,
     onEnglishLearning: () -> Unit,
     onBilingual: () -> Unit,
@@ -530,6 +534,8 @@ private fun ReaderTopBar(
                             onClick = { menuExpanded = false; onAutoRead() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_stage_mode), icon = Icons.Outlined.Theaters,
                             onClick = { menuExpanded = false; onStageMode() })
+                        MoReadMenuItem(text = stringResource(R.string.reader_menu_visual_novel_mode), icon = Icons.Outlined.AutoStories,
+                            onClick = { menuExpanded = false; onVisualNovelMode() })
                         MoReadMenuItem(text = stringResource(R.string.language_aids_title), icon = Icons.Outlined.Translate,
                             onClick = { menuExpanded = false; onEnglishLearning() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_more), icon = Icons.Outlined.ChevronRight,

@@ -5,9 +5,12 @@ import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.media.*
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.dao.ImageConsistencyDao
+import com.mozhi.reader.core.database.dao.StudioKnowledgeDao
 import com.mozhi.reader.core.database.entity.*
 import com.mozhi.reader.core.datastore.*
 import com.mozhi.reader.core.library.*
+import com.mozhi.reader.core.media.ImageStorageSettings
+import com.mozhi.reader.core.media.ImageStorageSettingsStore
 import io.mockk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -20,11 +23,14 @@ class StyleEditorViewModelTest {
     private val repository = mockk<ImageConsistencyRepository>()
     private val library = mockk<LibraryRepository>()
     private val dao = mockk<ImageConsistencyDao>()
+    private val studioDao = mockk<StudioKnowledgeDao>()
     private val illustrations = mockk<IllustrationRepository>()
     private val clients = mockk<AiClientFactory>()
     private val database = mockk<MoReadDatabase>()
     private val queue = mockk<IllustrationQueue>()
     private val settings = mockk<ReaderSettingsRepository>()
+    private val studioLibrary = mockk<StudioLibraryRepository>()
+    private val storageSettings = mockk<ImageStorageSettingsStore>()
     private val store = ViewModelStore()
     private val original = StyleSpec(natural = "existing watercolor", referenceIds = listOf("old-reference"), seed = 42)
     private val templates = MutableStateFlow(emptyList<ImageStyleTemplateEntity>())
@@ -41,16 +47,24 @@ class StyleEditorViewModelTest {
         every { dao.observeQueue(7) } returns flowOf(emptyList())
         every { illustrations.observeForBook(7) } returns flowOf(emptyList())
         every { settings.settings } returns flowOf(ReaderSettings())
+        every { studioLibrary.observeMaterials(7) } returns flowOf(emptyList())
+        every { studioLibrary.observeLexiconPacks() } returns flowOf(emptyList())
+        every { studioLibrary.observeMacroRules() } returns flowOf(emptyList())
+        every { studioLibrary.observePromptChannels() } returns flowOf(emptyList())
+        every { storageSettings.settings } returns flowOf(ImageStorageSettings())
         every { queue.running } returns MutableStateFlow(emptySet())
         coEvery { clients.imageGeneration() } throws IllegalStateException("unconfigured")
         coEvery { database.personaDao().getPersonas() } returns emptyList()
+        every { studioDao.observePrompts(7) } returns flowOf(emptyList())
+        every { database.studioKnowledgeDao() } returns studioDao
         coEvery { repository.saveStyle(any(), any()) } just Runs
         coEvery { repository.saveTemplate(any(), any(), any()) } answers {
             val id = arg<String>(2)
             templates.value = templates.value.filterNot { it.id == id } + ImageStyleTemplateEntity(id, arg(0),
                 ImageRecipeCodec.json.encodeToString(StyleSpec.serializer(), arg(1)), 1)
         }
-        model = ImageStudioViewModel(repository, library, illustrations, mockk(), settings, clients, mockk(), queue, database)
+        model = ImageStudioViewModel(repository, library, illustrations, mockk(), settings, clients,
+            mockk(), queue, database, studioLibrary, storageSettings, mockk(), mockk())
         store.put("studio", model)
         model.enter(7, StudioEntry(StudioPage.STYLE))
     }
@@ -127,5 +141,46 @@ class StyleEditorViewModelTest {
         assertEquals(StudioPage.STYLE_EDITOR, model.state.value.page)
         assertEquals("Trial", model.state.value.styleEditorName)
         assertEquals(draft, model.state.value.styleEditorDraft)
+    }
+
+    @Test fun lookBackLandsOnThePeopleTabInsteadOfADuplicatePage() = runTest {
+        model.page(StudioPage.LOOK)
+        model.back()
+        assertEquals(StudioPage.GALLERY, model.state.value.page)
+        assertEquals(WorkbenchTab.PEOPLE, model.state.value.workbenchTab)
+        assertNull(model.state.value.lookDraft)
+    }
+
+    @Test fun channelsAndCustomLexiconReturnToWhereTheyWereOpenedFrom() = runTest {
+        model.page(StudioPage.GALLERY)
+        model.workbenchTab(WorkbenchTab.MATERIALS)
+        model.openPromptChannels()
+        assertEquals(StudioPage.PROMPT_CHANNELS, model.state.value.page)
+        model.back()
+        assertEquals(StudioPage.GALLERY, model.state.value.page)
+        assertEquals(WorkbenchTab.MATERIALS, model.state.value.workbenchTab)
+
+        model.openCustomLexicon()
+        assertEquals(StudioPage.CUSTOM_LEXICON, model.state.value.page)
+        model.back()
+        assertEquals(StudioPage.GALLERY, model.state.value.page)
+        assertEquals(WorkbenchTab.MATERIALS, model.state.value.workbenchTab)
+    }
+
+    @Test fun applyingATemplateInsideTheWorkbenchKeepsTheStylesTabOpen() = runTest {
+        val templateStyle = StyleSpec(presetId = "custom", natural = "dry ink", tags = "ink")
+        val template = ImageStyleTemplateEntity("template", "Ink",
+            ImageRecipeCodec.json.encodeToString(StyleSpec.serializer(), templateStyle), 1)
+        model.page(StudioPage.GALLERY)
+        model.workbenchTab(WorkbenchTab.STYLES)
+        model.applyTemplate(template)
+        assertEquals(StudioPage.GALLERY, model.state.value.page)
+        assertEquals(WorkbenchTab.STYLES, model.state.value.workbenchTab)
+        assertEquals(templateStyle, model.state.value.styleDraft)
+
+        model.saveStyle()
+        assertEquals(StudioPage.GALLERY, model.state.value.page)
+        assertEquals(WorkbenchTab.STYLES, model.state.value.workbenchTab)
+        coVerify(exactly = 1) { repository.saveStyle(7, templateStyle) }
     }
 }

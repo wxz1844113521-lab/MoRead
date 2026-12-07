@@ -97,9 +97,16 @@ class AudiobookRoleExtractor @Inject constructor(
             ), tools = emptyList(), maxRounds = 1, modelRole = ModelRole.CHEAP
         ).collect { if (it is AgentEvent.Text) output.append(it.text) }
         val assignments = VoiceAssignmentParser.parse(extractJsonPayload(output.toString()), voices.map { it.voiceId }.toSet())
-        require(roles.all { assignments.containsKey(it.name) }) { "AI 未完整分配音色，原分配已保留，请重试" }
-        return roles.map { it.copy(engine = if (system) AudiobookEngine.SYSTEM.name else AudiobookEngine.AI.name,
-            voiceId = assignments.getValue(it.name)) }
+        val assigned = roles.mapNotNull { role ->
+            assignments[role.name]?.let { voiceId ->
+                role.copy(
+                    engine = if (system) AudiobookEngine.SYSTEM.name else AudiobookEngine.AI.name,
+                    voiceId = voiceId
+                )
+            }
+        }
+        require(assigned.isNotEmpty()) { "AI 未匹配到任何角色，原分配已保留，请重试" }
+        return assigned
     }
 
     private suspend fun runAgent(
@@ -161,6 +168,7 @@ class AudiobookRoleExtractor @Inject constructor(
                 .forEach { segment -> counts[segment.roleName] = (counts[segment.roleName] ?: 0) + 1 }
         }
         val roles = counts.entries
+            .filter { (name, count) -> count >= MIN_LOCAL_ROLE_OCCURRENCES && isPlausibleRuleSpeaker(name) }
             .sortedByDescending(Map.Entry<String, Int>::value)
             .take(MAX_LOCAL_ROLES)
             .mapIndexed { index, (name, count) ->
@@ -272,6 +280,7 @@ class AudiobookRoleExtractor @Inject constructor(
         const val MAX_SAMPLE_CHARS_PER_CHAPTER = 7_000
         const val MAX_SAMPLE_CHARS = 24_000
         const val MAX_LOCAL_ROLES = 24
+        const val MIN_LOCAL_ROLE_OCCURRENCES = 2
         const val MAX_ROLE_NAME_CHARS = 40
     }
 }

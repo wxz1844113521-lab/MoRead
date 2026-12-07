@@ -39,6 +39,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Check
@@ -58,6 +60,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Theaters
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -249,6 +252,8 @@ internal fun DetailHero(
     onEditReadState: (BookReadState?) -> Unit,
     onListen: () -> Unit,
     onContinueReading: () -> Unit,
+    onOpenStage: () -> Unit = {},
+    onOpenVisualNovel: () -> Unit = {},
     progress: Float = 0f,
     chapterTitle: String = ""
 ) {
@@ -349,6 +354,32 @@ internal fun DetailHero(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        // 剧场模式与独立视觉小说模式作为两个平级入口放在主按钮下面：互不干扰，又不会挤掉「继续阅读」。
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, start = 20.dp, end = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DetailReadingModeEntryCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Outlined.Theaters,
+                title = stringResource(R.string.book_detail_stage_entry),
+                hint = stringResource(R.string.book_detail_stage_entry_hint),
+                accent = accent,
+                enabled = book.removedAt == 0L,
+                onClick = onOpenStage
+            )
+            DetailReadingModeEntryCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Outlined.AutoStories,
+                title = stringResource(R.string.book_detail_vn_entry),
+                hint = stringResource(R.string.book_detail_vn_entry_hint),
+                accent = accent,
+                enabled = book.removedAt == 0L,
+                onClick = onOpenVisualNovel
+            )
         }
         if (description.isNotBlank()) {
             FrostedSurface(
@@ -901,3 +932,51 @@ internal fun formatDate(epochMillis: Long): String =
         .atZone(ZoneId.systemDefault())
         .toLocalDate()
         .format(DateTimeFormatter.ofPattern("M月d日"))
+
+@Composable
+private fun DetailReadingModeEntryCard(
+    icon: ImageVector,
+    title: String,
+    hint: String,
+    accent: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    FrostedSurface(
+        modifier = modifier.clickable(enabled = enabled, onClick = onClick),
+        shape = RoundedCornerShape(moReadMetrics().radiusFor(18)),
+        shadowElevation = 3.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = accent
+            )
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

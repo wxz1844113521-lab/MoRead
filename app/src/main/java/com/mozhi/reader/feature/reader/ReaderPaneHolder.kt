@@ -11,6 +11,8 @@ import androidx.compose.ui.graphics.Color
 import com.mozhi.reader.feature.reader.engine.TransientHighlightSpan
 import com.mozhi.reader.feature.reader.engine.ReaderAnnotationMark
 import com.mozhi.reader.feature.reader.engine.ReaderIllustrationMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelPlaceMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelQuoteMark
 import com.mozhi.reader.feature.reader.engine.ReaderPageLink
 import com.mozhi.reader.feature.reader.engine.ReaderContentController
 import com.mozhi.reader.feature.reader.engine.RenderPage
@@ -78,6 +80,8 @@ internal class ReaderPaneHolder(private val controller: ReaderContentController)
     private var batteryPercent: Int = 100
     private var annotations: List<ReaderAnnotationMark> = emptyList()
     private var illustrations: List<ReaderIllustrationMark> = emptyList()
+    private var novelQuotes: List<ReaderNovelQuoteMark> = emptyList()
+    private var novelPlaces: List<ReaderNovelPlaceMark> = emptyList()
     private var transientHighlight: TransientHighlightSpan? = null
     private var dirty = true
     private var preparedTurn: PageTurnDirection? = null
@@ -242,6 +246,17 @@ internal class ReaderPaneHolder(private val controller: ReaderContentController)
         return true
     }
 
+    fun setNovelMarks(
+        quotes: List<ReaderNovelQuoteMark>,
+        places: List<ReaderNovelPlaceMark>
+    ): Boolean {
+        if (novelQuotes == quotes && novelPlaces == places) return false
+        novelQuotes = quotes
+        novelPlaces = places
+        invalidatePages()
+        return true
+    }
+
     fun setTransientHighlight(value: TransientHighlightSpan?): Boolean {
         if (transientHighlight == value) return false
         transientHighlight = value
@@ -289,6 +304,13 @@ internal class ReaderPaneHolder(private val controller: ReaderContentController)
         val offset = hit.page.page.charOffsetOf(pos)
         val body = controller.chapterBody(hit.page.chapterIndex) ?: return null
         return com.mozhi.reader.core.dictionary.EnglishWords.at(body, offset, hit.page.chapterIndex)
+    }
+
+    /** 点击落在正文文字上时给出章内 UTF-16 偏移；空白、插图、页眉页脚返回 null。 */
+    fun textOffsetAt(position: Offset): Pair<Int, Int>? {
+        val hit = hitAt(position) ?: return null
+        val pos = hit.page.page.hitTextPos(hit.local.x, hit.local.y, exact = true) ?: return null
+        return hit.page.chapterIndex to hit.page.page.charOffsetOf(pos)
     }
 
     fun imageAt(position: Offset): ReaderPageImage? {
@@ -488,6 +510,7 @@ internal class ReaderPaneHolder(private val controller: ReaderContentController)
                 } ?: controller.bookProgress(),
                 timeText = timeText, batteryPercent = batteryPercent,
                 annotations = annotations, illustrations = illustrations,
+                novelQuotes = novelQuotes, novelPlaces = novelPlaces,
                 transientHighlight = transientHighlight, includeBackground = includeBackgroundInPages
             ).also { recordRendered(it, pages, into) }
         }
@@ -501,6 +524,8 @@ internal class ReaderPaneHolder(private val controller: ReaderContentController)
             timeText = timeText, batteryPercent = batteryPercent,
             annotations = annotations.filter { it.chapterIndex == page.chapterIndex },
             illustrations = illustrations.filter { it.chapterIndex == page.chapterIndex },
+            novelQuotes = novelQuotes.filter { it.chapterIndex == page.chapterIndex },
+            novelPlaces = novelPlaces.filter { it.chapterIndex == page.chapterIndex },
             transientHighlight = transientHighlight?.takeIf { it.chapterIndex == page.chapterIndex },
             includeBackground = includeBackgroundInPages
         ).also { recordRendered(it, pages, into) }

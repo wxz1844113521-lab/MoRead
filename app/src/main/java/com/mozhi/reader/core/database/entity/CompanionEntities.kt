@@ -353,5 +353,7 @@ data class IllustrationEntity(
     @ColumnInfo(defaultValue = "'[]'") val castKeys: String = "[]",
     @ColumnInfo(defaultValue = "''")
     val textAnchorJson: String = "",
+    /** 工作台收藏标记；只影响资料管理，不改变图片文件或原文定位。 */
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
     val createdAt: Long
 )

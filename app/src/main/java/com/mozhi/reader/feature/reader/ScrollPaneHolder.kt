@@ -10,6 +10,8 @@ import com.mozhi.reader.feature.reader.engine.ChapterStrip
 import com.mozhi.reader.feature.reader.engine.TransientHighlightSpan
 import com.mozhi.reader.feature.reader.engine.ReaderAnnotationMark
 import com.mozhi.reader.feature.reader.engine.ReaderIllustrationMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelPlaceMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelQuoteMark
 import com.mozhi.reader.feature.reader.engine.ReaderPageLink
 import com.mozhi.reader.feature.reader.engine.ReaderContentController
 import com.mozhi.reader.feature.reader.engine.RenderPage
@@ -80,6 +82,8 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
 
     var annotations: List<ReaderAnnotationMark> = emptyList()
     var illustrations: List<ReaderIllustrationMark> = emptyList()
+    var novelQuotes: List<ReaderNovelQuoteMark> = emptyList()
+    var novelPlaces: List<ReaderNovelPlaceMark> = emptyList()
     var transientHighlight: TransientHighlightSpan? = null
 
     /** 内容带顶边在当前章条带里的 Y；draw phase 逐帧读。 */
@@ -371,6 +375,13 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
         return com.mozhi.reader.core.dictionary.EnglishWords.at(body, hit.page.charOffsetOf(pos), hit.chapterIndex)
     }
 
+    /** 滚动模式下点击落在正文文字上时给出 (章序号, 章内偏移)；空白处返回 null。 */
+    fun textOffsetAt(position: Offset): Pair<Int, Int>? {
+        val hit = resolve(position) ?: return null
+        val pos = hit.page.hitTextPos(hit.local.x, hit.local.y, exact = true) ?: return null
+        return hit.chapterIndex to hit.page.charOffsetOf(pos)
+    }
+
     fun visiblePages(chapterIndex: Int): List<VisibleScrollPage> {
         val currentStyle = style ?: return emptyList()
         val block = visibleBlocks().firstOrNull { it.chapterIndex == chapterIndex } ?: return emptyList()
@@ -521,6 +532,8 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
             val chapter = strip.chapter
             val chapterAnnotations = annotations.filter { it.chapterIndex == chapter.chapterIndex }
             val chapterIllustrations = illustrations.filter { it.chapterIndex == chapter.chapterIndex }
+            val chapterNovelQuotes = novelQuotes.filter { it.chapterIndex == chapter.chapterIndex }
+            val chapterNovelPlaces = novelPlaces.filter { it.chapterIndex == chapter.chapterIndex }
             val highlight = transientHighlight?.takeIf { it.chapterIndex == chapter.chapterIndex }
             for (pageIndex in chapter.pages.indices) {
                 val pageTop = blockTop + strip.pageTops[pageIndex]
@@ -544,6 +557,8 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
                     ),
                     annotations = chapterAnnotations,
                     illustrations = chapterIllustrations,
+                    novelQuotes = chapterNovelQuotes,
+                    novelPlaces = chapterNovelPlaces,
                     transientHighlight = highlight,
                     clipTop = contentTop - pageTop,
                     clipBottom = contentBottom - pageTop

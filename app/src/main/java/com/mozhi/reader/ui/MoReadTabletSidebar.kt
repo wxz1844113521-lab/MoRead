@@ -60,11 +60,11 @@ internal fun MoReadTabletSidebar(
                     color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 5.dp))
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("tablet-sidebar-scroll")) {
-                listOf(RootDestination.Bookshelf, RootDestination.Companion, RootDestination.Stats).forEach { destination ->
+                listOf(RootDestination.Bookshelf, RootDestination.Workbench, RootDestination.Stats).forEach { destination ->
                     SidebarItem(
                         label = when (destination) {
                             RootDestination.Bookshelf -> stringResource(R.string.sidebar_my_library)
-                            RootDestination.Companion -> stringResource(R.string.sidebar_ai_companion)
+                            RootDestination.Workbench -> stringResource(R.string.nav_workbench)
                             else -> stringResource(R.string.sidebar_reading_stats)
                         },
                         icon = destination.icon,
@@ -77,7 +77,7 @@ internal fun MoReadTabletSidebar(
                 Text(stringResource(R.string.sidebar_library), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
                 SidebarItem(stringResource(R.string.sidebar_all_books), Icons.AutoMirrored.Outlined.LibraryBooks, inLibrary && !shelf.filter.isActive,
-                    count = shelf.totalBooks, tag = "tablet-filter-all", onClick = onClearFilters)
+                    count = shelf.totalBooks.takeIf { shelf.isLoaded }, tag = "tablet-filter-all", onClick = onClearFilters)
                 listOf(
                     Triple(BookReadState.READING, stringResource(R.string.sidebar_filter_reading), Icons.Outlined.AutoStories),
                     Triple(BookReadState.UNREAD, stringResource(R.string.sidebar_filter_unread), Icons.Outlined.BookmarkBorder),
@@ -85,7 +85,7 @@ internal fun MoReadTabletSidebar(
                     Triple(BookReadState.SHELVED, stringResource(R.string.sidebar_filter_shelved), Icons.Outlined.PauseCircleOutline)
                 ).forEach { (state, label, icon) ->
                     SidebarItem(label, icon, inLibrary && shelf.filter.readState == state,
-                        count = counts[state] ?: 0, tag = "tablet-filter-${state.name}",
+                        count = (counts[state] ?: 0).takeIf { shelf.isLoaded }, tag = "tablet-filter-${state.name}",
                         onClick = { onReadState(if (shelf.filter.readState == state) null else state) })
                 }
                 SidebarSection(stringResource(R.string.sidebar_my_groups), groupsExpanded, { groupsExpanded = !groupsExpanded }, onManageGroups)

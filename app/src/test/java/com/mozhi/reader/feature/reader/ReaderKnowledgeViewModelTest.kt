@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.reader
 
+import android.content.Context
 import androidx.lifecycle.ViewModelStore
 import com.mozhi.reader.ai.knowledge.*
 import com.mozhi.reader.core.database.entity.*
@@ -23,7 +24,11 @@ class ReaderKnowledgeViewModelTest {
             every { outlines.observe(1) } returns results
             every { characters.observe(1) } returns MutableStateFlow(BookCharactersSnapshot())
             every { runner.states } returns MutableStateFlow(emptyMap())
-            val model = ReaderKnowledgeViewModel(outlines, characters, runner, mockk(relaxed = true))
+            val audiobook = mockk<com.mozhi.reader.core.library.AudiobookRepository>()
+            every { audiobook.observeRoles(1) } returns MutableStateFlow(emptyList())
+            val model = ReaderKnowledgeViewModel(
+                outlines, characters, runner, mockk(relaxed = true), audiobook, mockk<Context>(relaxed = true)
+            )
             store.put("knowledge", model)
             model.bind(1)
             runCurrent()

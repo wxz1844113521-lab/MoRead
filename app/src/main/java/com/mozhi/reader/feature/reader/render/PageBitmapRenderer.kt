@@ -19,6 +19,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.LruCache
 import android.text.TextPaint
+import android.text.TextUtils
 import com.caverock.androidsvg.SVG
 import com.mozhi.reader.core.datastore.ReaderSyntaxFont
 import com.mozhi.reader.core.library.EpubArchiveAsset
@@ -31,6 +32,9 @@ import com.mozhi.reader.feature.reader.engine.ImmersiveArtworkFit
 import com.mozhi.reader.feature.reader.engine.TransientHighlightSpan
 import com.mozhi.reader.feature.reader.engine.ReaderAnnotationMark
 import com.mozhi.reader.feature.reader.engine.ReaderIllustrationMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelPlaceMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelQuoteMark
+import com.mozhi.reader.feature.reader.engine.NovelQuoteRect
 import com.mozhi.reader.feature.reader.engine.RenderPage
 import com.mozhi.reader.feature.reader.engine.TextBlockDecoration
 import com.mozhi.reader.feature.reader.engine.VerticalForms
@@ -38,6 +42,8 @@ import com.mozhi.reader.feature.reader.engine.VerticalOrientation
 import com.mozhi.reader.feature.reader.engine.annotationGeometry
 import com.mozhi.reader.feature.reader.engine.inlineMarkerLayout
 import com.mozhi.reader.feature.reader.engine.lineExtent
+import com.mozhi.reader.feature.reader.engine.novelPlacePoints
+import com.mozhi.reader.feature.reader.engine.novelQuoteGeometry
 import java.io.File
 
 /**
@@ -100,6 +106,24 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val novelQuotePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = pageStyle.accentColor
+        style = Paint.Style.STROKE
+        strokeWidth = (pageStyle.tipSizePx * 0.10f).coerceAtLeast(1.2f)
+        alpha = 92
+    }
+    private val novelNamePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = pageStyle.tipSizePx * 0.78f
+        color = pageStyle.accentColor
+        typeface = pageStyle.typeface
+        alpha = 210
+    }
+    private val novelPlacePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = pageStyle.tipSizePx * 0.72f
+        color = pageStyle.mutedColor
+        typeface = pageStyle.typeface
+        alpha = 190
+    }
     private val imageFramePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = pageStyle.mutedColor
         alpha = 24
@@ -132,6 +156,8 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         batteryPercent: Int,
         annotations: List<ReaderAnnotationMark> = emptyList(),
         illustrations: List<ReaderIllustrationMark> = emptyList(),
+        novelQuotes: List<ReaderNovelQuoteMark> = emptyList(),
+        novelPlaces: List<ReaderNovelPlaceMark> = emptyList(),
         transientHighlight: TransientHighlightSpan? = null,
         includeBackground: Boolean = true
     ): Bitmap {
@@ -146,7 +172,12 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         }
         drawHeader(canvas, page, bookProgress, timeText, batteryPercent)
         when (page) {
-            is RenderPage.Laid -> drawBody(canvas, page, annotations, illustrations, transientHighlight)
+            is RenderPage.Laid -> drawBody(
+                canvas, page, annotations, illustrations,
+                novelQuotes.filter { it.chapterIndex == page.chapterIndex },
+                novelPlaces.filter { it.chapterIndex == page.chapterIndex },
+                transientHighlight
+            )
             is RenderPage.Placeholder -> drawPlaceholder(canvas, page)
             is RenderPage.Blank -> Unit
         }
@@ -164,6 +195,8 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         batteryPercent: Int,
         annotations: List<ReaderAnnotationMark> = emptyList(),
         illustrations: List<ReaderIllustrationMark> = emptyList(),
+        novelQuotes: List<ReaderNovelQuoteMark> = emptyList(),
+        novelPlaces: List<ReaderNovelPlaceMark> = emptyList(),
         transientHighlight: TransientHighlightSpan? = null,
         includeBackground: Boolean = true
     ): Bitmap {
@@ -185,6 +218,8 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
                     canvas, page,
                     annotations.filter { it.chapterIndex == page.chapterIndex },
                     illustrations.filter { it.chapterIndex == page.chapterIndex },
+                    novelQuotes.filter { it.chapterIndex == page.chapterIndex },
+                    novelPlaces.filter { it.chapterIndex == page.chapterIndex },
                     transientHighlight?.takeIf { it.chapterIndex == page.chapterIndex }
                 )
                 is RenderPage.Placeholder -> drawPlaceholder(canvas, page)
@@ -230,6 +265,8 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         page: RenderPage.Laid,
         annotations: List<ReaderAnnotationMark>,
         illustrations: List<ReaderIllustrationMark>,
+        novelQuotes: List<ReaderNovelQuoteMark>,
+        novelPlaces: List<ReaderNovelPlaceMark>,
         transientHighlight: TransientHighlightSpan?
     ) {
         val immersiveBackground = page.page.immersive &&
@@ -291,6 +328,8 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
             page,
             annotations,
             illustrations,
+            novelQuotes,
+            novelPlaces,
             transientHighlight,
             drawPageBackground = !immersiveBackground
         )
@@ -307,6 +346,8 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         page: RenderPage.Laid,
         annotations: List<ReaderAnnotationMark>,
         illustrations: List<ReaderIllustrationMark> = emptyList(),
+        novelQuotes: List<ReaderNovelQuoteMark> = emptyList(),
+        novelPlaces: List<ReaderNovelPlaceMark> = emptyList(),
         transientHighlight: TransientHighlightSpan? = null,
         clipTop: Float = Float.NEGATIVE_INFINITY,
         clipBottom: Float = Float.POSITIVE_INFINITY,
@@ -315,7 +356,10 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         if (drawPageBackground) drawEpubPageBackground(canvas, page, clipTop, clipBottom)
         val verticalWidth = page.page.verticalFrameWidth
         if (verticalWidth == null) {
-            drawFrameContent(canvas, page, annotations, illustrations, transientHighlight, clipTop, clipBottom)
+            drawFrameContent(
+                canvas, page, annotations, illustrations,
+                novelQuotes, novelPlaces, transientHighlight, clipTop, clipBottom
+            )
             return
         }
         // vertical-rl：整页内容在顺时针旋转 90° 的坐标系里排好，这里把画布转过去；
@@ -326,7 +370,8 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         canvas.rotate(90f)
         try {
             drawFrameContent(
-                canvas, page, annotations, illustrations, transientHighlight,
+                canvas, page, annotations, illustrations,
+                emptyList(), emptyList(), transientHighlight,
                 Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY
             )
         } finally {
@@ -339,6 +384,8 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         page: RenderPage.Laid,
         annotations: List<ReaderAnnotationMark>,
         illustrations: List<ReaderIllustrationMark>,
+        novelQuotes: List<ReaderNovelQuoteMark>,
+        novelPlaces: List<ReaderNovelPlaceMark>,
         transientHighlight: TransientHighlightSpan?,
         clipTop: Float,
         clipBottom: Float
@@ -611,6 +658,54 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
                 }
             }
         }
+
+        val quoteGeometry = page.page.novelQuoteGeometry(novelQuotes)
+        val placePoints = page.page.novelPlacePoints(novelPlaces)
+        val labelBounds = mutableListOf<RectF>()
+        fun drawNovelLabel(label: String, x: Float, anchorTop: Float, paint: TextPaint) {
+            // These optional labels do not participate in pagination. Only use real whitespace
+            // above the anchor; falling back inside the row paints AI text over the book itself.
+            val gap = maxOf(2f, paint.textSize * 0.15f)
+            val metrics = paint.fontMetrics
+            val baseline = anchorTop - gap - metrics.bottom
+            val top = baseline + metrics.top
+            val bottom = baseline + metrics.bottom
+            if (top < 0f || bottom < clipTop || top > clipBottom) return
+            if (page.page.lines.any { it.lineTop < bottom + gap && it.lineBottom > top - gap }) return
+            val text = TextUtils.ellipsize(label, paint, pageStyle.contentWidth, TextUtils.TruncateAt.END).toString()
+            if (text.isBlank()) return
+            val width = paint.measureText(text)
+            val left = x.coerceIn(0f, (pageStyle.contentWidth - width).coerceAtLeast(0f))
+            val bounds = RectF(left, top, left + width, bottom)
+            if (labelBounds.any { RectF.intersects(it, bounds) }) return
+            labelBounds += bounds
+            canvas.drawText(text, left, baseline, paint)
+        }
+        quoteGeometry.forEach { rect ->
+            if (rect.bottom < clipTop || rect.top > clipBottom) return@forEach
+            val underlineY = rect.bottom - novelQuotePaint.strokeWidth * 0.75f
+            canvas.drawLine(rect.left, underlineY, rect.right, underlineY, novelQuotePaint)
+        }
+        quoteGeometry.groupBy(NovelQuoteRect::markIndex).forEach { (markIndex, segments) ->
+            val first = segments.minByOrNull { it.top } ?: return@forEach
+            val quote = novelQuotes.getOrNull(markIndex) ?: return@forEach
+            val label = quote.face.takeIf { it.isNotBlank() }
+                ?.let { "${quote.speaker} · $it" }
+                ?: quote.speaker
+            drawNovelLabel(label, first.left, first.top, novelNamePaint)
+        }
+        placePoints.forEach { point ->
+            val place = novelPlaces.getOrNull(point.markIndex) ?: return@forEach
+            val label = place.time.takeIf { it.isNotBlank() }
+                ?.let { "${place.place} · $it" }
+                ?: place.place
+            // The hit target is the row centre; a label belongs above the row's top edge.
+            val anchorTop = page.page.lines.firstOrNull {
+                point.y >= it.lineTop && point.y <= it.lineBottom
+            }?.lineTop ?: point.y
+            drawNovelLabel(label, point.x, anchorTop, novelPlacePaint)
+        }
+
         geometry.markers.forEach { marker ->
             if (marker.centerY + marker.radius < clipTop || marker.centerY - marker.radius > clipBottom) {
                 return@forEach

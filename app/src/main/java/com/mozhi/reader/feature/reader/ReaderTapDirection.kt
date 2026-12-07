@@ -26,3 +26,14 @@ internal fun readerTapDirection(
         else -> null
     }
 }
+
+/**
+ * 点读开启后正文可点句的横向范围：屏幕最外侧留一条窄边继续负责翻页，
+ * 中间全部让给点句——否则左右各 28% 的翻页区会把大部分正文挡住，点读等于没用。
+ */
+internal const val SENTENCE_TAP_EDGE = 0.12f
+
+internal fun readerSentenceTapAllowed(x: Float, paneWidth: Float): Boolean {
+    val fraction = x / paneWidth.coerceAtLeast(1f)
+    return fraction >= SENTENCE_TAP_EDGE && fraction <= 1f - SENTENCE_TAP_EDGE
+}

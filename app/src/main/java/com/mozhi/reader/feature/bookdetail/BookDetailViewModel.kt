@@ -129,6 +129,9 @@ class BookDetailViewModel @Inject constructor(
     val pendingCover = mutablePendingCover.asStateFlow()
     private val mutableCoverGenerationProgress = MutableStateFlow<BookCoverGenerationProgress?>(null)
     val coverGenerationProgress = mutableCoverGenerationProgress.asStateFlow()
+    private val mutableCoverBillingConfirm = MutableStateFlow<String?>(null)
+    val coverBillingConfirm = mutableCoverBillingConfirm.asStateFlow()
+    private var pendingCoverPrompt: String = ""
     private var coverGenerationJob: Job? = null
     private val eventChannel = Channel<BookDetailEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -511,7 +514,7 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
-    fun generateCover(prompt: String) {
+    fun generateCover(prompt: String, allowPaidRequest: Boolean = false) {
         if (coverGenerationJob?.isActive == true) return
         coverGenerationJob = viewModelScope.launch {
             working.value = true
@@ -520,7 +523,14 @@ class BookDetailViewModel @Inject constructor(
                 message = "正在启动 AI 封面任务"
             )
             try {
-                val generated = bookCoverService.generate(bookId, prompt) { progress ->
+                // 与生图工作台一致：已知/未知付费档先向用户确认，绝不静默放行。
+                val billing = bookCoverService.billingDecision()
+                if (billing.requiresManualConfirmation && !allowPaidRequest) {
+                    pendingCoverPrompt = prompt
+                    mutableCoverBillingConfirm.value = billing.summary
+                    return@launch
+                }
+                val generated = bookCoverService.generate(bookId, prompt, allowPaidRequest = allowPaidRequest) { progress ->
                     mutableCoverGenerationProgress.value = progress
                 }
                 val pending = try {
@@ -550,6 +560,18 @@ class BookDetailViewModel @Inject constructor(
                 coverGenerationJob = null
             }
         }
+    }
+
+    fun confirmCoverBillingAndGenerate() {
+        val prompt = pendingCoverPrompt
+        pendingCoverPrompt = ""
+        mutableCoverBillingConfirm.value = null
+        generateCover(prompt, allowPaidRequest = true)
+    }
+
+    fun dismissCoverBillingConfirm() {
+        pendingCoverPrompt = ""
+        mutableCoverBillingConfirm.value = null
     }
 
     fun cancelCoverGeneration() {

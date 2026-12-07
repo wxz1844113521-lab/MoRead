@@ -41,7 +41,7 @@ internal fun observeReaderAnnotations(
     illustrations: IllustrationRepository,
     bookId: Long
 ): Flow<ReaderAnnotationObservation> = combine(
-    annotations.observeForBook(bookId), illustrations.observeForBook(bookId),
+    annotations.observeForBook(bookId), illustrations.observeForReader(bookId),
     annotations.observeRepliedAnnotationIds(bookId)
 ) { marks, images, replied -> ReaderAnnotationObservation(marks, images, replied.toSet()) }
 

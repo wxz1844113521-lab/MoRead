@@ -140,8 +140,22 @@ class TabletReaderVisualTest {
                             { index, _ -> chapter = index; panel = "" }, { panel = "" })
                     }
                     if (panel == "settings") ReaderSettingsSheet(palette, { panel = "" }) {
-                        ReaderTypographySheet(settings, 1, ReaderThemeSlot.DAY, palette,
-                            actions.copy(behavior = actions.behavior.copy(spreadActive = controller.spreadMode)), {})
+                        ReaderTypographySheet(
+                            settings = settings,
+                            bookId = 1,
+                            slot = ReaderThemeSlot.DAY,
+                            palette = palette,
+                            actions = actions.copy(behavior = actions.behavior.copy(spreadActive = controller.spreadMode)),
+                            stageSettings = StageSettings(),
+                            novelStageStatus = null,
+                            novelStageConfig = null,
+                            novelMarking = false,
+                            novelArt = false,
+                            onOpenImageStudio = {},
+                            onOpenAiServices = {},
+                            onOpenImageGenSettings = {},
+                            onOpenTypographyCard = {}
+                        )
                     }
                     if (panel == "dictionaries") DictionaryManagerDialog({ panel = "" }, learning)
                     if (panel == "aids") EnglishLearningDialog(1, settings, palette, { panel = "" }, learning)

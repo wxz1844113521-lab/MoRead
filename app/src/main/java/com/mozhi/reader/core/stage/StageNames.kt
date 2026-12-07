@@ -131,7 +131,14 @@ internal object StageNames {
             if (indefinite.containsMatchIn(clause)) return null
             val inClause = namesIn(clause, names)
             if (inClause.isNotEmpty()) return StageSpeakerMatch(inClause.last().name, .9f)
+            // 词表漏收时仍认「林砚说：」「林砚问。」「沈知微轻声道：」这种提示语：
+            // 说话动词已经点明了这是谁在说，不必等这个名字在全书出现够多次。
+            bareSpeaker(clause)?.let { return StageSpeakerMatch(it, if (isHead) .78f else .8f) }
             if (pronounStart.containsMatchIn(clause.replaceFirst(connective, ""))) return null
+        }
+        // 没有说话动词、只在引号前写动作时（「沈知微望向纸页：」），句首的姓名仍是说话人。
+        if (isHead && t.trimEnd().endsWith('：')) {
+            bareSubjectBeforeQuote(t)?.let { return StageSpeakerMatch(it, .76f) }
         }
         val cut = maxOf(t.lastIndexOf('。'), t.lastIndexOf('！'), t.lastIndexOf('？'))
         val sentence = if (isHead && cut >= 0 && cut < t.length - 1) t.substring(cut + 1) else t
@@ -140,6 +147,40 @@ internal object StageNames {
         if (pronounStart.containsMatchIn(s) || indefinite.containsMatchIn(s.take(6))) return null
         val first = namesIn(s.take(12), names).firstOrNull()
         if (first != null && first.at == 0) return StageSpeakerMatch(first.name, if (lastVerb != null) .85f else .72f)
+        null
+    }
+
+    /** 提示语里光秃秃的人名：去掉连接词与「轻声／淡淡」这类状语后，只剩 2–4 个汉字。 */
+    private fun bareSpeaker(clause: String): String? = with(StageRules) {
+        var s = clause.trim().replaceFirst(connective, "").trim()
+        s = stripAdverbs(s)
+        if (s.length !in 2..4 || !allHan.matches(s)) return null
+        if (pronounStart.containsMatchIn(s) || indefinite.containsMatchIn(s)) return null
+        if (s in notName || s in notNameExtra || s in notSubject) return null
+        if (s[0] in clauseStopFirst || s[0] in "的了着过是在有和与就都也还把被让给对向从") return null
+        s
+    }
+
+    /**
+     * 引号前只有动作、没有「说／问／道」时，取句首的姓名：先看复姓，再看单姓；
+     * 名字后面必须紧跟动作字，避免把「江南的雨：」这类地点短语当成说话人。
+     */
+    private fun bareSubjectBeforeQuote(text: String): String? = with(StageRules) {
+        val s = text.trim().replaceFirst(connective, "").trim()
+        if (s.length < 3 || !allHan.matches(s.dropLast(1))) return null
+        val candidates = compoundSurnames.flatMap { surname ->
+            listOf(surname.length + 2, surname.length + 1).map { length -> s.take(length) }
+        } + listOf(3, 2).map { length -> s.take(length) }
+        for (candidate in candidates.distinct()) {
+            if (candidate.length !in 2..4 || !allHan.matches(candidate)) continue
+            if (candidate in notName || candidate in notNameExtra || candidate in notSubject) continue
+            if (pronounStart.containsMatchIn(candidate) || indefinite.containsMatchIn(candidate)) continue
+            val next = s.getOrNull(candidate.length) ?: continue
+            val hasSurname = compoundSurnames.any { candidate.startsWith(it) } ||
+                (candidate.length <= 3 && candidate[0] in surnames)
+            if (!hasSurname || next !in actionAfterSubject) continue
+            return candidate
+        }
         null
     }
 }

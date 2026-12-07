@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
@@ -16,6 +17,7 @@ import com.mozhi.reader.ai.media.*
 import com.mozhi.reader.core.database.entity.IllustrationQueueEntity
 import com.mozhi.reader.ui.components.*
 
+@OptIn(ExperimentalLayoutApi::class)
 internal fun LazyListScope.queuePage(state: StudioState, actions: StudioActions) {
     item("range") {
         var first by rememberSaveable { mutableStateOf("1") }
@@ -47,10 +49,35 @@ internal fun LazyListScope.queuePage(state: StudioState, actions: StudioActions)
         }
     }
     if (state.queue.isNotEmpty()) item("status") {
+        val summary = IllustrationQueueSummary.from(state.queue)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.image_studio_queue_progress, state.queue.count { it.status == "done" }, state.queue.size), style = MaterialTheme.typography.titleMedium)
-            if (state.queueRunning) MoReadButton(stringResource(R.string.image_studio_pause), actions.pauseQueue, style = MoReadButtonStyle.Tonal)
-            else if (state.queue.any { it.status == "pending" }) MoReadButton(stringResource(R.string.image_studio_resume), actions.startQueue, enabled = !state.busy)
+            Text(stringResource(R.string.image_studio_queue_progress, summary.done, summary.total), style = MaterialTheme.typography.titleMedium)
+            LinearProgressIndicator(
+                progress = { summary.fraction },
+                modifier = Modifier.fillMaxWidth().height(4.dp)
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MoReadPill(stringResource(R.string.image_studio_queue_stat_done, summary.done))
+                MoReadPill(stringResource(R.string.image_studio_queue_stat_failed, summary.failed))
+                MoReadPill(stringResource(R.string.image_studio_queue_stat_waiting, summary.waiting))
+                if (summary.running > 0) MoReadPill(
+                    stringResource(R.string.image_studio_queue_stat_running, summary.running)
+                )
+            }
+            if (state.queueRunning) {
+                MoReadButton(stringResource(R.string.image_studio_pause), actions.pauseQueue, style = MoReadButtonStyle.Tonal)
+            } else if (state.queue.any { it.status == "pending" }) {
+                MoReadButton(stringResource(R.string.image_studio_resume), actions.startQueue, enabled = !state.busy)
+            }
+            if (!state.queueRunning && summary.failed > 0) {
+                MoReadButton(
+                    stringResource(R.string.image_studio_retry_all_failed, summary.failed),
+                    actions.retryFailedQueue,
+                    style = MoReadButtonStyle.Tonal,
+                    icon = Icons.Outlined.Refresh,
+                    enabled = !state.busy
+                )
+            }
         }
     }
     items(state.queue, key = { it.id }) { row -> MoReadSection {
@@ -67,6 +94,23 @@ internal fun LazyListScope.queuePage(state: StudioState, actions: StudioActions)
             if (!state.queueRunning && row.status in listOf("failed", "running")) MoReadButton(stringResource(R.string.image_studio_retry), { actions.retry(row) }, style = MoReadButtonStyle.Tonal, enabled = !state.busy)
             val image = state.gallery.firstOrNull { it.id == row.illustrationId }
             if (image != null) MoReadNavRow(stringResource(R.string.image_studio_gallery), { actions.openResult(image) }, icon = Icons.Outlined.Image)
+            if (!state.queueRunning && row.status != "running") {
+                var removing by remember { mutableStateOf(false) }
+                TextButton(onClick = { removing = true }, enabled = !state.busy,
+                    modifier = Modifier.testTag("queue-remove-${row.id}")) {
+                    Text(stringResource(R.string.image_studio_queue_remove),
+                        color = MaterialTheme.colorScheme.error)
+                }
+                if (removing) AlertDialog(onDismissRequest = { removing = false },
+                    title = { Text(stringResource(R.string.image_studio_queue_remove_title)) },
+                    text = { Text(stringResource(R.string.image_studio_queue_remove_hint)) },
+                    confirmButton = { TextButton(onClick = {
+                        removing = false; actions.removeQueue(row)
+                    }) { Text(stringResource(R.string.image_studio_delete), color = MaterialTheme.colorScheme.error) } },
+                    dismissButton = { TextButton(onClick = { removing = false }) {
+                        Text(stringResource(R.string.image_studio_cancel))
+                    } })
+            }
         }
     } }
 }
@@ -79,7 +123,7 @@ private fun QueuePreviewCard(row: IllustrationQueueEntity, state: StudioState, a
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.image_studio_chapter, row.chapterIndex + 1), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                IconButton(onClick = { actions.removeQueue(row.id) }) { Icon(Icons.Outlined.Close, stringResource(R.string.image_studio_remove)) }
+                IconButton(onClick = { actions.removeQueuePreview(row.id) }) { Icon(Icons.Outlined.Close, stringResource(R.string.image_studio_remove)) }
             }
             Text(recipe.shot.text(), style = MaterialTheme.typography.bodyMedium)
             Hint(recipe.cast.joinToString(" · ") { it.name })

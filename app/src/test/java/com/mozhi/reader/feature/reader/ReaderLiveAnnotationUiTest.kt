@@ -24,6 +24,7 @@ import com.mozhi.reader.core.library.ResolvedTextAnchor
 import com.mozhi.reader.core.retrieval.AnnotationVisibility
 import com.mozhi.reader.feature.reader.engine.*
 import java.io.File
+import io.mockk.mockk
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.*
@@ -72,7 +73,11 @@ class ReaderLiveAnnotationUiTest {
     private fun mount(mode: PageMode) {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val observations = observeReaderAnnotations(AnnotationRepository(database.annotationDao()),
-            IllustrationRepository(app, database.illustrationDao()), 1)
+            IllustrationRepository(
+                app,
+                database.illustrationDao(),
+                mockk<ReaderSettingsRepository>(relaxed = true)
+            ), 1)
         compose.setContent {
             val view = LocalView.current
             val scope = rememberCoroutineScope()

@@ -45,10 +45,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.ai.prompt.SelectionAiAction
 import com.mozhi.reader.core.datastore.ReaderSettings
+import com.mozhi.reader.core.datastore.tapSentenceReadingEnabled
 import com.mozhi.reader.feature.reader.engine.ChapterStrip
 import com.mozhi.reader.feature.reader.engine.TransientHighlightSpan
 import com.mozhi.reader.feature.reader.engine.ReaderAnnotationMark
 import com.mozhi.reader.feature.reader.engine.ReaderIllustrationMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelPlaceMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelQuoteMark
 import com.mozhi.reader.feature.reader.engine.ReaderPageLink
 import com.mozhi.reader.feature.reader.engine.ReaderContentController
 import com.mozhi.reader.feature.reader.engine.ReaderPageImage
@@ -79,6 +82,8 @@ internal fun ReaderScrollPane(
     registerContentHook: (((Int) -> Unit)?) -> Unit,
     onScrollSupersedesNavigation: () -> Unit,
     onCenterTap: () -> Unit,
+    /** 点句朗读：命中正文文字时回调 (章序号, 章内偏移)；返回 true 表示已接管本次点击。 */
+    onSentenceTap: (chapterIndex: Int, offset: Int) -> Boolean = { _, _ -> false },
     onTapAction: (com.mozhi.reader.core.datastore.ReaderTapAction) -> Unit = {},
     onDictionaryLookup: (com.mozhi.reader.core.dictionary.DictionaryLookupHit) -> Unit = {},
     onParagraphTranslation: (chapterIndex: Int, offset: Int) -> Unit = { _, _ -> },
@@ -87,6 +92,8 @@ internal fun ReaderScrollPane(
     onNotice: (String) -> Unit,
     annotations: List<ReaderAnnotationMark>,
     illustrations: List<ReaderIllustrationMark> = emptyList(),
+    novelQuotes: List<ReaderNovelQuoteMark> = emptyList(),
+    novelPlaces: List<ReaderNovelPlaceMark> = emptyList(),
     transientHighlight: TransientHighlightSpan? = null,
     listenPlaying: Boolean = false,
     onAiAction: (action: SelectionAiAction, selection: String, context: String) -> Unit,
@@ -118,6 +125,8 @@ internal fun ReaderScrollPane(
     val flingDecay = rememberSplineBasedDecay<Float>()
     val visiblePagesCallback by androidx.compose.runtime.rememberUpdatedState(onVisiblePagesDrawn)
     val trackVisibleRead by androidx.compose.runtime.rememberUpdatedState(readTrackingEnabled)
+    // Gesture handlers outlive recomposition; read the latest interaction switches at tap time.
+    val latestSettings by androidx.compose.runtime.rememberUpdatedState(settings)
     var frameTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(readTrackingEnabled) {
@@ -278,6 +287,11 @@ internal fun ReaderScrollPane(
         holder.illustrations = illustrations
         frameTick++
     }
+    LaunchedEffect(novelQuotes, novelPlaces) {
+        holder.novelQuotes = novelQuotes
+        holder.novelPlaces = novelPlaces
+        invalidate()
+    }
     LaunchedEffect(transientHighlight) {
         holder.transientHighlight = transientHighlight
         invalidate()
@@ -361,7 +375,9 @@ internal fun ReaderScrollPane(
                     elevation = 8.dp,
                     zoom = 2f
                 )
-                .pointerInput(enabled, holder, selection, settings.tapZones, settings.englishLearningEnabled) {
+                .pointerInput(
+                    enabled, holder, selection
+                ) {
                     if (!enabled) return@pointerInput
                     val slop = viewConfiguration.touchSlop
                     val handleGrabRadius = 24.dp.toPx()
@@ -481,20 +497,28 @@ internal fun ReaderScrollPane(
                             onLinkClick(link)
                             return@awaitEachGesture
                         }
-                        if (settings.englishLearningEnabled && settings.wordAnnotationMode == com.mozhi.reader.core.dictionary.WordAnnotationMode.POPUP && !interruptedFling) {
-                            holder.englishWordAt(upPosition)?.takeIf { hit -> settings.vocabulary.any {
+                        if (latestSettings.englishLearningEnabled && latestSettings.wordAnnotationMode == com.mozhi.reader.core.dictionary.WordAnnotationMode.POPUP && !interruptedFling) {
+                            holder.englishWordAt(upPosition)?.takeIf { hit -> latestSettings.vocabulary.any {
                                 !it.learned && it.word == com.mozhi.reader.core.dictionary.EnglishWords.normalize(hit.word)
                             } }?.let { onDictionaryLookup(it); return@awaitEachGesture }
                         }
                         val pageStep = holder.viewportHeight * PAGE_STEP_FRACTION
-                        val customAction = settings.tapZones?.actionAt(upPosition.x, upPosition.y,
+                        val customAction = latestSettings.tapZones?.actionAt(upPosition.x, upPosition.y,
                             size.width.toFloat(), size.height.toFloat())
                         if (customAction != null) {
                             when (customAction) {
                                 com.mozhi.reader.core.datastore.ReaderTapAction.PREVIOUS_PAGE -> animateScrollBy(-pageStep)
                                 com.mozhi.reader.core.datastore.ReaderTapAction.NEXT_PAGE -> animateScrollBy(pageStep)
                                 com.mozhi.reader.core.datastore.ReaderTapAction.NONE -> Unit
-                                else -> if (!interruptedFling) onTapAction(customAction)
+                                else -> if (!interruptedFling) {
+                                    // 「呼出菜单」那一格仍要点句：文字上先读，空白处才开工具栏。
+                                    val speakHandled = customAction == com.mozhi.reader.core.datastore.ReaderTapAction.MENU &&
+                                        latestSettings.tapSentenceReadingEnabled &&
+                                        holder.textOffsetAt(upPosition)?.let { (chapter, offset) ->
+                                            onSentenceTap(chapter, offset)
+                                        } == true
+                                    if (!speakHandled) onTapAction(customAction)
+                                }
                             }
                             return@awaitEachGesture
                         }
@@ -502,7 +526,13 @@ internal fun ReaderScrollPane(
                         when {
                             fraction < PREV_TAP_ZONE -> animateScrollBy(-pageStep)
                             fraction > NEXT_TAP_ZONE -> animateScrollBy(pageStep)
-                            !interruptedFling -> onCenterTap()
+                            !interruptedFling -> {
+                                val handled = latestSettings.tapSentenceReadingEnabled &&
+                                    holder.textOffsetAt(upPosition)?.let { (chapter, offset) ->
+                                        onSentenceTap(chapter, offset)
+                                    } == true
+                                if (!handled) onCenterTap()
+                            }
                             else -> Unit
                         }
                     }
@@ -522,7 +552,7 @@ internal fun ReaderScrollPane(
             SelectionToolbar(
                 palette = controlsPalette,
                 topPx = toolbarTopPx,
-                extras = settings.selectionToolbarExtras,
+                firstRow = settings.selectionToolbarFirstRow,
                 onDictionary = {
                     val text = selection.selectedText()
                     selection.bodyRange()?.let { range ->

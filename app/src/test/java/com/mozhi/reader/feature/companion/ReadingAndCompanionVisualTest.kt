@@ -151,6 +151,25 @@ class ReadingAndCompanionVisualTest {
         capture("auto-read-paged.png")
     }
 
+    @Test fun companionFromSettingsKeepsBackAndChatWithFloatingNavigation() {
+        val vm = mockk<CompanionViewModel>(relaxed = true)
+        every { vm.uiState } returns MutableStateFlow(CompanionUiState(listOf(persona), 3, loaded = true))
+        var opened = 0
+        var backed = 0
+        show(com.mozhi.reader.ui.theme.AppearanceSettings(navStyle = com.mozhi.reader.ui.theme.NavStyle.FLOATING_DOCK)) {
+            MoReadBackdrop {
+                CompanionScreen(PaddingValues(top = 48.dp, bottom = 24.dp), {}, {}, { opened++ }, {}, vm,
+                    onBack = { backed++ })
+            }
+        }
+        assertTrue(compose.onNodeWithText("伴读").fetchSemanticsNode().boundsInRoot.top >= 48f)
+        compose.onNodeWithContentDescription("书库伴读").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("settings-companion-back").assertIsDisplayed().performClick()
+        assertEquals(1, opened)
+        assertEquals(1, backed)
+        capture("companion-from-settings.png")
+    }
+
     @Test fun companionHomeUsesAFloatingChatEntryAndDiscreetStatisticsAction() {
         val vm = mockk<CompanionViewModel>(relaxed = true)
         every { vm.uiState } returns MutableStateFlow(CompanionUiState(listOf(persona,

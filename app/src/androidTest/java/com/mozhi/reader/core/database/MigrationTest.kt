@@ -1235,8 +1235,9 @@ class MigrationTest {
     @Test fun migrate32To33AddsEmptySourceFingerprints() {
         helper.createDatabase(DB_NAME, 32).use { db ->
             db.execSQL("""
-                INSERT INTO books (id, title, author, coverPath, epubPath, sourceType, importedAt, totalChapters)
-                VALUES (1, '旧书', '作者', NULL, '', 'TXT', 1000, 3)
+                INSERT INTO books (id, title, author, coverPath, epubPath, sourceType, importedAt,
+                    totalChapters, lastReadChapterIndex, lastReadCharOffset, lastReadAt, textVersion, tags, metadataEdited)
+                VALUES (1, '旧书', '作者', NULL, '', 'TXT', 1000, 3, 0, 0, 0, 1, '', 0)
             """.trimIndent())
         }
         helper.runMigrationsAndValidate(DB_NAME, 33, true, DatabaseMigrations.Migration32To33).use { db ->
@@ -1267,8 +1268,9 @@ class MigrationTest {
     @Test fun migrate34To35AddsAnEmptyDossierCacheThatCascadesWithTheBook() {
         helper.createDatabase(DB_NAME, 34).use { db ->
             db.execSQL("""
-                INSERT INTO books (id, title, author, coverPath, epubPath, sourceType, importedAt, totalChapters)
-                VALUES (1, '灯塔来信', '示例', NULL, '', 'TXT', 1000, 2)
+                INSERT INTO books (id, title, author, coverPath, epubPath, sourceType, importedAt,
+                    totalChapters, lastReadChapterIndex, lastReadCharOffset, lastReadAt, textVersion, tags, metadataEdited)
+                VALUES (1, '灯塔来信', '示例', NULL, '', 'TXT', 1000, 2, 0, 0, 0, 1, '', 0)
             """.trimIndent())
         }
         helper.runMigrationsAndValidate(DB_NAME, 35, true, DatabaseMigrations.Migration34To35).use { db ->

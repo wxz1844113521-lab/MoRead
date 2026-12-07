@@ -48,6 +48,13 @@ enum class ReferenceKind { CHARACTER, STYLE }
 data class ReferenceSpec(val assetId: String, val kind: ReferenceKind, val characterKey: String? = null,
     val strength: Float = 0.6f, val informationExtracted: Float = 1f, val fidelity: Float = 1f)
 
+/** Effective non-sensitive parameters retained with the image even after task history is cleared. */
+@Serializable
+data class RecipeGenerationParameters(
+    val steps: Int? = null, val sampler: String? = null, val scale: Float? = null,
+    val aspectRatio: String? = null, val resolution: String? = null
+)
+
 @Serializable
 data class ImageRecipe(
     val version: Int = 1,
@@ -58,7 +65,12 @@ data class ImageRecipe(
     val seed: Long? = null,
     val size: String? = null,
     val backend: String = "",
-    val promptOverride: String = ""
+    val promptOverride: String = "",
+    /** Named dispatch preset captured before the paid request; safe to persist, contains no credentials. */
+    val generationChannelPresetId: String? = null,
+    val exactRequest: Boolean = false,
+    val generation: RecipeGenerationParameters? = null,
+    val referenceVersions: Map<String, String> = emptyMap()
 ) {
     fun encode(): String = ImageRecipeCodec.json.encodeToString(serializer(), this)
 }

@@ -6,6 +6,7 @@ import com.mozhi.reader.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,7 @@ import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +85,7 @@ import com.mozhi.reader.ui.components.FrostedSurface
 import com.mozhi.reader.ui.theme.MoReadTokens
 import com.mozhi.reader.ui.theme.NavStyle
 import com.mozhi.reader.ui.theme.navStyle
+import kotlin.math.abs
 
 @Composable
 internal fun BookGrid(
@@ -123,13 +127,27 @@ internal fun BookGrid(
             gridState.firstVisibleItemScrollOffset
         )
     }
+    val groupSwipeThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+    LaunchedEffect(state.filter.groupId, state.filter.ungroupedOnly) {
+        gridState.scrollToItem(0)
+    }
     LazyVerticalGrid(
         columns = if (tablet) TabletShelfGridCells(state.gridColumns) else ShelfGridCells(state.gridColumns),
         state = gridState,
         modifier = Modifier
             .fillMaxSize()
             .background(if (tablet) MaterialTheme.colorScheme.background else Color.Transparent)
-            .onGloballyPositioned { collectionDragState.setViewport(it.boundsInRoot()) }.testTag("shelf-scroll"),
+            .onGloballyPositioned { collectionDragState.setViewport(it.boundsInRoot()) }
+            .testTag("shelf-scroll")
+            .shelfGroupSwipe(
+                groups = state.groups,
+                selectedGroupId = state.filter.groupId,
+                ungroupedOnly = state.filter.ungroupedOnly,
+                selectionMode = state.isSelectionMode,
+                searchQuery = searchQuery,
+                thresholdPx = groupSwipeThreshold,
+                onSelectGroup = onSelectGroup
+            ),
         contentPadding = PaddingValues(
             start = horizontalPadding, top = if (tablet) 30.dp else 18.dp, end = horizontalPadding,
             bottom = MoReadLayoutPolicy.rootBottomPaddingDp(windowWidth).dp
@@ -244,12 +262,26 @@ internal fun BookList(
             listState.firstVisibleItemScrollOffset
         )
     }
+    val groupSwipeThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+    LaunchedEffect(state.filter.groupId, state.filter.ungroupedOnly) {
+        listState.scrollToItem(0)
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(if (tablet) MaterialTheme.colorScheme.background else Color.Transparent)
-            .onGloballyPositioned { collectionDragState.setViewport(it.boundsInRoot()) }.testTag("shelf-scroll"),
+            .onGloballyPositioned { collectionDragState.setViewport(it.boundsInRoot()) }
+            .testTag("shelf-scroll")
+            .shelfGroupSwipe(
+                groups = state.groups,
+                selectedGroupId = state.filter.groupId,
+                ungroupedOnly = state.filter.ungroupedOnly,
+                selectionMode = state.isSelectionMode,
+                searchQuery = searchQuery,
+                thresholdPx = groupSwipeThreshold,
+                onSelectGroup = onSelectGroup
+            ),
         contentPadding = PaddingValues(
             start = if (tablet) 48.dp else 20.dp, top = if (tablet) 30.dp else 18.dp, end = if (tablet) 48.dp else 20.dp,
             bottom = MoReadLayoutPolicy.rootBottomPaddingDp(rememberMoReadWindowWidth()).dp
@@ -318,6 +350,33 @@ internal fun BookList(
             }
         }
     }
+}
+
+private fun Modifier.shelfGroupSwipe(
+    groups: List<com.mozhi.reader.core.database.entity.ShelfGroupEntity>,
+    selectedGroupId: Long?,
+    ungroupedOnly: Boolean,
+    selectionMode: Boolean,
+    searchQuery: String,
+    thresholdPx: Float,
+    onSelectGroup: (Long?, Boolean) -> Unit
+): Modifier = pointerInput(groups, selectedGroupId, ungroupedOnly, selectionMode, searchQuery, thresholdPx) {
+    val selections = shelfGroupSelections(groups)
+    if (selectionMode || searchQuery.isNotBlank()) return@pointerInput
+    var dragDistance = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { dragDistance = 0f },
+        onDragEnd = {
+            shelfGroupSwipeSelection(
+                groups = groups,
+                selectedGroupId = selectedGroupId,
+                ungroupedOnly = ungroupedOnly,
+                dragDistance = dragDistance,
+                thresholdPx = thresholdPx
+            )?.let { onSelectGroup(it.groupId, it.ungroupedOnly) }
+        },
+        onDragCancel = { dragDistance = 0f }
+    ) { _, delta -> dragDistance += delta }
 }
 
 @Composable

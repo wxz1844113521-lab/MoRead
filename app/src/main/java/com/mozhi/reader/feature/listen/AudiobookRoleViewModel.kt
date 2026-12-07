@@ -5,6 +5,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.audiobook.AudiobookRoleExtractor
+import com.mozhi.reader.ai.knowledge.BookCharacter
+import com.mozhi.reader.ai.knowledge.BookCharactersRepository
 import com.mozhi.reader.ai.media.AiMediaGenerationService
 import com.mozhi.reader.core.database.entity.AudiobookRoleEntity
 import com.mozhi.reader.core.database.entity.BookEntity
@@ -24,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -44,6 +47,7 @@ class AudiobookRoleViewModel @Inject constructor(
     libraryRepository: LibraryRepository,
     private val audiobookRepository: AudiobookRepository,
     private val roleExtractor: AudiobookRoleExtractor,
+    private val characters: BookCharactersRepository,
     private val mediaService: AiMediaGenerationService,
     private val systemTtsSpeaker: SystemTtsSpeaker,
     private val settingsStore: TtsSettingsStore,
@@ -54,6 +58,8 @@ class AudiobookRoleViewModel @Inject constructor(
     private val working = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
     private val previewPath = MutableStateFlow<String?>(null)
+    private val _voiceSuggestion = MutableStateFlow<AudiobookRoleEntity?>(null)
+    val voiceSuggestion = _voiceSuggestion.asStateFlow()
 
     val uiState = combine(
         libraryRepository.observeBook(bookId),
@@ -64,7 +70,13 @@ class AudiobookRoleViewModel @Inject constructor(
         AudiobookRoleUiState(book, roles, voices.first, transient.first, transient.second, transient.third, voices.second)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AudiobookRoleUiState())
 
-    init { refreshVoices() }
+    init {
+        refreshVoices()
+        viewModelScope.launch {
+            runCatching { syncRosterFromCharacters() }
+                .onFailure { message.value = it.message ?: "同步人物名册失败" }
+        }
+    }
 
     fun refreshVoices() {
         viewModelScope.launch {
@@ -82,13 +94,28 @@ class AudiobookRoleViewModel @Inject constructor(
         if (working.value) return
         viewModelScope.launch {
             working.value = true
-            message.value = if (useAi) "AI 正在识别角色…" else "正在按对白规则识别…"
-            runCatching { roleExtractor.extract(bookId, useAi, existingRoles = audiobookRepository.getRoles(bookId)) }
-                .onSuccess { result ->
+            message.value = "正在读取人物资料…"
+            runCatching {
+                val synced = syncRosterFromCharacters()
+                if (synced > 0) {
+                    synced
+                } else {
+                    message.value = if (useAi) "AI 正在识别角色…" else "正在按对白规则识别…"
+                    val result = roleExtractor.extract(
+                        bookId,
+                        useAi,
+                        existingRoles = audiobookRepository.getRoles(bookId)
+                    )
                     audiobookRepository.replaceRoles(bookId, result.roles)
                     message.value = if (result.usedAi) "AI 角色提案已生成" else "规则角色提案已生成"
+                    0
                 }
-                .onFailure { message.value = it.message ?: "角色识别失败" }
+            }.onSuccess { synced ->
+                if (synced > 0) {
+                    message.value =
+                        "已同步人物资料的 $synced 个角色；下一步可单独分配音色"
+                }
+            }.onFailure { message.value = it.message ?: "角色识别失败" }
             working.value = false
         }
     }
@@ -102,12 +129,44 @@ class AudiobookRoleViewModel @Inject constructor(
                 val roles = audiobookRepository.getRoles(bookId)
                 val assigned = roleExtractor.assignVoices(roles)
                 audiobookRepository.updateCasting(assigned)
-                message.value = "已分配音色，分镜保留；受影响的音频需重新制作"
+                val missing = roles.size - assigned.size
+                message.value = if (missing == 0) {
+                    "已分配音色，分镜保留；受影响的音频需重新制作"
+                } else {
+                    "已分配 ${assigned.size} 个音色，$missing 个未匹配并保留原设置"
+                }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 message.value = error.message ?: "音色分配失败"
             } finally { working.value = false }
         }
+    }
+
+    /** 只为编辑框中的当前角色请求 AI 选音色，不覆盖其他人的既有设置。 */
+    fun assignVoice(role: AudiobookRoleEntity) {
+        if (working.value || role.id == 0L) return
+        _voiceSuggestion.value = null
+        viewModelScope.launch {
+            working.value = true
+            message.value = "AI 正在为 ${role.name} 选择音色…"
+            try {
+                val assigned = roleExtractor.assignVoices(listOf(role))
+                    .firstOrNull { it.id == role.id }
+                    ?: error("AI 没有返回这个角色的音色，原设置已保留")
+                audiobookRepository.updateCasting(listOf(assigned))
+                _voiceSuggestion.value = assigned
+                message.value = "已为 ${role.name} 分配音色；受影响的音频需重新制作"
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                message.value = error.message ?: "音色分配失败"
+            } finally {
+                working.value = false
+            }
+        }
+    }
+
+    fun consumeVoiceSuggestion() {
+        _voiceSuggestion.value = null
     }
 
     fun saveRole(role: AudiobookRoleEntity) {
@@ -131,6 +190,96 @@ class AudiobookRoleViewModel @Inject constructor(
                 )
             )
         }
+    }
+
+    /** 从人物资料「绑定音色」进来时，按姓名补一条角色；已有同名/别名角色则不重复创建。 */
+    fun ensureCharacter(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            val existing = audiobookRepository.getRoles(bookId)
+            val matched = existing.firstOrNull { role ->
+                role.kind == AudiobookRoleKind.CHARACTER.name &&
+                    (role.name == trimmed || role.aliases.split(',', '，').any { it.trim() == trimmed })
+            }
+            if (matched != null) return@launch
+            audiobookRepository.addRole(
+                AudiobookRoleEntity(
+                    bookId = bookId,
+                    name = trimmed,
+                    kind = AudiobookRoleKind.CHARACTER.name,
+                    engine = if (settingsStore.current().engineMode == com.mozhi.reader.core.speech.TtsEngineMode.SYSTEM) AudiobookEngine.SYSTEM.name else AudiobookEngine.AI.name,
+                    color = ROLE_COLORS[(existing.size + 1) % ROLE_COLORS.size],
+                    sortOrder = existing.size + 1
+                )
+            )
+        }
+    }
+
+    /**
+     * 人物页提取结果更完整，因此有可用人物档案时不再另跑一套有声书识别。
+     * 同步只更新姓名、别名、性别与排序，稳定 id、音色、音频和分镜由仓库保留。
+     */
+    private suspend fun syncRosterFromCharacters(): Int {
+        val guide = characters.currentGuide(bookId) ?: return 0
+        val people = guide.characters.filter { it.name.isNotBlank() }
+        if (people.isEmpty()) return 0
+        val existing = audiobookRepository.getRoles(bookId)
+        val useSystem = settingsStore.current().engineMode ==
+            com.mozhi.reader.core.speech.TtsEngineMode.SYSTEM
+        val engine = if (useSystem) AudiobookEngine.SYSTEM.name else AudiobookEngine.AI.name
+        val proposed = buildList {
+            if (existing.none { it.kind == AudiobookRoleKind.NARRATOR.name }) {
+                add(
+                    AudiobookRoleEntity(
+                        bookId = bookId,
+                        name = "旁白",
+                        kind = AudiobookRoleKind.NARRATOR.name,
+                        engine = engine,
+                        color = ROLE_COLORS.first(),
+                        sortOrder = 0,
+                        source = "RULE"
+                    )
+                )
+            }
+            people.forEachIndexed { index, person ->
+                add(person.asAudiobookRole(bookId, index + 1, engine))
+            }
+        }
+        audiobookRepository.replaceRoles(
+            bookId = bookId,
+            roles = proposed,
+            overwriteUserMetadata = true,
+            pruneMissingCharacters = true
+        )
+        return people.size
+    }
+
+    private fun BookCharacter.asAudiobookRole(
+        bookId: Long,
+        sortOrder: Int,
+        engine: String
+    ): AudiobookRoleEntity {
+        val description = dossier?.gender.orEmpty()
+        return AudiobookRoleEntity(
+            bookId = bookId,
+            name = name.trim(),
+            aliases = aliases
+                .map(String::trim)
+                .filter { it.isNotBlank() && it != name.trim() }
+                .distinct()
+                .joinToString(","),
+            kind = AudiobookRoleKind.CHARACTER.name,
+            gender = when {
+                "女" in description -> "FEMALE"
+                "男" in description -> "MALE"
+                else -> "UNSPECIFIED"
+            },
+            engine = engine,
+            color = ROLE_COLORS[sortOrder % ROLE_COLORS.size],
+            sortOrder = sortOrder,
+            source = "RULE"
+        )
     }
 
     fun deleteRole(role: AudiobookRoleEntity) {

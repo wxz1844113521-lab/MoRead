@@ -5,6 +5,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.mozhi.reader.core.epub.EpubLayoutDocumentParser
+import com.mozhi.reader.core.library.EpubLayoutChapterBundle
+import com.mozhi.reader.core.library.EpubStylesheetText
 
 class EmbeddedArtLayoutTest {
     private fun spec(height: Float = 600f) =
@@ -105,6 +108,21 @@ class EmbeddedArtLayoutTest {
         assertEquals(plain.size + 1, bare.size)
     }
 
+    @Test fun pictureBlockNeverSharesPixelsWithTextOrAnotherPicture() {
+        val anchors = listOf(body.indexOf(first) + 2, body.indexOf(second) + 2)
+        val chapter = typeset(anchors.mapIndexed { index, anchor ->
+            art(anchor, caption = "图 ${index + 1}")
+        }, height = 420f)
+        chapter.pages.forEach { page ->
+            page.lines.zipWithNext().forEach { (before, after) ->
+                assertTrue(
+                    "overlap: ${before.lineTop}..${before.lineBottom} then ${after.lineTop}..${after.lineBottom}",
+                    after.lineTop >= before.lineBottom - 0.01f
+                )
+            }
+        }
+    }
+
     @Test fun anchorHelperMatchesTheParagraphThatContainsIt() {
         val list = listOf(art(5), art(12), art(20))
         assertEquals(listOf(5), list.anchoredIn(0, 10).map { it.anchor })
@@ -112,5 +130,25 @@ class EmbeddedArtLayoutTest {
         // 空段落（起止相同）仍认落在它起点上的锚点。
         assertEquals(listOf(20), list.anchoredIn(20, 20).map { it.anchor })
         assertTrue(emptyList<EmbeddedArt>().anchoredIn(0, 100).isEmpty())
+    }
+
+    @Test fun epubImagesAndCaptionsLeaveRoomForFollowingBody() {
+        val css = "p { margin:0; text-indent:0; line-height:1.4; }"
+        val parsed = EpubLayoutDocumentParser().parseWithText(
+            "<html><body><p>$first</p><p>$second</p><p>$third</p></body></html>".toByteArray(),
+            0, "Text/ch.xhtml", mapOf("Styles/main.css" to css)
+        )
+        for (v2 in listOf(false, true)) {
+            val bundle = EpubLayoutChapterBundle(parsed.document, emptyMap(), emptyMap(),
+                dom = if (v2) parsed.dom else null,
+                stylesheets = if (v2) listOf(EpubStylesheetText("Styles/main.css", css)) else emptyList())
+            val chapter = ChapterTypesetter(spec(), measure).typeset(0, "", parsed.text,
+                epubLayout = bundle, art = listOf(art(parsed.text.indexOf(second) + 2)))
+            assertEquals(1, chapter.pages.sumOf { page -> page.lines.count { it.inlineImage != null } })
+            chapter.pages.forEach { page -> page.lines.zipWithNext().forEach { (before, after) ->
+                assertTrue("v2=$v2 overlaps at ${before.lineBottom} / ${after.lineTop}",
+                    after.lineTop >= before.lineBottom - 0.01f)
+            } }
+        }
     }
 }

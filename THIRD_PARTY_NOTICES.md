@@ -8,6 +8,7 @@
 - lzo-core 1.0.6（GPL-3.0，[lzo-java](https://github.com/shevek/lzo-java)）：MDX / MDD 分块 LZO 解压。
 - MDX / MDD 文件格式参考 [writemdict 格式说明](https://github.com/zhansliu/writemdict/blob/master/fileformat.md)，读取器独立实现；v2 索引解密所需的 RIPEMD-128 为自带实现。测试词典是自行生成的微型样本，不含商业词典数据。
 - [Legado NG](https://github.com/joestar817/legado_NG)：操作区域、角色卡提取、净化和统一 UI 体系的产品设计参考。
+- [CicaTavern](https://github.com/Shikasar7/CicaTavern)（AGPL-3.0）：读小说模式的章节整理逻辑、整理提示词、叠加标记、角色名册合并、按场景/人物补图与 CG 选取流程参考；移植代码集中在 `core/novel/`、`ai/novel/`、数据库版本 40 的两张表及舞台编译上下文。CicaTavern 2.9.1，提交 `f0ccb2dbf47627c79a0a24895911279f7339fef3`，许可证见 `licenses/cicatavern-AGPL-3.0.txt`。
 - OpenccJava 1.4.2（MIT，Copyright (c) 2025 laisuk）：本地繁简及地区词转换（`licenses/openccjava-MIT.txt`，同时随 APK assets 分发）。
 - OpenCC 词库（Apache-2.0，上游 BYVoid/OpenCC）：OpenccJava 随附的 `dicts/**` 转换数据（`licenses/opencc-dictionaries-Apache-2.0.txt`；原始 `dicts/LICENSE` 与 assets 声明均随包保留）。
 - Coil（Apache-2.0）：图片加载。

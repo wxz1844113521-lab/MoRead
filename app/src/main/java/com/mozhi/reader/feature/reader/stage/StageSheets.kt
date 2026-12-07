@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,7 +48,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -73,6 +77,129 @@ import com.mozhi.reader.ui.components.MoReadSection
 import com.mozhi.reader.ui.components.MoReadSegmented
 import com.mozhi.reader.ui.components.MoReadSwitchRow
 import com.mozhi.reader.ui.theme.MoReadSpacing
+import com.mozhi.reader.feature.reader.SelectionMediaUiState
+import com.mozhi.reader.ui.components.asString
+
+/** 回看：本章看过的拍子（说话人 + 原文），点一条跳回去。对白前钤说话人的小印，当前这句左边一道朱砂。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StageCatalogSheet(
+    catalog: List<StageCatalogEntry>,
+    current: Int,
+    readThrough: Int,
+    palette: StagePalette,
+    fonts: StageFonts,
+    onJump: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+    val rows = remember(catalog, query) {
+        val clean = query.trim()
+        if (clean.isEmpty()) catalog else catalog.filter { it.title.contains(clean, ignoreCase = true) }
+    }
+    val list = rememberLazyListState()
+    LaunchedEffect(catalog, current) {
+        val target = catalog.indexOfFirst { it.index == current }
+        if (target > 2) list.scrollToItem(target - 2)
+    }
+    MoReadBottomSheet(onDismissRequest = onDismiss, containerColor = palette.slip, contentColor = palette.ink) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.78f)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.xs),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Text(
+                    stringResource(R.string.stage_catalog_title),
+                    color = palette.ink,
+                    fontFamily = fonts.brush ?: fonts.body,
+                    fontSize = if (fonts.brush != null) 24.sp else 18.sp,
+                    fontWeight = if (fonts.brush != null) FontWeight.Normal else FontWeight.SemiBold
+                )
+                Text(
+                    stringResource(R.string.stage_catalog_hint),
+                    color = palette.inkSoft,
+                    fontFamily = fonts.body,
+                    fontSize = 12.sp,
+                    letterSpacing = 0.08.em,
+                    modifier = Modifier.padding(start = MoReadSpacing.m, bottom = 3.dp)
+                )
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it.take(60) },
+                placeholder = { Text(stringResource(R.string.stage_catalog_search), fontFamily = fonts.body, fontSize = 13.sp) },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(fontFamily = fonts.body, fontSize = 14.sp, color = palette.ink),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = MoReadSpacing.m, vertical = MoReadSpacing.xs)
+            )
+            if (rows.isEmpty()) {
+                Text(
+                    stringResource(R.string.stage_catalog_empty),
+                    color = palette.inkSoft,
+                    fontFamily = fonts.body,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.xl)
+                )
+            }
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = MoReadSpacing.m, vertical = MoReadSpacing.s)
+            ) {
+                items(rows, key = { it.index }) { entry ->
+                    val here = entry.index == current
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (here) palette.accentSoft else Color.Transparent)
+                            .clickable { onJump(entry.index) }
+                            .padding(horizontal = MoReadSpacing.m, vertical = MoReadSpacing.s + 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier
+                                .size(width = 2.dp, height = 16.dp)
+                                .background(if (here) palette.accent else Color.Transparent)
+                        )
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(MoReadSpacing.s))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                entry.title.ifBlank { stringResource(R.string.stage_catalog_untitled, entry.index + 1) },
+                                color = if (here) palette.accent else palette.ink,
+                                fontFamily = fonts.body,
+                                fontSize = 14.sp,
+                                fontWeight = if (here) FontWeight.SemiBold else FontWeight.Normal,
+                                lineHeight = 1.5.em,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (here) {
+                                Text(
+                                    stringResource(R.string.stage_catalog_current),
+                                    color = palette.accent,
+                                    fontFamily = fonts.body,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.14.em,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+                        }
+                        if (entry.index <= readThrough && !here) {
+                            Text(
+                                stringResource(R.string.stage_catalog_read),
+                                color = palette.inkFaint,
+                                fontFamily = fonts.body,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.1.em
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** 回看：本章看过的拍子（说话人 + 原文），点一条跳回去。对白前钤说话人的小印，当前这句左边一道朱砂。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -186,6 +313,143 @@ internal fun StageBacklogSheet(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** 演出设置：演出、文字、背景、氛围四页；改动立即生效。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StageImageSheet(
+    state: SelectionMediaUiState,
+    palette: StagePalette,
+    fonts: StageFonts,
+    onReroll: (String, String) -> Unit,
+    onCancel: () -> Unit = {},
+    onDismiss: () -> Unit
+) {
+    var editablePrompt by remember(state.imagePath) { androidx.compose.runtime.mutableStateOf(state.imagePrompt.orEmpty()) }
+    var improvement by remember(state.imagePath) { androidx.compose.runtime.mutableStateOf("") }
+    MoReadBottomSheet(onDismissRequest = onDismiss, containerColor = palette.slip, contentColor = palette.ink) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = MoReadSpacing.xl)
+                .padding(bottom = MoReadSpacing.xxl)
+        ) {
+            Text(
+                stringResource(R.string.stage_image_title),
+                color = palette.ink,
+                fontFamily = fonts.brush ?: fonts.body,
+                fontSize = if (fonts.brush != null) 24.sp else 18.sp,
+                fontWeight = if (fonts.brush != null) FontWeight.Normal else FontWeight.SemiBold
+            )
+            Text(
+                stringResource(R.string.stage_image_hint),
+                color = palette.inkSoft,
+                fontFamily = fonts.body,
+                fontSize = 11.5.sp,
+                letterSpacing = 0.08.em,
+                modifier = Modifier.padding(top = 2.dp, bottom = MoReadSpacing.m)
+            )
+            val path = state.imagePath
+            if (path != null) {
+                coil3.compose.AsyncImage(
+                    model = path,
+                    contentDescription = stringResource(R.string.stage_image_title),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.card)
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.card),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (state.isImageWorking) {
+                            CircularProgressIndicator(color = palette.accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                        }
+                        state.status?.let { status ->
+                            Text(
+                                status.asString(),
+                                color = palette.inkSoft,
+                                fontFamily = fonts.body,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = if (state.isImageWorking) MoReadSpacing.m else 0.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            state.status?.takeIf { path != null }?.let { status ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = MoReadSpacing.s)) {
+                    if (state.isImageWorking) {
+                        CircularProgressIndicator(color = palette.accent, strokeWidth = 1.6.dp, modifier = Modifier.size(14.dp))
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(MoReadSpacing.s))
+                    }
+                    Text(status.asString(), color = palette.inkSoft, fontFamily = fonts.body, fontSize = 11.5.sp)
+                }
+            }
+            if (path != null && state.imageGeneration != null) {
+                OutlinedTextField(
+                    value = editablePrompt,
+                    onValueChange = { editablePrompt = it.take(8_000) },
+                    label = { Text(stringResource(R.string.stage_image_prompt), fontFamily = fonts.body, fontSize = 12.sp) },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = fonts.body, fontSize = 13.sp),
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth().padding(top = MoReadSpacing.m)
+                )
+                OutlinedTextField(
+                    value = improvement,
+                    onValueChange = { improvement = it.take(2_000) },
+                    label = { Text(stringResource(R.string.stage_image_improve), fontFamily = fonts.body, fontSize = 12.sp) },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = fonts.body, fontSize = 13.sp),
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth().padding(top = MoReadSpacing.s)
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = MoReadSpacing.l),
+                horizontalArrangement = Arrangement.End
+            ) {
+                if (state.isImageWorking) {
+                    TextButton(onClick = onCancel) {
+                        Text(
+                            stringResource(R.string.stage_image_cancel),
+                            color = palette.inkSoft,
+                            fontFamily = fonts.body,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+                if (state.imageGeneration != null) {
+                    TextButton(
+                        enabled = !state.isImageWorking,
+                        onClick = { onReroll(editablePrompt, improvement) }
+                    ) {
+                        Text(
+                            stringResource(R.string.stage_image_revise),
+                            color = if (state.isImageWorking) palette.inkFaint else palette.accent,
+                            fontFamily = fonts.body,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.stage_image_collapse), color = palette.ink, fontFamily = fonts.body, fontSize = 13.sp)
                 }
             }
         }
@@ -561,6 +825,12 @@ private fun StageTabSound(settings: StageSettings, onChange: ((StageSettings) ->
             subtitle = stringResource(R.string.stage_settings_voice_over_hint),
             checked = settings.voiceOver,
             onCheckedChange = { value -> onChange { it.copy(voiceOver = value) } }
+        )
+        MoReadSwitchRow(
+            title = stringResource(R.string.stage_settings_speak_buttons),
+            subtitle = stringResource(R.string.stage_settings_speak_buttons_hint),
+            checked = settings.speakButtons,
+            onCheckedChange = { value -> onChange { it.copy(speakButtons = value) } }
         )
     }
     if (settings.sound) {

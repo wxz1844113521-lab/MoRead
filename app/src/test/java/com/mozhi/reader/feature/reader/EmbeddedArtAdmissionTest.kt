@@ -5,7 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class EmbeddedArtAdmissionTest {
-    private fun mark(id: Long, chapter: Int, offset: Int) = ReaderIllustrationMark(id, chapter, offset, offset + 20)
+    private fun mark(id: Long, chapter: Int, offset: Int, createdAt: Long = 0L) =
+        ReaderIllustrationMark(id, chapter, offset, offset + 20, createdAt)
     private val guard = EmbeddedArtAdmission.PAGE_GUARD_CHARS
 
     @Test fun picturesInOtherChaptersAreAlwaysLaidOut() {
@@ -44,5 +45,14 @@ class EmbeddedArtAdmissionTest {
         assertEquals(setOf(1L, 2L), admission.admit(4, 0, fresh = true, marks = marks))
         // 回到上一章时重新按「刚进入」算。
         assertEquals(setOf(1L, 2L), admission.admit(3, 0, fresh = true, marks = marks))
+    }
+
+    @Test fun newlyGeneratedPicturesAtTheCurrentPositionAreLaidOutImmediately() {
+        val admission = EmbeddedArtAdmission()
+        admission.admit(3, 1_000, fresh = true, marks = emptyList(), now = 10_000)
+        val old = mark(1, 3, 400)
+        val createdAfterEntry = mark(2, 3, 400, createdAt = 10_001)
+        assertEquals(setOf(2L), admission.admit(3, 1_000, fresh = false,
+            marks = listOf(old, createdAfterEntry), now = 10_002))
     }
 }

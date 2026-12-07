@@ -15,6 +15,16 @@ import com.mozhi.reader.ai.media.*
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.*
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
+import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.MaterialMacros
+import com.mozhi.reader.core.media.MacroMaterial
+import com.mozhi.reader.core.media.MaterialMacroRule
+import kotlinx.serialization.builtins.serializer
+import com.mozhi.reader.core.media.MaterialParts
+import com.mozhi.reader.core.media.PromptChannel
+import com.mozhi.reader.core.media.PromptChannelContext
+import com.mozhi.reader.core.media.PromptChannels
+import com.mozhi.reader.core.media.usesNovelAiDialect
 import com.mozhi.reader.core.retrieval.ReadingScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
@@ -42,6 +52,8 @@ class ImageConsistencyRepository @Inject constructor(
     private val characters: BookCharactersRepository,
     private val settings: ReaderSettingsRepository,
     private val clients: AiClientFactory,
+    private val imageApiSettings: ImageApiSettingsStore,
+    private val promptComposer: ImagePromptComposer,
     @ApplicationContext private val context: Context
 ) {
     val dao get() = database.imageConsistencyDao()
@@ -52,10 +64,11 @@ class ImageConsistencyRepository @Inject constructor(
     fun observeLooks(bookId: Long) = dao.observeLooks(bookId).map { rows -> rows.mapNotNull(::decodeLook) }
     suspend fun style(bookId: Long) = decodeStyle(dao.style(bookId))
     suspend fun looks(bookId: Long) = dao.looks(bookId).mapNotNull(::decodeLook)
-    suspend fun validateRecipe(bookId: Long, recipe: ImageRecipe, chapterIndex: Int?) {
+    suspend fun validateRecipe(bookId: Long, recipe: ImageRecipe, chapterIndex: Int?, authorizedScope: ReadingScope? = null) {
         val book = library.getBook(bookId) ?: error("书籍不存在")
-        val boundary = minOf(chapterIndex ?: book.maxReachedChapterIndex, book.maxReachedChapterIndex)
-        require(chapterIndex == null || chapterIndex <= book.maxReachedChapterIndex) { "当前已读范围不包含这张插图，请重新选择已读场景" }
+        val scope = authorizedScope ?: ReadingScope.uptoProgress(book)
+        val boundary = minOf(chapterIndex ?: scope.maxChapterIndex, scope.maxChapterIndex)
+        require(chapterIndex == null || scope.allowsChapter(chapterIndex)) { "当前已读范围不包含这张插图，请重新选择已读场景" }
         require(recipe.cast.all { it.sinceChapter <= boundary }) { "配方含后续章节的人物形象，请按当前进度重新调整" }
     }
     suspend fun saveStyle(bookId: Long, style: StyleSpec) {
@@ -169,28 +182,134 @@ class ImageConsistencyRepository @Inject constructor(
             source = if (keepManual) "manual" else "text")
     }
 
+    private data class StudioMacroScope(
+        val materials: List<MacroMaterial>,
+        val characterRules: List<MaterialMacroRule>,
+        val outfitRules: List<MaterialMacroRule>
+    )
+
+    private suspend fun loadStudioMacroScope(bookId: Long?): StudioMacroScope {
+        val dao = database.studioLibraryDao()
+        val rows = if (bookId != null) dao.observeMaterials(bookId).first() else dao.allMaterials()
+        val macroMaterials = rows.filter { it.enabled }.map { row ->
+            MacroMaterial(
+                id = row.id, kind = row.kind, name = row.name,
+                aliases = row.aliases.split(',', '，', '|', '｜').map(String::trim).filter(String::isNotEmpty),
+                description = row.description, trigger = row.trigger,
+                parts = MaterialParts.decodeParts(row.partsJson)
+            )
+        }
+        val characterRules = dao.listMacroRules(MaterialParts.KIND_CHARACTER)
+            .mapNotNull { row ->
+                runCatching {
+                    MaterialMacroRule(
+                        row.name, row.description,
+                        ImageRecipeCodec.json.decodeFromString(
+                            kotlinx.serialization.builtins.ListSerializer(String.serializer()),
+                            row.targetPartsJson
+                        )
+                    )
+                }.getOrNull()
+            }.ifEmpty { MaterialMacros.CHARACTER_RULES }
+        val outfitRules = dao.listMacroRules(MaterialParts.KIND_OUTFIT)
+            .mapNotNull { row ->
+                runCatching {
+                    MaterialMacroRule(
+                        row.name, row.description,
+                        ImageRecipeCodec.json.decodeFromString(
+                            kotlinx.serialization.builtins.ListSerializer(String.serializer()),
+                            row.targetPartsJson
+                        )
+                    )
+                }.getOrNull()
+            }.ifEmpty { MaterialMacros.OUTFIT_RULES }
+        return StudioMacroScope(macroMaterials, characterRules, outfitRules)
+    }
+
+    private fun resolveShotMacros(shot: ShotSpec, scope: StudioMacroScope): ShotSpec {
+        fun cleanField(raw: String): String {
+            if ('$' !in raw) return raw
+            val resolved = if (scope.materials.isNotEmpty()) {
+                MaterialMacros.resolve(raw, scope.materials, scope.characterRules, scope.outfitRules).text
+            } else {
+                raw
+            }
+            // Strip hallucinated/unresolved `$name-rule-state$` tokens from planner output while keeping literals like `$100`.
+            return UNRESOLVED_MACRO_TOKEN.replace(resolved, "")
+                .replace(Regex(""",\s*,"""), ",")
+                .replace(Regex("""^\s*,\s*|\s*,\s*$"""), "")
+                .replace(Regex("""\s{2,}"""), " ")
+                .trim()
+        }
+        return shot.copy(
+            action = cleanField(shot.action),
+            setting = cleanField(shot.setting),
+            composition = cleanField(shot.composition),
+            lighting = cleanField(shot.lighting),
+            mood = cleanField(shot.mood)
+        )
+    }
+
     /** Planner never sees saved looks or future character attributes. Only a shot is editable by the LLM. */
     suspend fun plan(bookId: Long, chapterIndex: Int?, source: String, castKeys: List<String>? = null,
         useReferences: Boolean = false, size: String? = null, styleOverride: StyleSpec? = null): ImageRecipe {
         val book = bookContext(bookId, chapterIndex)
         val client = clients.imageGeneration()
+        val imageSettingsSnapshot = imageApiSettings.current()
+        // 素材宏与提示词通道：宏只展开成 tags，通道只影响写给助手的话，都不改固定 JSON 契约。
+        val macroScope = loadStudioMacroScope(bookId)
+        val macroMaterials = macroScope.materials
+        val characterRules = macroScope.characterRules
+        val outfitRules = macroScope.outfitRules
+        val macroResult = MaterialMacros.resolve(source, macroMaterials, characterRules, outfitRules)
+        val expandedSource = macroResult.text
         val allowed = book.people.map { it.identity }.toSet()
-        val fallbackCast = book.people.filter { person -> (listOf(person.name, person.identity) + person.aliases).any { it in source } }.map { it.identity }
-        var shot = ShotSpec(cast = fallbackCast, action = source.take(8_000))
+        val fallbackCast = book.people.filter { person -> (listOf(person.name, person.identity) + person.aliases).any { it in expandedSource } }.map { it.identity }
+        var shot = ShotSpec(cast = fallbackCast, action = expandedSource.take(8_000))
+        val channels = database.studioLibraryDao().listPromptChannels().map { row ->
+            PromptChannel(row.id, row.name, row.kind, row.triggerMode, row.keywords, row.scanDepth,
+                row.position, row.depth, row.role, row.sortOrder, row.content, row.enabled)
+        }
+        val activeCastNames = book.people.filter { it.identity in fallbackCast }.map { it.name }
+        val placeholders = mapOf(
+            "book" to book.book.title,
+            "chapter" to (chapterIndex?.let { (it + 1).toString() }.orEmpty()),
+            "char" to (activeCastNames.firstOrNull() ?: book.people.firstOrNull()?.name.orEmpty()),
+            "cast" to book.people.joinToString(", ") { it.name },
+            "user" to "读者",
+            "scene" to expandedSource.take(2_000),
+            "lastMessage" to expandedSource.take(2_000),
+            "lastCharMessage" to expandedSource.take(2_000),
+            "backend" to client.label,
+            "format" to if (client.client.capabilities.tags) "tags" else "natural"
+        )
+        val channelResult = PromptChannels.render(channels, PromptChannelContext(
+            recentText = expandedSource, placeholders = placeholders, materials = macroMaterials,
+            characterRules = characterRules, outfitRules = outfitRules,
+            purpose = PromptChannelContext.PURPOSE_SCENE,
+            preferTags = client.client.capabilities.tags,
+            preferNovelAi = client.client.capabilities.tags && imageSettingsSnapshot.usesNovelAiDialect()
+        ))
         for (role in listOf(ModelRole.CHEAP, ModelRole.CHAT)) {
             try {
                 val chat = clients.forRole(role)
                 val names = book.people.map { mapOf("id" to it.identity, "name" to it.name, "aliases" to it.aliases.joinToString(", ")) }
-                val instruction = "Plan one novel illustration. Return only JSON {cast:[known character ids], action, setting, composition, lighting, mood}. " +
-                    "Only describe actions, location, camera, light and mood. NEVER describe hair, eyes, face, body, age, clothing or visual style; fixed appearance cards are added by code. " +
-                    "Do not infer future plot or invent character ids. " + if (client.client.capabilities.tags) "Use concise English comma-separated tags in each scene field." else "Use concise English scene fields."
+                val instruction = plannerInstruction(
+                    custom = imageSettingsSnapshot.promptAssistant,
+                    tags = client.client.capabilities.tags,
+                    prefix = channelResult.systemPrefix,
+                    suffix = channelResult.systemSuffix
+                )
                 val response = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, instruction),
-                    ChatMessage(ChatRole.USER, "Known cast: ${json.encodeToString(names)}\nScene: ${source.take(12_000)}")), chat.options.copy(reasoning = null))
+                    ChatMessage(ChatRole.USER, listOf(channelResult.userPrefix,
+                        "Known cast: ${json.encodeToString(names)}\nScene: ${expandedSource.take(12_000)}")
+                        .filter(String::isNotBlank).joinToString("\n\n"))), chat.options.copy(reasoning = null))
                 shot = ShotParser.parse(response, allowed)
                 break
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Keep original scene if both chat routes are unavailable. */ }
         }
+        shot = resolveShotMacros(shot, macroScope)
         val selected = (castKeys ?: shot.cast).filter { it in allowed }.distinct()
         val cast = selected.mapNotNull { key ->
             val existing = visibleLook(book.looks, key, book.chapterIndex)
@@ -210,12 +329,47 @@ class ImageConsistencyRepository @Inject constructor(
             size = size ?: client.client.defaultImageSize, backend = client.label)
     }
 
-    suspend fun request(recipe: ImageRecipe, client: ImageGenerationClient): ImageRequest {
+    suspend fun request(recipe: ImageRecipe, client: ImageGenerationClient, bookId: Long? = null): ImageRequest {
         val caps = client.capabilities
         require(recipe.cast.size <= caps.maxCharacters) { "当前模型支持的出场人物数量不足，请减少出场人物" }
         val assembled = RecipeAssembler.assemble(recipe, caps)
-        if (caps.tags && !caps.multilingual) require((listOf(assembled.prompt) + assembled.characterPrompts).none { text -> text.any { it in '\u3400'..'\u9FFF' } }) {
-            "当前 NovelAI 模型需要英文标签，请分配对话模型用于转换，或手动填写英文镜头与外貌标签"
+        var prompt = assembled.prompt
+        var characterPrompts = assembled.characterPrompts
+        var negative = assembled.negative
+        if (!recipe.exactRequest && ('$' in prompt || characterPrompts.any { '$' in it } || '$' in negative)) {
+            val scope = loadStudioMacroScope(bookId)
+            if (scope.materials.isNotEmpty()) {
+                prompt = MaterialMacros.resolve(prompt, scope.materials, scope.characterRules, scope.outfitRules).text
+                characterPrompts = characterPrompts.map {
+                    MaterialMacros.resolve(it, scope.materials, scope.characterRules, scope.outfitRules).text
+                }
+                negative = MaterialMacros.resolve(negative, scope.materials, scope.characterRules, scope.outfitRules).text
+            }
+        }
+        val requiresEnglish = !caps.multilingual
+        if (!recipe.exactRequest && requiresEnglish &&
+            (listOf(prompt, negative) + characterPrompts).any(String::containsHan)) {
+            val format = if (caps.tags) {
+                ImagePromptFormat.NOVELAI_DANBOORU
+            } else {
+                ImagePromptFormat.NATURAL_LANGUAGE
+            }
+            if (prompt.containsHan()) prompt = promptComposer.compose(prompt, format)
+            characterPrompts = characterPrompts.map { text ->
+                if (text.containsHan()) promptComposer.compose(text, format) else text
+            }
+            if (negative.containsHan()) {
+                negative = promptComposer.compose(negative, format, negative = true)
+            }
+        }
+        if (requiresEnglish) {
+            prompt = ImageClientSupport.sanitizeEnglishTags(prompt)
+            negative = ImageClientSupport.sanitizeEnglishTags(negative, "负面提示词")
+            characterPrompts = characterPrompts.map { ImageClientSupport.sanitizeEnglishTags(it, "人物提示词") }
+        }
+        require(!requiresEnglish || (listOf(prompt, negative) + characterPrompts).none(String::containsHan)) {
+            "当前 NovelAI 模型需要英文标签。请到「设置 → AI 服务 → 模型分配 → 主对话」分配对话模型用于转换，" +
+                "或手动填写英文镜头与外貌标签"
         }
         val assets = settings.settings.first().imageLibrary.associateBy { it.id }
         val refs = recipe.references.map { ref ->
@@ -239,7 +393,17 @@ class ImageConsistencyRepository @Inject constructor(
                 ImageReferenceInput(ref, encoded, encodedVibe = true)
             } else ImageReferenceInput(ref, bytes)
         }
-        return ImageRequest(assembled.prompt, assembled.characterPrompts, assembled.negative, refs, recipe.seed, recipe.size)
+        return ImageRequest(prompt, characterPrompts, negative, refs, recipe.seed, recipe.size)
+    }
+
+    /** Content fingerprints bind queued requests to the exact reference files accepted by the user. */
+    suspend fun referenceVersions(recipe: ImageRecipe): Map<String, String> {
+        val assets = settings.settings.first().imageLibrary.associateBy { it.id }
+        return withContext(Dispatchers.IO) { recipe.references.associate { ref ->
+            val file = assets[ref.assetId]?.let { File(it.filePath) } ?: error("Reference removed")
+            require(file.isFile && file.length() in 1..40L * 1024 * 1024)
+            ref.assetId to MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+        } }
     }
 
     /** Hashes and encodings only; never caches API keys or authentication headers. */
@@ -286,4 +450,29 @@ class ImageConsistencyRepository @Inject constructor(
     }
 }
 
+private val UNRESOLVED_MACRO_TOKEN = Regex("""\$[^\r\n$]*-[^\r\n$]*\$""")
+
 fun randomImageSeed(): Long = kotlin.random.Random.nextLong(0, 0x100000000L)
+
+/**
+ * 写生图提示词的助手所收到的系统提示词。
+ * 自定义内容只追加在固定的 JSON 契约与「外貌由代码拼装」规则之后，避免读者改坏解析。
+ */
+internal fun plannerInstruction(custom: String, tags: Boolean, prefix: String = "", suffix: String = ""): String {
+    val base = "Plan one novel illustration. Return only JSON {cast:[known character ids], action, setting, composition, lighting, mood}. " +
+        "Only describe actions, location, camera, light and mood. NEVER describe hair, eyes, face, body, age, clothing or visual style; fixed appearance cards are added by code. " +
+        "Do not infer future plot or invent character ids. " +
+        if (tags) "Use concise English comma-separated tags in each scene field." else "Use concise English scene fields."
+    val head = prefix.trim()
+    val tail = suffix.trim()
+    val extra = custom.trim().take(6_000)
+    return buildString {
+        if (head.isNotEmpty()) append(head).append("\n\n")
+        append(base)
+        if (tail.isNotEmpty()) append("\n\n").append(tail)
+        if (extra.isNotEmpty()) {
+            append("\n\nAdditional direction from the reader. Follow it for framing, mood and what to keep or drop, ")
+            append("but never break the JSON contract or the fixed-appearance rule above:\n").append(extra)
+        }
+    }
+}

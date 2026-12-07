@@ -188,7 +188,7 @@ internal fun CharacterDossierPage(
     person: BookCharacter, everyone: List<BookCharacter>, titles: Map<Int, String>, thumbnails: Map<String, String>,
     externalNotes: List<ExternalCharacterNote>, progressBounded: Boolean, palette: ReaderPalette, listState: LazyListState,
     onBack: () -> Unit, onOpenPerson: (String) -> Unit, onLocate: (CharacterSource) -> Unit,
-    onAvatar: () -> Unit, onEdit: () -> Unit, onCard: () -> Unit
+    onAvatar: () -> Unit, onEdit: () -> Unit, onCard: () -> Unit, onBindVoice: () -> Unit
 ) {
     val dossier = person.dossier
     val links = remember(person, everyone) { egoLinks(person, everyone) }
@@ -204,6 +204,7 @@ internal fun CharacterDossierPage(
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreHoriz, stringResource(R.string.dossier_menu_cd), tint = palette.muted) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.dossier_menu_edit)) }, onClick = { menu = false; onEdit() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.dossier_menu_bind_voice)) }, onClick = { menu = false; onBindVoice() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.dossier_menu_avatar)) }, onClick = { menu = false; onAvatar() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.dossier_menu_card)) }, onClick = { menu = false; onCard() })
                 }

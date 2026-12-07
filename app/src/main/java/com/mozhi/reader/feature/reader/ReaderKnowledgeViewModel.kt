@@ -1,10 +1,15 @@
 package com.mozhi.reader.feature.reader
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.knowledge.*
+import com.mozhi.reader.core.database.entity.AudiobookRoleEntity
 import com.mozhi.reader.core.database.entity.BookCharacterGuideEntity
 import com.mozhi.reader.core.database.entity.ChapterKnowledgeEntity
+import com.mozhi.reader.core.library.AudiobookRepository
+import com.mozhi.reader.core.library.AudiobookRoleKind
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -22,6 +27,7 @@ import kotlinx.coroutines.launch
 data class KnowledgeUiState(
     val bookId: Long = 0, val snapshot: KnowledgeSnapshot = KnowledgeSnapshot(), val loading: Boolean = true,
     val characters: BookCharactersSnapshot = BookCharactersSnapshot(),
+    val roles: List<AudiobookRoleEntity> = emptyList(),
     val tasks: Map<Int, KnowledgeTaskState> = emptyMap(), val characterTask: KnowledgeTaskState? = null,
     val pending: KnowledgeGenerationPlan? = null, val pendingCharacters: BookCharactersPlan? = null,
     val previewingChapter: Int? = null, val preparingCharacters: Boolean = false, val error: String? = null,
@@ -33,7 +39,9 @@ class ReaderKnowledgeViewModel @Inject constructor(
     private val repository: ChapterKnowledgeRepository,
     private val characters: BookCharactersRepository,
     private val runner: KnowledgeGenerationRunner,
-    private val personas: com.mozhi.reader.ai.persona.PersonaRepository
+    private val personas: com.mozhi.reader.ai.persona.PersonaRepository,
+    private val audiobook: AudiobookRepository,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
     private val mutable = MutableStateFlow(KnowledgeUiState())
     val state = mutable.asStateFlow()
@@ -51,10 +59,12 @@ class ReaderKnowledgeViewModel @Inject constructor(
         observation?.cancel()
         observation = viewModelScope.launch {
             try {
-                combine(repository.observe(bookId), characters.observe(bookId), runner.states) { outline, people, tasks ->
-                    Triple(outline, people, tasks.filterKeys { it.bookId == bookId })
-                }.collect { (outline, people, tasks) -> update(bookId) {
+                combine(repository.observe(bookId), characters.observe(bookId), runner.states,
+                    audiobook.observeRoles(bookId)) { outline, people, tasks, roles ->
+                    Quad(outline, people, tasks.filterKeys { it.bookId == bookId }, roles)
+                }.collect { (outline, people, tasks, roles) -> update(bookId) {
                     it.copy(snapshot = outline, characters = people, loading = false,
+                        roles = roles,
                         tasks = tasks.filterKeys { it.chapterIndex != null }.mapKeys { it.key.chapterIndex!! },
                         characterTask = tasks[KnowledgeTaskKey(bookId)])
                 } }
@@ -109,10 +119,36 @@ class ReaderKnowledgeViewModel @Inject constructor(
     }
     fun saveCharacterCard(card: ExtractedCharacterCard) = localAction {
         personas.save(com.mozhi.reader.core.database.entity.PersonaEntity(
-            name = card.name, personality = card.description, subtitle = "从书中提取的角色", isRoleplay = true,
+            name = card.name, personality = card.description,
+            subtitle = context.getString(com.mozhi.reader.R.string.characters_extracted_subtitle), isRoleplay = true,
             createdAt = System.currentTimeMillis()
         ))
-        mutable.update { it.copy(error = "已保存为伴读角色，可在伴读页继续编辑") }
+        mutable.update { it.copy(error = context.getString(com.mozhi.reader.R.string.characters_saved_as_companion)) }
+    }
+    /** 把人物资料里的姓名、别名与性别推进有声书选角，已有音色和手动修改会保留。 */
+    fun syncCharactersToAudiobook() = localAction { book ->
+        val people = mutable.value.characters.saved?.guide?.characters.orEmpty()
+        if (people.isEmpty()) {
+            mutable.update { it.copy(error = context.getString(com.mozhi.reader.R.string.characters_sync_empty)) }
+            return@localAction
+        }
+        audiobook.replaceRoles(book, people.mapIndexed { index, person ->
+            AudiobookRoleEntity(
+                bookId = book,
+                name = person.name,
+                aliases = person.aliases.joinToString(","),
+                kind = AudiobookRoleKind.CHARACTER.name,
+                gender = when {
+                    person.dossier?.gender?.contains("\u5973") == true -> "FEMALE"
+                    person.dossier?.gender?.contains("\u7537") == true -> "MALE"
+                    else -> "UNSPECIFIED"
+                },
+                sortOrder = index + 1
+            )
+        }, overwriteUserMetadata = true, pruneMissingCharacters = true)
+        mutable.update {
+            it.copy(error = context.getString(com.mozhi.reader.R.string.characters_sync_done, people.size))
+        }
     }
     fun locate(entry: ChapterKnowledgeEntity, fact: KnowledgeFact) = localAction { locations.send(repository.locate(entry, fact)) }
     fun locateCharacter(entry: BookCharacterGuideEntity, evidence: CharacterEvidence) = localAction { locations.send(characters.locate(entry, evidence)) }
@@ -131,3 +167,5 @@ class ReaderKnowledgeViewModel @Inject constructor(
         mutable.update { if (it.bookId == bookId) transform(it) else it }
     }
 }
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

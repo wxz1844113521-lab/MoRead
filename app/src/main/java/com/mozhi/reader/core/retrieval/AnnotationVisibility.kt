@@ -52,7 +52,13 @@ object AnnotationVisibility {
         val sources = annotations.filter {
             com.mozhi.reader.core.library.AnnotationMedia.decode(it.mediaJson).illustrationId == image.id
         }
-        if (sources.isEmpty() && image.imagePath.contains("/annotations/")) return false
+        // Old Studio versions saved explicitly kept reader selections in the pending-note
+        // directory. Such user-owned, anchored Room rows are already accepted illustrations;
+        // background persona assets must still wait for their annotation observer.
+        val keptReaderSelection = image.id > 0 && image.createdByPersonaId == null &&
+            image.chapterIndex?.let { it >= 0 } == true && image.charOffset?.let { it >= 0 } == true &&
+            (image.textAnchorJson.isNotBlank() || image.sourceText.isNotBlank())
+        if (sources.isEmpty() && image.imagePath.contains("/annotations/") && !keptReaderSelection) return false
         if (!spoilerProtection || scope.isWholeBook) return true
         if (sources.isNotEmpty()) return sources.any { isVisible(it, scope, spoilerProtection) }
         if (image.createdByPersonaId == null) return true

@@ -12,11 +12,16 @@ import com.mozhi.reader.core.database.entity.AiProviderAdapter
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.datastore.GlobalPromptPresetStore
 import com.mozhi.reader.core.media.ImageApiProvider
+import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.isNovelAiDialectModel
+import com.mozhi.reader.core.media.requiresApiKey
 import com.mozhi.reader.core.security.ApiKeyStore
 import com.mozhi.reader.core.speech.TtsSettingsStore
 import com.mozhi.reader.core.speech.TtsSettings
 import com.mozhi.reader.core.speech.TtsApiProvider
+import com.mozhi.reader.core.speech.defaultBaseUrl
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import okhttp3.OkHttpClient
@@ -40,7 +45,12 @@ data class ResolvedMediaClient(
 /** 生图统一出口：独立配置（OpenAI 兼容/NovelAI）或模型分配二者其一。 */
 data class ResolvedImageGeneration(
     val client: ImageGenerationClient,
-    val label: String
+    val label: String,
+    val billingSummary: String = "",
+    val presetId: String? = null,
+    val settings: ImageApiSettings? = null,
+    /** Runtime-only, non-credential identity for assigned provider/model configuration. */
+    val configurationIdentity: String = ""
 )
 
 @Singleton
@@ -53,6 +63,14 @@ class AiClientFactory @Inject constructor(
     private val httpClient: OkHttpClient,
     private val globalPromptPresetStore: GlobalPromptPresetStore
 ) {
+    /** 生图经常排队数十秒；不能沿用对话请求的短读超时。 */
+    private val imageHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .readTimeout(180, TimeUnit.SECONDS)
+            .writeTimeout(180, TimeUnit.SECONDS)
+            .build()
+    }
+
     /** Resolves the model assigned to [role] or throws a guided [AiClientException]. */
     suspend fun forRole(role: ModelRole): ResolvedChatClient {
         val (provider, model) = resolve(role)
@@ -135,7 +153,12 @@ class AiClientFactory @Inject constructor(
             ?.takeIf(String::isNotBlank)
             ?: throw AiClientException.MissingKey(provider.name)
         return ResolvedMediaClient(
-            client = OpenAiMediaClient(provider, model, apiKey, httpClient),
+            client = OpenAiMediaClient(
+                provider,
+                model,
+                apiKey,
+                if (role == ModelRole.IMAGE) imageHttpClient else httpClient
+            ),
             provider = provider,
             model = model
         )
@@ -158,61 +181,187 @@ class AiClientFactory @Inject constructor(
 
     /** 生图出口：独立生图配置优先（含 NovelAI），否则回落到「模型分配」的生图模型。 */
     suspend fun imageGeneration(): ResolvedImageGeneration {
+        imageApiSettingsStore.migrateCredentials(apiKeyStore)
         val config = imageApiSettingsStore.current()
+        return imageGeneration(config)
+    }
+
+    /** 用不可变方案快照解析渠道；多张分发时每个槽位只读取一次，避免切换设置造成串线。 */
+    suspend fun imageGeneration(presetId: String): ResolvedImageGeneration {
+        imageApiSettingsStore.migrateCredentials(apiKeyStore)
+        val config = imageApiSettingsStore.settingsForPreset(presetId)
+            ?: throw AiClientException.NotConfigured("生图方案")
+        return imageGeneration(config)
+    }
+
+    /** The caller has already verified the saved configuration hash. Keys remain in encrypted storage. */
+    suspend fun imageGenerationForRequest(presetId: String?, request: com.mozhi.reader.ai.novel.GenerationRequestSnapshot): ResolvedImageGeneration {
+        val original = if (presetId == null) imageApiSettingsStore.current() else
+            imageApiSettingsStore.settingsForPreset(presetId) ?: throw AiClientException.NotConfigured("Image preset")
+        val config = original.copy(positivePrompt = "", negativePrompt = request.recipe.style.negative,
+            size = request.recipe.size.orEmpty(), steps = request.steps, sampler = request.sampler, scale = request.scale,
+            aspectRatio = request.aspectRatio, resolution = request.resolution)
+        if (!config.configured) return imageGenerationFromAssignedModel(config, exactPrompts = true)
+        val key = apiKeyStore.get(config.apiKeyAlias).orEmpty()
+        if (config.provider.requiresApiKey() && key.isBlank()) throw AiClientException.MissingKey("Image preset")
+        return standaloneImageGeneration(config, key, exactPrompts = true)
+    }
+
+    private suspend fun imageGeneration(config: ImageApiSettings): ResolvedImageGeneration {
         if (config.configured) {
-            val apiKey = apiKeyStore.get(ImageApiSettingsStore.API_KEY_ALIAS)
-                ?.takeIf(String::isNotBlank)
-                ?: throw AiClientException.MissingKey("生图 API")
-            if (config.provider == ImageApiProvider.NOVELAI) {
-                return ResolvedImageGeneration(
-                    client = NovelAiImageClient(
-                        baseUrl = config.baseUrl,
-                        apiKey = apiKey,
-                        model = config.model,
-                        defaultSize = config.effectiveSize,
-                        positivePrompt = config.positivePrompt,
-                        negativePrompt = config.negativePrompt,
-                        sampler = config.sampler,
-                        steps = config.steps,
-                        scale = config.scale,
-                        httpClient = httpClient
-                    ),
-                    label = "NovelAI ${config.model}"
+            if (config.provider == ImageApiProvider.COMFYUI) {
+                throw AiClientException.Unsupported(
+                    "ComfyUI 生图当前暂未支持；请改用 OpenAI 兼容、NovelAI、SD-WebUI、Gemini 或 Grok"
                 )
             }
-            val useChat = config.provider == ImageApiProvider.OPENAI_CHAT
-            val provider = AiProviderEntity(
-                id = STANDALONE_ENTITY_ID,
-                name = "生图 API",
-                baseUrl = config.baseUrl,
-                apiKeyAlias = ImageApiSettingsStore.API_KEY_ALIAS,
-                type = AiProviderType.IMAGE,
-                apiFormat = "OPENAI",
-                adapter = AiProviderAdapter.CUSTOM,
-                createdAt = 0
-            )
-            val model = AiModelEntity(
-                id = STANDALONE_ENTITY_ID,
-                providerId = STANDALONE_ENTITY_ID,
-                modelName = config.model,
-                type = AiModelType.IMAGE,
-                endpointPath = if (useChat) "/chat/completions" else "/images/generations",
-                extraJson = if (useChat) {
-                    "{}"
-                } else {
-                    """{"body":{"size":"${config.effectiveSize}"}}"""
-                },
-                createdAt = 0
-            )
+            val savedKey = apiKeyStore.get(config.apiKeyAlias)
+            val apiKey = if (config.provider.requiresApiKey()) {
+                savedKey?.takeIf(String::isNotBlank)
+                    ?: throw AiClientException.MissingKey("生图 API")
+            } else {
+                savedKey.orEmpty()
+            }
+            return standaloneImageGeneration(config, apiKey)
+        }
+        if (config.activePresetId != null) {
+            throw AiClientException.NotConfigured("生图方案")
+        }
+        return imageGenerationFromAssignedModel(config)
+    }
+
+    private suspend fun imageGenerationFromAssignedModel(config: ImageApiSettings, exactPrompts: Boolean = false): ResolvedImageGeneration {
+        val resolved = mediaForRole(ModelRole.IMAGE)
+        val identity = listOf(resolved.provider.id, resolved.provider.baseUrl, resolved.provider.adapter,
+            resolved.provider.apiFormat, resolved.provider.extraJson, resolved.model.id,
+            resolved.model.modelName, resolved.model.endpointPath, resolved.model.extraJson).joinToString("|")
+        val effective = config.copy(baseUrl = resolved.provider.baseUrl, model = resolved.model.modelName,
+            provider = if (isNovelAiDialectModel(resolved.model.modelName)) ImageApiProvider.NOVELAI
+                else if (resolved.model.endpointPath.contains("chat/completion", true)) ImageApiProvider.OPENAI_CHAT else ImageApiProvider.OPENAI_IMAGES)
+        if (isNovelAiDialectModel(resolved.model.modelName)) {
+            val key = providerRepository.apiKeyFor(resolved.provider)?.takeIf(String::isNotBlank)
+                ?: throw AiClientException.MissingKey(resolved.provider.name)
+            return standaloneImageGeneration(effective, key, exactPrompts).copy(configurationIdentity = identity)
+        }
+        return ResolvedImageGeneration(client = resolved.client, label = resolved.model.modelName,
+            settings = effective, configurationIdentity = identity)
+    }
+
+    private fun standaloneImageGeneration(
+        config: com.mozhi.reader.core.media.ImageApiSettings,
+        apiKey: String,
+        exactPrompts: Boolean = false
+    ): ResolvedImageGeneration {
+        if (config.provider == ImageApiProvider.NOVELAI ||
+            isNovelAiDialectModel(config.model)) {
             return ResolvedImageGeneration(
-                client = OpenAiMediaClient(provider, model, apiKey, httpClient),
-                label = config.model
+                client = NovelAiImageClient(
+                    baseUrl = config.baseUrl,
+                    apiKey = apiKey,
+                    model = config.model,
+                    defaultSize = config.effectiveSizeFor(config.effectiveSize).ifBlank { "832x1216" },
+                    positivePrompt = config.positivePrompt,
+                    exactPrompts = exactPrompts,
+                    negativePrompt = config.negativePrompt,
+                    sampler = config.sampler,
+                    steps = config.effectiveSteps(),
+                    scale = config.scale,
+                    httpClient = imageHttpClient,
+                    maxPixelArea = if (config.freeTierOnly) {
+                        NovelAiImageClient.FREE_TIER_MAX_PIXEL_AREA
+                    } else {
+                        NovelAiImageClient.MAX_PIXEL_AREA
+                    }
+                ),
+                label = "NovelAI ${config.model}",
+                billingSummary = config.billingSummary(),
+                presetId = config.activePresetId,
+                settings = config
             )
         }
-        val resolved = mediaForRole(ModelRole.IMAGE)
+        if (config.provider == ImageApiProvider.SD_WEBUI) {
+            return ResolvedImageGeneration(
+                client = SdWebUiImageClient(
+                    baseUrl = config.baseUrl,
+                    apiKey = apiKey,
+                    model = config.model,
+                    defaultSize = config.effectiveSize.ifBlank { "832x1216" },
+                    negativePrompt = if (exactPrompts) "" else config.negativePrompt,
+                    sampler = config.sampler,
+                    steps = config.steps,
+                    scale = config.scale,
+                    httpClient = imageHttpClient
+                ),
+                label = "SD-WebUI ${config.model.ifBlank { "默认模型" }}",
+                billingSummary = config.billingSummary(),
+                presetId = config.activePresetId,
+                settings = config
+            )
+        }
+        if (config.provider == ImageApiProvider.GEMINI) {
+            return ResolvedImageGeneration(
+                client = GeminiImageClient(
+                    baseUrl = config.baseUrl,
+                    apiKey = apiKey,
+                    model = config.model,
+                    aspectRatio = config.aspectRatio,
+                    imageSize = config.resolution,
+                    httpClient = imageHttpClient
+                ),
+                label = "Gemini ${config.model}",
+                presetId = config.activePresetId,
+                settings = config
+            )
+        }
+        if (config.provider == ImageApiProvider.GROK) {
+            return ResolvedImageGeneration(
+                client = GrokImageClient(
+                    baseUrl = config.baseUrl,
+                    apiKey = apiKey,
+                    model = config.model,
+                    aspectRatio = config.aspectRatio,
+                    resolution = config.resolution,
+                    httpClient = imageHttpClient
+                ),
+                label = "Grok ${config.model}",
+                presetId = config.activePresetId,
+                settings = config
+            )
+        }
+        val useChat = config.provider == ImageApiProvider.OPENAI_CHAT
+        val provider = AiProviderEntity(
+            id = STANDALONE_ENTITY_ID,
+            name = "生图 API",
+            baseUrl = config.baseUrl,
+            apiKeyAlias = config.apiKeyAlias,
+            type = AiProviderType.IMAGE,
+            apiFormat = "OPENAI",
+            adapter = AiProviderAdapter.CUSTOM,
+            createdAt = 0
+        )
+        val model = AiModelEntity(
+            id = STANDALONE_ENTITY_ID,
+            providerId = STANDALONE_ENTITY_ID,
+            modelName = config.model,
+            type = AiModelType.IMAGE,
+            endpointPath = if (useChat) "/chat/completions" else "/images/generations",
+            extraJson = if (useChat) {
+                "{}"
+            } else {
+                buildJsonObject {
+                    put("body", buildJsonObject {
+                        config.effectiveSize.takeIf(String::isNotBlank)
+                            ?.let { put("size", JsonPrimitive(it)) }
+                    })
+                }.toString()
+            },
+            createdAt = 0
+        )
         return ResolvedImageGeneration(
-            client = resolved.client,
-            label = resolved.model.modelName
+            client = OpenAiMediaClient(provider, model, apiKey, imageHttpClient),
+            label = config.model,
+            billingSummary = config.billingSummary(),
+            presetId = config.activePresetId,
+            settings = config
         )
     }
 
@@ -275,6 +424,18 @@ class AiClientFactory @Inject constructor(
 
     suspend fun geminiTtsVoices(): List<com.mozhi.reader.core.database.entity.TtsVoiceEntity> {
         return geminiVoiceDesigner().listVoices()
+    }
+
+    /** Fish 音色库：音色 ID 即模型 `_id`，导入后可直接作为 `reference_id` 合成。 */
+    internal suspend fun fishVoiceCatalog(): FishVoiceCatalogClient {
+        val current = ttsSettingsStore.current()
+        apiKeyStore.migrateAlias(TtsSettingsStore.API_KEY_ALIAS, TtsSettingsStore.apiKeyAlias(current.aiProvider))
+        val fish = ttsSettingsStore.forProvider(TtsApiProvider.FISH_AUDIO)
+        val baseUrl = fish.aiBaseUrl.ifBlank { TtsApiProvider.FISH_AUDIO.defaultBaseUrl() }
+        val key = apiKeyStore.get(TtsSettingsStore.apiKeyAlias(TtsApiProvider.FISH_AUDIO))
+            ?.takeIf(String::isNotBlank)
+            ?: throw AiClientException.MissingKey("Fish 语音")
+        return FishVoiceCatalogClient(baseUrl, key, httpClient)
     }
 
     suspend fun geminiVoiceDesigner(): GeminiTtsClient {

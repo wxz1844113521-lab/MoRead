@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class BookshelfUiState(
+    /** Room 首次查询返回前保持 false，避免把临时空列表渲染成“书架是空的”。 */
+    val isLoaded: Boolean = true,
     val books: List<BookEntity> = emptyList(),
     val allBooks: List<BookEntity> = emptyList(),
     val layout: ShelfLayout = ShelfLayout.GRID,
@@ -188,7 +190,7 @@ class BookshelfViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Lazily,
-        initialValue = BookshelfUiState()
+        initialValue = BookshelfUiState(isLoaded = false)
     )
 
     init {

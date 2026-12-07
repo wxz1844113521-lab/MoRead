@@ -26,7 +26,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
@@ -86,7 +88,8 @@ class BookDetailLoadingTest {
     }
 
     @After fun cleanup() {
-        model?.viewModelScope?.cancel()
+        // IO-backed flows must finish cancellation before the test Main dispatcher disappears.
+        runBlocking { model?.viewModelScope?.coroutineContext?.get(Job)?.cancelAndJoin() }
         Dispatchers.resetMain()
     }
 

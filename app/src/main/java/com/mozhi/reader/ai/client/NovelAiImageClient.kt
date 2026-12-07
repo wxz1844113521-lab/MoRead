@@ -4,11 +4,18 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -17,6 +24,7 @@ import com.mozhi.reader.ai.media.ReferenceKind
 import java.util.Base64
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlin.random.Random
 
 /**
  * NovelAI 生图客户端：`/ai/generate-image` 返回 zip（内含 PNG）。
@@ -28,20 +36,33 @@ class NovelAiImageClient(
     private val model: String,
     private val defaultSize: String,
     private val positivePrompt: String = "",
+    private val exactPrompts: Boolean = false,
     private val negativePrompt: String,
     private val sampler: String = "",
     private val steps: Int = 28,
     private val scale: Float = 5f,
-    private val httpClient: OkHttpClient
+    private val httpClient: OkHttpClient,
+    private val maxPixelArea: Long = MAX_PIXEL_AREA,
+    /** Tests pass a no-op waiter; production uses real exponential backoff. */
+    private val waitBeforeRetry: suspend (Long) -> Unit = { delay(it) }
 ) : ImageGenerationClient {
 
     private val base = normalizeBase(baseUrl.ifBlank { DEFAULT_BASE_URL })
+    /**
+     * 官方宿主走 `/ai/generate-image`（zip）；其余地址视为 OpenAI 兼容中转，
+     * 走 `/images/generations`（JSON），并自动补 `/v1`。中转只透传平铺 prompt，
+     * 官方 v4 结构化体会被以「prompt 必填」拒绝。
+     */
+    private val isOfficial = base.toHttpUrlOrNull()?.host
+        ?.let { it == "image.novelai.net" || it.endsWith(".novelai.net") } ?: true
+    private val relayBase = openAiCompatibleBase(baseUrl.ifBlank { DEFAULT_BASE_URL }, "/images/generations")
     override val defaultImageSize: String get() = defaultSize
     override val capabilities: ImageCapabilities get() {
         val v45 = model.startsWith("nai-diffusion-4-5")
         val v4 = model.startsWith("nai-diffusion-4")
         val v5 = model.startsWith("nai-diffusion-5")
-        return ImageCapabilities(maxReferences = if (v4 || v5) 3 else 0,
+        // 中转不保证支持 Vibe / 角色参考，官方端点才声明参考图能力。
+        return ImageCapabilities(maxReferences = if (isOfficial && (v4 || v5)) 3 else 0,
             maxCharacterReferences = if (v45) 1 else 0, maxCharacters = if (v5) 22 else if (v4) 6 else Int.MAX_VALUE,
             perCharacterPrompt = v4 || v5, seed = true, vibe = v4 || v5,
             exclusiveCharacterAndStyle = true, characterReferenceCost = 5, tags = true, multilingual = v5)
@@ -65,36 +86,33 @@ class NovelAiImageClient(
 
     private suspend fun generateOne(input: ImageRequest): GeneratedImage {
         require(input.prompt.isNotBlank()) { "生图提示词不能为空" }
-        val payload = buildPayload(input, input.size ?: defaultSize)
+        val size = input.size ?: defaultSize
+        return if (isOfficial) generateViaOfficial(input, size) else generateViaRelay(input, size)
+    }
+
+    private suspend fun generateViaOfficial(input: ImageRequest, size: String): GeneratedImage {
+        val payload = buildPayload(input, size)
         val request = Request.Builder()
             .url("$base/ai/generate-image")
             .header("Authorization", "Bearer $apiKey")
             .header("Accept", "*/*")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        val zipBytes = withContext(Dispatchers.IO) {
-            val response = try {
-                httpClient.newCall(request).execute()
-            } catch (error: Throwable) {
-                throw mapTransportError(error)
+        val zipBytes = executeImage(request) { response ->
+            val contentType = response.header("Content-Type").orEmpty()
+            if (contentType.contains("json", ignoreCase = true) ||
+                contentType.contains("html", ignoreCase = true)) {
+                throw AiClientException.Malformed(
+                    extractErrorMessage(response.body.string())
+                        ?: "NovelAI 返回了网页而不是图片；请检查 Base URL 是否指向生图接口"
+                )
             }
-            response.use {
-                if (!it.isSuccessful) {
-                    throw httpError(it.code, extractErrorMessage(it.body.string()))
-                }
-                val contentType = it.header("Content-Type").orEmpty()
-                if (contentType.contains("json", ignoreCase = true)) {
-                    throw AiClientException.Malformed(
-                        extractErrorMessage(it.body.string()) ?: "NovelAI 返回了非图片响应"
-                    )
-                }
-                val declaredLength = it.body.contentLength()
-                require(declaredLength < 0 || declaredLength <= MAX_ARCHIVE_BYTES) {
-                    "生成图片超过 30 MB，已取消保存"
-                }
-                it.body.bytes().also { raw ->
-                    require(raw.size <= MAX_ARCHIVE_BYTES) { "生成图片超过 30 MB，已取消保存" }
-                }
+            val declaredLength = response.body.contentLength()
+            require(declaredLength < 0 || declaredLength <= MAX_ARCHIVE_BYTES) {
+                "生成图片超过 30 MB，已取消保存"
+            }
+            response.body.bytes().also { raw ->
+                require(raw.size <= MAX_ARCHIVE_BYTES) { "生成图片超过 30 MB，已取消保存" }
             }
         }
         val image = NovelAiZipParser.firstImage(zipBytes)
@@ -103,8 +121,205 @@ class NovelAiImageClient(
         return GeneratedImage(bytes = image, url = null, mediaType = "image/png")
     }
 
+    private suspend fun generateViaRelay(input: ImageRequest, size: String): GeneratedImage {
+        val (width, height) = parseSize(size)
+        val prompt = mergePositivePrompt(positivePrompt, input.prompt)
+            .let(ImageClientSupport::clampNovelAiPrompt)
+            .let(ImageClientSupport::sanitizeEnglishTags)
+        val request = relayRequest(
+            linkedMapOf<String, JsonElement>(
+                "model" to JsonPrimitive(model),
+                "prompt" to JsonPrimitive(prompt),
+                "size" to JsonPrimitive("${width}x$height"),
+                // 该中转只接受 n=1，逐张循环由 generateImages(request) 负责。
+                "n" to JsonPrimitive(1),
+                "response_format" to JsonPrimitive("b64_json")
+            )
+        )
+        val firstFailure = try {
+            return requestRelayImage(request) { code, detail ->
+                if (code in RELAY_PROMPT_FALLBACK_CODES && isRetryableImageFailure(code, detail)) {
+                    RELAY_PROMPT_ATTEMPTS
+                } else {
+                    MAX_IMAGE_ATTEMPTS
+                }
+            }
+        } catch (error: AiClientException.Http) {
+            if (!shouldSimplifyRelayRequest(error)) throw error
+            error
+        }
+
+        val simplifiedPrompt = ImageClientSupport.simplifyEnglishTags(prompt)
+        if (simplifiedPrompt.isBlank()) throw firstFailure
+        val fallback = relayRequest(
+            linkedMapOf<String, JsonElement>(
+                "model" to JsonPrimitive(model),
+                "prompt" to JsonPrimitive(simplifiedPrompt),
+                "size" to JsonPrimitive("${width}x$height"),
+                "n" to JsonPrimitive(1),
+                "response_format" to JsonPrimitive("b64_json")
+            )
+        )
+        try {
+            return requestRelayImage(fallback) { _, _ -> RELAY_SIMPLIFIED_ATTEMPTS }
+        } catch (error: AiClientException) {
+            val shortestPrompt = ImageClientSupport.simplifyEnglishTags(
+                prompt,
+                maxTags = RELAY_MINIMAL_TAGS,
+                maxChars = RELAY_MINIMAL_PROMPT_CHARS
+            )
+            if (
+                shortestPrompt.isBlank() ||
+                (error is AiClientException.Http && !canTryMinimalRelay(error.code, error.detail))
+            ) {
+                throw AiClientException.FallbackExhausted(
+                    original = firstFailure,
+                    fallback = error,
+                    model = model,
+                    size = "${width}x$height"
+                )
+            }
+            // 最后一层兼容：部分中转会在 response_format / n 等可选字段上返回 500。
+            // 这时保留同一画面意图的最短 tags，只发送模型、提示词和尺寸。
+            val minimal = relayRequest(
+                linkedMapOf<String, JsonElement>(
+                    "model" to JsonPrimitive(model),
+                    "prompt" to JsonPrimitive(shortestPrompt),
+                    "size" to JsonPrimitive("${width}x$height")
+                )
+            )
+            try {
+                return requestRelayImage(minimal) { _, _ -> RELAY_MINIMAL_ATTEMPTS }
+            } catch (minimalError: AiClientException) {
+                throw AiClientException.FallbackExhausted(
+                    original = firstFailure,
+                    fallback = minimalError,
+                    model = model,
+                    size = "${width}x$height"
+                )
+            }
+        }
+    }
+
+    private fun relayRequest(fields: LinkedHashMap<String, JsonElement>): Request =
+        Request.Builder()
+            .url("$relayBase/images/generations")
+            .header("Authorization", "Bearer $apiKey")
+            .header("Accept", "application/json")
+            .post(JsonObject(fields).toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+    private fun shouldSimplifyRelayRequest(error: AiClientException.Http): Boolean {
+        if (error.code !in RELAY_PROMPT_FALLBACK_CODES) return false
+        val detail = error.detail.orEmpty()
+        return !isModelNotFoundDetail(detail) &&
+            !isHanRejectionDetail(detail) &&
+            !isBatchSizeOneDetail(detail)
+    }
+
+    private fun canTryMinimalRelay(code: Int, detail: String?): Boolean {
+        if (code !in RELAY_PROMPT_FALLBACK_CODES) return false
+        val raw = detail.orEmpty()
+        return !isModelNotFoundDetail(raw) && !isHanRejectionDetail(raw)
+    }
+
+    private suspend fun requestRelayImage(
+        request: Request,
+        attemptLimitFor: (Int, String?) -> Int
+    ): GeneratedImage {
+        // 少数中转会在上游抖动时返回 200 + data:[]，这种空响应重试一次通常就能出图。
+        repeat(2) { attempt ->
+            val body = executeImage(request, attemptLimitFor = attemptLimitFor) { it.body.string() }
+            try {
+                return parseRelayResponse(body)
+            } catch (error: AiClientException.Empty) {
+                if (attempt == 1) throw error
+                delay(600L)
+            }
+        }
+        throw AiClientException.Empty()
+    }
+
+    private fun parseRelayResponse(body: String): GeneratedImage {
+        val root = runCatching { AiJson.parseToJsonElement(body).jsonObject }.getOrElse {
+            throw AiClientException.Malformed("无法解析 NovelAI 中转响应")
+        }
+        root["error"]?.let { error ->
+            val message = runCatching {
+                error.jsonObject["message"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull() ?: runCatching {
+                error.jsonPrimitive.contentOrNull
+            }.getOrNull()
+            throw AiClientException.Malformed(message ?: "NovelAI 中转返回了错误")
+        }
+        val data = root["data"]
+        if (data == null) {
+            val message = runCatching { root["message"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+            val code = runCatching { root["code"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+            if (!message.isNullOrBlank() || !code.isNullOrBlank()) {
+                throw AiClientException.Malformed(message ?: "NovelAI 中转返回错误（$code）")
+            }
+        }
+        val item = (data as? JsonArray)?.firstOrNull() as? JsonObject
+            ?: throw AiClientException.Empty()
+        val encoded = item["b64_json"]?.jsonPrimitive?.contentOrNull
+        if (!encoded.isNullOrBlank()) {
+            return ImageClientSupport.decodeImage(encoded)
+        }
+        val url = item["url"]?.jsonPrimitive?.contentOrNull
+            ?.takeIf(String::isNotBlank)
+            ?: throw AiClientException.Empty()
+        return GeneratedImage(bytes = null, url = url, mediaType = item["media_type"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    /** 执行生图请求；对 5xx / 429 做指数退避重试，并尊重服务端 Retry-After。 */
+    private suspend fun <T> executeImage(
+        request: Request,
+        attemptLimitFor: (Int, String?) -> Int = { _, _ -> MAX_IMAGE_ATTEMPTS },
+        consume: (okhttp3.Response) -> T
+    ): T = withContext(Dispatchers.IO) {
+        var last: AiClientException? = null
+        var attemptLimit = MAX_IMAGE_ATTEMPTS
+        for (attempt in 1..MAX_IMAGE_ATTEMPTS) {
+            currentCoroutineContext().ensureActive()
+            val response = try {
+                httpClient.newCall(request).execute()
+            } catch (error: Throwable) {
+                throw mapTransportError(error)
+            }
+            var waitMillis = 0L
+            response.use {
+                if (it.isSuccessful) return@withContext consume(it)
+                val detail = extractErrorMessage(it.body.string())
+                val mapped = imageHttpError(it.code, detail)
+                attemptLimit = attemptLimitFor(it.code, detail).coerceIn(1, MAX_IMAGE_ATTEMPTS)
+                if (!isRetryableImageFailure(it.code, detail) || attempt >= attemptLimit) {
+                    throw mapped
+                }
+                last = mapped
+                val retryAfterSeconds = it.header("Retry-After")?.trim()?.toLongOrNull()
+                waitMillis = retryDelayMillis(attempt, retryAfterSeconds)
+            }
+            waitBeforeRetry(waitMillis)
+        }
+        throw last ?: AiClientException.Empty()
+    }
+
+    internal fun retryDelayMillis(attempt: Int, retryAfterSeconds: Long?): Long {
+        if (retryAfterSeconds != null) {
+            return retryAfterSeconds.coerceIn(1L, 15L) * 1_000L
+        }
+        val base = 800L * (1L shl (attempt - 1))
+        return base + Random.nextLong(0L, base / 2 + 1L)
+    }
+
     override suspend fun materializeImage(image: GeneratedImage): ByteArray =
-        image.bytes?.takeIf(ByteArray::isNotEmpty) ?: throw AiClientException.Empty()
+        image.bytes?.takeIf(ByteArray::isNotEmpty)
+            ?: ImageClientSupport.download(
+                httpClient,
+                ImageClientSupport.requireSafeUrl(image.url.orEmpty()),
+                "Bearer $apiKey".takeIf { apiKey.isNotBlank() }
+            )
 
     /** 拆出来便于单测校验请求体结构。 */
     internal fun buildPayload(prompt: String, size: String): JsonObject {
@@ -114,7 +329,13 @@ class NovelAiImageClient(
     internal fun buildPayload(request: ImageRequest, size: String): JsonObject {
         val (width, height) = parseSize(size)
         val effectivePrompt = mergePositivePrompt(positivePrompt, request.prompt)
-        val negative = mergePositivePrompt(negativePrompt.trim().ifBlank { DEFAULT_NEGATIVE_PROMPT }, request.negative)
+            .let(ImageClientSupport::clampNovelAiPrompt)
+            .let(ImageClientSupport::sanitizeEnglishTags)
+        val negative = mergePositivePrompt(
+            if (exactPrompts) negativePrompt.trim() else negativePrompt.trim().ifBlank { DEFAULT_NEGATIVE_PROMPT },
+            request.negative
+        ).let(ImageClientSupport::clampNovelAiPrompt)
+            .let { ImageClientSupport.sanitizeEnglishTags(it, "负面提示词") }
         val isV4 = capabilities.perCharacterPrompt
         require(request.characterPrompts.size <= capabilities.maxCharacters) { "当前 NovelAI 模型的出场人物数量已达上限" }
         val parameters = linkedMapOf<String, JsonElement>(
@@ -200,19 +421,47 @@ class NovelAiImageClient(
         }
     }
 
-    /** NovelAI 要求宽高为 64 的倍数；非法输入回落竖版 832x1216。 */
+    /**
+     * NovelAI 要求宽高为 64 的倍数；单边上限 2048，且总面积不得超过 1536x2048。
+     * 非法输入回落竖版 832x1216；超出面积时等比缩小后再对齐。
+     */
     private fun parseSize(size: String): Pair<Int, Int> {
         val parts = size.lowercase().split('x', '×')
         val width = parts.getOrNull(0)?.trim()?.toIntOrNull()
         val height = parts.getOrNull(1)?.trim()?.toIntOrNull()
         if (width == null || height == null || width <= 0 || height <= 0) return 832 to 1216
+        if (maxPixelArea <= FREE_TIER_MAX_PIXEL_AREA) {
+            if (width == 1536 && height == 1024) return 1216 to 832
+            if (width == 1024 && height == 1536) return 832 to 1216
+        }
         fun align(value: Int): Int = (value / 64 * 64).coerceIn(64, 2048)
-        return align(width) to align(height)
+        var w = align(width)
+        var h = align(height)
+        while (w.toLong() * h > maxPixelArea) {
+            val scale = kotlin.math.sqrt(maxPixelArea.toDouble() / (w.toLong() * h)).toFloat() * 0.99f
+            val nextW = align((w * scale).toInt())
+            val nextH = align((h * scale).toInt())
+            if (nextW == w && nextH == h) break
+            w = nextW
+            h = nextH
+        }
+        return w to h
     }
 
     companion object {
         const val DEFAULT_BASE_URL = "https://image.novelai.net"
         const val DEFAULT_SAMPLER = "k_euler_ancestral"
+        internal const val MAX_IMAGE_ATTEMPTS = 5
+        internal const val RELAY_PROMPT_ATTEMPTS = 2
+        internal const val RELAY_SIMPLIFIED_ATTEMPTS = 2
+        internal const val RELAY_MINIMAL_ATTEMPTS = 1
+        internal const val RELAY_MINIMAL_TAGS = 12
+        internal const val RELAY_MINIMAL_PROMPT_CHARS = 240
+        internal val RELAY_PROMPT_FALLBACK_CODES = setOf(500, 502, 504)
+        /** NovelAI 免费额度档（free）像素上限（1024x1024）。 */
+        const val FREE_TIER_MAX_PIXEL_AREA = 1024L * 1024L
+        /** NovelAI v4.5 的面积上限（1536x2048）。 */
+        const val MAX_PIXEL_AREA = 1536L * 2048L
         const val DEFAULT_NEGATIVE_PROMPT =
             "lowres, jpeg artifacts, worst quality, bad quality, watermark, blurry, very displeasing"
         private const val MAX_ARCHIVE_BYTES = 30 * 1024 * 1024

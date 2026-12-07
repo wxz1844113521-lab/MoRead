@@ -121,6 +121,15 @@ data class ReaderSettings(
     val shelfBookOrderReadAnchor: Long = 0L,
     val readingOrderAffectsShelf: Boolean = true,
     val keepScreenOn: Boolean = false,
+    /**
+     * 单击正文朗读的总开关。默认开启，并与 [tapDialogueOnly] 一起组成新安装
+     * “只读角色对白、旁白保持安静”的默认体验；关闭后点击恢复翻页/呼出菜单。
+     */
+    val tapSentenceToSpeak: Boolean = true,
+    /**
+     * 只朗读角色对白，旁白不读。仅在 [tapSentenceToSpeak] 开启时作为过滤器生效。
+     */
+    val tapDialogueOnly: Boolean = true,
     /** 阅读页默认隐藏系统状态栏；离开阅读页时恢复。 */
     val immersiveReading: Boolean = true,
     /** 按键翻页总开关；保留原偏好键以兼容已有音量键设置。 */
@@ -130,10 +139,12 @@ data class ReaderSettings(
     val englishLearningEnabled: Boolean = false,
     val englishBionicEnabled: Boolean = false,
     val bilingualBooks: Set<Long> = emptySet(),
-    /** 把已生成的插图排进正文（像出版书的插图）的书；不在这里的书仍是点开查看。 */
+    /** 把已生成的插图排进正文（像出版书的插图）的书；v5 起默认全局启用，取消的书记录在 [disabledEmbeddedArtBooks]。 */
     val embeddedArtBooks: Set<Long> = emptySet(),
-    /** 选区工具栏里额外放到第一排的操作（[SelectionToolbarItems.OPTIONAL] 中的 id）；其余收进「更多」。 */
-    val selectionToolbarExtras: Set<String> = emptySet(),
+    /** 手动关闭「插图排进正文」的书 id；不在此集合里的书默认将章节插图直接嵌进正文。 */
+    val disabledEmbeddedArtBooks: Set<Long> = emptySet(),
+    /** 用户选进选区工具栏第一排的操作 id（[SelectionToolbarItems.ALL]）；其余收进「更多」。 */
+    val selectionToolbarFirstRow: Set<String> = SelectionToolbarItems.PRIMARY.toSet(),
     /** 按书设置的学习语言（[com.mozhi.reader.core.dictionary.LearningLanguage.code]）；没有记录 = 自动识别。 */
     val learningLanguages: Map<Long, String> = emptyMap(),
     /** 段落对照的译文语言（[com.mozhi.reader.core.dictionary.TranslationTarget.code]）。 */
@@ -186,3 +197,16 @@ data class ReaderSettings(
 /** 当前生效的自定义主题；id 悬空（预设已删）按未启用处理。 */
 fun ReaderSettings.activeCustomTheme(): CustomReaderTheme? =
     activeCustomThemeId?.let { id -> customThemes.firstOrNull { it.id == id } }
+
+/** 这本书是否把有章节锚点的插图直接排进正文。v5 起默认全局开启，显式关掉的书收在 [ReaderSettings.disabledEmbeddedArtBooks]。 */
+fun ReaderSettings.isArtEmbedded(bookId: Long): Boolean = bookId !in disabledEmbeddedArtBooks
+
+/** 点句朗读是唯一总开关；关闭后正文点击恢复翻页/呼出菜单，不再解析整章。 */
+val ReaderSettings.tapSentenceReadingEnabled: Boolean
+    get() = tapSentenceToSpeak
+
+/**
+ * 本次点击是否只接受对白。总开关关闭时对白过滤器不产生任何点击接管。
+ */
+val ReaderSettings.tapSentenceDialogueOnly: Boolean
+    get() = tapSentenceToSpeak && tapDialogueOnly

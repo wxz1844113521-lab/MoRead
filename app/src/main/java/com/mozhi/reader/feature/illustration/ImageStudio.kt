@@ -40,6 +40,7 @@ import com.mozhi.reader.ai.media.*
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.database.entity.IllustrationQueueEntity
 import com.mozhi.reader.core.database.entity.ImageStyleTemplateEntity
+import com.mozhi.reader.core.database.entity.ImagePromptEntity
 import com.mozhi.reader.ui.components.*
 import com.mozhi.reader.ui.theme.MoReadSpacing
 import com.mozhi.reader.ui.theme.fieldContainerColor
@@ -56,61 +57,140 @@ internal data class StudioActions(
     val source: (String) -> Unit = {}, val cast: (String) -> Unit = {}, val count: (Int) -> Unit = {},
     val size: (Int) -> Unit = {}, val references: (Boolean) -> Unit = {}, val prompt: (String) -> Unit = {},
     val prepare: () -> Unit = {}, val generate: (Boolean) -> Unit = {}, val keep: () -> Unit = {},
+    val retryGenerationSlot: (Int) -> Unit = {},
+    val confirmBillingAndGenerate: () -> Unit = {}, val dismissBillingConfirm: () -> Unit = {},
     val select: (Int) -> Unit = {}, val adjust: () -> Unit = {}, val openResult: (IllustrationEntity) -> Unit = {},
     val newGeneration: () -> Unit = {}, val cancel: () -> Unit = {}, val settings: () -> Unit = {},
     val asStyle: () -> Unit = {}, val asLook: (String) -> Unit = {}, val asCover: (String) -> Unit = {},
     val asAvatar: (String, Long) -> Unit = { _, _ -> }, val delete: (IllustrationEntity) -> Unit = {},
     val planQueue: (Int, Int) -> Unit = { _, _ -> }, val startQueue: () -> Unit = {}, val pauseQueue: () -> Unit = {},
-    val retry: (IllustrationQueueEntity) -> Unit = {}, val removeQueue: (String) -> Unit = {},
+    val retry: (IllustrationQueueEntity) -> Unit = {}, val retryFailedQueue: () -> Unit = {},
+    val removeQueuePreview: (String) -> Unit = {}, val removeQueue: (IllustrationQueueEntity) -> Unit = {},
     val queueRecipe: (String, ImageRecipe) -> Unit = { _, _ -> },
     val evidence: (LookAttribute) -> Unit = {}, val sample: () -> Unit = {},
     val extractAppearance: () -> Unit = {}, val translateAppearance: () -> Unit = {},
     val newStyle: () -> Unit = {}, val copyStyle: () -> Unit = {}, val editStyle: (ImageStyleTemplateEntity) -> Unit = {},
     val styleEditor: (StyleSpec) -> Unit = {}, val styleEditorName: (String) -> Unit = {}, val saveStyleEditor: () -> Unit = {},
-    val applyTemplate: (ImageStyleTemplateEntity) -> Unit = {}, val deleteTemplate: (String) -> Unit = {}
+    val applyTemplate: (ImageStyleTemplateEntity) -> Unit = {}, val deleteTemplate: (String) -> Unit = {},
+    val negative: (String) -> Unit = {}, val selectMode: (StudioSelectMode) -> Unit = {},
+    val toggleParagraph: (Int) -> Unit = {}, val clearParagraphs: () -> Unit = {},
+    val regeneratePrompt: () -> Unit = {}, val confirmRegenerate: (Boolean) -> Unit = {},
+    val dismissRegenerateConfirm: () -> Unit = {}, val savePrompt: (Boolean) -> Unit = {},
+    val usePrompt: (ImagePromptEntity) -> Unit = {}, val deletePrompt: (ImagePromptEntity) -> Unit = {},
+    val promptQuery: (String) -> Unit = {}, val promptFilter: (String) -> Unit = {},
+    val newPrompt: () -> Unit = {}, val editPrompt: (ImagePromptEntity) -> Unit = {},
+    val promptDraft: (ImagePromptEntity) -> Unit = {}, val savePromptDraft: () -> Unit = {},
+    val closePromptEditor: () -> Unit = {},
+    val materialQuery: (String) -> Unit = {}, val materialCategory: (String) -> Unit = {},
+    val clearMaterialNotice: () -> Unit = {}, val newMaterial: () -> Unit = {},
+    val editMaterial: (com.mozhi.reader.core.database.entity.StudioMaterialEntity) -> Unit = {},
+    val materialDraft: (com.mozhi.reader.core.database.entity.StudioMaterialEntity) -> Unit = {},
+    val saveMaterialDraft: () -> Unit = {},
+    val deleteMaterial: (com.mozhi.reader.core.database.entity.StudioMaterialEntity) -> Unit = {},
+    val toggleMaterialFavorite: (com.mozhi.reader.core.database.entity.StudioMaterialEntity) -> Unit = {},
+    val applyMaterial: (com.mozhi.reader.core.database.entity.StudioMaterialEntity) -> Unit = {},
+    val importMaterialImage: (android.net.Uri) -> Unit = {},
+    val removeMaterialImage: (String) -> Unit = {},
+    val extractArchives: () -> Unit = {},
+    val clearArchiveCandidates: () -> Unit = {},
+    val mergeArchive: (com.mozhi.reader.core.media.MaterialArchiveExtractor.Archive,
+        com.mozhi.reader.core.media.ArchiveMergeStrategy) -> Unit = { _, _ -> },
+    val openLexicon: () -> Unit = {}, val lexiconQuery: (String) -> Unit = {},
+    val clearLexiconNotice: () -> Unit = {}, val importLexicons: (List<android.net.Uri>) -> Unit = {},
+    val toggleLexiconPack: (com.mozhi.reader.core.database.entity.StudioLexiconPackEntity) -> Unit = {},
+    val deleteLexiconPack: (com.mozhi.reader.core.database.entity.StudioLexiconPackEntity) -> Unit = {},
+    val insertTag: (String) -> Unit = {},
+    val installBuiltinLexicons: () -> Unit = {},
+    val openMacroRules: () -> Unit = {}, val macroQuery: (String) -> Unit = {},
+    val editMacroRule: (com.mozhi.reader.core.database.entity.StudioMacroRuleEntity?) -> Unit = {},
+    val macroDraft: (com.mozhi.reader.core.database.entity.StudioMacroRuleEntity) -> Unit = {},
+    val toggleMacroDraftPart: (String) -> Unit = {}, val saveMacroDraft: () -> Unit = {},
+    val deleteMacroRule: (com.mozhi.reader.core.database.entity.StudioMacroRuleEntity) -> Unit = {},
+    val restoreDefaultMacros: () -> Unit = {},
+    val openPromptChannels: () -> Unit = {}, val channelQuery: (String) -> Unit = {},
+    val editPromptChannel: (com.mozhi.reader.core.database.entity.StudioPromptChannelEntity?) -> Unit = {},
+    val channelDraft: (com.mozhi.reader.core.database.entity.StudioPromptChannelEntity) -> Unit = {},
+    val saveChannelDraft: () -> Unit = {},
+    val togglePromptChannel: (com.mozhi.reader.core.database.entity.StudioPromptChannelEntity) -> Unit = {},
+    val deletePromptChannel: (com.mozhi.reader.core.database.entity.StudioPromptChannelEntity) -> Unit = {},
+    val restoreDefaultChannels: () -> Unit = {},
+    val openCustomLexicon: () -> Unit = {}, val customEntryQuery: (String) -> Unit = {},
+    val editCustomEntry: (com.mozhi.reader.core.database.entity.StudioLexiconEntryEntity?) -> Unit = {},
+    val customEntryDraft: (CustomLexiconDraft) -> Unit = {},
+    val saveCustomEntry: () -> Unit = {},
+    val deleteCustomEntry: (com.mozhi.reader.core.database.entity.StudioLexiconEntryEntity) -> Unit = {},
+    val clearLibraryNotice: () -> Unit = {},
+    val storageQuality: (com.mozhi.reader.core.media.ImageStorageQuality) -> Unit = {},
+    val storageWriteParameters: (Boolean) -> Unit = {},
+    val clearStorageNotice: () -> Unit = {},
+    val openPrompts: () -> Unit = {},
+    val workbenchTab: (WorkbenchTab) -> Unit = {}, val galleryQuery: (String) -> Unit = {},
+    val galleryFilter: (WorkbenchFilter) -> Unit = {}, val gallerySort: (WorkbenchSort) -> Unit = {},
+    val galleryChapter: (Int?) -> Unit = {}, val galleryBackend: (String?) -> Unit = {},
+    val toggleBatch: () -> Unit = {},
+    val toggleIllustration: (Long) -> Unit = {}, val selectAllIllustrations: () -> Unit = {},
+    val clearIllustrationSelection: () -> Unit = {}, val favoriteIllustration: (IllustrationEntity) -> Unit = {},
+    val deleteIllustrations: () -> Unit = {},
+    val openDetail: (IllustrationEntity) -> Unit = {},
+    val closeDetail: () -> Unit = {},
+    val deleteDetail: (IllustrationEntity) -> Unit = {},
+    val openLightbox: (IllustrationEntity) -> Unit = {},
+    val closeLightbox: () -> Unit = {},
+    val lightboxSelect: (IllustrationEntity) -> Unit = {},
+    val cleanupIllustrations: (Boolean) -> Unit = {},
+    val clearWorkbenchNotice: () -> Unit = {},
+    val importPresetBundle: (android.net.Uri) -> Unit = {},
+    val exportPresetBundle: suspend () -> String = { "" },
+    val exportPresetDone: () -> Unit = {},
+    val exportPresetFailed: (String) -> Unit = {},
+    val clearPresetNotice: () -> Unit = {},
+    val installBuiltinPreset: (String) -> Unit = {},
+    val openWorkshop: () -> Unit = {},
+    val dismissStudio: () -> Unit = close
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImageStudio(bookId: Long, entry: StudioEntry = StudioEntry(), onDismiss: () -> Unit,
     onEvidence: ((LookAttribute) -> Unit)? = null,
+    onResultSaved: (() -> Unit)? = null,
     viewModel: ImageStudioViewModel = hiltViewModel(key = "image-studio-$bookId")) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(bookId, entry) { viewModel.enter(bookId, entry) }
+    val latestEntry by rememberUpdatedState(entry)
+    val latestOnResultSaved by rememberUpdatedState(onResultSaved)
+    LaunchedEffect(viewModel) {
+        viewModel.resultSaved.collect {
+            val current = latestEntry
+            if (current.page == StudioPage.GENERATE && current.imagePath == null && current.illustration == null) {
+                latestOnResultSaved?.invoke()
+            }
+        }
+    }
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("image-studio-notices", 0) }
     var uploadStyle by remember { mutableStateOf(false) }
     var rights by remember { mutableStateOf(false) }
-    var settings by remember { mutableStateOf(false) }
+    var workshopTab by remember { mutableStateOf<DrawingWorkshopTab?>(null) }
     var evidence by remember { mutableStateOf<LookAttribute?>(null) }
     val pageStates = rememberSaveableStateHolder()
     val generationList = rememberLazyListState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { viewModel.importReference(it, uploadStyle) }
     }
-    val close: () -> Unit = {
-        when {
-            state.page == StudioPage.GENERATE && state.stylePreviewOrigin != null -> viewModel.leaveStylePreview()
-            state.page == StudioPage.GENERATE && state.panelReturn != null -> viewModel.leavePanel()
-            else -> onDismiss()
-        }
-    }
-    val actions = StudioActions(viewModel::page, viewModel::back, close, viewModel::style, viewModel::openStyle,
-        viewModel::saveStyle, viewModel::openLook, viewModel::look, viewModel::saveLook, viewModel::newLookVersion,
-        upload = { style -> uploadStyle = style; if (preferences.getBoolean("rights", false)) picker.launch("image/*") else rights = true },
-        portrait = viewModel::portrait, source = viewModel::source, cast = viewModel::cast, count = viewModel::count,
-        size = viewModel::size, references = viewModel::references, prompt = viewModel::prompt, prepare = viewModel::preparePrompt,
-        generate = viewModel::generate, keep = viewModel::saveResult, select = viewModel::select, adjust = viewModel::adjust,
-        openResult = viewModel::openResult, newGeneration = viewModel::newGeneration, cancel = viewModel::cancel,
-        settings = { settings = true }, asStyle = viewModel::useResultAsStyle, asLook = viewModel::useResultAsLook,
-        asCover = viewModel::useAsCover, asAvatar = viewModel::useAsAvatar, delete = viewModel::delete,
-        planQueue = viewModel::planQueue, startQueue = viewModel::startQueue, pauseQueue = viewModel::pauseQueue,
-        retry = viewModel::retry, removeQueue = viewModel::removeQueuePreview, queueRecipe = viewModel::updateQueueRecipe,
-        evidence = { if (onEvidence != null) onEvidence(it) else evidence = it }, sample = viewModel::sample,
-        extractAppearance = viewModel::extractAppearance, translateAppearance = viewModel::translateAppearance,
-        newStyle = viewModel::newStyle, copyStyle = viewModel::copyStyle, editStyle = viewModel::editStyle,
-        styleEditor = viewModel::styleEditor, styleEditorName = viewModel::styleEditorName, saveStyleEditor = viewModel::saveStyleEditor,
-        applyTemplate = viewModel::applyTemplate, deleteTemplate = viewModel::deleteTemplate)
+    val actions = rememberStudioActions(
+        viewModel = viewModel,
+        state = state,
+        onDismiss = onDismiss,
+        onUpload = { style ->
+            uploadStyle = style
+            if (preferences.getBoolean("rights", false)) picker.launch("image/*") else rights = true
+        },
+        onOpenSettings = { workshopTab = DrawingWorkshopTab.API },
+        onOpenWorkshop = { workshopTab = DrawingWorkshopTab.MATERIALS },
+        onEvidence = { if (onEvidence != null) onEvidence(it) else evidence = it }
+    )
+    val close = actions.close
     // 生成面板是浮层：从画廊、画风或形象页打开时，下面那一页保持可见，关闭后回到原处。
     val basePage = state.basePage
     if (basePage != StudioPage.GENERATE) {
@@ -129,10 +209,13 @@ fun ImageStudio(bookId: Long, entry: StudioEntry = StudioEntry(), onDismiss: () 
             ImageGenerationPanel(state, actions, Modifier.fillMaxWidth().fillMaxHeight(.9f), generationList)
         }
     }
-    if (settings) MoReadPageDialog({ settings = false }) {
-        com.mozhi.reader.feature.settings.ImageGenSettingsScreen(onBack = {
-            settings = false; viewModel.refreshService()
-        })
+    workshopTab?.let { targetTab ->
+        MoReadPageDialog({ workshopTab = null; viewModel.refreshService() }) {
+            DrawingWorkshopScreen(
+                initialTab = targetTab,
+                onBack = { workshopTab = null; viewModel.refreshService() }
+            )
+        }
     }
     if (rights) AlertDialog(onDismissRequest = { rights = false }, text = { Text(stringResource(R.string.image_studio_rights)) },
         confirmButton = { TextButton(onClick = {
@@ -142,6 +225,126 @@ fun ImageStudio(bookId: Long, entry: StudioEntry = StudioEntry(), onDismiss: () 
         title = { Text(stringResource(R.string.image_studio_evidence)) },
         text = { Text("${attribute.chapterIndex?.let { stringResource(R.string.image_studio_chapter, it + 1) }.orEmpty()}\n${attribute.quote}") },
         confirmButton = { TextButton(onClick = { evidence = null }) { Text(stringResource(R.string.image_studio_close)) } }) }
+    state.workbenchLightbox?.let { item ->
+        StudioLightbox(
+            item = item,
+            gallery = state.gallery,
+            onDismiss = actions.closeLightbox,
+            onSelect = actions.lightboxSelect,
+            onFavorite = actions.favoriteIllustration,
+            onDetail = { selected -> actions.lightboxSelect(selected); actions.openDetail(selected) }
+        )
+    }
+}
+
+@Composable
+internal fun rememberStudioActions(
+    viewModel: ImageStudioViewModel,
+    state: StudioState,
+    onDismiss: () -> Unit,
+    onUpload: (Boolean) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenWorkshop: () -> Unit = {},
+    onEvidence: (LookAttribute) -> Unit = {}
+): StudioActions {
+    val close: () -> Unit = {
+        when {
+            state.page == StudioPage.GENERATE && state.stylePreviewOrigin != null -> viewModel.leaveStylePreview()
+            state.page == StudioPage.GENERATE && state.panelReturn != null -> viewModel.leavePanel()
+            state.workbenchLightbox != null -> viewModel.closeLightbox()
+            state.workbenchDetail != null -> viewModel.closeDetail()
+            else -> onDismiss()
+        }
+    }
+    return StudioActions(
+        page = viewModel::page, back = viewModel::back, close = close,
+        style = viewModel::style, openStyle = viewModel::openStyle,
+        saveStyle = viewModel::saveStyle, openLook = viewModel::openLook, look = viewModel::look,
+        saveLook = viewModel::saveLook, newVersion = viewModel::newLookVersion,
+        upload = onUpload,
+        portrait = viewModel::portrait, source = viewModel::source, cast = viewModel::cast, count = viewModel::count,
+        size = viewModel::size, references = viewModel::references, prompt = viewModel::prompt, prepare = viewModel::preparePrompt,
+        generate = viewModel::generate, keep = viewModel::saveResult, select = viewModel::select, adjust = viewModel::adjust,
+        retryGenerationSlot = viewModel::retryGenerationSlot,
+        confirmBillingAndGenerate = viewModel::confirmBillingAndGenerate,
+        dismissBillingConfirm = viewModel::dismissBillingConfirm,
+        openResult = viewModel::openResult, newGeneration = viewModel::newGeneration, cancel = viewModel::cancel,
+        settings = onOpenSettings, asStyle = viewModel::useResultAsStyle, asLook = viewModel::useResultAsLook,
+        asCover = viewModel::useAsCover, asAvatar = viewModel::useAsAvatar, delete = viewModel::delete,
+        planQueue = viewModel::planQueue, startQueue = viewModel::startQueue, pauseQueue = viewModel::pauseQueue,
+        retry = viewModel::retry, retryFailedQueue = viewModel::retryFailedQueue,
+        removeQueuePreview = viewModel::removeQueuePreview,
+        removeQueue = viewModel::removeQueue, queueRecipe = viewModel::updateQueueRecipe,
+        evidence = onEvidence, sample = viewModel::sample,
+        extractAppearance = viewModel::extractAppearance, translateAppearance = viewModel::translateAppearance,
+        newStyle = viewModel::newStyle, copyStyle = viewModel::copyStyle, editStyle = viewModel::editStyle,
+        styleEditor = viewModel::styleEditor, styleEditorName = viewModel::styleEditorName, saveStyleEditor = viewModel::saveStyleEditor,
+        applyTemplate = viewModel::applyTemplate, deleteTemplate = viewModel::deleteTemplate,
+        negative = viewModel::negative, selectMode = viewModel::selectMode,
+        toggleParagraph = viewModel::toggleParagraph, clearParagraphs = viewModel::clearParagraphs,
+        regeneratePrompt = viewModel::regeneratePrompt, confirmRegenerate = viewModel::confirmRegenerate,
+        dismissRegenerateConfirm = viewModel::dismissRegenerateConfirm, savePrompt = viewModel::savePromptToLibrary,
+        usePrompt = viewModel::usePrompt, deletePrompt = viewModel::deletePrompt,
+        promptQuery = viewModel::promptQuery, promptFilter = viewModel::promptFilter,
+        newPrompt = viewModel::newPrompt, editPrompt = viewModel::editPrompt,
+        promptDraft = viewModel::promptDraft, savePromptDraft = viewModel::savePromptDraft,
+        closePromptEditor = viewModel::closePromptEditor,
+        materialQuery = viewModel::materialQuery, materialCategory = viewModel::materialCategory,
+        clearMaterialNotice = viewModel::clearMaterialNotice, newMaterial = viewModel::newMaterial,
+        editMaterial = viewModel::editMaterial, materialDraft = viewModel::materialDraft,
+        saveMaterialDraft = viewModel::saveMaterialDraft, deleteMaterial = viewModel::deleteMaterial,
+        toggleMaterialFavorite = viewModel::toggleMaterialFavorite, applyMaterial = viewModel::applyMaterial,
+        importMaterialImage = viewModel::importMaterialImage, removeMaterialImage = viewModel::removeMaterialImage,
+        extractArchives = viewModel::extractArchives,
+        clearArchiveCandidates = viewModel::clearArchiveCandidates,
+        mergeArchive = viewModel::mergeArchive,
+        openLexicon = viewModel::openLexicon, lexiconQuery = viewModel::lexiconQuery,
+        clearLexiconNotice = viewModel::clearLexiconNotice, importLexicons = viewModel::importLexicons,
+        toggleLexiconPack = viewModel::toggleLexiconPack, deleteLexiconPack = viewModel::deleteLexiconPack,
+        insertTag = viewModel::insertTag,
+        installBuiltinLexicons = viewModel::installBuiltinLexicons,
+        openMacroRules = viewModel::openMacroRules, macroQuery = viewModel::macroQuery,
+        editMacroRule = viewModel::editMacroRule, macroDraft = viewModel::macroDraft,
+        toggleMacroDraftPart = viewModel::toggleMacroDraftParts, saveMacroDraft = viewModel::saveMacroDraft,
+        deleteMacroRule = viewModel::deleteMacroRule, restoreDefaultMacros = viewModel::restoreDefaultMacros,
+        openPromptChannels = viewModel::openPromptChannels, channelQuery = viewModel::channelQuery,
+        editPromptChannel = viewModel::editPromptChannel, channelDraft = viewModel::channelDraft,
+        saveChannelDraft = viewModel::saveChannelDraft, togglePromptChannel = viewModel::togglePromptChannel,
+        deletePromptChannel = viewModel::deletePromptChannel, restoreDefaultChannels = viewModel::restoreDefaultChannels,
+        openCustomLexicon = viewModel::openCustomLexicon, customEntryQuery = viewModel::customEntryQuery,
+        editCustomEntry = viewModel::editCustomEntry, customEntryDraft = viewModel::customEntryDraft,
+        saveCustomEntry = viewModel::saveCustomEntry, deleteCustomEntry = viewModel::deleteCustomEntry,
+        clearLibraryNotice = viewModel::clearLibraryNotice,
+        openPrompts = viewModel::openPrompts,
+        workbenchTab = viewModel::workbenchTab, galleryQuery = viewModel::galleryQuery,
+        storageQuality = viewModel::storageQuality,
+        storageWriteParameters = viewModel::storageWriteParameters,
+        clearStorageNotice = viewModel::clearStorageNotice,
+        galleryFilter = viewModel::galleryFilter, gallerySort = viewModel::gallerySort,
+        galleryChapter = viewModel::galleryChapter, galleryBackend = viewModel::galleryBackend,
+        toggleBatch = viewModel::toggleBatch,
+        toggleIllustration = viewModel::toggleIllustrationSelection,
+        selectAllIllustrations = viewModel::selectAllVisible,
+        clearIllustrationSelection = viewModel::clearSelection,
+        favoriteIllustration = viewModel::toggleFavorite,
+        deleteIllustrations = viewModel::deleteSelected,
+        openDetail = viewModel::openDetail,
+        closeDetail = viewModel::closeDetail,
+        deleteDetail = viewModel::deleteDetail,
+        openLightbox = viewModel::openLightbox,
+        closeLightbox = viewModel::closeLightbox,
+        lightboxSelect = viewModel::lightboxSelect,
+        cleanupIllustrations = viewModel::cleanupIllustrations,
+        clearWorkbenchNotice = viewModel::clearWorkbenchNotice,
+        importPresetBundle = viewModel::importPresetBundle,
+        exportPresetBundle = viewModel::exportPresetBundle,
+        exportPresetDone = viewModel::exportPresetDone,
+        exportPresetFailed = viewModel::exportPresetFailed,
+        clearPresetNotice = viewModel::clearPresetNotice,
+        installBuiltinPreset = viewModel::installBuiltinPreset,
+        openWorkshop = onOpenWorkshop,
+        dismissStudio = onDismiss
+    )
 }
 
 @Composable
@@ -184,27 +387,70 @@ internal fun ImageStudioPage(state: StudioState, actions: StudioActions,
             StudioPage.PEOPLE -> stringResource(R.string.image_studio_people)
             StudioPage.LOOK -> stringResource(R.string.image_studio_look, state.lookDraft?.name.orEmpty())
             StudioPage.QUEUE -> stringResource(R.string.image_studio_queue)
-            else -> stringResource(R.string.image_studio_gallery)
+            StudioPage.PROMPTS -> stringResource(R.string.image_studio_prompts)
+            StudioPage.MATERIAL_EDITOR -> stringResource(
+                if (state.materialDraft?.let { draft -> state.materials.none { it.id == draft.id } } != false)
+                    R.string.image_studio_material_editor_new
+                else R.string.image_studio_material_editor_edit
+            )
+            StudioPage.LEXICON -> stringResource(R.string.image_studio_lexicon)
+            StudioPage.MACRO_RULES -> stringResource(R.string.image_studio_macro_rules)
+            StudioPage.PROMPT_CHANNELS -> stringResource(R.string.image_studio_channels)
+            StudioPage.CUSTOM_LEXICON -> stringResource(R.string.image_studio_custom_lexicon)
+            else -> if (state.workbenchDetail != null) stringResource(R.string.image_studio_workbench_detail)
+            else stringResource(R.string.image_studio_gallery)
         }
         val progress = stringResource(R.string.image_studio_read_progress, state.progress + 1)
         val subtitle = when (page) {
             StudioPage.STYLE_EDITOR -> stringResource(R.string.image_studio_template_scope)
             StudioPage.STYLE -> stringResource(R.string.image_studio_style_subtitle, state.title)
             StudioPage.LOOK -> "${stringResource(R.string.image_studio_people)} · $progress"
+            StudioPage.PROMPTS -> stringResource(R.string.image_studio_prompts_subtitle)
+            StudioPage.MATERIAL_EDITOR -> stringResource(R.string.image_studio_material_subtitle)
+            StudioPage.LEXICON -> stringResource(R.string.image_studio_lexicon_subtitle)
+            StudioPage.MACRO_RULES -> stringResource(R.string.image_studio_macro_rules_subtitle)
+            StudioPage.PROMPT_CHANNELS -> stringResource(R.string.image_studio_channels_subtitle)
+            StudioPage.CUSTOM_LEXICON -> stringResource(R.string.image_studio_custom_lexicon_subtitle)
+            StudioPage.GALLERY -> if (state.workbenchDetail != null) {
+                "${state.title} · ${stringResource(R.string.image_studio_workbench_detail)}"
+            } else "${state.title} · $progress"
             else -> "${state.title} · $progress"
         }
         val navBar = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.m)
-        MoReadSecondaryPage(title, onBack = if (page == StudioPage.GALLERY) actions.close else actions.back,
+        val onBack = when {
+            page != StudioPage.GALLERY -> actions.back
+            state.workbenchDetail != null -> actions.closeDetail
+            else -> actions.dismissStudio
+        }
+        MoReadSecondaryPage(title, onBack = onBack,
             modifier = if (page == StudioPage.STYLE_EDITOR || page == StudioPage.LOOK) Modifier.imePadding() else Modifier,
             subtitle = subtitle,
             actions = {
                 if (page == StudioPage.LOOK) LookMenu(state, actions)
-                IconButton(onClick = actions.close) { Icon(Icons.Outlined.Close, stringResource(R.string.image_studio_close)) }
+                if (page == StudioPage.GALLERY && state.workbenchDetail == null) {
+                    IconButton(onClick = actions.openWorkshop) {
+                        Icon(Icons.Outlined.Palette, stringResource(R.string.image_studio_open_workshop))
+                    }
+                }
+                if (page == StudioPage.GALLERY || page == StudioPage.QUEUE || page == StudioPage.GENERATE) {
+                    IconButton(onClick = actions.settings) {
+                        Icon(Icons.Outlined.Tune, stringResource(R.string.drawing_workshop_tab_api))
+                    }
+                }
+                if (page != StudioPage.GALLERY || state.workbenchDetail != null) {
+                    IconButton(onClick = actions.dismissStudio) { Icon(Icons.Outlined.Close, stringResource(R.string.image_studio_close)) }
+                }
             },
             bottomBar = {
                 when (page) {
-                    StudioPage.GALLERY -> MoReadButton(stringResource(R.string.image_studio_new), actions.newGeneration, navBar,
-                        icon = Icons.Outlined.AutoAwesome, enabled = !state.loading)
+                    StudioPage.GALLERY -> if (state.workbenchDetail == null) {
+                        when (state.workbenchTab) {
+                            WorkbenchTab.WORKS -> MoReadButton(stringResource(R.string.image_studio_new), actions.newGeneration, navBar,
+                                icon = Icons.Outlined.AutoAwesome, enabled = !state.loading)
+                            WorkbenchTab.STYLES -> StyleBottomBar(state, actions, navBar)
+                            else -> Unit
+                        }
+                    }
                     StudioPage.STYLE -> StyleBottomBar(state, actions, navBar)
                     StudioPage.STYLE_EDITOR -> Row(navBar, horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.m)) {
                         MoReadButton(stringResource(R.string.image_studio_sample), actions.sample, style = MoReadButtonStyle.Tonal,
@@ -212,6 +458,24 @@ internal fun ImageStudioPage(state: StudioState, actions: StudioActions,
                         MoReadButton(stringResource(R.string.image_studio_save_template_draft), actions.saveStyleEditor, Modifier.weight(1f), enabled = state.canSaveStyleEditor)
                     }
                     StudioPage.LOOK -> MoReadButton(stringResource(R.string.image_studio_save), actions.saveLook, navBar, enabled = !state.busy && !state.loading)
+                    StudioPage.MATERIAL_EDITOR -> MoReadButton(
+                        stringResource(R.string.image_studio_material_save),
+                        actions.saveMaterialDraft,
+                        navBar,
+                        enabled = state.canSaveMaterial
+                    )
+                    StudioPage.MACRO_RULES -> if (state.macroDraft != null) {
+                        MoReadButton(stringResource(R.string.image_studio_macro_save), actions.saveMacroDraft,
+                            navBar, enabled = state.canSaveMacroDraft)
+                    }
+                    StudioPage.PROMPT_CHANNELS -> if (state.channelDraft != null) {
+                        MoReadButton(stringResource(R.string.image_studio_channel_save), actions.saveChannelDraft,
+                            navBar, enabled = state.canSaveChannelDraft)
+                    }
+                    StudioPage.CUSTOM_LEXICON -> if (state.customEntryDraft != null) {
+                        MoReadButton(stringResource(R.string.image_studio_custom_tag_save), actions.saveCustomEntry,
+                            navBar, enabled = state.canSaveCustomEntry)
+                    }
                     else -> Unit
                 }
             }) {
@@ -228,65 +492,19 @@ internal fun ImageStudioPage(state: StudioState, actions: StudioActions,
                 StudioPage.LOOK -> lookPage(state, actions)
                 StudioPage.PEOPLE -> peoplePage(state, actions)
                 StudioPage.QUEUE -> queuePage(state, actions)
-                else -> galleryPage(state, actions)
+                StudioPage.PROMPTS -> promptPage(state, actions)
+                StudioPage.MATERIAL_EDITOR -> materialEditorPage(state, actions)
+                StudioPage.LEXICON -> lexiconPage(state, actions)
+                StudioPage.MACRO_RULES -> macroRulesPage(state, actions)
+                StudioPage.PROMPT_CHANNELS -> promptChannelsPage(state, actions)
+                StudioPage.CUSTOM_LEXICON -> customLexiconPage(state, actions)
+                else -> workbenchPage(state, actions)
             }
         }
     }
 }
 
 /* ============================== 画廊 ============================== */
-
-private fun LazyListScope.galleryPage(state: StudioState, actions: StudioActions) {
-    item("entries") { MoReadSection {
-        MoReadRow(stringResource(R.string.image_studio_style), subtitle = selectedStyleName(state, state.style),
-            onClick = actions.openStyle, icon = Icons.Outlined.Palette)
-        MoReadRowDivider()
-        val ready = state.people.count { person -> visibleLook(state.looks, person.identity, state.progress)?.referenceIds?.isNotEmpty() == true }
-        MoReadRow(stringResource(R.string.image_studio_people), subtitle = stringResource(R.string.image_studio_people_summary, state.people.size, ready),
-            onClick = { actions.page(StudioPage.PEOPLE) }, icon = Icons.Outlined.Face)
-        MoReadRowDivider()
-        val done = state.queue.count { it.status == "done" }
-        MoReadRow(stringResource(R.string.image_studio_batch),
-            subtitle = if (state.queue.isEmpty()) stringResource(R.string.image_studio_queue_idle)
-                else stringResource(R.string.image_studio_queue_progress, done, state.queue.size),
-            onClick = { actions.page(StudioPage.QUEUE) }, icon = Icons.Outlined.Collections)
-    } }
-    if (state.gallery.isEmpty()) {
-        item("empty") { MoReadSection {
-            Column(Modifier.fillMaxWidth().padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.xxl),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
-                Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(fieldContainerColor()), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Hint(stringResource(R.string.image_studio_empty_gallery))
-            }
-        } }
-        return
-    }
-    item("gallery-label") { StudioSectionLabel(stringResource(R.string.image_studio_gallery_count, state.gallery.size)) }
-    items(state.gallery.chunked(2), key = { row -> "gallery-${row.first().id}" }) { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.m)) {
-            row.forEach { result -> IllustrationTile(result, actions, Modifier.weight(1f)) }
-            if (row.size == 1) Spacer(Modifier.weight(1f))
-        }
-    }
-}
-
-/** 画廊缩略图：点开进入结果面板（可重来、调整、导出），长按直接删除。 */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun IllustrationTile(result: IllustrationEntity, actions: StudioActions, modifier: Modifier = Modifier) {
-    var deleting by remember { mutableStateOf(false) }
-    val shape = moReadMetrics().cardShape
-    Box(modifier.aspectRatio(.75f).clip(shape).background(fieldContainerColor())
-        .combinedClickable(onClick = { actions.openResult(result) }, onLongClick = { deleting = true })) {
-        AsyncImage(File(result.imagePath), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        result.chapterIndex?.let { chapter ->
-            ImageBadge(stringResource(R.string.image_studio_chapter, chapter + 1), Modifier.align(Alignment.BottomStart).padding(MoReadSpacing.s))
-        }
-    }
-    if (deleting) DeleteIllustrationDialog({ deleting = false }) { deleting = false; actions.delete(result) }
-}
 
 @Composable
 internal fun DeleteIllustrationDialog(dismiss: () -> Unit, confirm: () -> Unit) {
@@ -308,7 +526,7 @@ internal fun ImageBadge(text: String, modifier: Modifier = Modifier, solid: Bool
 
 /* ============================== 人物 ============================== */
 
-private fun LazyListScope.peoplePage(state: StudioState, actions: StudioActions) {
+internal fun LazyListScope.peoplePage(state: StudioState, actions: StudioActions) {
     if (state.people.isEmpty()) { item("empty") { MoReadSection { Hint(stringResource(R.string.image_studio_empty_people), Modifier.padding(MoReadSpacing.l)) } }; return }
     item("people") { MoReadSection {
         state.people.forEachIndexed { index, person ->

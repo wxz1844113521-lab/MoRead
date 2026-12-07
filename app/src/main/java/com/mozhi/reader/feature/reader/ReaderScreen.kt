@@ -2,6 +2,8 @@ package com.mozhi.reader.feature.reader
 
 import com.mozhi.reader.core.i18n.resolve
 import com.mozhi.reader.ui.components.MoReadBottomSheet
+import com.mozhi.reader.ui.components.VoiceChoice
+import com.mozhi.reader.ui.components.VoiceChoiceDialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -94,14 +96,23 @@ import com.mozhi.reader.core.datastore.ReaderTapAction
 import com.mozhi.reader.core.datastore.ReaderTheme
 import com.mozhi.reader.core.datastore.activeThemeSlot
 import com.mozhi.reader.core.datastore.chineseConversionModeFor
+import com.mozhi.reader.core.datastore.isArtEmbedded
 import com.mozhi.reader.core.datastore.resolveForBook
+import com.mozhi.reader.core.datastore.tapSentenceReadingEnabled
+import com.mozhi.reader.core.datastore.tapSentenceDialogueOnly
 import com.mozhi.reader.core.datastore.withBookThemeSelection
 import com.mozhi.reader.feature.reader.engine.ReaderIllustrationMark
 import com.mozhi.reader.feature.reader.engine.InlineMarkerKind
 import com.mozhi.reader.feature.reader.engine.InlineMarkerReservation
 import com.mozhi.reader.core.library.ResolvedTextAnchor
+import com.mozhi.reader.core.speech.SentenceSegmenter
+import com.mozhi.reader.core.speech.TapSentence
+import com.mozhi.reader.core.speech.TapSentenceSession
+import com.mozhi.reader.core.speech.TapSentenceResolver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class PresentedListenRange(
     val chapterIndex: Int,
@@ -150,8 +161,15 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onOpenCompanionChat: (Long) -> Unit = {},
     onOpenListenPlayer: (Long) -> Unit = {},
+    /** 人物资料里「绑定音色」直接打开本书角色编辑，focus 是人物名。 */
+    onOpenAudiobookRoles: (bookId: Long, focusName: String) -> Unit = { _, _ -> },
     /** 演出模式：从当前页首所在的原文位置开演（章节序号、章内 UTF-16 原文坐标）。 */
     onOpenStage: (bookId: Long, chapterIndex: Int, sourceOffset: Int) -> Unit = { _, _, _ -> },
+    /** 独立 Cica 视觉小说模式：全屏背景 + 立绘 + CG + 原文对白盒。 */
+    onOpenVisualNovel: (bookId: Long, chapterIndex: Int, sourceOffset: Int) -> Unit = { _, _, _ -> },
+    /** 从读小说设置直达模型配置；正文模型走 AI 服务，生图走独立生图设置。 */
+    onOpenAiServices: () -> Unit = {},
+    onOpenImageGenSettings: () -> Unit = {},
     /** 详情批注、回顾或聊天「跳到原文」的位置；完成后只清空对应请求。 */
     pendingLocate: ReaderLocateRequest? = null,
     onPendingLocateConsumed: (ReaderLocateRequest) -> Unit = {},
@@ -167,6 +185,11 @@ fun ReaderScreen(
     val selectionMediaState by selectionMediaViewModel.uiState.collectAsStateWithLifecycle()
     val listenState by listenViewModel.state.collectAsStateWithLifecycle()
     val sleepTimer by listenViewModel.sleepTimer.collectAsStateWithLifecycle()
+    val stageSettings by viewModel.stageSettings.collectAsStateWithLifecycle()
+    val novelStageStatus by viewModel.novelStageStatus.collectAsStateWithLifecycle()
+    val novelOperation by viewModel.novelOperation.collectAsStateWithLifecycle()
+    val novelStageConfig by viewModel.novelStageConfig.collectAsStateWithLifecycle()
+    val novelOverlay by viewModel.novelOverlayMarks.collectAsStateWithLifecycle()
     val wideWindow = com.mozhi.reader.ui.rememberMoReadWindowWidth() ==
         com.mozhi.reader.ui.MoReadWindowWidth.EXPANDED
     val companionPaneVisible = wideWindow && state.settings.companionSidePaneEnabled
@@ -180,6 +203,8 @@ fun ReaderScreen(
     val autoRead = remember(bookId) { AutoReadSession() }
     var hardwarePageTurnRequest by remember { mutableStateOf<ReaderPageTurnRequest?>(null) }
     var spreadActive by remember { mutableStateOf(false) }
+    var tapVoiceCatalog by remember { mutableStateOf<TapVoiceCatalog?>(null) }
+    var tapVoiceLoading by remember { mutableStateOf(false) }
     val systemDark = com.mozhi.reader.ui.theme.isDarkTheme()
     val context = LocalContext.current
     val activity = context.findComponentActivity()
@@ -471,7 +496,13 @@ fun ReaderScreen(
                 spoilerProtection = false)
         }
     }
-    val illustrationMarks = remember(visibleIllustrations, state.contentRevision, markKey) {
+    val illustrationMarks = remember(
+        visibleIllustrations,
+        state.contentRevision,
+        state.currentChapterIndex,
+        state.isContentReady,
+        markKey
+    ) {
         visibleIllustrations.mapNotNull { illustration ->
             val chapter = illustration.chapterIndex ?: return@mapNotNull null
             val range = viewModel.resolveIllustrationRange(illustration) ?: return@mapNotNull null
@@ -479,20 +510,21 @@ fun ReaderScreen(
                 id = illustration.id,
                 chapterIndex = chapter,
                 startCharOffset = range.start,
-                endCharOffset = range.end
+                endCharOffset = range.end,
+                createdAt = illustration.createdAt
             )
         }
     }
     // 本书选了「插图排进正文」时，插图像出版书那样落在段落之间；眼前这一页和已经读过的位置
     // 不在阅读中途插图（见 EmbeddedArtAdmission），那些图先以按钮的样子留着。
-    val artEmbedded = bookId in state.settings.embeddedArtBooks
+    val artEmbedded = state.settings.isArtEmbedded(bookId)
     val artAdmission = remember(bookId, artEmbedded) { EmbeddedArtAdmission() }
     var artFresh by remember(bookId, artEmbedded, state.currentChapterIndex) { mutableStateOf(true) }
     LaunchedEffect(bookId, artEmbedded, state.currentChapterIndex) {
         kotlinx.coroutines.delay(EMBEDDED_ART_ENTRY_GRACE_MS)
         artFresh = false
     }
-    val embeddedArtIds = remember(artEmbedded, illustrationMarks, state.currentChapterIndex, artFresh) {
+    val embeddedArtIds = remember(artEmbedded, illustrationMarks, state.currentChapterIndex, state.currentCharOffset, artFresh) {
         if (!artEmbedded) emptySet()
         else artAdmission.admit(state.currentChapterIndex, state.currentCharOffset, artFresh, illustrationMarks)
     }
@@ -541,7 +573,7 @@ fun ReaderScreen(
     LaunchedEffect(selectionMediaViewModel) {
         selectionMediaViewModel.events.collect { event ->
             when (event) {
-                is SelectionMediaEvent.Message -> snackbarHostState.showSnackbar(event.text)
+            is SelectionMediaEvent.Message -> snackbarHostState.showSnackbar(event.text.resolve(context))
             }
         }
     }
@@ -677,7 +709,24 @@ fun ReaderScreen(
             onImportTitleFont = { titleFontLauncher.launch(arrayOf("*/*")) },
             onSaveTitleStylePreset = viewModel::saveTitleStylePreset,
             onDeleteTitleStylePreset = viewModel::deleteTitleStylePreset,
-            onChromeLayoutChange = viewModel::setChromeLayout
+            onChromeLayoutChange = viewModel::setChromeLayout,
+            onNovelOverlayChange = viewModel::setNovelOverlay,
+            onNovelMarkingChange = viewModel::setNovelMarking,
+            onNovelAheadChange = viewModel::setNovelAhead,
+            onNovelParallelChange = viewModel::setNovelParallel,
+            onNovelCgChange = viewModel::setNovelCg,
+            onNovelBackgroundModeChange = viewModel::setNovelBackgroundMode,
+            onNovelSpriteModeChange = viewModel::setNovelSpriteMode,
+            onNovelPregenerateArtChange = viewModel::setNovelPregenerateArt,
+            onConfirmNovelOutfit = viewModel::confirmNovelOutfit,
+            onIgnoreNovelOutfit = viewModel::ignoreNovelOutfit,
+            onNovelArtRetry = viewModel::refreshNovelArt,
+            onNovelSingleArtRetry = viewModel::retrySingleNovelArt,
+            onNovelFailedArtRetry = viewModel::retryFailedNovelArt,
+            onNovelArtCancel = viewModel::cancelNovelArt,
+            onNovelRetry = viewModel::retryNovelStage,
+            onNovelBatchMark = viewModel::startNovelBatchMark,
+            onNovelBatchStop = viewModel::stopNovelBatchMark
         ),
         theme = ReaderThemeActions(
             onThemeChange = viewModel::setTheme,
@@ -712,7 +761,9 @@ fun ReaderScreen(
             onImmersiveReadingChange = viewModel::setImmersiveReading,
             onVolumeKeysPageTurnChange = viewModel::setVolumeKeysPageTurn,
             onPhysicalKeyBindingsChange = viewModel::setPhysicalKeyBindings,
-            onSelectionToolbarExtrasChange = viewModel::setSelectionToolbarExtras,
+            onSelectionToolbarFirstRowChange = viewModel::setSelectionToolbarFirstRow,
+            onTapSentenceToSpeakChange = viewModel::setTapSentenceToSpeak,
+            onTapDialogueOnlyChange = viewModel::setTapDialogueOnly,
             onChineseConversionModeChange = viewModel::setChineseConversionMode,
             onScreenBrightnessChange = viewModel::setScreenBrightness,
             onWidePageLayoutChange = viewModel::setWidePageLayout,
@@ -755,6 +806,104 @@ fun ReaderScreen(
             )
             readerReady -> {
                 val paneEnabled = pageInputAllowed
+                // 同一章正文只切一次句；点击只做下标查找，「仅对白」也复用这份结果。
+                val sentenceSessions = remember(bookId, state.contentRevision) {
+                    mutableMapOf<Int, Pair<String, TapSentenceSession>>()
+                }
+                // The pointer handlers survive recomposition; read the live switch even in an old lambda.
+                val latestDialogueOnly by rememberUpdatedState(state.settings.tapSentenceDialogueOnly)
+                val latestTapSentenceReadingEnabled by rememberUpdatedState(state.settings.tapSentenceReadingEnabled)
+                val latestNovelQuotes by rememberUpdatedState(novelOverlay.quotes)
+                val speakResolvedTap: (Int, String, TapSentence) -> Boolean = { chapter, body, tap ->
+                    val text = SentenceSegmenter.speakableText(body, tap.span.start, tap.span.end)
+                    if (text.isBlank()) {
+                        false
+                    } else {
+                        screenState.locateHighlight =
+                            com.mozhi.reader.feature.reader.engine.TransientHighlightSpan(
+                                chapterIndex = chapter,
+                                startCharOffset = tap.span.start,
+                                endCharOffset = tap.span.end
+                            )
+                        selectionMediaViewModel.speakSentence(bookId, chapter, text, tap.speaker)
+                        true
+                    }
+                }
+                // Chapter segmentation is expensive for long chapters. Warm the current chapter
+                // off the main thread so the first tap does not stall a page gesture.
+                LaunchedEffect(
+                    bookId,
+                    state.contentRevision,
+                    state.currentChapterIndex,
+                    latestTapSentenceReadingEnabled
+                ) {
+                    if (!latestTapSentenceReadingEnabled) return@LaunchedEffect
+                    val chapter = state.currentChapterIndex
+                    val body = viewModel.contentController.chapterBody(chapter) ?: return@LaunchedEffect
+                    val cached = sentenceSessions[chapter]
+                    if (cached?.first == body) return@LaunchedEffect
+                    val session = withContext(Dispatchers.Default) { TapSentenceResolver.session(body) }
+                    if (viewModel.contentController.chapterBody(chapter) == body) {
+                        sentenceSessions[chapter] = body to session
+                    }
+                }
+                // 点句朗读：把屏幕坐标翻成章内偏移，切句后交给选区朗读同一套 TTS 通道。
+                val pendingSentenceChapters = remember(bookId, state.contentRevision) {
+                    mutableSetOf<Int>()
+                }
+                val paneSentenceTap: (Int, Int) -> Boolean = { chapter, offset ->
+                    if (!latestTapSentenceReadingEnabled) {
+                        false
+                    } else {
+                    val body = viewModel.contentController.chapterBody(chapter)
+                    if (body == null) {
+                        false
+                    } else {
+                        val cached = sentenceSessions[chapter]
+                        if (cached != null && cached.first == body) {
+                            resolveTapWithNovelMarks(
+                                session = cached.second,
+                                chapterIndex = chapter,
+                                offset = offset,
+                                dialogueOnly = latestDialogueOnly,
+                                novelQuotes = latestNovelQuotes
+                            )
+                                ?.let { tap -> speakResolvedTap(chapter, body, tap) }
+                                ?: false
+                        } else {
+                            val clicked = body.getOrNull(offset)
+                            if (clicked == null || clicked.isWhitespace()) {
+                                false
+                            } else {
+                                // 切句和说话人归属会扫整章，不能在点击回调里跑。预热通常已
+                                // 完成；极短的启动竞态只消费这一次点击并在后台补建缓存。
+                                if (pendingSentenceChapters.add(chapter)) {
+                                    coroutineScope.launch {
+                                        try {
+                                            val session = withContext(Dispatchers.Default) {
+                                                TapSentenceResolver.session(body)
+                                            }
+                                            if (viewModel.contentController.chapterBody(chapter) == body) {
+                                                sentenceSessions[chapter] = body to session
+                                                resolveTapWithNovelMarks(
+                                                    session = session,
+                                                    chapterIndex = chapter,
+                                                    offset = offset,
+                                                    dialogueOnly = latestDialogueOnly,
+                                                    novelQuotes = latestNovelQuotes
+                                                )?.let { tap -> speakResolvedTap(chapter, body, tap) }
+                                            }
+                                        } finally {
+                                            pendingSentenceChapters.remove(chapter)
+                                        }
+                                    }
+                                }
+                                true
+                            }
+                        }
+                    }
+                    }
+                }
                 // 听书当前句优先：正在朗读时它才是「此刻读到哪」，引文高亮已完成使命。
                 val paneListenHighlight = currentListenRange?.let { listen ->
                     com.mozhi.reader.feature.reader.engine.TransientHighlightSpan(
@@ -863,6 +1012,8 @@ fun ReaderScreen(
                         onNotice = paneNotice,
                         annotations = annotationMarks,
                         illustrations = buttonMarks,
+                        novelQuotes = novelOverlay.quotes,
+                        novelPlaces = novelOverlay.places,
                         transientHighlight = paneListenHighlight,
                         listenPlaying = listenState?.takeIf { it.bookId == bookId }?.isPlaying == true,
                         onAiAction = paneAiAction,
@@ -874,6 +1025,7 @@ fun ReaderScreen(
                         onTtsAction = paneTtsAction,
                         onImageAction = paneImageAction,
                         onEditText = paneEditText,
+                        onSentenceTap = paneSentenceTap,
                         pageTurnRequest = hardwarePageTurnRequest,
                         autoRead = autoRead,
                         readTrackingEnabled = contentVisible && readerResumed,
@@ -894,6 +1046,8 @@ fun ReaderScreen(
                         onNotice = paneNotice,
                         annotations = annotationMarks,
                         illustrations = buttonMarks,
+                        novelQuotes = novelOverlay.quotes,
+                        novelPlaces = novelOverlay.places,
                         transientHighlight = paneListenHighlight,
                         onAiAction = paneAiAction,
                         onAnnotationAction = paneAnnotationAction,
@@ -904,6 +1058,7 @@ fun ReaderScreen(
                         onTtsAction = paneTtsAction,
                         onImageAction = paneImageAction,
                         onEditText = paneEditText,
+                        onSentenceTap = paneSentenceTap,
                         pageTurnRequest = hardwarePageTurnRequest,
                         autoRead = autoRead,
                         onAddBookmark = viewModel::addBookmarkFromPull,
@@ -1002,10 +1157,19 @@ fun ReaderScreen(
                         onOpenStage(bookId, chapterIndex, offset)
                     }
                 },
+                onVisualNovelMode = {
+                    autoRead.stop()
+                    coroutineScope.launch {
+                        val chapterIndex = state.currentChapterIndex
+                        val offset = viewModel.sourceOffsetForDisplayed(chapterIndex, state.currentCharOffset) ?: 0
+                        viewModel.flushProgress()
+                        onOpenVisualNovel(bookId, chapterIndex, offset)
+                    }
+                },
                 onTapZones = { screenState.activeSheet = ReaderSheet.TAP_ZONES },
                 onSyntaxHighlight = { screenState.activeSheet = ReaderSheet.SYNTAX },
                 onTitleStyle = { screenState.activeSheet = ReaderSheet.TITLE_STYLE },
-                artEmbedded = bookId in state.settings.embeddedArtBooks,
+                artEmbedded = artEmbedded,
                 onToggleArtEmbedded = { viewModel.toggleArtEmbedded() },
                 onBilingual = { screenState.activeSheet = ReaderSheet.BILINGUAL },
                 onEnglishLearning = { screenState.dictionaryHit = null; screenState.activeSheet = ReaderSheet.ENGLISH_LEARNING },
@@ -1108,15 +1272,52 @@ fun ReaderScreen(
         )
 
         imageStudioEntry?.let { entry ->
-            com.mozhi.reader.feature.illustration.ImageStudio(bookId, entry, onDismiss = { imageStudioEntry = null })
+            com.mozhi.reader.feature.illustration.ImageStudio(
+                bookId,
+                entry,
+                onDismiss = { imageStudioEntry = null },
+                onResultSaved = { imageStudioEntry = null }
+            )
         }
         ReaderSelectionMediaStatus(
             state = selectionMediaState,
             palette = palette,
             bottomPadding = if (screenState.chromeVisible && !screenState.detailsVisible) 154.dp else 26.dp,
             onStop = selectionMediaViewModel::stopAudio,
-            onCancel = selectionMediaViewModel::cancelOperation
+            onCancel = selectionMediaViewModel::cancelOperation,
+            onChangeVoice = {
+                if (!tapVoiceLoading) {
+                    tapVoiceLoading = true
+                    coroutineScope.launch {
+                        tapVoiceCatalog = selectionMediaViewModel.loadTapVoiceCatalog()
+                        tapVoiceLoading = false
+                    }
+                }
+            }
         )
+        tapVoiceCatalog?.let { catalog ->
+            val tap = selectionMediaState.tapSpeak
+            if (tap == null) {
+                tapVoiceCatalog = null
+            } else {
+                val choices = if (tap.engine == com.mozhi.reader.core.library.AudiobookEngine.SYSTEM) {
+                    listOf(VoiceChoice("", stringResource(R.string.reader_speak_follow_default_voice))) +
+                        catalog.system.map { VoiceChoice(it.id, it.name, it.description) }
+                } else {
+                    catalog.ai.map { VoiceChoice(it.voiceId, it.displayName, it.tags) }.distinctBy { it.id }
+                }
+                VoiceChoiceDialog(
+                    title = stringResource(R.string.reader_speak_change_voice_title, tap.speakerLabel),
+                    choices = choices,
+                    selectedId = tap.voiceId,
+                    onSelect = { id ->
+                        tapVoiceCatalog = null
+                        selectionMediaViewModel.changeTapVoice(id, tap.engine)
+                    },
+                    onDismiss = { tapVoiceCatalog = null }
+                )
+            }
+        }
 
         val activeInkFloater = screenState.inkFloater
         ReaderAnnotationInkOverlay(
@@ -1327,6 +1528,10 @@ fun ReaderScreen(
                 },
                 onDeleteBookmark = viewModel::deleteBookmark,
                 onDismiss = { screenState.activeSheet = null },
+                onOpenAudiobookRoles = { id, focus ->
+                    screenState.activeSheet = null
+                    onOpenAudiobookRoles(id, focus)
+                },
                 onChapterClick = { index, href ->
                     screenState.activeSheet = null
                     viewModel.goToTocEntry(index, href)
@@ -1365,9 +1570,31 @@ fun ReaderScreen(
                 slot = themeSlot,
                 palette = palette,
                 actions = typographyActions,
+                stageSettings = stageSettings,
+                novelStageStatus = novelStageStatus,
+                novelStageConfig = novelStageConfig,
+                novelMarking = novelOperation.marking,
+                novelArt = novelOperation.art,
+                onOpenImageStudio = {
+                    screenState.activeSheet = null
+                    imageStudioEntry = com.mozhi.reader.feature.illustration.StudioEntry(
+                        page = com.mozhi.reader.feature.illustration.StudioPage.GALLERY,
+                        chapterIndex = state.currentChapterIndex
+                    )
+                },
+                onOpenAiServices = {
+                    screenState.activeSheet = null
+                    onOpenAiServices()
+                },
+                onOpenImageGenSettings = {
+                    screenState.activeSheet = null
+                    onOpenImageGenSettings()
+                },
                 onOpenTypographyCard = {
                     screenState.openTypographyCard()
-                }
+                },
+                chapterCount = state.chapters.size,
+                currentChapterIndex = state.currentChapterIndex
             )
         }
         ReaderSheet.TITLE_STYLE -> ReaderTitleStyleSheet(readerSettings, palette,
@@ -1547,9 +1774,19 @@ fun ReaderScreen(
     }
 
     selectionMediaState.imagePath?.let { path ->
-        com.mozhi.reader.feature.illustration.ImageStudio(bookId,
-            com.mozhi.reader.feature.illustration.StudioEntry(page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE, imagePath = path),
-            onDismiss = selectionMediaViewModel::dismissImage)
+        if (selectionMediaState.imageGeneration != null) {
+            ReaderGeneratedImageDialog(
+                state = selectionMediaState,
+                palette = palette,
+                onDismiss = selectionMediaViewModel::dismissImage,
+                onReroll = selectionMediaViewModel::rerollImage,
+                onKeep = selectionMediaViewModel::keepCurrentImage
+            )
+        } else {
+            com.mozhi.reader.feature.illustration.ImageStudio(bookId,
+                com.mozhi.reader.feature.illustration.StudioEntry(page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE, imagePath = path),
+                onDismiss = selectionMediaViewModel::dismissImage)
+        }
     }
 
     ReaderTextEditDialog(

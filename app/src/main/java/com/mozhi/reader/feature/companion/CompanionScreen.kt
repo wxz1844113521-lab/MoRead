@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.ui.res.stringResource
+import com.mozhi.reader.R
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -32,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,11 +60,12 @@ fun CompanionScreen(
     onCreatePersona: () -> Unit,
     onOpenLibraryChat: () -> Unit = {},
     onOpenStats: () -> Unit = {},
-    viewModel: CompanionViewModel = hiltViewModel()
+    viewModel: CompanionViewModel = hiltViewModel(),
+    onBack: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     if (com.mozhi.reader.ui.rememberMoReadWindowWidth() == com.mozhi.reader.ui.MoReadWindowWidth.EXPANDED) {
-        TabletCompanionHome(state, contentPadding, viewModel::activate, onEditPersona, onCreatePersona, onOpenLibraryChat, onOpenStats)
+        TabletCompanionHome(state, contentPadding, viewModel::activate, onEditPersona, onCreatePersona, onOpenLibraryChat, onOpenStats, onBack)
         return
     }
 
@@ -72,11 +77,14 @@ fun CompanionScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, top = 18.dp, end = 20.dp, bottom = if (compact) 172.dp else 104.dp),
+            contentPadding = PaddingValues(start = 20.dp, top = 18.dp, end = 20.dp, bottom = if (compact && onBack == null) 172.dp else 104.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.testTag("settings-companion-back")) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.reader_menu_back))
+                    }
                     Text("伴读", style = MaterialTheme.typography.headlineLarge)
                     Text(
                         text = "${state.personas.size} 位角色",
@@ -119,12 +127,12 @@ fun CompanionScreen(
             }
         }
 
-        // 手机悬浮舱右侧已有「新的书库伴读」圆钮，页面里不再另放一枚浮钮。
-        if (!(compact && com.mozhi.reader.ui.theme.navStyle() == com.mozhi.reader.ui.theme.NavStyle.FLOATING_DOCK)) ExtendedFloatingActionButton(
+        // 二级伴读页没有底部悬浮舱，需要保留自己的聊天入口。
+        if (onBack != null || !(compact && com.mozhi.reader.ui.theme.navStyle() == com.mozhi.reader.ui.theme.NavStyle.FLOATING_DOCK)) ExtendedFloatingActionButton(
             onClick = onOpenLibraryChat,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = if (compact) 96.dp else 24.dp)
+                .padding(end = 20.dp, bottom = if (compact && onBack == null) 96.dp else 24.dp)
                 .semantics { contentDescription = "书库伴读" },
             shape = RoundedCornerShape(22.dp),
             containerColor = MaterialTheme.colorScheme.primary,

@@ -27,6 +27,8 @@ import com.mozhi.reader.core.library.ReaderTextAnchorCodec
 import com.mozhi.reader.core.library.ReaderTextAnchor
 import com.mozhi.reader.core.library.ReaderTextAnchors
 import com.mozhi.reader.core.library.ResolvedTextAnchor
+import com.mozhi.reader.core.media.ImageBillingDecision
+import com.mozhi.reader.core.media.ImageBillingRisk
 import com.mozhi.reader.core.text.ChineseTextConverter
 import com.mozhi.reader.core.speech.SystemTtsSpeaker
 import com.mozhi.reader.feature.reader.engine.ChineseChapterPresenter
@@ -50,6 +52,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -297,8 +300,16 @@ class ReaderViewModelPersistenceTest {
             val displayStart = displayed.indexOf(' ')
             val selection = reader.viewModel.sourceSelectionForDisplayed(0, displayStart until displayed.length)!!
             val generated = Channel<IllustrationEntity>(Channel.UNLIMITED)
+            val billing = ImageBillingDecision(
+                risk = ImageBillingRisk.FREE_SAFE,
+                effectiveSize = "832x1216",
+                effectiveSteps = 28,
+                summary = "test free tier"
+            )
             val media = mockk<AiMediaGenerationService> {
-                coEvery { generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+                coEvery { billingDecision(any()) } returns billing
+                coEvery { authorizeImageRequest(any(), any(), any()) } returns billing
+                coEvery { generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
                     IllustrationEntity(
                         bookId = firstArg(), chapterIndex = secondArg(), charOffset = thirdArg(),
                         sourceText = arg(3), prompt = arg(4), textAnchorJson = arg(6),
@@ -309,7 +320,9 @@ class ReaderViewModelPersistenceTest {
             val speaker = mockk<SystemTtsSpeaker> {
                 every { isSpeaking } returns MutableStateFlow(false)
             }
-            val mediaViewModel = ReaderSelectionMediaViewModel(media, mockk(), speaker, mockk())
+            val mediaViewModel = ReaderSelectionMediaViewModel(
+                media, mockk(), speaker, mockk(), mockk(), mockk(), mockk()
+            )
             try {
                 mediaViewModel.generateImage(
                     bookId = 1, bookTitle = "", chapterTitle = "", chapterIndex = 0,
@@ -333,6 +346,44 @@ class ReaderViewModelPersistenceTest {
                 mediaViewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
             }
         }
+    }
+
+    @Test
+    fun legacyIllustrationWithPromptTextAndNoOffsetStaysUnplaced() = withReader(source) { reader ->
+        val promptOnly = IllustrationEntity(
+            bookId = 1,
+            chapterIndex = 0,
+            charOffset = null,
+            sourceText = "一只撑伞的少女站在雨夜街头，宽幅电影感插画",
+            prompt = "masterpiece, cinematic lighting",
+            imagePath = "/tmp/legacy.png",
+            createdAt = 0
+        )
+
+        assertNull(reader.viewModel.resolveIllustrationRange(promptOnly))
+    }
+
+    @Test
+    fun legacyIllustrationRecoversFromRealSourceTextWhenOffsetWasMissing() = withReader(source) { reader ->
+        val selected = "主機板"
+        val illustration = IllustrationEntity(
+            bookId = 1,
+            chapterIndex = 0,
+            charOffset = null,
+            sourceText = selected,
+            prompt = "prompt",
+            imagePath = "/tmp/legacy.png",
+            createdAt = 0
+        )
+        val start = source.indexOf(selected)
+        val displayedStart = reader.converter.convert(source.take(start), ChineseConversionMode.TW2SP).length
+        val displayedEnd = displayedStart +
+            reader.converter.convert(selected, ChineseConversionMode.TW2SP).length
+
+        assertEquals(
+            ResolvedTextAnchor(displayedStart, displayedEnd),
+            reader.viewModel.resolveIllustrationRange(illustration)
+        )
     }
 
     @Test
@@ -447,6 +498,7 @@ class ReaderViewModelPersistenceTest {
                 every { companionAutonomySettings } returns flowOf(com.mozhi.reader.core.datastore.CompanionAutonomySettings())
                 every { lastAnnotationStyle } returns flowOf("highlight")
                 every { lastAnnotationColor } returns flowOf("")
+                every { stageSettings } returns flowOf(com.mozhi.reader.core.datastore.StageSettings())
                 coEvery { setBookChineseConversionMode(1, any()) } returns Unit
                 coEvery { setBilingual(1, any()) } returns Unit
             }
@@ -455,6 +507,7 @@ class ReaderViewModelPersistenceTest {
             )
             val illustrations = mockk<IllustrationRepository> {
                 every { observeForBook(1) } returns flowOf(emptyList())
+                every { observeForReader(1) } returns flowOf(emptyList())
             }
             viewModel = ReaderViewModel(
                 SavedStateHandle(mapOf("bookId" to 1L)), libraryRepository,
@@ -473,7 +526,7 @@ class ReaderViewModelPersistenceTest {
                         cachedTranslations = cachedTranslations.filterNot { it.start == record.start }
                         cachedTranslations
                     }
-                }, mockk {
+                }, mockk(relaxed = true), mockk {
                     coEvery { forRole(com.mozhi.reader.core.database.entity.ModelRole.TRANSLATION) } answers {
                         translationCalls++
                         ResolvedChatClient(translationClient, ChatOptions(), mockk(), "translation")

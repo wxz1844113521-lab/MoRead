@@ -4,18 +4,35 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import com.mozhi.reader.core.database.dao.IllustrationDao
 import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.datastore.ReaderSettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Singleton
 class IllustrationRepository @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val dao: IllustrationDao
+    private val dao: IllustrationDao,
+    private val settingsRepository: ReaderSettingsRepository
 ) {
     fun observeForBook(bookId: Long): Flow<List<IllustrationEntity>> = dao.observeForBook(bookId)
+
+    fun observeForReader(bookId: Long): Flow<List<IllustrationEntity>> = combine(dao.observeForBook(bookId), dao.observeUses(bookId)) { images, uses ->
+        images.flatMap { image ->
+            val related = uses.filter { it.illustrationId == image.id }
+            if (related.isEmpty()) listOf(image) else related.filter { it.current && it.chapterIndex != null && it.purpose in setOf("INLINE", "CG") }
+                .map { image.copy(chapterIndex = it.chapterIndex, charOffset = it.charOffset, textAnchorJson = it.anchorJson) }
+        }.distinctBy { Triple(it.id, it.chapterIndex, it.charOffset) }
+    }
+
+    fun observeUses(bookId: Long) = dao.observeUses(bookId)
+
+    suspend fun currentUses(imageId: Long) = dao.currentUses(imageId)
 
     suspend fun get(id: Long): IllustrationEntity? = dao.get(id)
 
@@ -49,11 +66,45 @@ class IllustrationRepository @Inject constructor(
 
     suspend fun insert(illustration: IllustrationEntity): IllustrationEntity {
         val id = dao.insert(illustration)
-        return illustration.copy(id = id)
+        val saved = illustration.copy(id = id)
+        // 有真实章节锚点的新图直接排进正文；纯书籍级图片仍留在插图廊点开查看。
+        if (saved.shouldEmbedInReader()) {
+            settingsRepository.setArtEmbedded(saved.bookId, true)
+        }
+        return saved
     }
 
-    suspend fun delete(illustration: IllustrationEntity) {
-        dao.delete(illustration.id)
+    /** Explicit user acceptance; background annotation assets keep their visibility boundary. */
+    suspend fun keepStudioCandidate(illustration: IllustrationEntity, discardSourceAfterSave: Boolean = true): IllustrationEntity {
+        val promoted = withContext(Dispatchers.IO) {
+            promotePendingIllustration(illustration)
+        }
+        val saved = insert(promoted)
+        // Retain the original until Room has accepted the new path, so a failed save is retryable.
+        if (discardSourceAfterSave && promoted.imagePath != illustration.imagePath) withContext(Dispatchers.IO) {
+            File(illustration.imagePath).delete()
+            File("${illustration.imagePath}.recipe.json").delete()
+        }
+        return saved
+    }
+
+    /** A dismissed selection preview stays hidden from Room and is deleted only inside this book's preview dir. */
+    suspend fun discardStudioCandidate(bookId: Long, imagePath: String) = withContext(Dispatchers.IO) {
+        val annotationsDir = File(context.filesDir, "illustrations/$bookId/annotations").canonicalFile
+        val source = File(imagePath)
+        val canonical = runCatching { source.canonicalFile }.getOrNull() ?: return@withContext
+        if (canonical.parentFile != annotationsDir) return@withContext
+        canonical.delete()
+        File("${canonical.absolutePath}.recipe.json").delete()
+        Unit
+    }
+
+    suspend fun delete(illustration: IllustrationEntity, confirmedUses: Boolean = false) {
+        val uses = dao.currentUses(illustration.id)
+        check(confirmedUses || uses.isEmpty()) {
+            context.getString(com.mozhi.reader.R.string.wb_delete_used_hint, uses.joinToString { "${it.purpose}:${it.chapterIndex?.plus(1) ?: it.characterKey}" })
+        }
+        dao.deleteWithUses(illustration.id)
         val file = File(illustration.imagePath)
         val root = File(context.filesDir, "illustrations").canonicalFile
         runCatching {
@@ -64,7 +115,42 @@ class IllustrationRepository @Inject constructor(
         }
     }
 
+    suspend fun setFavorite(id: Long, favorite: Boolean) = dao.setFavorite(id, favorite)
+
     private companion object {
         val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
     }
+
+    /**
+     * Studio previews are deliberately written below `annotations/` so a cancelled or
+     * uncommitted generation is hidden from the reader. Once the reader user presses Keep,
+     * the same asset becomes a normal embedded illustration. Copy the file (and its recipe
+     * sidecar) before publishing the Room row; otherwise AnnotationVisibility will correctly
+     * keep the saved row hidden forever.
+     */
+    private fun promotePendingIllustration(illustration: IllustrationEntity): IllustrationEntity {
+        val source = File(illustration.imagePath)
+        val annotationsDir = File(context.filesDir, "illustrations/${illustration.bookId}/annotations")
+        if (!source.isFile || source.parentFile?.canonicalFile != annotationsDir.canonicalFile) return illustration
+        val targetDir = File(context.filesDir, "illustrations/${illustration.bookId}").apply { mkdirs() }
+        val target = File(targetDir, source.name).let {
+            if (!it.exists()) it else File(targetDir, "${source.nameWithoutExtension}-${System.nanoTime()}.${source.extension}")
+        }
+        check(runCatching { source.copyTo(target); true }.getOrDefault(false)) { "无法保存插图文件，请重试" }
+        val sidecar = File("${source.absolutePath}.recipe.json")
+        if (sidecar.isFile) {
+            val targetSidecar = File("${target.absolutePath}.recipe.json")
+            runCatching {
+                sidecar.copyTo(targetSidecar)
+            }
+        }
+        return illustration.copy(imagePath = target.absolutePath)
+    }
 }
+
+/**
+ * 自动排正文只接受能回落到具体章节位置的新图。`charOffset` 的默认 0 本身
+ * 不能证明图片属于章首，因此必须同时具备文本锚点或可搜索的原文片段。
+ */
+internal fun IllustrationEntity.shouldEmbedInReader(): Boolean =
+    chapterIndex != null && (textAnchorJson.isNotBlank() || sourceText.isNotBlank())

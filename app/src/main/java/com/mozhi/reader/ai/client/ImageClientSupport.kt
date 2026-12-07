@@ -1,0 +1,199 @@
+package com.mozhi.reader.ai.client
+
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+/** 各生图后端共用的体积上限、base64 解码与 URL 取图。 */
+internal object ImageClientSupport {
+    const val MAX_IMAGE_BYTES = 30 * 1024 * 1024
+    const val MAX_BASE64_CHARS = MAX_IMAGE_BYTES * 4 / 3 + 8
+    private val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "::1", "10.0.2.2")
+
+    fun decodeImage(encoded: String, mediaType: String? = null): GeneratedImage {
+        val trimmed = encoded.trim()
+        var type = mediaType
+        var payload = trimmed
+        if (trimmed.startsWith("data:", ignoreCase = true)) {
+            val comma = trimmed.indexOf(',')
+            require(comma > 5) { "生图服务返回了无效的图片数据" }
+            type = trimmed.substring(5, comma).substringBefore(';').ifBlank { "image/png" }
+            payload = trimmed.substring(comma + 1)
+        }
+        val clean = payload.filterNot(Char::isWhitespace)
+        require(clean.length <= MAX_BASE64_CHARS) { "生成图片超过 30 MB，已取消保存" }
+        val bytes = runCatching { Base64.getDecoder().decode(clean) }
+            .getOrElse { throw AiClientException.Malformed("生图服务返回了无效的 base64 图片") }
+        if (bytes.isEmpty()) throw AiClientException.Empty()
+        require(bytes.size <= MAX_IMAGE_BYTES) { "生成图片超过 30 MB，已取消保存" }
+        return GeneratedImage(bytes, null, type ?: sniffMediaType(bytes))
+    }
+
+    fun sniffMediaType(bytes: ByteArray): String = when {
+        bytes.size >= 4 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() -> "image/png"
+        bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "image/jpeg"
+        bytes.size >= 12 && bytes.copyOfRange(8, 12).decodeToString() == "WEBP" -> "image/webp"
+        else -> "image/png"
+    }
+
+    fun looksLikeImage(bytes: ByteArray): Boolean {
+        val png = bytes.size >= 4 && bytes[0] == 0x89.toByte() &&
+            bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+        val jpeg = bytes.size >= 3 && bytes[0] == 0xFF.toByte() &&
+            bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
+        val gif = bytes.size >= 6 && bytes.copyOfRange(0, 6).decodeToString() in setOf("GIF87a", "GIF89a")
+        val webp = bytes.size >= 12 && bytes.copyOfRange(0, 4).decodeToString() == "RIFF" &&
+            bytes.copyOfRange(8, 12).decodeToString() == "WEBP"
+        val bmp = bytes.size >= 2 && bytes[0] == 0x42.toByte() && bytes[1] == 0x4D.toByte()
+        return png || jpeg || gif || webp || bmp
+    }
+
+    fun requireSafeUrl(raw: String): okhttp3.HttpUrl {
+        val url = raw.trim().toHttpUrlOrNull()
+            ?: throw AiClientException.Malformed("生图服务返回了无效的图片地址")
+        val isLocalHttp = url.scheme == "http" && url.host in LOCAL_HOSTS
+        require(url.isHttps || isLocalHttp) { "生图服务返回了不安全的图片地址" }
+        return url
+    }
+
+    suspend fun download(
+        client: OkHttpClient,
+        url: okhttp3.HttpUrl,
+        authHeader: String? = null
+    ): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "image/*")
+            .apply { authHeader?.let { header("Authorization", it) } }
+            .get()
+            .build()
+        val response = try {
+            client.newCall(request).execute()
+        } catch (error: Throwable) {
+            throw mapTransportError(error)
+        }
+        response.use {
+            if (!it.isSuccessful) throw httpError(it.code, "下载生成图片失败")
+            val declared = it.body.contentLength()
+            require(declared < 0 || declared <= MAX_IMAGE_BYTES) { "生成图片超过 30 MB，已取消保存" }
+            val bytes = it.body.byteStream().use(::readLimited)
+            if (bytes.isEmpty()) throw AiClientException.Empty()
+            require(looksLikeImage(bytes)) { "生图 API 返回了结果，但下载内容不是可识别的图片" }
+            bytes
+        }
+    }
+
+    fun readLimited(input: java.io.InputStream): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= MAX_IMAGE_BYTES) { "生成图片超过 30 MB，已取消保存" }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    /**
+     * NovelAI 单侧提示词约 225 token（实测 1200 字符可通过、1357 字符报"单侧 token 超限"）。
+     * 超长时按逗号截断，避免把半个 tag 发出去。
+     */
+    fun clampNovelAiPrompt(text: String, maxChars: Int = 1_000): String {
+        val clean = text.trim()
+        if (clean.length <= maxChars) return clean
+        val cut = clean.lastIndexOf(',', maxChars).takeIf { it > maxChars / 2 } ?: maxChars
+        var truncated = clean.substring(0, cut).trim().trimEnd(',').trim()
+        // NovelAI weight blocks (`weight::...::`) use balanced pairs of `::`; closing an odd
+        // delimiter prevents weights from leaking across commas if truncated mid-group.
+        val delimiterCount = Regex("::").findAll(truncated).count()
+        if (delimiterCount % 2 == 1) {
+            val danglingOpener = Regex(""",?\s*-?\d+(?:\.\d+)?::$""")
+            truncated = if (danglingOpener.containsMatchIn(truncated)) {
+                truncated.replace(danglingOpener, "").trimEnd(',', ' ')
+            } else {
+                "$truncated::"
+            }
+        }
+        return truncated
+    }
+
+    /** NovelAI 方言只吃英文 tags；中文直发会被中转以 400 "Han 字符" 拒绝。 */
+    fun requireEnglishTags(prompt: String, fieldLabel: String = "提示词") {
+        sanitizeEnglishTags(prompt, fieldLabel)
+    }
+
+    /**
+     * 对话模型偶尔会在英文 tags 中夹带中文标题或解释。逐段移除含 Han 的内容，
+     * 保留仍可用的英文 tags 与 NovelAI `weight::...::` 权重语法，避免整次生图被一条中文备注打断。
+     */
+    fun sanitizeEnglishTags(prompt: String, fieldLabel: String = "提示词"): String {
+        val clean = prompt.split(',', '，', '\n')
+            .mapNotNull { segment ->
+                val ascii = segment.filterNot { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+                    .filter { it in ' '..'~' }
+                    .replace(Regex("\\s+"), " ")
+                    .let(::trimSegmentPunctuation)
+                val body = ascii
+                    .replace(Regex("""^-?\d+(?:\.\d+)?::"""), "")
+                    .replace("::", "")
+                ascii.takeIf { body.any(Char::isLetterOrDigit) }
+            }
+            .distinct()
+            .joinToString(", ")
+        if (clean.isBlank() && prompt.isNotBlank()) {
+            throw AiClientException.Unsupported(
+                "当前生图模型只接受英文$fieldLabel（检测到中文或其他非英文字符）。" +
+                    "请在「设置 → 生图 API」填写英文 tags，" +
+                    "或到「设置 → AI 服务 → 模型分配 → 主对话」分配一个对话模型，用于自动把中文选段转换成英文提示词"
+            )
+        }
+        return clean
+    }
+
+    private fun trimSegmentPunctuation(raw: String): String {
+        var text = raw.trim().trim(',', '，', '.', ';', '：')
+        while (text.endsWith(":") && !text.endsWith("::")) {
+            text = text.dropLast(1).trimEnd()
+        }
+        while (text.startsWith(":") && !text.startsWith("::")) {
+            text = text.drop(1).trimStart()
+        }
+        return text
+    }
+
+    /**
+     * 部分 NovelAI 中转会对带权重、换行或大量 tags 的请求返回 500。
+     * 回退请求只保留最稳定的英文 tag 子集，避免再次触发同一处解析错误。
+     */
+    fun simplifyEnglishTags(
+        prompt: String,
+        maxTags: Int = 24,
+        maxChars: Int = 500
+    ): String {
+        val normalized = prompt
+            .replace('\n', ',')
+            .replace(Regex("""-?\d+(?:\.\d+)?::"""), " ")
+            .replace("::", " ")
+            .replace(Regex("""[()\[\]{}]"""), " ")
+            .replace(Regex(""":\s*\d+(?:\.\d+)?"""), " ")
+        val tags = normalized.split(',', '，', ';')
+            .map { part ->
+                part.filter { it in ' '..'~' }
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                    .trim(',', '，', '.', ';', ':', '-')
+            }
+            .filter { part -> part.any(Char::isLetterOrDigit) }
+            .distinctBy { it.lowercase() }
+            .take(maxTags.coerceAtLeast(1))
+            .joinToString(", ")
+        return clampNovelAiPrompt(tags, maxChars.coerceAtLeast(1))
+    }
+}

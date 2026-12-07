@@ -1,5 +1,9 @@
 package com.mozhi.reader.core.stage
 
+import com.mozhi.reader.core.datastore.ChineseConversionMode
+import com.mozhi.reader.core.library.ReaderTextAnchorCodec
+import com.mozhi.reader.core.library.ReaderTextAnchors
+import com.mozhi.reader.core.text.ChineseTextConverter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,6 +52,40 @@ class StagePortraitsTest {
         StageBeat(kind, text, SourceRange(start, end))
 
     private val picture = StageImage("/art/one.png", 512, 768)
+
+    @Test fun generatedArtCanBeLocatedWithoutLegacyOffset() {
+        val converter = ChineseTextConverter()
+        val body = "雨停以后，林晚推开窗。远处的灯塔亮起，海面像一块沉默的铁。"
+        val quote = "远处的灯塔亮起"
+        val anchor = ReaderTextAnchors.create(
+            body,
+            body.indexOf(quote),
+            body.indexOf(quote) + quote.length,
+            ChineseConversionMode.OFF
+        )
+
+        assertEquals(
+            body.indexOf(quote),
+            StageGeneratedArt.resolveOffset(
+                body,
+                sourceText = quote,
+                charOffset = null,
+                textAnchorJson = ReaderTextAnchorCodec.encode(anchor),
+                converter = converter
+            )
+        )
+        assertEquals(
+            body.indexOf(quote),
+            StageGeneratedArt.resolveOffset(
+                body,
+                sourceText = quote,
+                charOffset = null,
+                textAnchorJson = "",
+                converter = converter
+            )
+        )
+        assertNull(StageGeneratedArt.resolveOffset(body, "", null, "", converter))
+    }
 
     @Test fun pictureFollowsTheBeatThatContainsItsAnchor() {
         val script = StageScript(0, "章", listOf(

@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.mozhi.reader.core.datastore.CustomReaderTheme
 import com.mozhi.reader.core.datastore.ReaderSettings
 import com.mozhi.reader.core.datastore.ReaderThemeSlot
+import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.core.datastore.chineseConversionModeFor
 import com.mozhi.reader.core.datastore.resolveForBook
 import com.mozhi.reader.core.datastore.resolveThemeSlot
@@ -33,6 +34,7 @@ internal enum class TypographySecondaryPage(val title: String) {
     THEME("主题与背景"),
     PAGE_TURN("翻页方式"),
     MORE("更多设置"),
+    NOVEL_STAGE("视觉小说与生图"),
     CHINESE_CONVERSION("繁简转换"),
     BEHAVIOR("阅读交互")
 }
@@ -59,7 +61,17 @@ fun ReaderTypographySheet(
     slot: ReaderThemeSlot,
     palette: ReaderPalette,
     actions: ReaderTypographyActions,
-    onOpenTypographyCard: () -> Unit
+    stageSettings: StageSettings,
+    novelStageStatus: com.mozhi.reader.ai.novel.NovelStageStatus?,
+    novelStageConfig: ReaderViewModel.NovelStageConfigState?,
+    novelMarking: Boolean,
+    novelArt: Boolean,
+    onOpenImageStudio: () -> Unit,
+    onOpenAiServices: () -> Unit,
+    onOpenImageGenSettings: () -> Unit,
+    onOpenTypographyCard: () -> Unit,
+    chapterCount: Int = 0,
+    currentChapterIndex: Int = 0
 ) {
     var editorDraft by remember { mutableStateOf<CustomThemeDraft?>(null) }
     var secondaryPage by remember { mutableStateOf<TypographySecondaryPage?>(null) }
@@ -112,6 +124,7 @@ fun ReaderTypographySheet(
             TypographySecondaryHeader(page.title) {
                 // 更多设置里的深层页返回 More，而不是一路弹回一级页。
                 secondaryPage = when (page) {
+                    TypographySecondaryPage.NOVEL_STAGE,
                     TypographySecondaryPage.CHINESE_CONVERSION,
                     TypographySecondaryPage.BEHAVIOR -> TypographySecondaryPage.MORE
                     else -> null
@@ -125,7 +138,23 @@ fun ReaderTypographySheet(
                     bookId = bookId,
                     palette = palette,
                     actions = actions.layout,
+                    stageSettings = stageSettings,
+                    novelStageStatus = novelStageStatus,
                     onOpenPage = { secondaryPage = it }
+                )
+                TypographySecondaryPage.NOVEL_STAGE -> NovelStageSettingsPage(
+                    palette = palette,
+                    actions = actions.layout,
+                    stageSettings = stageSettings,
+                    novelStageStatus = novelStageStatus,
+                    novelStageConfig = novelStageConfig,
+                    novelMarking = novelMarking,
+                    novelArt = novelArt,
+                    onOpenImageStudio = onOpenImageStudio,
+                    onOpenAiServices = onOpenAiServices,
+                    onOpenImageGenSettings = onOpenImageGenSettings,
+                    chapterCount = chapterCount,
+                    currentChapterIndex = currentChapterIndex
                 )
                 TypographySecondaryPage.THEME -> ThemePage(
                     settings = settings,

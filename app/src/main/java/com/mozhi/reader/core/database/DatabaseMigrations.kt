@@ -4,6 +4,359 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 object DatabaseMigrations {
+    val Migration41To42 = object : Migration(41, 42) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS vn_reading_progress (bookId INTEGER NOT NULL PRIMARY KEY, chapterIndex INTEGER NOT NULL, charOffset INTEGER NOT NULL, anchorJson TEXT NOT NULL, sourceRevision TEXT NOT NULL, beatIndex INTEGER NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(bookId) REFERENCES books(id) ON DELETE CASCADE)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS illustration_uses (bookId INTEGER NOT NULL, useKey TEXT NOT NULL, illustrationId INTEGER NOT NULL, chapterIndex INTEGER, charOffset INTEGER NOT NULL, anchorJson TEXT NOT NULL, purpose TEXT NOT NULL, characterKey TEXT NOT NULL, current INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(bookId,useKey,illustrationId), FOREIGN KEY(bookId) REFERENCES books(id) ON DELETE CASCADE, FOREIGN KEY(illustrationId) REFERENCES illustrations(id) ON DELETE CASCADE)")
+            db.execSQL("CREATE INDEX index_illustration_uses_bookId ON illustration_uses(bookId)")
+            db.execSQL("CREATE INDEX index_illustration_uses_illustrationId ON illustration_uses(illustrationId)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS generation_preferences (bookId INTEGER NOT NULL, assetType TEXT NOT NULL, draftJson TEXT NOT NULL, PRIMARY KEY(bookId,assetType), FOREIGN KEY(bookId) REFERENCES books(id) ON DELETE CASCADE)")
+            db.execSQL("CREATE INDEX index_generation_preferences_bookId ON generation_preferences(bookId)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS workbench_execution (bookId INTEGER NOT NULL PRIMARY KEY, paused INTEGER NOT NULL, FOREIGN KEY(bookId) REFERENCES books(id) ON DELETE CASCADE)")
+            db.execSQL("ALTER TABLE novel_workbench_tasks ADD COLUMN batchId TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE novel_workbench_tasks ADD COLUMN sourceTaskId TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE novel_workbench_tasks ADD COLUMN requestSnapshotJson TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE novel_workbench_tasks SET batchId = 'legacy:' || bookId")
+            db.execSQL("INSERT INTO workbench_execution SELECT DISTINCT bookId, 1 FROM novel_workbench_tasks WHERE status = 'PAUSED'")
+            // Only explicit source anchors and CG pointers are evidence of chapter use.
+            db.execSQL("INSERT OR IGNORE INTO illustration_uses SELECT bookId, 'inline:' || id, id, chapterIndex, COALESCE(charOffset,0), textAnchorJson, 'INLINE', '', 1, createdAt FROM illustrations WHERE chapterIndex IS NOT NULL AND id NOT IN (SELECT cgIllustrationId FROM chapter_stage_marks WHERE cgIllustrationId IS NOT NULL)")
+            db.execSQL("INSERT OR IGNORE INTO illustration_uses SELECT m.bookId, 'CG:' || m.chapterIndex, i.id, m.chapterIndex, COALESCE(i.charOffset,0), i.textAnchorJson, 'CG', '', 1, m.updatedAt FROM chapter_stage_marks m JOIN illustrations i ON i.id = m.cgIllustrationId AND i.bookId = m.bookId")
+            db.execSQL("INSERT OR IGNORE INTO illustration_uses SELECT a.bookId, a.kind || ':' || a.name, i.id, NULL, 0, '', a.kind, CASE WHEN a.kind IN ('SPRITE','SPRITE_OUTFIT') THEN a.name ELSE '' END, 1, a.createdAt FROM stage_art_assets a JOIN illustrations i ON i.id = a.illustrationId AND i.bookId = a.bookId")
+        }
+    }
+    val Migration40To41 = object : Migration(40, 41) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `chapter_stage_marks` ADD COLUMN `scopeEnd` INTEGER NOT NULL DEFAULT 2147483647")
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS `novel_workbench_tasks` (
+                    `id` TEXT NOT NULL PRIMARY KEY, `bookId` INTEGER NOT NULL, `chapterIndex` INTEGER NOT NULL,
+                    `kind` TEXT NOT NULL, `assetKey` TEXT NOT NULL, `label` TEXT NOT NULL, `prompt` TEXT NOT NULL,
+                    `sourceText` TEXT NOT NULL, `charOffset` INTEGER NOT NULL, `scopeEnd` INTEGER NOT NULL,
+                    `sourceRevision` TEXT NOT NULL, `status` TEXT NOT NULL, `recipeJson` TEXT NOT NULL,
+                    `candidateJson` TEXT NOT NULL, `illustrationId` INTEGER, `channelName` TEXT NOT NULL,
+                    `error` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL,
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+            """.trimIndent())
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_novel_workbench_tasks_bookId` ON `novel_workbench_tasks` (`bookId`)")
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS `novel_workbench_characters` (
+                    `bookId` INTEGER NOT NULL, `characterKey` TEXT NOT NULL, `name` TEXT NOT NULL,
+                    `aliases` TEXT NOT NULL, `description` TEXT NOT NULL, `appearance` TEXT NOT NULL,
+                    `sinceChapter` INTEGER NOT NULL, `confirmed` INTEGER NOT NULL, `appearanceLocked` INTEGER NOT NULL,
+                    `voiceLocked` INTEGER NOT NULL, `roleId` INTEGER, `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`bookId`, `characterKey`),
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+            """.trimIndent())
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_novel_workbench_characters_bookId` ON `novel_workbench_characters` (`bookId`)")
+        }
+    }
+    /**
+     * 读小说叠加层（移植自 CicaTavern 的读小说模式，AGPL-3.0）：
+     * 一章的整理结果（谁说话、什么表情、移到哪、哪一幕画 CG）与舞台资产（背景/立绘）。
+     */
+    val Migration39To40 = object : Migration(39, 40) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `chapter_stage_marks` (
+                    `bookId` INTEGER NOT NULL,
+                    `chapterIndex` INTEGER NOT NULL,
+                    `sourceRevision` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `error` TEXT,
+                    `marksJson` TEXT NOT NULL,
+                    `cgIllustrationId` INTEGER,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`bookId`, `chapterIndex`),
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_chapter_stage_marks_bookId` ON `chapter_stage_marks` (`bookId`)")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `stage_art_assets` (
+                    `bookId` INTEGER NOT NULL,
+                    `kind` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `illustrationId` INTEGER NOT NULL,
+                    `prompt` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`bookId`, `kind`, `name`),
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_stage_art_assets_bookId` ON `stage_art_assets` (`bookId`)")
+        }
+    }
+
+    /**
+     * 素材分层与宏工作台。
+     *
+     * 旧素材的 positive/negative/tags/notes 原样保留，新字段一律给默认值；
+     * 新增的宏规则与提示词通道是独立表，升级不会改动已保存的提示词或阅读数据。
+     */
+    val Migration38To39 = object : Migration(38, 39) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `studio_materials` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'OTHER'")
+            db.execSQL("ALTER TABLE `studio_materials` ADD COLUMN `partsJson` TEXT NOT NULL DEFAULT '{}'")
+            db.execSQL("ALTER TABLE `studio_materials` ADD COLUMN `trigger` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `studio_materials` ADD COLUMN `aliases` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `studio_materials` ADD COLUMN `description` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `studio_materials` ADD COLUMN `boundOutfitIds` TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE `studio_materials` ADD COLUMN `triggerMode` TEXT NOT NULL DEFAULT 'ALWAYS'")
+            db.execSQL("ALTER TABLE `studio_materials` ADD COLUMN `enabled` INTEGER NOT NULL DEFAULT 1")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `studio_macro_rules` (
+                    `id` TEXT NOT NULL,
+                    `kind` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `description` TEXT NOT NULL,
+                    `targetPartsJson` TEXT NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `builtin` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_macro_rules_kind_name` ON `studio_macro_rules` (`kind`, `name`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_macro_rules_kind_sortOrder` ON `studio_macro_rules` (`kind`, `sortOrder`)")
+            db.execSQL("ALTER TABLE `studio_lexicon_entries` ADD COLUMN `aliases` TEXT NOT NULL DEFAULT ''")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `studio_prompt_channels` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `kind` TEXT NOT NULL,
+                    `triggerMode` TEXT NOT NULL,
+                    `keywords` TEXT NOT NULL,
+                    `scanDepth` INTEGER NOT NULL,
+                    `position` INTEGER NOT NULL,
+                    `depth` INTEGER NOT NULL,
+                    `role` INTEGER NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `content` TEXT NOT NULL,
+                    `enabled` INTEGER NOT NULL,
+                    `builtin` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_prompt_channels_kind` ON `studio_prompt_channels` (`kind`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_prompt_channels_enabled` ON `studio_prompt_channels` (`enabled`)")
+        }
+    }
+
+    /**
+     * 素材库与按需词库。两者都是新增表，不触碰提示词、插图、阅读进度或人物音色；
+     * 卸载词库只会删掉该分片的标签，不影响任何已保存的提示词文本。
+     */
+    val Migration37To38 = object : Migration(37, 38) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `studio_materials` (
+                    `id` TEXT NOT NULL,
+                    `bookId` INTEGER,
+                    `name` TEXT NOT NULL,
+                    `category` TEXT NOT NULL,
+                    `positive` TEXT NOT NULL,
+                    `negative` TEXT NOT NULL,
+                    `notes` TEXT NOT NULL,
+                    `tags` TEXT NOT NULL,
+                    `referenceIds` TEXT NOT NULL,
+                    `favorite` INTEGER NOT NULL,
+                    `useCount` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_materials_bookId_updatedAt` ON `studio_materials` (`bookId`, `updatedAt`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_materials_category` ON `studio_materials` (`category`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `studio_lexicon_packs` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `category` TEXT NOT NULL,
+                    `sourceName` TEXT NOT NULL,
+                    `entryCount` INTEGER NOT NULL,
+                    `enabled` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_lexicon_packs_name` ON `studio_lexicon_packs` (`name`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_lexicon_packs_enabled` ON `studio_lexicon_packs` (`enabled`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `studio_lexicon_entries` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `packId` TEXT NOT NULL,
+                    `tag` TEXT NOT NULL,
+                    `label` TEXT NOT NULL,
+                    `category` TEXT NOT NULL,
+                    `weight` INTEGER NOT NULL,
+                    FOREIGN KEY(`packId`) REFERENCES `studio_lexicon_packs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_lexicon_entries_packId` ON `studio_lexicon_entries` (`packId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_lexicon_entries_tag` ON `studio_lexicon_entries` (`tag`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_lexicon_entries_label` ON `studio_lexicon_entries` (`label`)")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_studio_lexicon_entries_packId_tag` ON `studio_lexicon_entries` (`packId`, `tag`)")
+        }
+    }
+
+    /** 生图工作台的收藏标记；只给 illustrations 增加一列，已有插图默认未收藏。 */
+    val Migration36To37 = object : Migration(36, 37) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `illustrations` ADD COLUMN `favorite` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
+    /**
+     * 提示词库、章节理解、插画候选、场景资料与人物稳定身份层。全部为新增表，
+     * 不触碰既有表，升级后旧书、阅读进度和有声书音色原样保留。
+     */
+    val Migration35To36 = object : Migration(35, 36) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `image_prompts` (
+                    `id` TEXT NOT NULL,
+                    `bookId` INTEGER,
+                    `title` TEXT NOT NULL,
+                    `positive` TEXT NOT NULL,
+                    `negative` TEXT NOT NULL,
+                    `kind` TEXT NOT NULL,
+                    `sourceText` TEXT NOT NULL,
+                    `stylePresetId` TEXT NOT NULL,
+                    `recipeJson` TEXT NOT NULL,
+                    `imagePath` TEXT NOT NULL,
+                    `useCount` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_image_prompts_bookId_updatedAt` ON `image_prompts` (`bookId`, `updatedAt`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_image_prompts_kind` ON `image_prompts` (`kind`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `chapter_analyses` (
+                    `bookId` INTEGER NOT NULL,
+                    `chapterIndex` INTEGER NOT NULL,
+                    `sourceRevision` TEXT NOT NULL,
+                    `sourceHash` TEXT NOT NULL,
+                    `scopeEnd` INTEGER NOT NULL,
+                    `modelKey` TEXT NOT NULL,
+                    `modelLabel` TEXT NOT NULL,
+                    `promptVersion` INTEGER NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `contentJson` TEXT NOT NULL,
+                    `editedAt` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`bookId`, `chapterIndex`),
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_chapter_analyses_bookId` ON `chapter_analyses` (`bookId`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `illustration_candidates` (
+                    `id` TEXT NOT NULL,
+                    `bookId` INTEGER NOT NULL,
+                    `chapterIndex` INTEGER NOT NULL,
+                    `startCharOffset` INTEGER NOT NULL,
+                    `endCharOffset` INTEGER NOT NULL,
+                    `sourceText` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `description` TEXT NOT NULL,
+                    `prompt` TEXT NOT NULL,
+                    `negative` TEXT NOT NULL,
+                    `castKeys` TEXT NOT NULL,
+                    `sceneName` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `illustrationId` INTEGER,
+                    `error` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_illustration_candidates_bookId_chapterIndex` ON `illustration_candidates` (`bookId`, `chapterIndex`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_illustration_candidates_bookId_status` ON `illustration_candidates` (`bookId`, `status`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `scene_profiles` (
+                    `id` TEXT NOT NULL,
+                    `bookId` INTEGER NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `description` TEXT NOT NULL,
+                    `styleJson` TEXT NOT NULL,
+                    `referenceIds` TEXT NOT NULL,
+                    `chapterIndex` INTEGER,
+                    `notes` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_scene_profiles_bookId_name` ON `scene_profiles` (`bookId`, `name`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `character_profiles` (
+                    `id` TEXT NOT NULL,
+                    `bookId` INTEGER NOT NULL,
+                    `characterKey` TEXT NOT NULL,
+                    `displayName` TEXT NOT NULL,
+                    `aliases` TEXT NOT NULL,
+                    `notes` TEXT NOT NULL,
+                    `hair` TEXT NOT NULL,
+                    `clothing` TEXT NOT NULL,
+                    `body` TEXT NOT NULL,
+                    `mergedInto` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_character_profiles_bookId_characterKey` ON `character_profiles` (`bookId`, `characterKey`)")
+        }
+    }
+
     val Migration1To2 = object : Migration(1, 2) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL(

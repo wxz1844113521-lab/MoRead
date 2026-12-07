@@ -43,9 +43,12 @@ import com.mozhi.reader.ai.prompt.SelectionAiAction
 import com.mozhi.reader.core.datastore.PageTurnAnimation
 import com.mozhi.reader.core.datastore.ReaderFont
 import com.mozhi.reader.core.datastore.ReaderSettings
+import com.mozhi.reader.core.datastore.tapSentenceReadingEnabled
 import com.mozhi.reader.feature.reader.engine.TransientHighlightSpan
 import com.mozhi.reader.feature.reader.engine.ReaderAnnotationMark
 import com.mozhi.reader.feature.reader.engine.ReaderIllustrationMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelPlaceMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelQuoteMark
 import com.mozhi.reader.feature.reader.engine.ReaderPageLink
 import com.mozhi.reader.feature.reader.engine.ReaderContentController
 import com.mozhi.reader.feature.reader.engine.RenderPage
@@ -75,6 +78,8 @@ internal fun ReaderPane(
     enabled: Boolean,
     registerContentHook: (((Int) -> Unit)?) -> Unit,
     onCenterTap: () -> Unit,
+    /** 点句朗读：命中正文文字时回调 (章序号, 章内偏移)；返回 true 表示已接管本次点击。 */
+    onSentenceTap: (chapterIndex: Int, offset: Int) -> Boolean = { _, _ -> false },
     onTapAction: (com.mozhi.reader.core.datastore.ReaderTapAction) -> Unit = {},
     onDictionaryLookup: (com.mozhi.reader.core.dictionary.DictionaryLookupHit) -> Unit = {},
     onParagraphTranslation: (chapterIndex: Int, offset: Int) -> Unit = { _, _ -> },
@@ -84,6 +89,8 @@ internal fun ReaderPane(
     onNotice: (String) -> Unit,
     annotations: List<ReaderAnnotationMark>,
     illustrations: List<ReaderIllustrationMark> = emptyList(),
+    novelQuotes: List<ReaderNovelQuoteMark> = emptyList(),
+    novelPlaces: List<ReaderNovelPlaceMark> = emptyList(),
     transientHighlight: TransientHighlightSpan? = null,
     onAiAction: (action: SelectionAiAction, selection: String, context: String) -> Unit,
     onAnnotationAction: (selection: String, range: IntRange, anchorTopPx: Int) -> Unit,
@@ -110,6 +117,8 @@ internal fun ReaderPane(
     val haptics = LocalHapticFeedback.current
     val bookmarkFeedback = remember { BookmarkPullFeedback() }
     val addBookmark by androidx.compose.runtime.rememberUpdatedState(onAddBookmark)
+    // Gesture handlers outlive recomposition; read the latest interaction switches at tap time.
+    val latestSettings by androidx.compose.runtime.rememberUpdatedState(settings)
     val clipboard = LocalClipboardManager.current
     val safeInsets = readerSafeInsets()
     val statusBarPx = safeInsets.topPx
@@ -341,6 +350,9 @@ internal fun ReaderPane(
     LaunchedEffect(illustrations) {
         if (holder.setIllustrations(illustrations)) refreshSafely(0)
     }
+    LaunchedEffect(novelQuotes, novelPlaces) {
+        if (holder.setNovelMarks(novelQuotes, novelPlaces)) refreshSafely(0)
+    }
 
     // 听书当前句变化时重绘页面位图，让底色跟随朗读进度。
     LaunchedEffect(transientHighlight) {
@@ -460,19 +472,27 @@ internal fun ReaderPane(
                         onLinkClick(link)
                         return@readerPageTouch
                     }
-                    if (settings.englishLearningEnabled && settings.wordAnnotationMode == com.mozhi.reader.core.dictionary.WordAnnotationMode.POPUP && !fromAbort) {
-                        holder.englishWordAt(position)?.takeIf { hit -> settings.vocabulary.any {
+                    if (latestSettings.englishLearningEnabled && latestSettings.wordAnnotationMode == com.mozhi.reader.core.dictionary.WordAnnotationMode.POPUP && !fromAbort) {
+                        holder.englishWordAt(position)?.takeIf { hit -> latestSettings.vocabulary.any {
                             !it.learned && it.word == com.mozhi.reader.core.dictionary.EnglishWords.normalize(hit.word)
                         } }?.let { onDictionaryLookup(it); return@readerPageTouch }
                     }
-                    val customAction = settings.tapZones?.actionAt(position.x, position.y,
+                    val customAction = latestSettings.tapZones?.actionAt(position.x, position.y,
                         holder.viewWidth.toFloat(), holder.viewHeight.toFloat())
                     if (customAction != null) {
                         when (customAction) {
                             com.mozhi.reader.core.datastore.ReaderTapAction.PREVIOUS_PAGE -> driver.turnByTap(PageTurnDirection.PREVIOUS)
                             com.mozhi.reader.core.datastore.ReaderTapAction.NEXT_PAGE -> driver.turnByTap(PageTurnDirection.NEXT)
                             com.mozhi.reader.core.datastore.ReaderTapAction.NONE -> Unit
-                            else -> if (!fromAbort) onTapAction(customAction)
+                            else -> if (!fromAbort) {
+                                // 「呼出菜单」那一格仍要点句：文字上先读，空白处才开工具栏。
+                                val speakHandled = customAction == com.mozhi.reader.core.datastore.ReaderTapAction.MENU &&
+                                    latestSettings.tapSentenceReadingEnabled &&
+                                    holder.textOffsetAt(position)?.let { (chapter, offset) ->
+                                        onSentenceTap(chapter, offset)
+                                    } == true
+                                if (!speakHandled) onTapAction(customAction)
+                            }
                         }
                         return@readerPageTouch
                     }
@@ -481,6 +501,17 @@ internal fun ReaderPane(
                         holder.viewWidth.toFloat(), holder.spread,
                         minimumChromeWidthPx = with(density) { SpreadLayoutPolicy.CHROME_TOUCH_DP.dp.toPx() }
                     )
+                    // 点读开启时把中间正文让给点句，只在最外侧窄边保留翻页。
+                    val sentenceZone = latestSettings.tapSentenceReadingEnabled && holder.spread == null &&
+                        readerSentenceTapAllowed(
+                            if (rightToLeft()) holder.viewWidth - position.x else position.x,
+                            holder.viewWidth.toFloat()
+                        )
+                    val speakHandled = sentenceZone &&
+                        holder.textOffsetAt(position)?.let { (chapter, offset) ->
+                            onSentenceTap(chapter, offset)
+                        } == true
+                    if (speakHandled) return@readerPageTouch
                     if (tapDirection != null) driver.turnByTap(tapDirection)
                     // Legado suppresses only the chrome action after an aborted settle.
                     else if (!fromAbort) onCenterTap()
@@ -552,7 +583,7 @@ internal fun ReaderPane(
             SelectionToolbar(
                 palette = controlsPalette,
                 topPx = toolbarTopPx,
-                extras = settings.selectionToolbarExtras,
+                firstRow = settings.selectionToolbarFirstRow,
                 onDictionary = {
                     val text = selection.selectedText()
                     selection.bodyRange()?.let { range ->

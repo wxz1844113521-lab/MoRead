@@ -17,6 +17,8 @@ interface ImageConsistencyDao {
     @Upsert suspend fun saveStyle(value: BookImageStyleEntity)
     @Query("SELECT * FROM image_style_templates ORDER BY updatedAt DESC, id")
     fun observeTemplates(): Flow<List<ImageStyleTemplateEntity>>
+    @Query("SELECT * FROM image_style_templates ORDER BY updatedAt DESC, id")
+    suspend fun allTemplates(): List<ImageStyleTemplateEntity>
     @Query("SELECT * FROM image_style_templates WHERE id = :id")
     suspend fun template(id: String): ImageStyleTemplateEntity?
     @Upsert suspend fun saveTemplate(value: ImageStyleTemplateEntity)
@@ -30,6 +32,7 @@ interface ImageConsistencyDao {
     suspend fun queue(bookId: Long): List<IllustrationQueueEntity>
     @Upsert suspend fun saveQueue(value: IllustrationQueueEntity)
     @Upsert suspend fun saveQueue(values: List<IllustrationQueueEntity>)
+    @Query("DELETE FROM illustration_queue WHERE id = :id") suspend fun deleteQueue(id: String)
     @Query("DELETE FROM illustration_queue WHERE bookId = :bookId AND status != 'done'") suspend fun clearPending(bookId: Long)
     @Query("SELECT specJson FROM book_image_styles UNION ALL SELECT specJson FROM image_style_templates UNION ALL SELECT specJson FROM character_looks UNION ALL SELECT recipeJson FROM illustrations UNION ALL SELECT recipeJson FROM illustration_queue")
     suspend fun referenceDocuments(): List<String>

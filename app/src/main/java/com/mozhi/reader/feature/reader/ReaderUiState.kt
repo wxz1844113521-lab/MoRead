@@ -1,5 +1,7 @@
 package com.mozhi.reader.feature.reader
 
+import com.mozhi.reader.feature.reader.engine.ReaderNovelPlaceMark
+import com.mozhi.reader.feature.reader.engine.ReaderNovelQuoteMark
 import com.mozhi.reader.ai.companion.ProactiveAnnotationBatchResult
 import com.mozhi.reader.core.database.entity.AnnotationColors
 import com.mozhi.reader.core.database.entity.AnnotationEntity
@@ -62,6 +64,46 @@ data class ReaderSourceSelection(
     val text: String,
     val textAnchorJson: String
 )
+
+data class ReaderNovelOverlayMarks(
+    val quotes: List<ReaderNovelQuoteMark> = emptyList(),
+    val places: List<ReaderNovelPlaceMark> = emptyList()
+) {
+    companion object {
+        val EMPTY = ReaderNovelOverlayMarks()
+    }
+}
+
+/**
+ * 点句朗读时优先采用「读小说模式」整理出的精确说话人；
+ * 若当前章未整理或未命中对白引号，则回落到 [TapSentenceSession] 的本地规则结果。
+ */
+internal fun resolveTapWithNovelMarks(
+    session: com.mozhi.reader.core.speech.TapSentenceSession,
+    chapterIndex: Int,
+    offset: Int,
+    dialogueOnly: Boolean,
+    novelQuotes: List<ReaderNovelQuoteMark>
+): com.mozhi.reader.core.speech.TapSentence? {
+    val directQuote = novelQuotes.firstOrNull {
+        it.chapterIndex == chapterIndex &&
+            it.speaker.isNotBlank() &&
+            offset in it.startCharOffset until it.endCharOffset
+    }
+    val base = session.resolve(offset, dialogueOnly = dialogueOnly && directQuote == null)
+        ?: return null
+    val resolvedSpeaker = directQuote?.speaker ?: novelQuotes.firstOrNull {
+        it.chapterIndex == chapterIndex &&
+            it.speaker.isNotBlank() &&
+            it.startCharOffset < base.span.end &&
+            it.endCharOffset > base.span.start
+    }?.speaker
+    return if (resolvedSpeaker != null) {
+        base.copy(speaker = resolvedSpeaker, isDialogue = true)
+    } else {
+        base
+    }
+}
 
 data class EpubLinkPreview(
     val sourceChapterIndex: Int,

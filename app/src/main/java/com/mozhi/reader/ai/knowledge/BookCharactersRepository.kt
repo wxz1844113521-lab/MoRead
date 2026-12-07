@@ -92,6 +92,18 @@ class BookCharactersRepository @Inject constructor(
         } } }
 
     /**
+     * 当前仍与正文修订匹配的人物名册。有声书选角与人物档案共用这一份名单，
+     * 避免两个页面各自跑一套识别、名字却对不上。
+     */
+    suspend fun currentGuide(bookId: Long): BookCharacterGuide? = withContext(Dispatchers.IO) {
+        BookContentMutation.withBook(bookId) {
+            library.getBook(bookId)?.takeIf { it.removedAt == 0L } ?: return@withBook null
+            val revision = library.bookTextRevision(bookId)
+            BookCharactersCodec.visible(dao.getGuide(bookId), revision)?.guide
+        }
+    }
+
+    /**
      * Metadata only: opening the page and its confirmation never uploads book text.
      *
      * [progressBounded] 把扫描范围收到 [ReadingScope.uptoProgress]（边界章只送已读部分）；

@@ -25,6 +25,9 @@ enum class StageTypeface { SONG, FOLLOW, SANS }
 /** 天气：跟随原文（读到下雨就下雨）、关闭，或固定一种。 */
 enum class StageWeather { AUTO, OFF, RAIN, SNOW, PETALS, LEAVES, FIREFLIES, DUST }
 
+/** 视觉小说素材生成范围：关闭、仅独立视觉小说模式生成、或全部阅读模式均生成。 */
+enum class NovelArtMode { OFF, VISUAL_NOVEL_ONLY, ALWAYS }
+
 @Serializable
 data class StageSettings(
     val theme: StageTheme = StageTheme.XUAN,
@@ -82,15 +85,50 @@ data class StageSettings(
     val soundCues: Boolean = true,
     /** 配音跟读：这一章做过有声书时，演到哪句放哪句的配音；自动播放等配音念完再走。 */
     val voiceOver: Boolean = true,
+    /** 对白气泡上的声波键：点一句就按这个人的音色读出来；旁白不显示。 */
+    val speakButtons: Boolean = true,
     /** AI 导演：用廉价模型按章校准布景、天气与情绪并挑金句（只返回标签，费用走自带 Key，默认关）。 */
     val aiDirector: Boolean = false,
+    /**
+     * 读小说叠加层：整理好的章在普通正文上叠说话人名牌、表情与地点行；原文排版不动。
+     * 自 v5 起默认关闭，推荐在独立的「视觉小说模式」中体验完整背景与立绘演出。
+     */
+    val novelOverlay: Boolean = false,
+    /** 小说整理：auto 翻到哪章整理哪章（并提前几章），off 只用已有的整理结果。费用走自带 Key，默认关。 */
+    val novelMarking: Boolean = false,
+    /** 整理时提前几章（0–3），在后台悄悄整理好。 */
+    val novelAhead: Int = 1,
+    /** 同时整理几章（1–4）。 */
+    val novelParallel: Int = 2,
+    /** 地点背景生成策略：默认仅在独立视觉小说模式开启时生成，普通正文阅读不生成背景。 */
+    val novelBackgroundMode: NovelArtMode = NovelArtMode.VISUAL_NOVEL_ONLY,
+    /** 角色立绘生成策略：默认仅在独立视觉小说模式开启时生成。 */
+    val novelSpriteMode: NovelArtMode = NovelArtMode.VISUAL_NOVEL_ONLY,
+    /** 整理时顺带挑出最值得画的一幕（CG）；画好后嵌进正文并进图库。 */
+    val novelCg: Boolean = true,
+    /** 提前画：整理到哪章就把那章缺的可用素材（受模式开关约束）提前画出来（默认只在翻到时画）。 */
+    val novelPregenerateArt: Boolean = false,
     /** 旁白默认合句；对白、心声与版式特写仍按原拍演出。 */
     val narrationRhythm: StageNarrationRhythm = StageNarrationRhythm.MERGE,
     /** 全屏演出：隐藏顶栏与底栏，全屏点按都走下一拍；上滑呼出工具栏，几秒不碰自己淡出。 */
     val fullscreen: Boolean = false,
+    /** 手势引导看过一次就不再自动出现。 */
+    val guideSeen: Boolean = false,
     /** 设置格式的版本：旧版本存下的默认值在读取时换成新的默认。 */
     val revision: Int = CURRENT_REVISION
 ) {
+    fun backgroundEnabledFor(owner: String): Boolean = when (novelBackgroundMode) {
+        NovelArtMode.OFF -> false
+        NovelArtMode.VISUAL_NOVEL_ONLY -> owner == OWNER_VISUAL_NOVEL
+        NovelArtMode.ALWAYS -> true
+    }
+
+    fun spriteEnabledFor(owner: String): Boolean = when (novelSpriteMode) {
+        NovelArtMode.OFF -> false
+        NovelArtMode.VISUAL_NOVEL_ONLY -> owner == OWNER_VISUAL_NOVEL
+        NovelArtMode.ALWAYS -> true
+    }
+
     fun normalized(): StageSettings = copy(
         typingSpeed = typingSpeed.finiteIn(.5f, 2f, 1f),
         autoSpeed = autoSpeed.finiteIn(.5f, 2f, 1f),
@@ -102,26 +140,37 @@ data class StageSettings(
         weatherDensity = weatherDensity.finiteIn(0f, 1f, .5f),
         ambienceVolume = ambienceVolume.finiteIn(0f, 1f, .7f),
         musicVolume = musicVolume.finiteIn(0f, 1f, .45f),
+        novelAhead = novelAhead.coerceIn(0, MAX_NOVEL_AHEAD),
+        novelParallel = novelParallel.coerceIn(1, MAX_NOVEL_PARALLEL),
         revision = CURRENT_REVISION
     )
 
     companion object {
         /** 光晕预设色的个数（颜色值在界面层）。 */
         const val HALO_COLORS = 6
-        /** 2：墨戏改版，不再默认顶部光晕；3：文字显示效果默认关（直接显示）。 */
-        const val CURRENT_REVISION = 3
+        /** 小说整理提前章数的上限（与 Cica 的 MAX_AHEAD 一致）。 */
+        const val MAX_NOVEL_AHEAD = 3
+        /** 同时整理章数的上限（与 Cica 的 MAX_PARALLEL 一致）。 */
+        const val MAX_NOVEL_PARALLEL = 4
+        /** 2：墨戏改版，不再默认顶部光晕；3：文字显示效果默认关；4：读小说叠加层；5：三模式拆分与独立背景/立绘开关。 */
+        const val CURRENT_REVISION = 5
+        const val OWNER_VISUAL_NOVEL = "visual_novel"
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
         fun decode(raw: String?): StageSettings =
             raw?.let { text ->
                 runCatching {
                     val value = json.decodeFromString(serializer(), text)
-                    // 旧版本存下的默认值换成新的默认：整句淡入 / 墨晕（旧默认）→ 直接显示，顶部光晕（旧默认）→ 无。
+                    // 旧版本存下的默认值换成新的默认：整句淡入 / 墨晕（旧默认）→ 直接显示，顶部光晕（旧默认）→ 无，
+                    // 旧版读小说叠加层（v4）默认开 → v5 拆分独立视觉小说模式后默认收起，正文保持干净。
                     val revision = if ("\"revision\"" in text) value.revision else 1
                     var migrated = value
                     if (revision < 2 && value.halo == StageHalo.TOP) migrated = migrated.copy(halo = StageHalo.NONE)
                     if (revision < 3 && (value.textReveal == StageTextReveal.FADE || value.textReveal == StageTextReveal.INK)) {
                         migrated = migrated.copy(textReveal = StageTextReveal.NONE)
+                    }
+                    if (revision < 5 && "\"novelOverlay\"" !in text) {
+                        migrated = migrated.copy(novelOverlay = false)
                     }
                     migrated.normalized()
                 }.getOrNull()

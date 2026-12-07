@@ -1,5 +1,10 @@
 package com.mozhi.reader.core.stage
 
+import com.mozhi.reader.core.datastore.ChineseConversionMode
+import com.mozhi.reader.core.library.ReaderTextAnchorCodec
+import com.mozhi.reader.core.library.ReaderTextAnchors
+import com.mozhi.reader.core.text.ChineseTextConverter
+
 /** 人物档案里的一个人：[key] 是定妆图挂的人物键，[name] 是正名。 */
 data class StagePortraitSubject(val key: String, val name: String, val aliases: List<String> = emptyList())
 
@@ -54,6 +59,46 @@ data class StageArtAnchor(val offset: Int, val image: StageImage)
  * 或整组特写之后，不把正在累积的画面拆开。
  */
 object StageGeneratedArt {
+    /**
+     * 插图在原文里的位置。文本锚点最可靠；旧记录没有锚点时才按原文片段找，并把旧偏移
+     * 只当作重复片段之间的偏好；最后才接受历史上直接存下的非空偏移。
+     */
+    fun resolveOffset(
+        body: String,
+        sourceText: String,
+        charOffset: Int?,
+        textAnchorJson: String,
+        converter: ChineseTextConverter
+    ): Int? {
+        ReaderTextAnchorCodec.decode(textAnchorJson)?.let { anchor ->
+            val match = ReaderTextAnchors.resolveTextMatch(
+                body,
+                anchor,
+                ChineseConversionMode.OFF,
+                converter
+            )
+            if (match != null && match.end > match.start) return match.start
+        }
+        textStart(body, sourceText, charOffset)?.let { return it }
+        return charOffset?.takeIf { it in 0..body.length }
+    }
+
+    private fun textStart(body: String, sourceText: String, preferredStart: Int?): Int? {
+        val needle = sourceText.trim()
+        if (needle.isEmpty()) return null
+        var start = body.indexOf(needle)
+        if (start < 0) return null
+        if (preferredStart == null) return start
+        var closest = start
+        while (start >= 0) {
+            if (kotlin.math.abs(start - preferredStart) < kotlin.math.abs(closest - preferredStart)) {
+                closest = start
+            }
+            start = body.indexOf(needle, start + 1)
+        }
+        return closest
+    }
+
     fun merge(script: StageScript, art: List<StageArtAnchor>): StageScript {
         if (art.isEmpty() || script.beats.none { it.fullRange != null }) return script
         val beats = script.beats

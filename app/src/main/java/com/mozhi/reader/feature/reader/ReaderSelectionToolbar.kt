@@ -61,10 +61,10 @@ internal fun BoxScope.SelectionToolbar(
     onCopy: () -> Unit,
     onDismiss: () -> Unit,
     onDictionary: () -> Unit = {},
-    extras: Set<String> = emptySet()
+    firstRow: Set<String> = SelectionToolbarItems.PRIMARY.toSet()
 ) {
-    // 第一排只放常用几项，其余收进「更多」；不再放「取消」——点选区外或按返回键即可退出。
-    val (primary, overflow) = remember(extras, onEdit != null) { SelectionToolbarItems.split(extras, onEdit != null) }
+    // 第一排放用户选中的操作，其余收进「更多」；不再放「取消」——点选区外或按返回键即可退出。
+    val (primary, overflow) = remember(firstRow, onEdit != null) { SelectionToolbarItems.split(firstRow, onEdit != null) }
     var moreOpen by remember { mutableStateOf(false) }
     val actions: Map<String, () -> Unit> = mapOf(
         SelectionToolbarItems.ANNOTATE to onAnnotation,

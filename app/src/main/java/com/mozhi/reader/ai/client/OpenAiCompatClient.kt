@@ -6,7 +6,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import okhttp3.Call
@@ -19,6 +23,7 @@ import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
+import org.jsoup.Jsoup
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
@@ -100,9 +105,12 @@ class OpenAiCompatClient(
     override suspend fun chat(messages: List<ChatMessage>, options: ChatOptions): String {
         val body = execute(plainClient, buildChatRequest(messages, emptyList(), options, stream = false))
         val response = AiJson.decodeFromString(ChatCompletionResponse.serializer(), body)
-        return response.choices.firstOrNull()?.message?.content
-            ?.takeIf(String::isNotBlank)
-            ?: throw AiClientException.Empty()
+        val choice = response.choices.firstOrNull()
+        val content = choice?.message?.content?.takeIf(String::isNotBlank)
+        if (choice?.finishReason.equals("content_filter", ignoreCase = true)) {
+            throw AiClientException.ContentFiltered(content)
+        }
+        return content ?: throw AiClientException.Empty()
     }
 
     override suspend fun embed(texts: List<String>): List<FloatArray> {
@@ -204,10 +212,14 @@ class OpenAiCompatClient(
 internal val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
 /** Reads a successful body or throws the mapped dialect-agnostic error. */
-internal suspend fun execute(client: OkHttpClient, request: Request): String =
+internal suspend fun execute(
+    client: OkHttpClient,
+    request: Request,
+    errorMapper: (Int, String?) -> AiClientException = ::httpError
+): String =
     withContext(Dispatchers.IO) {
         try {
-            client.newCall(request).awaitBody()
+            client.newCall(request).awaitBody(errorMapper)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -228,13 +240,66 @@ internal fun sseFailure(t: Throwable?, response: Response?): AiClientException {
 
 /** Pulls a human message out of any dialect's error envelope. */
 internal fun extractErrorMessage(body: String?): String? {
-    if (body.isNullOrBlank()) return null
-    return runCatching {
-        AiJson.decodeFromString(ErrorEnvelope.serializer(), body).error?.message
-    }.getOrNull() ?: body.take(200)
+    val raw = body?.trim().orEmpty()
+    if (raw.isBlank()) return null
+    val parsed = runCatching { AiJson.parseToJsonElement(raw) }.getOrNull()
+    return normalizeErrorText(parsed?.let(::findErrorMessage) ?: raw)
 }
 
-private suspend fun Call.awaitBody(): String = suspendCancellableCoroutine { continuation ->
+private val ERROR_MESSAGE_KEYS = listOf(
+    "message", "msg", "detail", "error_description", "reason", "error_msg"
+)
+private val ERROR_NESTED_KEYS = listOf("error", "errors", "details", "data")
+private val ERROR_CODE_KEYS = listOf("code", "type", "error_code")
+private val HTML_TAG_PATTERN = Regex("""<\s*/?\s*[a-zA-Z][^>]*>""")
+private const val MAX_ERROR_TEXT = 320
+
+private fun findErrorMessage(element: JsonElement, depth: Int = 0): String? {
+    if (depth > 4) return null
+    return when (element) {
+        is JsonPrimitive -> element.contentOrNull
+            ?.takeIf { it.isNotBlank() && it != "null" }
+        is JsonArray -> element.firstNotNullOfOrNull { findErrorMessage(it, depth + 1) }
+        is JsonObject -> {
+            val message = ERROR_MESSAGE_KEYS.firstNotNullOfOrNull { key ->
+                (element[key] as? JsonPrimitive)?.contentOrNull
+                    ?.takeIf(String::isNotBlank)
+            }
+            val code = ERROR_CODE_KEYS.firstNotNullOfOrNull { key ->
+                (element[key] as? JsonPrimitive)?.contentOrNull
+                    ?.takeIf(String::isNotBlank)
+            }
+            when {
+                message != null && code != null && !message.contains(code, ignoreCase = true) ->
+                    "$message [$code]"
+                message != null -> message
+                else -> ERROR_NESTED_KEYS.firstNotNullOfOrNull { key ->
+                    element[key]?.let { findErrorMessage(it, depth + 1) }
+                } ?: code
+            }
+        }
+    }
+}
+
+private fun normalizeErrorText(raw: String): String? {
+    val candidate = raw.trim()
+    if (candidate.isBlank()) return null
+    val withoutMarkup = if (HTML_TAG_PATTERN.containsMatchIn(candidate)) {
+        runCatching { Jsoup.parse(candidate.take(64 * 1024)).text() }
+            .getOrElse { candidate.replace(HTML_TAG_PATTERN, " ") }
+    } else {
+        candidate
+    }
+    return withoutMarkup
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .take(MAX_ERROR_TEXT)
+        .ifBlank { null }
+}
+
+private suspend fun Call.awaitBody(
+    errorMapper: (Int, String?) -> AiClientException
+): String = suspendCancellableCoroutine { continuation ->
     // Keep cancellation attached until the body is consumed, not only until headers arrive.
     // Otherwise a slow body keeps a timed-out annotation job holding the sole worker.
     continuation.invokeOnCancellation { runCatching(::cancel) }
@@ -247,7 +312,7 @@ private suspend fun Call.awaitBody(): String = suspendCancellableCoroutine { con
             try {
                 val body = response.use {
                     val text = it.body?.string().orEmpty()
-                    if (!it.isSuccessful) throw httpError(it.code, extractErrorMessage(text))
+                    if (!it.isSuccessful) throw errorMapper(it.code, extractErrorMessage(text))
                     if (text.isBlank()) throw AiClientException.Empty()
                     text
                 }

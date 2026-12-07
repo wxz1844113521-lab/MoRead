@@ -1,8 +1,8 @@
 package com.mozhi.reader.core.datastore
 
 /**
- * 选区工具栏的操作编号。第一排固定放最常用的五项，其余默认收进「更多」，
- * 用户可以在「阅读交互」里把任意可选项提到第一排。
+ * 选区工具栏的操作编号。默认第一排是常用五项，其余收进「更多」；
+ * 用户可以在「阅读交互」里把任意操作放进第一排，也可以把默认项收回「更多」。
  */
 object SelectionToolbarItems {
     const val ANNOTATE = "annotate"
@@ -18,10 +18,14 @@ object SelectionToolbarItems {
 
     val PRIMARY = listOf(ANNOTATE, COPY, DICTIONARY, TRANSLATE, ASK)
     val OPTIONAL = listOf(ANALYZE, PARAGRAPH, SPEAK, IMAGE, EDIT)
+    val ALL = PRIMARY + OPTIONAL
 
-    /** 第一排与「更多」各自的顺序；[editable] = false 时（正文不可编辑）去掉编辑。 */
-    fun split(extras: Set<String>, editable: Boolean): Pair<List<String>, List<String>> {
-        val optional = OPTIONAL.filter { editable || it != EDIT }
-        return (PRIMARY + optional.filter { it in extras }) to optional.filterNot { it in extras }
+    /**
+     * 第一排与「更多」各自的顺序；[firstRow] 是用户选进第一排的操作 id。
+     * [editable] = false 时（正文不可编辑）去掉编辑。
+     */
+    fun split(firstRow: Set<String>, editable: Boolean): Pair<List<String>, List<String>> {
+        val available = ALL.filter { editable || it != EDIT }
+        return available.filter { it in firstRow } to available.filterNot { it in firstRow }
     }
 }

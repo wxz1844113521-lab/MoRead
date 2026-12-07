@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -56,7 +57,8 @@ internal fun settingsDestination(route: String?): SettingsDestination? = when (r
     "settings-vocabulary" -> SettingsDestination.VOCABULARY
     "ai-services", "provider/{providerId}" -> SettingsDestination.SERVICES
     "settings-ai", "annotation-limits", "annotation-prompts", "web-search-settings",
-    "image-gen-settings", "global-presets", "user-masks",
+    "image-gen-settings", "drawing-workshop", "drawing-workshop?tab={tab}",
+    "global-presets", "user-masks",
     "settings-chat-display", "settings-proactive", "settings-memory" -> SettingsDestination.COMPANION
     "backup-settings" -> SettingsDestination.BACKUP
     "settings-data" -> SettingsDestination.STORAGE
@@ -92,8 +94,9 @@ internal fun SettingsDetailPane(root: Boolean, content: @Composable () -> Unit) 
 internal fun NavGraphBuilder.settingsComposable(
     route: String,
     navController: NavHostController,
+    arguments: List<NamedNavArgument> = emptyList(),
     content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit
-) = composable(route) { entry ->
+) = composable(route, arguments = arguments) { entry ->
     val inSettings = remember(entry) { runCatching { navController.getBackStackEntry("settings") }.isSuccess }
     val expanded = rememberMoReadWindowWidth() == MoReadWindowWidth.EXPANDED && inSettings
     Box(Modifier.fillMaxSize().padding(start = if (expanded) MoReadLayoutPolicy.TabletSidebarWidthDp.dp else 0.dp)) {

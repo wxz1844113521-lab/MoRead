@@ -73,6 +73,26 @@ class TabletBookshelfVisualTest {
     @OptIn(DelicateCoilApi::class)
     @After fun close() { SingletonImageLoader.reset(); loader.shutdown() }
 
+    @Test fun phoneSwipesSwitchGroupsInBothShelfLayouts() {
+        viewport = 411
+        show()
+        for (mode in listOf(ShelfLayout.GRID, ShelfLayout.LIST)) {
+            compose.runOnIdle { layout = mode; filter = ShelfFilter(); query = "" }
+            compose.onNodeWithTag("shelf-scroll").performTouchInput { swipeLeft() }
+            compose.runOnIdle { assertTrue(filter.ungroupedOnly); assertNull(filter.groupId) }
+            compose.onNodeWithTag("shelf-scroll").performTouchInput { swipeLeft() }
+            compose.runOnIdle { assertEquals(1L, filter.groupId); assertFalse(filter.ungroupedOnly) }
+            compose.onNodeWithTag("shelf-scroll").performTouchInput { swipeRight() }
+            compose.runOnIdle { assertTrue(filter.ungroupedOnly) }
+            compose.onNodeWithTag("shelf-scroll").performTouchInput { swipeRight() }
+            compose.runOnIdle { assertNull(filter.groupId); assertFalse(filter.ungroupedOnly) }
+            compose.onNodeWithTag("shelf-scroll").performTouchInput { swipeRight() }
+            compose.runOnIdle { assertNull(filter.groupId); assertFalse(filter.ungroupedOnly); query = "长安" }
+            compose.onNodeWithTag("shelf-scroll").performTouchInput { swipeLeft() }
+            compose.runOnIdle { assertNull(filter.groupId); assertFalse(filter.ungroupedOnly) }
+        }
+    }
+
     private fun show(dark: Boolean = false) {
         val titles = listOf("长安的荔枝", "山茶文具店", "人类群星闪耀时", "夜航西飞", "乡土中国", "看不见的城市",
             "局外人", "城南旧事", "瓦尔登湖", "月亮与六便士", "活着", "悉达多", "小王子", "草木有本心", "树上的男爵", "山居笔记", "苏东坡传", "一个人的朝圣")
