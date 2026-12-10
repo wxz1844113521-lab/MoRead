@@ -37,6 +37,7 @@ class NovelWorkbenchPreviewTest {
     private val images = mockk<ImageApiSettingsStore>()
     private val progressDao = mockk<com.mozhi.reader.core.database.dao.WorkbenchRefinementDao>()
     private val savedProgress = MutableStateFlow<VnReadingProgressEntity?>(null)
+    private val presentation = MutableStateFlow(StageSettings())
     private val chapters = (0..2).map { ChapterEntity(bookId = 1, chapterIndex = it, title = "Chapter $it", href = "", charCount = 16) }
     @Before fun setup() {
         Dispatchers.setMain(Dispatchers.Unconfined)
@@ -46,7 +47,11 @@ class NovelWorkbenchPreviewTest {
         coEvery { library.readChapterText(1, any()) } returns "First.\n\nUnread."
         coEvery { library.bookTextRevision(1) } returns "revision"
         every { settings.settings } returns flowOf(ReaderSettings())
-        every { settings.stageSettings } returns flowOf(StageSettings())
+        presentation.value = StageSettings()
+        every { settings.stageSettings } returns presentation
+        coEvery { settings.updateStageSettings(any()) } coAnswers {
+            presentation.value = firstArg<(StageSettings) -> StageSettings>()(presentation.value)
+        }
         every { images.settings } returns flowOf(ImageApiSettings())
         every { database.novelStageDao() } returns stageDao
         every { database.workbenchRefinementDao() } returns progressDao
@@ -101,6 +106,25 @@ class NovelWorkbenchPreviewTest {
     }
     private fun reader() = NovelVnViewModel(SavedStateHandle(mapOf("bookId" to 1L)), library, settings, stage,
         database, ChineseTextConverter(), images)
+
+    @Test fun previewPresentationPreferencesChangeWithoutWritingProgressOrGenerating() = runBlocking {
+        val vm = preview()
+        val store = ViewModelStore().apply { put("preview", vm) }
+        try {
+            withTimeout(10_000) { vm.uiState.first { !it.loading } }
+            vm.setTypewriterEnabled(true); vm.setTypingSpeed(1.5f); vm.setAutoSpeed(.75f)
+            vm.setFullscreen(false); vm.setMotion(false); vm.setEnsemble(false); vm.setTextSize(22f)
+            val actual = withTimeout(10_000) { vm.stageSettings.first { it.novelTextSize == 22f } }
+            assertTrue(actual.novelTypewriter)
+            assertEquals(1.5f, actual.typingSpeed)
+            assertEquals(.75f, actual.autoSpeed)
+            assertFalse(actual.novelFullscreen); assertFalse(actual.novelMotion); assertFalse(actual.novelEnsemble)
+            assertNull(savedProgress.value)
+            verify(exactly = 0) { stage.onChapterEntered(any(), any(), any()) }
+            coVerify(exactly = 0) { stage.refreshArt(any(), any(), any()) }
+        } finally { store.clear() }
+        assertNull(savedProgress.value)
+    }
 
     @Test fun chooseCurrentUsesOrdinaryContinuationThenRestoresOwnBacktrackedPosition() = runBlocking {
         coEvery { library.getBook(1) } returns BookEntity(1,"Book","",null,"",BookSourceType.TXT,1,

@@ -41,6 +41,9 @@ interface IllustrationDao {
         delete(id)
     }
 
+    @Query("UPDATE illustrations SET displayName = :name WHERE id = :id AND bookId = :bookId")
+    suspend fun rename(id: Long, bookId: Long, name: String)
+
     @Query("UPDATE illustrations SET favorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: Long, favorite: Boolean)
 }

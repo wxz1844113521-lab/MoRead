@@ -11,7 +11,6 @@ import com.mozhi.reader.core.retrieval.ReadingScope
 import com.mozhi.reader.feature.illustration.dispatchGenerationSlots
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.*
@@ -65,7 +64,10 @@ class IllustrationQueue @Inject constructor(
             currentCoroutineContext().ensureActive()
             val source = boundary.readableText(chapter.chapterIndex, library.readChapterText(bookId, chapter)).take(12_000)
             if (source.isBlank()) null else IllustrationQueueEntity(UUID.randomUUID().toString(), bookId, chapter.chapterIndex,
-                source, recipes.plan(bookId, chapter.chapterIndex, source, useReferences = true).encode(), createdAt = time)
+                source, recipes.plan(bookId, chapter.chapterIndex, source, useReferences = true).copy(
+                    purpose = com.mozhi.reader.core.media.ImagePurpose.INLINE,
+                    automaticRouting = imageApiSettings.currentGenerationDispatchSettings().enabled
+                ).encode(), createdAt = time)
         }
     }
 
@@ -109,15 +111,30 @@ class IllustrationQueue @Inject constructor(
                     }
                     QueueGenerationJob(row, decodedRecipe, compatibleChannels)
                 }
-                val availableLanes = jobs.maxOfOrNull { it.channels.size } ?: 0
-                val concurrency = availableLanes
-                    .takeIf { it > 1 }
-                    ?.let { dispatch.maxConcurrency.coerceAtMost(it) }
-                    ?: 1
-                val cursor = AtomicInteger(0)
-                dispatchGenerationSlots(jobs, concurrency) { job ->
+                val rotation = ImageChannelRotation()
+                val scheduled = jobs.map { job ->
+                    val pinnedRecipe = job.recipe?.takeIf {
+                        it.generationChannelBound || !it.automaticRouting || !dispatch.enabled
+                    }
+                    val pinnedChannel = pinnedRecipe?.let { recipe ->
+                        if (recipe.generationChannelBound && recipe.generationChannelPresetId == null &&
+                            recipe.generationChannelConfigHash.isBlank()) null else {
+                            val presetId = recipe.generationChannelPresetId
+                            job.channels.firstOrNull { it.presetId == presetId }
+                                ?: channelResolver.resolveOne(presetId, recipe.generationChannelRequirements())
+                        }
+                    }
+                    val channel = if (pinnedRecipe != null) pinnedChannel
+                        else job.channels.takeIf { dispatch.enabled && it.isNotEmpty() }?.let(rotation::next)
+                    job to channel
+                }
+                val availableLanes = scheduled.mapNotNull { (_, channel) -> channel?.resolved?.let(ImageGenerationLanes::identity) }.distinct().size
+                val concurrency = if (dispatch.enabled) dispatch.maxConcurrency.coerceAtMost(availableLanes.coerceAtLeast(1)) else 1
+                dispatchGenerationSlots(scheduled, concurrency,
+                    laneKey = { (_, channel) -> channel?.resolved?.let(ImageGenerationLanes::identity) }
+                ) { (job, channel) ->
                     if (bookId in stop) return@dispatchGenerationSlots
-                    if (dispatch.enabled && job.channels.isEmpty()) {
+                    if (dispatch.enabled && job.channels.isEmpty() && channel == null && job.recipe?.generationChannelBound != true) {
                         dao.saveQueue(
                             job.row.copy(
                                 status = "failed",
@@ -126,10 +143,7 @@ class IllustrationQueue @Inject constructor(
                         )
                         return@dispatchGenerationSlots
                     }
-                    val channel = job.channels
-                        .takeIf { dispatch.enabled && it.isNotEmpty() }
-                        ?.let { lanes -> lanes[cursor.getAndIncrement() % lanes.size] }
-                    processQueueRow(bookId, job.row, channel, job.recipe)
+                    processQueueRow(bookId, job.row, channel, job.recipe, dispatch.enabled)
                 }
             } finally {
                 active.remove(bookId)
@@ -149,7 +163,8 @@ class IllustrationQueue @Inject constructor(
         bookId: Long,
         row: IllustrationQueueEntity,
         channel: ImageGenerationChannel?,
-        decodedRecipe: ImageRecipe?
+        decodedRecipe: ImageRecipe?,
+        dispatchEnabled: Boolean
     ) {
         if (bookId in stop) return
         val book = library.getBook(bookId)?.takeIf { it.removedAt == 0L } ?: return
@@ -158,25 +173,18 @@ class IllustrationQueue @Inject constructor(
             dao.saveQueue(row.copy(status = "failed", error = "配方无法读取，请重新编排"))
             return
         }
-        val preferredChannel = storedRecipe.generationChannelPresetId?.let { presetId ->
-            channelResolver.resolveOne(presetId, storedRecipe.generationChannelRequirements())
-                ?: run {
-                    dao.saveQueue(
-                        row.copy(
-                            status = "failed",
-                            error = "原生成渠道不可用，请恢复该方案后重试"
-                        )
-                    )
-                    return
-                }
+        if (channel == null || storedRecipe.generationChannelBound &&
+            storedRecipe.generationChannelConfigHash.isNotBlank() &&
+            !channel.resolved.matchesSavedConfigurationHash(storedRecipe.generationChannelConfigHash)) {
+            dao.saveQueue(row.copy(status = "failed", error = "原生成渠道不可用，请恢复该方案后重试"))
+            return
         }
-        val selectedChannel = preferredChannel ?: channel
-        val recipe = selectedChannel?.let {
-            storedRecipe.copy(
-                backend = it.resolved.label,
-                generationChannelPresetId = it.presetId
-            )
-        } ?: storedRecipe
+        val recipe = storedRecipe.copy(
+            backend = channel.resolved.label,
+            generationChannelPresetId = channel.presetId,
+            generationChannelBound = true,
+            generationChannelConfigHash = channel.configurationHash()
+        )
         dao.saveQueue(row.copy(status = "running", recipeJson = recipe.encode(), error = ""))
         try {
             val chapter = library.getChapter(bookId, row.chapterIndex)
@@ -186,22 +194,19 @@ class IllustrationQueue @Inject constructor(
                 library.readChapterText(bookId, chapter)
             )
             require(readable.startsWith(row.sourceText)) { "正文或已读范围已变化，请重新编排这一章" }
-            val billing = media.authorizeImageRequest(
-                requestedSize = recipe.size,
-                automation = true,
-                resolved = selectedChannel?.resolved
-            )
-            val authorizedRecipe = recipe.copy(size = billing.effectiveSize)
             val generated = media.generateIllustration(
                 bookId,
                 row.chapterIndex,
                 null,
                 row.sourceText,
-                authorizedRecipe.shot.text(),
+                recipe.shot.text(),
                 null,
                 persist = false,
-                recipe = authorizedRecipe,
-                resolvedClient = selectedChannel?.resolved,
+                recipe = recipe,
+                // A retry started with dispatch off is fixed. Let the service restore it by ID
+                // and verify its hash, preserving the cancellation check for scheduled auto jobs.
+                resolvedClient = channel.resolved.takeIf { dispatchEnabled },
+                automation = true,
                 beforePaidRequest = {
                     bookId !in stop && library.getBook(bookId)?.let { current ->
                         current.removedAt == 0L &&
@@ -219,7 +224,7 @@ class IllustrationQueue @Inject constructor(
                     dao.saveQueue(
                         row.copy(
                             status = "done",
-                            recipeJson = authorizedRecipe.encode(),
+                            recipeJson = recipe.encode(),
                             illustrationId = id,
                             error = ""
                         )
@@ -246,7 +251,7 @@ class IllustrationQueue @Inject constructor(
             val failedIds = database.withTransaction {
                 val failed = dao.queue(bookId).filter { it.status == "failed" }
                 if (failed.isNotEmpty()) {
-                    dao.saveQueue(failed.map { it.copy(status = "pending", error = "") })
+                    dao.saveQueue(failed.map { it.forRetry() })
                 }
                 failed.mapTo(hashSetOf()) { it.id }
             }
@@ -266,7 +271,7 @@ class IllustrationQueue @Inject constructor(
     suspend fun retry(row: IllustrationQueueEntity) {
         check(row.bookId !in active) { "请先暂停队列" }
         require(row.status == "failed" || row.status == "running")
-        dao.saveQueue(row.copy(status = "pending", error = ""))
+        dao.saveQueue(row.forRetry())
         start(row.bookId, onlyId = row.id)
     }
 
@@ -278,5 +283,12 @@ class IllustrationQueue @Inject constructor(
         check(row.bookId !in active) { "请先暂停队列" }
         check(row.status != "running") { "正在生成的任务请先暂停" }
         dao.deleteQueue(row.id)
+    }
+
+    /** Legacy failed rows already attempted their saved preset before this flag existed. */
+    private fun IllustrationQueueEntity.forRetry(): IllustrationQueueEntity {
+        val recipe = ImageRecipeCodec.decode(recipeJson)
+        val bound = recipe?.takeIf { it.generationChannelPresetId != null }?.copy(generationChannelBound = true)
+        return copy(status = "pending", error = "", recipeJson = bound?.encode() ?: recipeJson)
     }
 }

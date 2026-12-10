@@ -15,7 +15,6 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
-import java.util.concurrent.TimeUnit
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -43,10 +42,27 @@ class BookTextMaterializeWorker(
         )
     }
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = try {
+        maintainLibrary()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        android.util.Log.w("LibraryMaintenance", "Library maintenance will retry", error)
+        Result.retry()
+    }
+
+    private suspend fun maintainLibrary(): Result {
         val repository = entryPoint.libraryRepository()
         val coordinator = entryPoint.importCoordinator()
         val layoutStore = entryPoint.bookLayoutStore()
+        // One serialized maintenance pass replaces the competing bookshelf/startup scans.
+        coordinator.backfillMissingCovers()
+        coordinator.backfillMissingEpubToc()
+        runCatching { com.mozhi.reader.core.update.pruneUpdateDownloads(applicationContext.cacheDir,
+            com.mozhi.reader.BuildConfig.VERSION_NAME, staleBefore = inputData.getLong(CLEANUP_CUTOFF, 0L)) }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                android.util.Log.w("LibraryMaintenance", "Update cache cleanup skipped", it)
+            }
         val pending = ArrayList<BookEntity>()
         for (book in repository.getBooks()) {
             runCatching { coordinator.optimizeStoredBook(book) }.onFailure {
@@ -87,21 +103,20 @@ class BookTextMaterializeWorker(
     private fun successResult(): Result = Result.success()
 
     companion object {
-        private const val UNIQUE_WORK_NAME = "book-text-materialize"
+        private const val UNIQUE_WORK_NAME = "book-library-idle-maintenance"
+        internal const val CLEANUP_CUTOFF = "cleanup_cutoff"
+
+        internal fun startupRequest(startedAt: Long = System.currentTimeMillis()) = OneTimeWorkRequestBuilder<BookTextMaterializeWorker>()
+            // Persist the enqueue cutoff; the eventual idle run may overlap a live update download.
+            .setInputData(androidx.work.workDataOf(CLEANUP_CUTOFF to startedAt))
+            .setConstraints(Constraints.Builder().setRequiresDeviceIdle(true).setRequiresStorageNotLow(true).build())
+            .build()
 
         fun enqueueStartup(context: Context) {
-            WorkManager.getInstance(context).enqueueUniqueWork(
-                UNIQUE_WORK_NAME,
-                ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<BookTextMaterializeWorker>()
-                    .setInitialDelay(3, TimeUnit.SECONDS)
-                    .setConstraints(
-                        Constraints.Builder()
-                            .setRequiresStorageNotLow(true)
-                            .build()
-                    )
-                    .build()
-            )
+            val manager = WorkManager.getInstance(context)
+            // Retire the old three-second foreground scan even across upgrades.
+            manager.cancelUniqueWork("book-text-materialize")
+            manager.enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.KEEP, startupRequest())
         }
     }
 }

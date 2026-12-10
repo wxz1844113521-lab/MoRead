@@ -121,7 +121,7 @@ class DrawingWorkshopScreenTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("绘画助手工坊").assertIsDisplayed()
+        compose.onNodeWithText("全局素材与词库").assertIsDisplayed()
         compose.onNodeWithTag("material-card-m1").assertIsDisplayed()
         compose.onNodeWithTag("material-card-m2").assertIsDisplayed()
         compose.onNodeWithTag("workshop-status-bar").assertIsDisplayed()
@@ -136,11 +136,18 @@ class DrawingWorkshopScreenTest {
         compose.waitForIdle()
         compose.onNodeWithTag("image-settings-form").assertIsDisplayed()
         compose.onNodeWithTag("image-settings-save-bar").assertIsDisplayed()
+        compose.onNodeWithTag("image-api-tab-routing").performClick()
         compose.onNodeWithTag("image-settings-form")
             .performScrollToNode(hasTestTag("image-dispatch-settings"))
         compose.onNodeWithTag("image-dispatch-settings").assertIsDisplayed()
         compose.onNodeWithTag("image-dispatch-enabled").assertIsOff().performClick()
         verify { apiVm.setDispatchEnabled(true) }
+        compose.onNodeWithTag("image-settings-form")
+            .performScrollToNode(hasTestTag("image-api-tab-storage"))
+        compose.onNodeWithTag("image-api-tab-storage").performClick()
+        compose.onNodeWithTag("image-settings-form")
+            .performScrollToNode(hasTestTag("storage-quality-original"))
+        compose.onNodeWithTag("storage-quality-original").assertIsDisplayed()
         screenshot("workshop-api-light")
     }
 

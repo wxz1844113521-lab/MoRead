@@ -347,6 +347,7 @@ class ProactiveAnnotationService @Inject constructor(
                                 charOffset = location.startCharOffset, sourceText = quote,
                                 prompt = scene, personaId = request.persona.id, persist = false,
                                 size = billing.effectiveSize,
+                                automation = true,
                                 beforePaidRequest = { allowance() != null && contextValid() }
                             )
                         }

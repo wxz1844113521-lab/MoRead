@@ -16,6 +16,7 @@ import com.mozhi.reader.core.library.AudiobookRepository
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.retrieval.ReadingScope
 import com.mozhi.reader.ai.audiobook.AudiobookRoleExtractor
 import com.mozhi.reader.ai.media.AiMediaGenerationService
 import com.mozhi.reader.core.speech.TtsVoiceRepository
@@ -73,6 +74,7 @@ class NovelWorkbenchViewModel @Inject constructor(
     private val _paused = MutableStateFlow(false)
     val paused = _paused.asStateFlow()
     val error = MutableStateFlow<String?>(null)
+    val notice = MutableStateFlow<String?>(null)
     val dispatch = settings.generationDispatchSettings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000),
         com.mozhi.reader.core.media.ImageGenerationDispatchSettings())
     val cloudVoices = voiceRepository.voices.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -148,9 +150,18 @@ class NovelWorkbenchViewModel @Inject constructor(
     }
     fun plan(start: Int, end: Int, readBounded: Boolean, withArt: Boolean, onDone: () -> Unit = {}) = action {
         val id = selectedBook.value ?: return@action
-        repository.planChapters(id, start, end, readBounded, prepareArt = withArt)
-        // Only confirmed existing characters are eligible for images. New suggestions wait for user review.
-        repository.resume(id)
+        val result = repository.planChapterBatch(id, start, end, readBounded, prepareArt = withArt)
+        if (result.runnable > 0) { repository.resume(id); _paused.value = false }
+        if (withArt && result.adoptedChapters.isNotEmpty()) {
+            val tasks = repository.proposeAdoptedArt(id, result.adoptedChapters, readBounded)
+            generationPlan.value = repository.drafts(tasks)
+        }
+        notice.value = buildString {
+            append(context.getString(R.string.wb_chapter_plan_result, result.queued, result.upgraded,
+                result.existing, result.adoptedChapters.size, result.outsideScope))
+            if (withArt) append(context.getString(R.string.wb_plan_art_pending))
+            if (result.unknown > 0) append(context.getString(R.string.wb_plan_unknown, result.unknown))
+        }
         selectTab(3)
         onDone()
     }
@@ -160,6 +171,23 @@ class NovelWorkbenchViewModel @Inject constructor(
         generationPlan.value = repository.drafts(tasks)
         if (tasks.isEmpty()) error(context.getString(R.string.wb_no_plan))
     }
+    fun organizeChapter(chapter: Int, force: Boolean) = action {
+        val id = selectedBook.value ?: return@action
+        val added = repository.planChapters(id, chapter, chapter, readBounded = false, force = force)
+        if (added == 0) error(context.getString(R.string.wb_chapter_already_queued))
+        if (!repository.isPaused(id)) repository.resume(id)
+    }
+    fun renameImage(image: IllustrationEntity, name: String, onDone: () -> Unit) = action {
+        if (selectedBook.value != image.bookId) return@action
+        repository.renameImage(image.bookId, image.id, name); onDone()
+    }
+    fun saveChapterCandidate(expected: NovelWorkbenchTaskEntity, result: com.mozhi.reader.core.novel.NovelMarkResult, onDone: () -> Unit) = action {
+        repository.saveChapterCandidate(expected, result); onDone()
+    }
+    fun saveChapterResult(expected: ChapterStageMarkEntity, result: com.mozhi.reader.core.novel.NovelMarkResult, onDone: () -> Unit) = action {
+        repository.saveChapterResult(expected, result); onDone()
+    }
+    suspend fun chapterParagraphs(bookId: Long, chapterIndex: Int) = repository.chapterParagraphs(bookId, chapterIndex)
     fun editRegenerate(imageId: Long) = action { generationPlan.value = repository.drafts(listOf(repository.regenerate(imageId))) }
     fun editTask(task: NovelWorkbenchTaskEntity) = action {
         generationPlan.value = repository.drafts(listOf(task.copy(id = java.util.UUID.randomUUID().toString(), sourceTaskId = task.id)))
@@ -167,8 +195,9 @@ class NovelWorkbenchViewModel @Inject constructor(
     suspend fun generationChannel(presetId: String?) = repository.generationChannel(presetId)
     fun updateDraft(index: Int, draft: GenerationDraft) { generationPlan.update { it.mapIndexed { i, item -> if (i == index) item.copy(draft = draft) else item } } }
     fun closeGeneration() { generationPlan.value = emptyList(); promptSuggestion.value = null }
-    fun submitGeneration(confirmed: Boolean, onDone: () -> Unit = {}) = action {
-        repository.submit(generationPlan.value, confirmed)
+    fun submitGeneration(onDone: () -> Unit = {}) = action {
+        // Clicking Start authorizes this manual batch; background automation keeps its own billing policy.
+        repository.submit(generationPlan.value, billingConfirmed = true)
         closeGeneration(); selectTab(3)
         onDone()
     }
@@ -180,7 +209,7 @@ class NovelWorkbenchViewModel @Inject constructor(
         val item = generationPlan.value.getOrNull(index) ?: return@action
         val cfg = item.draft.presetId?.let { settings.settingsForPreset(it) } ?: settings.current()
         val format = if (com.mozhi.reader.core.media.isNovelAiDialectModel(cfg.model)) ImagePromptFormat.NOVELAI_DANBOORU else ImagePromptFormat.NATURAL_LANGUAGE
-        promptSuggestion.value = index to promptComposer.compose(item.draft.positive, format)
+        promptSuggestion.value = index to promptComposer.compose(item.draft.positive, format, planSettings = cfg)
     }
     fun acceptPromptSuggestion() {
         promptSuggestion.value?.let { (index, prompt) -> generationPlan.value.getOrNull(index)?.let { updateDraft(index, it.draft.copy(positive = prompt)) } }
@@ -239,17 +268,18 @@ class NovelWorkbenchViewModel @Inject constructor(
     fun retry(id: String? = null) = action { selectedBook.value?.let { repository.retry(it, id) } }
     fun discard(id: String) = action { repository.discard(id) }
     fun adopt(id: String) = action {
-        val current = state.value.tasks.firstOrNull { it.id == id }
-        repository.adopt(id)
+        val current = repository.adopt(id)
         if (current?.kind == "MARK" && current.prompt == "PREPARE_ART") {
-            generationPlan.value = repository.drafts(repository.proposeArt(current.bookId, current.chapterIndex, current.chapterIndex))
+            generationPlan.value = repository.drafts(repository.proposeArt(current.bookId, current.chapterIndex, current.chapterIndex,
+                authorizedScope = ReadingScope.upto(current.chapterIndex, current.scopeEnd)))
         }
     }
     private fun action(block: suspend () -> Unit) {
         if (busy.value) return
         error.value = null
+        notice.value = null
+        busy.value = true
         viewModelScope.launch {
-            busy.value = true
             try { block() } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { error.value = failure.message.orEmpty() }
             finally { busy.value = false }

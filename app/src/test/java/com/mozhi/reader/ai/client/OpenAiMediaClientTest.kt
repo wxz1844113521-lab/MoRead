@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Interceptor
@@ -27,6 +28,53 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OpenAiMediaClientTest {
+    @Test fun xiadengConvertsConfiguredDefaultSizeAfterBodyOverridesAreMerged() = runBlocking {
+        val sent = mutableListOf<String>()
+        val http = fakeClient { request ->
+            sent += Json.parseToJsonElement(Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+                .jsonObject.getValue("size").jsonPrimitive.content
+            """{"data":[{"b64_json":"AQID"}]}""".toByteArray() to "application/json"
+        }
+        for ((name, configuredSize) in listOf("xiadeng-image-1" to "1536x1024",
+            "xiadeng-image-1" to "1024x1024", "other-image-model" to "1536x1024")) {
+            val client = OpenAiMediaClient(provider(AiProviderAdapter.CUSTOM),
+                model(AiModelType.IMAGE, extraJson = """{"body":{"size":"$configuredSize"}}""")
+                    .copy(modelName = name), "fixture", http)
+            client.generateImages("ordinary landscape")
+        }
+        assertEquals(listOf("16*9", "1*1", "1536x1024"), sent)
+    }
+
+    @Test fun xiadengUsesItsSupportedSizeDialectWhileOtherModelsKeepPixelSizes() = runBlocking {
+        val sent = mutableListOf<String>()
+        val http = fakeClient { request ->
+            sent += Json.parseToJsonElement(Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+                .jsonObject.getValue("size").jsonPrimitive.content
+            """{"data":[{"b64_json":"AQID"}]}""".toByteArray() to "application/json"
+        }
+        val xiadeng = OpenAiMediaClient(provider(AiProviderAdapter.CUSTOM),
+            model(AiModelType.IMAGE).copy(modelName = "xiadeng-image-1"), "fixture", http)
+        for (size in listOf("1536x1024", "1024x1536", "1024x1024", "1920x1080")) {
+            xiadeng.generateImages("ordinary landscape", size = size)
+        }
+        val other = OpenAiMediaClient(provider(AiProviderAdapter.CUSTOM), model(AiModelType.IMAGE), "fixture", http)
+        other.generateImages("ordinary landscape", size = "1536x1024")
+        assertEquals(listOf("16*9", "9*16", "1*1", "1920*1080", "1536x1024"), sent)
+    }
+
+    @Test fun fullGenerationEndpointIsNotAppendedTwiceAndEmptyModelUsesServerDefault() = runBlocking {
+        var capturedPath = ""
+        var capturedBody = ""
+        val client = OpenAiMediaClient(provider(AiProviderAdapter.CUSTOM).copy(baseUrl = "https://example.test/draw/api/v1/images/generations/"),
+            model(AiModelType.IMAGE).copy(modelName = "", endpointPath = "/images/generations"), "fixture", fakeClient { request ->
+                capturedPath = request.url.encodedPath
+                capturedBody = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+                """{"data":[{"b64_json":"AQID"}]}""".toByteArray() to "application/json"
+            })
+        client.generateImages("ordinary landscape", size = "1024x1024")
+        assertEquals("/draw/api/v1/images/generations", capturedPath)
+        assertFalse(Json.parseToJsonElement(capturedBody).jsonObject.containsKey("model"))
+    }
     @Test
     fun openRouterImageUsesDedicatedEndpointAndModelBody() = runBlocking {
         var capturedPath = ""
@@ -338,6 +386,28 @@ class OpenAiMediaClientTest {
     }
 
     @Test
+    fun chatCompletionOmitsModelWhenServerDefaultIsConfigured() = runBlocking {
+        var capturedBody = ""
+        val encoded = Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3))
+        val client = fakeClient { request ->
+            capturedBody = Buffer().also { request.body?.writeTo(it) }.readUtf8()
+            """{"choices":[{"message":{"images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,$encoded"}}]}}]}"""
+                .toByteArray() to "application/json"
+        }
+        val media = OpenAiMediaClient(
+            provider = provider(AiProviderAdapter.CUSTOM),
+            model = model(AiModelType.IMAGE).copy(modelName = "", endpointPath = "/chat/completions"),
+            apiKey = "secret",
+            httpClient = client
+        )
+
+        media.generateImages("普通风景：雨后的江南水乡，柔和晨光，远景构图")
+
+        val payload = Json.parseToJsonElement(capturedBody).jsonObject
+        assertFalse("Chat 请求应省略空模型名，让服务端选择默认模型", payload.containsKey("model"))
+    }
+
+    @Test
     fun bareRelayBaseGetsV1Prefix() = runBlocking {
         var capturedPath = ""
         val encoded = Base64.getEncoder().encodeToString(byteArrayOf(1))
@@ -399,6 +469,71 @@ class OpenAiMediaClientTest {
         }
         assertEquals(2, result.size)
         assertArrayEquals(expected, result.first().bytes)
+    }
+
+    @Test
+    fun imageGenerationEndpointAddsConfiguredInstructionsAndUserOpeningToPrompt() = runBlocking {
+        var capturedBody = ""
+        val image = Base64.getEncoder().encodeToString(byteArrayOf(4, 5, 6))
+        val media = OpenAiMediaClient(
+            provider = provider(AiProviderAdapter.CUSTOM),
+            model = model(AiModelType.IMAGE),
+            apiKey = "secret",
+            httpClient = fakeClient { request ->
+                capturedBody = Buffer().also { request.body?.writeTo(it) }.readUtf8()
+                """{"data":[{"b64_json":"$image"}]}""".toByteArray() to "application/json"
+            },
+            systemPrompt = "Use a muted palette.",
+            userMessagePrefix = "Editorial illustration."
+        )
+
+        media.generateImages("A reader in a quiet library")
+
+        val prompt = Json.parseToJsonElement(capturedBody).jsonObject
+            .getValue("prompt").jsonPrimitive.contentOrNull
+        assertEquals(
+            "Global image instructions:\nUse a muted palette.\n\n" +
+                "Image prompt:\nEditorial illustration.\n\nA reader in a quiet library",
+            prompt
+        )
+    }
+
+    @Test
+    fun configuredChatCompletionIncludesSystemAndUserOpening() = runBlocking {
+        var capturedPath = ""
+        var capturedBody = ""
+        val expected = byteArrayOf(11, 22, 33)
+        val encoded = Base64.getEncoder().encodeToString(expected)
+        val client = fakeClient { request ->
+            capturedPath = request.url.encodedPath
+            capturedBody = Buffer().also { request.body?.writeTo(it) }.readUtf8()
+            val json = """{"choices":[{"message":{"images":[{"type":"image_url","image_url":{"url":"data:image/png;base64,$encoded"}}]}}]}"""
+            json.toByteArray() to "application/json"
+        }
+        val media = OpenAiMediaClient(
+            provider = provider(AiProviderAdapter.CUSTOM),
+            model = model(AiModelType.IMAGE).copy(endpointPath = "/chat/completions"),
+            apiKey = "secret",
+            httpClient = client,
+            systemPrompt = "Keep the scene uncluttered.",
+            userMessagePrefix = "Soft illustrated style."
+        )
+
+        val result = media.generateImages("画一只窗台上晒太阳的猫").single()
+
+        assertEquals("/api/v1/chat/completions", capturedPath)
+        assertTrue(capturedBody.contains("\"messages\""))
+        assertTrue(capturedBody.contains("\"modalities\""))
+        val messages = Json.parseToJsonElement(capturedBody).jsonObject.getValue("messages").jsonArray
+        assertEquals("system", messages[0].jsonObject.getValue("role").jsonPrimitive.contentOrNull)
+        assertEquals(
+            "Keep the scene uncluttered.",
+            messages[0].jsonObject.getValue("content").jsonPrimitive.contentOrNull
+        )
+        assertTrue(messages[1].jsonObject.getValue("content").jsonPrimitive.contentOrNull!!
+            .startsWith("Soft illustrated style.\n\n"))
+        assertArrayEquals(expected, result.bytes)
+        assertEquals("image/png", result.mediaType)
     }
 
     private fun provider(adapter: AiProviderAdapter) = AiProviderEntity(

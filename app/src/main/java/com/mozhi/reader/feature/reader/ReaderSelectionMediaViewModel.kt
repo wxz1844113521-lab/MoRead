@@ -650,7 +650,8 @@ class ReaderSelectionMediaViewModel @Inject constructor(
                         prompt = prompt,
                         personaId = null,
                         textAnchorJson = generation.textAnchorJson,
-                        size = billing.effectiveSize
+                        size = billing.effectiveSize,
+                        allowPaidRequest = generation.billingConfirmed
                     )
                 }
                 if (previousCandidate != null && previousCandidate.imagePath != illustration.imagePath) {

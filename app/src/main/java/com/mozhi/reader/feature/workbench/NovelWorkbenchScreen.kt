@@ -44,6 +44,10 @@ fun NovelWorkbenchScreen(
     onOpenArt: () -> Unit = {},
     onOpenTasks: () -> Unit = {},
     onPreview: (Long, Int) -> Unit,
+    onOpenGlobalAssets: () -> Unit = {},
+    onOpenImageApi: () -> Unit = {},
+    pendingBookId: Long? = null,
+    onPendingBookConsumed: () -> Unit = {},
     viewModel: NovelWorkbenchViewModel = hiltViewModel()
 ) {
     val books by viewModel.books.collectAsStateWithLifecycle()
@@ -61,6 +65,12 @@ fun NovelWorkbenchScreen(
 
     WorkbenchSnackbarEffect(viewModel, snackbar)
     PlayGeneratedPreview(viewModel.previewPath.collectAsStateWithLifecycle().value) { viewModel.previewPath.value = null }
+    LaunchedEffect(pendingBookId) {
+        if (pendingBookId != null && pendingBookId > 0L) {
+            viewModel.selectBook(pendingBookId)
+            onPendingBookConsumed()
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         MoReadRootPage(
@@ -151,6 +161,33 @@ fun NovelWorkbenchScreen(
                     )
                 }
             }
+            item {
+                Text(
+                    text = stringResource(R.string.wb_global_section_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+                )
+            }
+            item {
+                WorkbenchHubCard(
+                    title = stringResource(R.string.wb_global_assets_title),
+                    subtitle = stringResource(R.string.wb_global_assets_desc),
+                    icon = Icons.Outlined.CollectionsBookmark,
+                    testTag = "workbench-hub-global-assets",
+                    onClick = onOpenGlobalAssets
+                )
+            }
+            item {
+                WorkbenchHubCard(
+                    title = stringResource(R.string.wb_global_api_title),
+                    subtitle = stringResource(R.string.wb_global_api_desc),
+                    icon = Icons.Outlined.Tune,
+                    testTag = "workbench-hub-image-api",
+                    onClick = onOpenImageApi
+                )
+            }
             item { Spacer(Modifier.height(24.dp)) }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 120.dp, start = 16.dp, end = 16.dp))
@@ -169,10 +206,14 @@ fun NovelWorkbenchScreen(
 @Composable
 internal fun WorkbenchSnackbarEffect(viewModel: NovelWorkbenchViewModel, snackbar: SnackbarHostState) {
     val error by viewModel.error.collectAsStateWithLifecycle()
-    LaunchedEffect(error) {
-        if (!error.isNullOrBlank() && viewModel.generationPlan.value.isEmpty()) {
-            snackbar.showSnackbar(error.orEmpty())
-            viewModel.error.value = null
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val plan by viewModel.generationPlan.collectAsStateWithLifecycle()
+    LaunchedEffect(error, notice, plan.isEmpty()) {
+        val message = error ?: notice
+        if (!message.isNullOrBlank() && plan.isEmpty()) {
+            snackbar.showSnackbar(message)
+            if (viewModel.error.value == message) viewModel.error.value = null
+            if (viewModel.notice.value == message) viewModel.notice.value = null
         }
     }
 }
@@ -278,7 +319,8 @@ private fun WorkbenchHero(
     readBounded: Boolean,
     hasChapters: Boolean,
     onBookClick: () -> Unit,
-    onPreview: () -> Unit
+    onPreview: () -> Unit,
+    onOpen: (() -> Unit)? = null
 ) {
     WorkbenchSectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -341,11 +383,11 @@ private fun WorkbenchHero(
 }
 
 @Composable
-internal fun WorkbenchSectionCard(content: @Composable ColumnScope.() -> Unit) {
+internal fun WorkbenchSectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = RoundedCornerShape(23.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp), content = content)
     }
@@ -393,10 +435,11 @@ internal fun ChapterWorkbenchRow(
     onAdopt: () -> Unit,
     onDiscard: () -> Unit,
     onRetry: () -> Unit,
-    onPreview: () -> Unit
+    onPreview: () -> Unit,
+    onOpen: (() -> Unit)? = null
 ) {
     val marks = remember(task?.candidateJson) { task?.takeIf { it.kind == "MARK" }?.let { NovelMarksCodec.decode(it.candidateJson) } }
-    WorkbenchSectionCard {
+    WorkbenchSectionCard(modifier = if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -527,11 +570,11 @@ internal fun WorkbenchImageCard(
                 )
             }
         }
-        onEdit?.let { TextButton(onClick = it) { Text(stringResource(R.string.wb_edit_regenerate)) } }
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         channel?.takeIf(String::isNotBlank)?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        onEdit?.let { TextButton(onClick = it) { Text(stringResource(R.string.wb_edit_regenerate)) } }
         if (onAdopt != null && onDiscard != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onAdopt, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.wb_adopt)) }
@@ -582,3 +625,15 @@ internal fun workbenchKindName(kind: String): String = stringResource(when (kind
     "CG" -> R.string.wb_kind_cg
     else -> R.string.wb_kind_inline
 })
+
+@Composable
+internal fun workbenchStatusLabel(status: String): String = when (status) {
+    "DONE", "DISMISSED" -> stringResource(R.string.wb_done_count, 1)
+    "REVIEW" -> stringResource(R.string.wb_review_count, 1)
+    "FAILED" -> stringResource(R.string.wb_failed_count, 1)
+    "RUNNING" -> stringResource(R.string.wb_running_count, 1)
+    "PAUSED" -> stringResource(R.string.wb_queue_paused)
+    "UNKNOWN" -> stringResource(R.string.wb_unknown)
+    "BLOCKED" -> stringResource(R.string.wb_config_changed)
+    else -> stringResource(R.string.wb_waiting_count, 1)
+}

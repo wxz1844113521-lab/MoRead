@@ -170,6 +170,7 @@ fun ReaderScreen(
     /** 从读小说设置直达模型配置；正文模型走 AI 服务，生图走独立生图设置。 */
     onOpenAiServices: () -> Unit = {},
     onOpenImageGenSettings: () -> Unit = {},
+    onOpenWorkbench: (Long) -> Unit = {},
     /** 详情批注、回顾或聊天「跳到原文」的位置；完成后只清空对应请求。 */
     pendingLocate: ReaderLocateRequest? = null,
     onPendingLocateConsumed: (ReaderLocateRequest) -> Unit = {},
@@ -1276,6 +1277,10 @@ fun ReaderScreen(
                 bookId,
                 entry,
                 onDismiss = { imageStudioEntry = null },
+                onOpenWorkbench = {
+                    imageStudioEntry = null
+                    onOpenWorkbench(bookId)
+                },
                 onResultSaved = { imageStudioEntry = null }
             )
         }
@@ -1783,9 +1788,15 @@ fun ReaderScreen(
                 onKeep = selectionMediaViewModel::keepCurrentImage
             )
         } else {
-            com.mozhi.reader.feature.illustration.ImageStudio(bookId,
+            com.mozhi.reader.feature.illustration.ImageStudio(
+                bookId,
                 com.mozhi.reader.feature.illustration.StudioEntry(page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE, imagePath = path),
-                onDismiss = selectionMediaViewModel::dismissImage)
+                onDismiss = selectionMediaViewModel::dismissImage,
+                onOpenWorkbench = {
+                    selectionMediaViewModel.dismissImage()
+                    onOpenWorkbench(bookId)
+                }
+            )
         }
     }
 

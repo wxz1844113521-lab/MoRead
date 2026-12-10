@@ -164,13 +164,18 @@ data class ImageApiSettings(
      * 自定义内容只替换文风与取舍，不改后端方言（NovelAI 仍会校验 tags）。
      */
     val promptAssistant: String = "",
-    val activePresetId: String? = null
+    val systemPrompt: String = "",
+    val userMessagePrefix: String = "",
+    val activePresetId: String? = null,
+    /** A provider restriction; an NSFW routing allowlist cannot override it. */
+    val sfwOnly: Boolean = false
 ) {
     val apiKeyAlias: String
         get() = activePresetId?.let(ImageApiSettingsStore::presetApiKeyAlias)
             ?: ImageApiSettingsStore.apiKeyAlias(provider)
     val configured: Boolean
-        get() = baseUrl.isNotBlank() && (model.isNotBlank() || !provider.requiresModel())
+        get() = baseUrl.isNotBlank() && (model.isNotBlank() || !provider.requiresModel() ||
+            (provider == ImageApiProvider.OPENAI_IMAGES && baseUrl.trimEnd('/').endsWith("/images/generations")))
 
     val effectiveSize: String
         get() {
@@ -279,7 +284,10 @@ data class ImageProviderProfile(
     val aspectRatio: String = "",
     val resolution: String = "",
     val workflow: String = "",
-    val promptAssistant: String = ""
+    val promptAssistant: String = "",
+    val systemPrompt: String = "",
+    val userMessagePrefix: String = "",
+    val sfwOnly: Boolean = false
 )
 
 @Serializable
@@ -303,7 +311,8 @@ data class ImageApiSettingsSnapshot(
 data class ImageGenerationDispatchSettings(
     val enabled: Boolean = false,
     val presetIds: Set<String> = emptySet(),
-    val maxConcurrency: Int = 2
+    val maxConcurrency: Int = 2,
+    val routing: ImageRoutingSettings = ImageRoutingSettings()
 ) {
     fun normalized(): ImageGenerationDispatchSettings = copy(
         presetIds = presetIds.toSet(),
@@ -376,6 +385,7 @@ class ImageApiSettingsStore @Inject constructor(
                 next.presetIds.toList()
             )
             prefs[KEY_DISPATCH_CONCURRENCY] = next.maxConcurrency
+            prefs[KEY_ROUTING_JSON] = profileJson.encodeToString(ImageRoutingSettings.serializer(), next.routing)
         }
     }
 
@@ -423,7 +433,10 @@ class ImageApiSettingsStore @Inject constructor(
                 aspectRatio = targetProfile.aspectRatio,
                 resolution = targetProfile.resolution,
                 workflow = targetProfile.workflow,
-                promptAssistant = targetProfile.promptAssistant
+                promptAssistant = targetProfile.promptAssistant,
+                systemPrompt = targetProfile.systemPrompt,
+                userMessagePrefix = targetProfile.userMessagePrefix,
+                sfwOnly = targetProfile.sfwOnly
             )
             writeCurrent(prefs, next)
         }
@@ -497,6 +510,7 @@ class ImageApiSettingsStore @Inject constructor(
                 readProviderSelections(prefs).filterValues { it != presetId }
             )
             val dispatch = readGenerationDispatchSettings(prefs)
+            prefs[KEY_ROUTING_JSON] = profileJson.encodeToString(ImageRoutingSettings.serializer(), dispatch.routing.remove(presetId))
             if (presetId in dispatch.presetIds) {
                 val nextDispatch = dispatch.copy(presetIds = dispatch.presetIds - presetId)
                 prefs[KEY_DISPATCH_PRESET_IDS] = profileJson.encodeToString(
@@ -579,10 +593,13 @@ class ImageApiSettingsStore @Inject constructor(
         prefs[KEY_STEPS] = next.steps
         prefs[KEY_SCALE] = next.scale
         prefs[KEY_FREE_TIER_ONLY] = next.freeTierOnly
+        prefs[KEY_SFW_ONLY] = next.sfwOnly
         prefs[KEY_ASPECT_RATIO] = next.aspectRatio
         prefs[KEY_RESOLUTION] = next.resolution
         prefs[KEY_WORKFLOW] = next.workflow
         prefs[KEY_PROMPT_ASSISTANT] = next.promptAssistant
+        prefs[KEY_SYSTEM_PROMPT] = next.systemPrompt
+        prefs[KEY_USER_MESSAGE_PREFIX] = next.userMessagePrefix
     }
 
     private fun readFrom(prefs: Preferences): ImageApiSettings = ImageApiSettings(
@@ -598,10 +615,13 @@ class ImageApiSettingsStore @Inject constructor(
         steps = prefs[KEY_STEPS] ?: DEFAULT_SAFE_STEPS,
         scale = prefs[KEY_SCALE] ?: 5f,
         freeTierOnly = prefs[KEY_FREE_TIER_ONLY] ?: true,
+        sfwOnly = prefs[KEY_SFW_ONLY] ?: false,
         aspectRatio = prefs[KEY_ASPECT_RATIO].orEmpty(),
         resolution = prefs[KEY_RESOLUTION].orEmpty(),
         workflow = prefs[KEY_WORKFLOW].orEmpty(),
         promptAssistant = prefs[KEY_PROMPT_ASSISTANT].orEmpty(),
+        systemPrompt = prefs[KEY_SYSTEM_PROMPT].orEmpty(),
+        userMessagePrefix = prefs[KEY_USER_MESSAGE_PREFIX].orEmpty(),
         activePresetId = prefs[KEY_ACTIVE_PRESET_ID]
     )
 
@@ -635,7 +655,10 @@ class ImageApiSettingsStore @Inject constructor(
         return ImageGenerationDispatchSettings(
             enabled = prefs[KEY_DISPATCH_ENABLED] ?: false,
             presetIds = ids,
-            maxConcurrency = (prefs[KEY_DISPATCH_CONCURRENCY] ?: 2).coerceIn(2, 3)
+            maxConcurrency = (prefs[KEY_DISPATCH_CONCURRENCY] ?: 2).coerceIn(2, 3),
+            routing = prefs[KEY_ROUTING_JSON]?.let { raw -> runCatching {
+                profileJson.decodeFromString(ImageRoutingSettings.serializer(), raw)
+            }.getOrElse { ImageRoutingSettings(invalid = true) } } ?: ImageRoutingSettings()
         )
     }
 
@@ -652,7 +675,10 @@ class ImageApiSettingsStore @Inject constructor(
         aspectRatio = aspectRatio,
         resolution = resolution,
         workflow = workflow,
-        promptAssistant = promptAssistant
+        promptAssistant = promptAssistant,
+        systemPrompt = systemPrompt,
+        userMessagePrefix = userMessagePrefix,
+        sfwOnly = sfwOnly
     )
 
     /** The old settings page highlighted presets by these five fields. */
@@ -678,7 +704,10 @@ class ImageApiSettingsStore @Inject constructor(
         resolution = profile.resolution,
         workflow = profile.workflow,
         promptAssistant = profile.promptAssistant,
-        activePresetId = id
+        systemPrompt = profile.systemPrompt,
+        userMessagePrefix = profile.userMessagePrefix,
+        activePresetId = id,
+        sfwOnly = profile.sfwOnly
     )
 
     companion object {
@@ -757,10 +786,13 @@ class ImageApiSettingsStore @Inject constructor(
         private val KEY_STEPS = intPreferencesKey("image_api_steps")
         private val KEY_SCALE = floatPreferencesKey("image_api_scale")
         private val KEY_FREE_TIER_ONLY = booleanPreferencesKey("image_api_free_tier_only")
+        private val KEY_SFW_ONLY = booleanPreferencesKey("image_api_sfw_only")
         private val KEY_ASPECT_RATIO = stringPreferencesKey("image_api_aspect_ratio")
         private val KEY_RESOLUTION = stringPreferencesKey("image_api_resolution")
         private val KEY_WORKFLOW = stringPreferencesKey("image_api_workflow")
         private val KEY_PROMPT_ASSISTANT = stringPreferencesKey("image_api_prompt_assistant")
+        private val KEY_SYSTEM_PROMPT = stringPreferencesKey("image_api_system_prompt")
+        private val KEY_USER_MESSAGE_PREFIX = stringPreferencesKey("image_api_user_message_prefix")
         private val KEY_PROFILES_JSON = stringPreferencesKey("image_api_provider_profiles")
         private val KEY_PRESETS_JSON = stringPreferencesKey("image_api_presets")
         private val KEY_ACTIVE_PRESET_ID = stringPreferencesKey("image_api_active_preset_id")
@@ -768,6 +800,7 @@ class ImageApiSettingsStore @Inject constructor(
         private val KEY_DISPATCH_ENABLED = booleanPreferencesKey("image_api_dispatch_enabled")
         private val KEY_DISPATCH_PRESET_IDS = stringPreferencesKey("image_api_dispatch_preset_ids")
         private val KEY_DISPATCH_CONCURRENCY = intPreferencesKey("image_api_dispatch_concurrency")
+        private val KEY_ROUTING_JSON = stringPreferencesKey("image_api_routing_v1")
         private val KEY_CREDENTIALS_MIGRATED = booleanPreferencesKey("image_api_preset_keys_migrated_v1")
     }
 }

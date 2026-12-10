@@ -174,7 +174,8 @@ internal class GenerateImageTool(
                 sourceText = arguments["source_text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 prompt = prompt,
                 personaId = personaId,
-                size = billing.effectiveSize
+                size = billing.effectiveSize,
+                automation = true
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled

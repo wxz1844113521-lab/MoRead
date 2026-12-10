@@ -25,7 +25,6 @@ internal fun WorkbenchGenerationPanel(viewModel: NovelWorkbenchViewModel, onSubm
     val suggestion by viewModel.promptSuggestion.collectAsStateWithLifecycle()
     if (items.isEmpty()) return
     var selected by remember(items.map { it.task.id }) { mutableIntStateOf(0) }
-    var confirmed by remember(items.map { it.task.id }) { mutableStateOf(false) }
     val item = items[selected.coerceIn(items.indices)]
     val draft = item.draft
     val preset = presets.firstOrNull { it.id == draft.presetId }
@@ -64,7 +63,13 @@ internal fun WorkbenchGenerationPanel(viewModel: NovelWorkbenchViewModel, onSubm
                         Text(text)
                         TextButton(onClick = viewModel::acceptPromptSuggestion) { Text(stringResource(R.string.wb_adopt_suggestion)) }
                     }
-                    Text(stringResource(R.string.wb_actual_channel), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(if (draft.automaticRouting == true) R.string.image_routing_template_channel else R.string.wb_actual_channel), style = MaterialTheme.typography.titleSmall)
+                    Row {
+                        Switch(draft.automaticRouting == true, { viewModel.updateDraft(selected, draft.copy(automaticRouting = it, allowedPresetIds = emptyList())) })
+                        Text(stringResource(R.string.image_routing_auto))
+                    }
+                    Row { Checkbox(draft.nsfw, { viewModel.updateDraft(selected, draft.copy(nsfw = it)) }); Text(stringResource(R.string.image_routing_nsfw_mark)) }
+                    Text(stringResource(R.string.image_routing_nsfw_hint), style = MaterialTheme.typography.bodySmall)
                     var menu by remember { mutableStateOf(false) }
                     Box {
                         OutlinedButton(onClick = { menu = true }) { Text("${preset?.name ?: stringResource(R.string.wb_active_channel)} · ${cfg.model}") }
@@ -75,8 +80,8 @@ internal fun WorkbenchGenerationPanel(viewModel: NovelWorkbenchViewModel, onSubm
                             }) }
                         }
                     }
-                    Text(stringResource(R.string.wb_pool_hint), style = MaterialTheme.typography.bodySmall)
-                    presets.filter { it.profile.model == cfg.model && it.provider == cfg.provider }.forEach { p ->
+                    Text(stringResource(if (draft.automaticRouting == true) R.string.image_routing_pool_hint else R.string.wb_pool_hint), style = MaterialTheme.typography.bodySmall)
+                    presets.filter { draft.automaticRouting == true || (it.profile.model == cfg.model && it.provider == cfg.provider) }.forEach { p ->
                         Row { Checkbox(p.id in draft.allowedPresetIds, { checked -> viewModel.updateDraft(selected,
                             draft.copy(allowedPresetIds = if (checked) (draft.allowedPresetIds + p.id).distinct() else draft.allowedPresetIds - p.id)) }); Text(p.name) }
                     }
@@ -112,11 +117,10 @@ internal fun WorkbenchGenerationPanel(viewModel: NovelWorkbenchViewModel, onSubm
                         TextButton(onClick = { viewModel.saveGenerationDefault(selected, true) }) { Text(stringResource(R.string.wb_book_default)) }
                         TextButton(onClick = { viewModel.saveGenerationDefault(selected, false) }) { Text(stringResource(R.string.wb_type_default)) }
                     }
-                    Row { Checkbox(confirmed, { confirmed = it }); Text(stringResource(R.string.wb_confirm_cost), style = MaterialTheme.typography.bodySmall) }
                 }
                 Row {
                     TextButton(onClick = viewModel::closeGeneration, enabled = !busy) { Text(stringResource(R.string.common_cancel)) }
-                    Button(onClick = { viewModel.submitGeneration(confirmed, onSubmitted) }, enabled = !busy && items.any { !it.draft.skipped && it.draft.positive.isNotBlank() }, modifier = Modifier.weight(1f)) {
+                    Button(onClick = { viewModel.submitGeneration(onSubmitted) }, enabled = !busy && items.any { !it.draft.skipped && it.draft.positive.isNotBlank() }, modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.wb_start_generation))
                     }
                 }

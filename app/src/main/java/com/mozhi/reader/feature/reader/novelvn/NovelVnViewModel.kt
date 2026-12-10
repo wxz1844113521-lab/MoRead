@@ -242,7 +242,7 @@ class NovelVnViewModel @Inject constructor(
                     }
                     val displayBeats = if (conversionMode == ChineseConversionMode.OFF) {
                         rawBeats
-                    } else {
+                    } else withContext(Dispatchers.Default) {
                         rawBeats.map { beat ->
                             val converted = convertDisplay(beat.text)
                             beat.copy(text = if (converted.isBlank()) beat.text else converted)
@@ -510,6 +510,23 @@ class NovelVnViewModel @Inject constructor(
         if (enabled) refreshArt()
     }
 
+    fun setTypewriterEnabled(enabled: Boolean) {
+        updateStageSettings { it.copy(novelTypewriter = enabled) }
+    }
+
+    fun setFullscreen(enabled: Boolean) { updateStageSettings { it.copy(novelFullscreen = enabled) } }
+    fun setMotion(enabled: Boolean) { updateStageSettings { it.copy(novelMotion = enabled) } }
+    fun setEnsemble(enabled: Boolean) { updateStageSettings { it.copy(novelEnsemble = enabled) } }
+    fun setTextSize(size: Float) { updateStageSettings { it.copy(novelTextSize = size).normalized() } }
+
+    fun setTypingSpeed(speed: Float) {
+        updateStageSettings { it.copy(typingSpeed = speed).normalized() }
+    }
+
+    fun setAutoSpeed(speed: Float) {
+        updateStageSettings { it.copy(autoSpeed = speed).normalized() }
+    }
+
     fun startBatchMark(startChapterIndex: Int, endChapterIndex: Int, generateArt: Boolean) {
         if (isPreview) return
         novelStageRepository.startBatchMark(
@@ -528,8 +545,7 @@ class NovelVnViewModel @Inject constructor(
 
     private fun updateStageSettings(transform: (StageSettings) -> StageSettings) {
         viewModelScope.launch {
-            val current = settingsRepository.stageSettings.first().normalized()
-            settingsRepository.setStageSettings(transform(current))
+            settingsRepository.updateStageSettings(transform)
         }
     }
 

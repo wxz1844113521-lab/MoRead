@@ -29,6 +29,7 @@
 - [`ui/MoReadNavigation.kt`](../app/src/main/java/com/mozhi/reader/ui/MoReadNavigation.kt)：按起止路由统一选择转场；根页互切只做淡出淡入，二级页进退使用配套的横向共享轴动画。根页安全区忽略系统栏可见性，宽屏侧栏留白属于各根页而非共享 NavHost。
 - `ui/BookNavigation` 为所有含 `{bookId}` 的二级路由声明 Long 参数，并统一读取导航与 SavedStateHandle；旧版本恢复的字符串或整数编号在这一边界兼容。
 - `ui/components/` 与 `ui/theme/`：共用页面、控件、间距和主题；新增设置页优先复用这里的组件。
+- 生图模型目录：`feature/settings/ImageModelPicker` 提供拉取与搜索选择，`ImageModelCatalogState` 绑定方案来源及请求意图，`ImageGenSettingsViewModel` 等待草稿写入后读取当前配置；`ai/provider/ImageModelCatalogFetcher` 复用 `ModelCatalogFetcher` 并支持 SD WebUI checkpoint，`CatalogHttp` 关联请求取消与响应关闭。模型选择进入原设置写入队列，目录请求不触发生图。验证见[生图模型拉取](releases/v1.29.0-image-model-fetch.md)。
 - 设置页复用共用控件的信息层级、间距与主题。`ui/components/MoReadPageDialog` 统一独立整页窗口的背景；它与平板 `NavigationSheet` 共用透明系统栏和主题配置。`ReaderToolPage` 为阅读工具提供固定标题与独立滚动内容。
 - `ui/theme/AppTheme` 的 `AppearanceSettings` 将配色方案、色彩搭配、质感、导航与形状密度分别保存。`ColorSchemes` 提供默认的「纸墨」（暖白纸底、墨色文字、朱砂点睛）、三套莫兰迪日夜色板、原版灰阶及 Android 12+ 壁纸取色；纸墨与原版同属 `isClassic` 外观（玻璃质感、标准形状、悬浮舱）；`MoReadTheme` 统一装配，`Metrics` 提供随密度变化的尺寸。选择方案会套用推荐质感/形状并恢复方案主色；选择「原版」还恢复悬浮舱与默认色彩搭配，明暗和字体保留。
 - `ui/RootDock` / `ui/FloatingRootDock`：手机悬浮导航舱。舱固定靠左、右侧一枚上下文圆钮（`DockAction`：书架是可展开的搜索，伴读页是「新的书库伴读」，统计与设置没有钮），页签宽度由 `dockTabWidth` 按屏宽算出，舱与圆钮不会重叠；没有钮的页面舱舒展拉满整行（`dockFullTabWidth`），切页时页签宽度弹性过渡、圆钮晚一拍出现。四个根页都随滚动收成一粒（`RootDockState` 只观察根页 NavHost 内已被消费的纵向滚动，`RootDockStateTest`）；选中底是一块弹簧滑动的墨底，页签不各自收手势，由舱统一处理点按与拖拽：按下即拿起一枚玻璃透镜（不等长按），极硬弹簧贴手指滑动、逐格轻震、快滑拉伸，松手切页，收起态点一下先展开（命中与橡皮筋几何在 `DockTabGeometry`；墨底在页签序号空间动画，绘制时由 `DockTrack` 按当前宽度换算，切页伸缩不打断滑动；均见 `DockTabGeometryTest`）；搜索词存在 `BookshelfViewModel.searchQuery`，切到其他根页时清空。投影 `floatingGlassShadow` 只画在形状外沿。通栏导航与平板仍在书架内吸顶搜索胶囊。
@@ -270,7 +271,7 @@ Room 结构、迁移、备份版本校验和实际数据文件要保持一致。
 .\scripts\test.ps1 -All -PmoreadTestForks=1 --no-configuration-cache
 ```
 
-`-ClassPattern` 接受逗号分隔的字符串数组，并按 Gradle `--tests` 通配符匹配类名。不传筛选参数时保留原有完整 JVM 单测行为；需要显式表达完整回归时可用 `-All`，它不能与 `-ClassPattern` 同时使用。局部测试在编译缓存命中时以 30 秒内反馈为目标；首次编译或大量类匹配可能超出预算，应进一步缩小测试范围。正式发布或收尾时再按上文运行构建及全量验证。
+`-ClassPattern` 接受逗号分隔的字符串数组，并按 Gradle `--tests` 通配符匹配类名。必须提供筛选条件或显式使用 `-All`，两者互斥，避免漏传参数意外触发完整回归。局部测试在编译缓存命中时以 30 秒内反馈为目标；首次编译或大量类匹配可能超出预算，应进一步缩小测试范围。正式发布或收尾时再按上文运行构建及全量验证。
 
 连接模拟器或测试设备后，Android 数据库与 Compose 测试使用 `:app:connectedDebugAndroidTest`。JVM 测试不能代替这类设备测试。部分真实 EPUB 样书测试依赖外部 fixture；缺少样书时可能跳过，应在测试报告中区分跳过与通过。
 

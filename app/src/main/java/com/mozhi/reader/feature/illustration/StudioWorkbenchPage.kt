@@ -112,52 +112,54 @@ internal fun LazyListScope.workbenchPage(state: StudioState, actions: StudioActi
         item("workbench-detail") { WorkbenchDetail(detail, state, actions) }
         return
     }
-    item("workbench-tabs") {
-        // 书籍插图页只展示与当前书强相关的 4 个页签，全局素材/词库/预设/API 收拢到「绘画助手工坊」。
-        val tabs = listOf(WorkbenchTab.WORKS, WorkbenchTab.PEOPLE, WorkbenchTab.STYLES, WorkbenchTab.QUEUE)
-        val labels = tabs.map { tab ->
-            stringResource(when (tab) {
-                WorkbenchTab.WORKS -> R.string.image_studio_workbench_works
-                WorkbenchTab.PEOPLE -> R.string.image_studio_workbench_people
-                WorkbenchTab.STYLES -> R.string.image_studio_workbench_styles
-                WorkbenchTab.QUEUE -> R.string.image_studio_workbench_queue
-                else -> R.string.image_studio_workbench_works
-            })
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().testTag("workbench-tabs"),
-            horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.xs)
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val selected = tab == state.workbenchTab
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else fieldContainerColor()
+    if (state.workbenchTab != WorkbenchTab.WORKS) {
+        item("workbench-tabs") {
+            // 仅在非默认作品画廊子页（人物/画风/队列等）保留顶部切换条，日常打开插图时保持画廊纯粹。
+            val tabs = listOf(WorkbenchTab.WORKS, WorkbenchTab.PEOPLE, WorkbenchTab.STYLES, WorkbenchTab.QUEUE)
+            val labels = tabs.map { tab ->
+                stringResource(when (tab) {
+                    WorkbenchTab.WORKS -> R.string.image_studio_workbench_works
+                    WorkbenchTab.PEOPLE -> R.string.image_studio_workbench_people
+                    WorkbenchTab.STYLES -> R.string.image_studio_workbench_styles
+                    WorkbenchTab.QUEUE -> R.string.image_studio_workbench_queue
+                    else -> R.string.image_studio_workbench_works
+                })
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().testTag("workbench-tabs"),
+                horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.xs)
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    val selected = tab == state.workbenchTab
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else fieldContainerColor()
+                            )
+                            .then(
+                                if (selected) Modifier.border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = .36f),
+                                    CircleShape
+                                ) else Modifier
+                            )
+                            .clickable { actions.workbenchTab(tab) }
+                            .padding(vertical = MoReadSpacing.s)
+                            .testTag("workbench-tab-${tab.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            labels[index],
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        .then(
-                            if (selected) Modifier.border(
-                                1.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = .36f),
-                                CircleShape
-                            ) else Modifier
-                        )
-                        .clickable { actions.workbenchTab(tab) }
-                        .padding(vertical = MoReadSpacing.s)
-                        .testTag("workbench-tab-${tab.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        labels[index],
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    }
                 }
             }
         }

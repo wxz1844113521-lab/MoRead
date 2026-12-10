@@ -254,11 +254,6 @@ fun AiAndCompanionSettingsScreen(
                 MoReadRow(icon = Icons.Outlined.Bookmarks, title = stringResource(R.string.settings_section_memory), subtitle = memorySummary(state), onClick = onOpenMemory)
             }
         }
-        item {
-            MoReadSection(title = stringResource(R.string.settings_section_drawing_workshop), icon = Icons.Outlined.Brush, tone = SemanticSlot.KNOWLEDGE) {
-                MoReadRow(icon = Icons.Outlined.Brush, title = stringResource(R.string.settings_drawing_workshop), subtitle = stringResource(R.string.settings_drawing_workshop_summary), onClick = onOpenImageGenSettings)
-            }
-        }
     }
 }
 

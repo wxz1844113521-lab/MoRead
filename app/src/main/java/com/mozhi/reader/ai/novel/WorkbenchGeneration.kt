@@ -2,8 +2,6 @@ package com.mozhi.reader.ai.novel
 
 import com.mozhi.reader.ai.media.ImageRecipe
 import com.mozhi.reader.ai.media.ImageRecipeCodec
-import com.mozhi.reader.ai.media.ImageGenerationChannel
-import java.security.MessageDigest
 import com.mozhi.reader.core.media.*
 import kotlinx.serialization.Serializable
 
@@ -12,11 +10,13 @@ data class GenerationDraft(
     val taskId: String, val positive: String, val negative: String = "", val presetId: String? = null,
     val allowedPresetIds: List<String> = emptyList(), val size: String = "832x1216", val count: Int = 1,
     val seed: Long? = null, val aspectRatio: String = "", val resolution: String = "", val skipped: Boolean = false, val knownHistory: Boolean = true,
-    val original: HistoricalImageParameters? = null, val assetOrientedSize: Boolean = false
+    val original: HistoricalImageParameters? = null, val assetOrientedSize: Boolean = false,
+    val automaticRouting: Boolean? = null, val nsfw: Boolean = false
 )
 
 @Serializable
-data class GenerationChannelSnapshot(val presetId: String?, val name: String, val model: String, val configHash: String)
+data class GenerationChannelSnapshot(val presetId: String?, val name: String, val model: String, val configHash: String,
+    val recipe: ImageRecipe? = null)
 
 @Serializable
 data class GenerationRequestSnapshot(
@@ -31,10 +31,6 @@ data class GenerationRequestSnapshot(
         }.getOrNull()
     }
 }
-
-internal fun ImageGenerationChannel.configurationHash(): String = MessageDigest.getInstance("SHA-256")
-    .digest((resolved.label + "|" + resolved.settings.toString() + "|" + resolved.configurationIdentity).toByteArray())
-    .joinToString("") { "%02x".format(it) }
 
 data class GenerationPlanItem(val task: com.mozhi.reader.core.database.entity.NovelWorkbenchTaskEntity, val draft: GenerationDraft)
 

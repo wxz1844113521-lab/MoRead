@@ -148,13 +148,15 @@ object ImageGenerationStateMachine {
 internal suspend fun <T, R> dispatchGenerationSlots(
     items: List<T>,
     maxConcurrency: Int,
+    laneKey: (T) -> String? = { null },
     block: suspend (T) -> R
 ): List<Result<R>> {
     val semaphore = Semaphore(maxConcurrency.coerceAtLeast(1))
+    val lanes = items.mapNotNull(laneKey).distinct().associateWith { kotlinx.coroutines.sync.Mutex() }
     return supervisorScope {
         items.map { item ->
             async {
-                semaphore.withPermit {
+                val execute: suspend () -> Result<R> = { semaphore.withPermit {
                     currentCoroutineContext().ensureActive()
                     try {
                         Result.success(block(item))
@@ -163,6 +165,11 @@ internal suspend fun <T, R> dispatchGenerationSlots(
                     } catch (error: Throwable) {
                         Result.failure(error)
                     }
+                } }
+                val lane = laneKey(item)?.let(lanes::get)
+                if (lane == null) execute() else {
+                    lane.lock()
+                    try { execute() } finally { lane.unlock() }
                 }
             }
         }.awaitAll()

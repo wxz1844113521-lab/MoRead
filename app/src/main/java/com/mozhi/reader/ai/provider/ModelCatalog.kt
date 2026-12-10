@@ -6,6 +6,8 @@ import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.core.database.entity.AiModelType
 import com.mozhi.reader.core.database.entity.AiProviderAdapter
 import com.mozhi.reader.core.database.entity.AiProviderEntity
+import com.mozhi.reader.core.i18n.UiText
+import com.mozhi.reader.R
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,7 +34,7 @@ data class CatalogModel(
 
 sealed interface ModelCatalogResult {
     data class Success(val models: List<CatalogModel>) : ModelCatalogResult
-    data class Failure(val message: String) : ModelCatalogResult
+    data class Failure(val message: String, val uiText: UiText? = null) : ModelCatalogResult
 }
 
 /**
@@ -70,7 +72,7 @@ class ModelCatalogFetcher @Inject constructor(
         apiKey: String?
     ): ModelCatalogResult = withContext(Dispatchers.IO) {
         if (apiKey.isNullOrBlank()) {
-            return@withContext ModelCatalogResult.Failure("尚未保存 API Key")
+            return@withContext ModelCatalogResult.Failure("尚未保存 API Key", UiText.of(R.string.image_model_key_missing))
         }
         try {
             if (provider.adapter == AiProviderAdapter.OPENROUTER) {
@@ -79,13 +81,13 @@ class ModelCatalogFetcher @Inject constructor(
                 fetchStandard(provider, apiKey)
             }
         } catch (_: IOException) {
-            ModelCatalogResult.Failure("网络不可用或服务地址无法访问")
+            ModelCatalogResult.Failure("网络不可用或服务地址无法访问", UiText.of(R.string.image_model_network_error))
         } catch (_: IllegalArgumentException) {
-            ModelCatalogResult.Failure("Base URL 格式不正确")
+            ModelCatalogResult.Failure("Base URL 格式不正确", UiText.of(R.string.image_model_url_invalid))
         }
     }
 
-    private fun fetchOpenRouter(
+    private suspend fun fetchOpenRouter(
         provider: AiProviderEntity,
         apiKey: String
     ): ModelCatalogResult {
@@ -117,7 +119,7 @@ class ModelCatalogFetcher @Inject constructor(
         return catalogResult(merged.values.toList(), firstHttpFailure)
     }
 
-    private fun fetchStandard(
+    private suspend fun fetchStandard(
         provider: AiProviderEntity,
         apiKey: String
     ): ModelCatalogResult {
@@ -129,14 +131,14 @@ class ModelCatalogFetcher @Inject constructor(
                 .header("x-goog-api-key", apiKey)
                 .get()
                 .build()
-            client.newCall(request).execute().use { response ->
+            return client.newCall(request).readCatalogResponse { response ->
                 if (!response.isSuccessful) {
-                    return ModelCatalogResult.Failure("拉取失败（HTTP ${response.code}）")
+                    return@readCatalogResponse ModelCatalogResult.Failure("拉取失败（HTTP ${response.code}）", UiText.of(R.string.image_model_http_error, response.code))
                 }
                 val names = runCatching {
                     AiJson.decodeFromString(GeminiCatalog.serializer(), response.body.string())
                 }.getOrNull()?.models.orEmpty().map { it.name.removePrefix("models/") }
-                return catalogResult(
+                catalogResult(
                     names.map { if ("tts" in it.lowercase()) CatalogModel(it, AiModelType.TTS, "/interactions")
                         else CatalogModel(it, AiModelType.CHAT) },
                     httpFailure = null
@@ -156,7 +158,7 @@ class ModelCatalogFetcher @Inject constructor(
         return catalogResult(result.models.orEmpty(), result.httpCode)
     }
 
-    private fun fetchOpenAiCatalog(
+    private suspend fun fetchOpenAiCatalog(
         provider: AiProviderEntity,
         apiKey: String,
         spec: CatalogRequest
@@ -168,13 +170,13 @@ class ModelCatalogFetcher @Inject constructor(
         } else {
             builder.header("Authorization", "Bearer $apiKey")
         }
-        client.newCall(builder.get().build()).execute().use { response ->
+        return client.newCall(builder.get().build()).readCatalogResponse { response ->
             val body = response.body.string()
-            if (!response.isSuccessful) return FetchResult(httpCode = response.code)
+            if (!response.isSuccessful) return@readCatalogResponse FetchResult(httpCode = response.code)
             val entries = runCatching {
                 AiJson.decodeFromString(OpenAiCatalog.serializer(), body).data
-            }.getOrNull() ?: return FetchResult(models = emptyList())
-            return FetchResult(
+            }.getOrNull() ?: return@readCatalogResponse FetchResult(models = emptyList())
+            FetchResult(
                 models = entries.mapNotNull { entry ->
                     entry.id.takeIf(String::isNotBlank)?.let { id ->
                         val type = spec.forcedType ?: entry.inferredType()
@@ -230,8 +232,8 @@ class ModelCatalogFetcher @Inject constructor(
             .sortedWith(compareBy(CatalogModel::type, CatalogModel::modelName))
         return when {
             clean.isNotEmpty() -> ModelCatalogResult.Success(clean)
-            httpFailure != null -> ModelCatalogResult.Failure("拉取失败（HTTP $httpFailure）")
-            else -> ModelCatalogResult.Failure("响应无法解析或没有模型")
+            httpFailure != null -> ModelCatalogResult.Failure("拉取失败（HTTP $httpFailure）", UiText.of(R.string.image_model_http_error, httpFailure))
+            else -> ModelCatalogResult.Failure("响应无法解析或没有模型", UiText.of(R.string.image_model_empty_response))
         }
     }
 

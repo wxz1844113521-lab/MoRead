@@ -8,8 +8,8 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -121,6 +121,7 @@ fun BookshelfScreen(
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val collectionDragState = remember { ShelfCollectionDragState() }
+    val groupMotion = rememberShelfGroupMotion(state.groups, state.filter.groupId, state.filter.ungroupedOnly)
     val context = LocalContext.current
     LaunchedEffect(state.isSelectionMode) {
         onSelectionModeChanged(state.isSelectionMode)
@@ -343,6 +344,10 @@ fun BookshelfScreen(
                                 onSetGridColumns = viewModel::setGridColumns,
                                 onSetReadStateFilter = viewModel::setReadStateFilter,
                                 onSelectGroup = viewModel::selectGroup,
+                                onGroupSwipeActivity = groupMotion::onSwipeActivity,
+                                transientGroupBarVisible = groupMotion.barVisible,
+                                groupContentMotion = groupMotion,
+                                onTransientGroupBarSelected = groupMotion::onGroupSelected,
                                 onToggleTagFilter = viewModel::toggleTagFilter,
                                 onSetTagMatchMode = viewModel::setTagMatchMode,
                                 onSetReadingOrderAffectsShelf =
@@ -369,6 +374,10 @@ fun BookshelfScreen(
                                 onSetGridColumns = viewModel::setGridColumns,
                                 onSetReadStateFilter = viewModel::setReadStateFilter,
                                 onSelectGroup = viewModel::selectGroup,
+                                onGroupSwipeActivity = groupMotion::onSwipeActivity,
+                                transientGroupBarVisible = groupMotion.barVisible,
+                                groupContentMotion = groupMotion,
+                                onTransientGroupBarSelected = groupMotion::onGroupSelected,
                                 onToggleTagFilter = viewModel::toggleTagFilter,
                                 onSetTagMatchMode = viewModel::setTagMatchMode,
                                 onSetReadingOrderAffectsShelf =
@@ -654,38 +663,6 @@ private fun ImportMethodRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ImportProgressOverlay() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.10f)),
-        contentAlignment = Alignment.Center
-    ) {
-        FrostedSurface(
-            shape = RoundedCornerShape(moReadMetrics().radiusFor(26)),
-            shadowElevation = 18.dp
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 19.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(25.dp), strokeWidth = 3.dp)
-                Column {
-                    Text(stringResource(R.string.import_preparing), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        stringResource(R.string.import_preparing_detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
             }
         }
     }

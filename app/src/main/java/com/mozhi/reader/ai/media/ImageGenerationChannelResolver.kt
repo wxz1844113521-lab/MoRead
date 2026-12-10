@@ -4,7 +4,8 @@ import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ResolvedImageGeneration
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.ImageGenerationDispatchSettings
-import com.mozhi.reader.ai.novel.configurationHash
+import com.mozhi.reader.core.media.isSfwOnly
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -20,6 +21,49 @@ data class ImageGenerationChannel(
         get() = presetId ?: resolved.settings?.baseUrl?.takeIf(String::isNotBlank) ?: resolved.label
 }
 
+internal fun ResolvedImageGeneration.configurationHash(): String = MessageDigest.getInstance("SHA-256")
+    .digest((label + "|" + settings.toString() + "|" + configurationIdentity).toByteArray())
+    .joinToString("") { "%02x".format(it) }
+
+/** Accepts queued 1.29 snapshots created before per-plan prompt fields were added. */
+internal fun ResolvedImageGeneration.matchesSavedConfigurationHash(savedHash: String): Boolean =
+    configurationHash() == savedHash || legacyConfigurationHash() == savedHash
+
+private fun ResolvedImageGeneration.legacyConfigurationHash(): String {
+    val current = settings ?: return configurationHash()
+    val previousShape = LegacyImageApiSettings(
+        current.provider, current.baseUrl, current.model, current.size, current.positivePrompt,
+        current.negativePrompt, current.sampler, current.steps, current.scale, current.freeTierOnly,
+        current.aspectRatio, current.resolution, current.workflow, current.promptAssistant,
+        current.activePresetId, current.sfwOnly
+    ).toString().replaceFirst("LegacyImageApiSettings(", "ImageApiSettings(")
+    return MessageDigest.getInstance("SHA-256")
+        .digest((label + "|" + previousShape + "|" + configurationIdentity).toByteArray())
+        .joinToString("") { "%02x".format(it) }
+}
+
+/** Field order mirrors the pre-prompt ImageApiSettings data class for existing queue hashes. */
+private data class LegacyImageApiSettings(
+    val provider: com.mozhi.reader.core.media.ImageApiProvider,
+    val baseUrl: String,
+    val model: String,
+    val size: String,
+    val positivePrompt: String,
+    val negativePrompt: String,
+    val sampler: String,
+    val steps: Int,
+    val scale: Float,
+    val freeTierOnly: Boolean,
+    val aspectRatio: String,
+    val resolution: String,
+    val workflow: String,
+    val promptAssistant: String,
+    val activePresetId: String?,
+    val sfwOnly: Boolean
+)
+
+internal fun ImageGenerationChannel.configurationHash(): String = resolved.configurationHash()
+
 /** Capability requirements copied from a recipe before any paid request is made. */
 data class ImageGenerationChannelRequirements(
     val backend: String = "",
@@ -27,7 +71,11 @@ data class ImageGenerationChannelRequirements(
     val referenceCount: Int = 0,
     val characterReferenceCount: Int = 0,
     val needsSeed: Boolean = false,
-    val preferredPresetId: String? = null
+    val preferredPresetId: String? = null,
+    val purpose: com.mozhi.reader.core.media.ImagePurpose = com.mozhi.reader.core.media.ImagePurpose.GENERAL,
+    val nsfw: Boolean = false,
+    val automatic: Boolean = true,
+    val promptDialectTags: Boolean? = null
 )
 
 /**
@@ -43,15 +91,26 @@ class ImageGenerationChannelResolver @Inject constructor(
 ) {
     suspend fun resolveSnapshot(snapshot: com.mozhi.reader.ai.novel.GenerationRequestSnapshot, slot: Int): ImageGenerationChannel? {
         val saved = snapshot.channels.getOrNull(slot % snapshot.channels.size.coerceAtLeast(1)) ?: return null
-        val current = resolveOne(saved.presetId, snapshot.recipe.generationChannelRequirements()) ?: return null
-        if (current.configurationHash() != saved.configHash) return null
-        val resolved = clients.imageGenerationForRequest(saved.presetId, snapshot)
+        val recipe = saved.recipe ?: snapshot.recipe
+        val current = resolveOne(saved.presetId, recipe.generationChannelRequirements()) ?: return null
+        if (!current.resolved.matchesSavedConfigurationHash(saved.configHash)) return null
+        val effective = if (saved.recipe == null) snapshot else snapshot.copy(recipe = recipe,
+            steps = recipe.generation?.steps ?: snapshot.steps, sampler = recipe.generation?.sampler.orEmpty(),
+            scale = recipe.generation?.scale ?: snapshot.scale,
+            aspectRatio = recipe.generation?.aspectRatio.orEmpty(), resolution = recipe.generation?.resolution.orEmpty())
+        val resolved = clients.imageGenerationForRequest(saved.presetId, effective)
         return ImageGenerationChannel(saved.name, saved.presetId, resolved)
     }
     suspend fun resolve(
         dispatch: ImageGenerationDispatchSettings,
         requirements: ImageGenerationChannelRequirements
     ): List<ImageGenerationChannel> {
+        if (!dispatch.enabled || !requirements.automatic) {
+            val fixedRequirements = requirements.copy(automatic = false)
+            return listOfNotNull(resolveOne(fixedRequirements.preferredPresetId, fixedRequirements)).filter {
+                dispatch.routing.permits(it.presetId, requirements.purpose, requirements.nsfw, automatic = false)
+            }
+        }
         val savedPresets = settingsStore.presets.first()
         val presetNames = savedPresets.associate { it.id to it.name }
         val candidates = mutableListOf<ImageGenerationChannel>()
@@ -62,7 +121,7 @@ class ImageGenerationChannelResolver @Inject constructor(
         }
 
         // The current configuration can be unnamed, so resolve it independently of saved presets.
-        runCatching { clients.imageGeneration() }.getOrNull()?.let { resolved ->
+        resolveCurrentChannel()?.let { resolved ->
             candidates += ImageGenerationChannel(
                 name = resolved.presetId?.let(presetNames::get) ?: resolved.label,
                 presetId = resolved.presetId,
@@ -74,28 +133,34 @@ class ImageGenerationChannelResolver @Inject constructor(
             requirements.preferredPresetId?.let(::add)
             settingsStore.current().activePresetId?.let(::add)
             addAll(dispatch.presetIds)
+            dispatch.routing.purposes[requirements.purpose]?.takeIf { it.enabled }?.presetIds?.let(::addAll)
         }
         orderedIds.forEach { id ->
             if (candidates.any { it.presetId == id }) return@forEach
             resolvePreset(id, presetNames[id])?.let(candidates::add)
         }
 
-        return compatibleGenerationChannels(candidates, requirements)
+        return compatibleGenerationChannels(candidates.filter {
+            dispatch.routing.permits(it.presetId, requirements.purpose, requirements.nsfw, requirements.automatic)
+        }, requirements)
     }
 
     suspend fun resolveOne(
         presetId: String?,
         requirements: ImageGenerationChannelRequirements = ImageGenerationChannelRequirements()
     ): ImageGenerationChannel? {
+        val routing = if (requirements.nsfw) settingsStore.currentGenerationDispatchSettings().routing else null
         if (presetId != null) {
             val saved = settingsStore.presets.first()
             resolvePreset(presetId, saved.firstOrNull { it.id == presetId }?.name)?.let { channel ->
+                if (routing?.permits(channel.presetId, requirements.purpose, requirements.nsfw, automatic = false) == false) return null
                 return compatibleGenerationChannels(listOf(channel), requirements).firstOrNull()
             }
             // An explicitly bound job must never silently move to whichever preset is active now.
             return null
         }
-        return runCatching { clients.imageGeneration() }.getOrNull()?.let { resolved ->
+        return resolveCurrentChannel()?.let { resolved ->
+            if (routing?.permits(resolved.presetId, requirements.purpose, requirements.nsfw, automatic = false) == false) return null
             compatibleGenerationChannels(
                 listOf(ImageGenerationChannel(resolved.label, resolved.presetId, resolved)),
                 requirements
@@ -116,6 +181,15 @@ class ImageGenerationChannelResolver @Inject constructor(
         } catch (_: Exception) {
             null
         }
+
+    private suspend fun resolveCurrentChannel(): ResolvedImageGeneration? =
+        try {
+            clients.imageGeneration()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
 }
 
 /**
@@ -126,16 +200,15 @@ internal fun compatibleGenerationChannels(
     candidates: List<ImageGenerationChannel>,
     requirements: ImageGenerationChannelRequirements
 ): List<ImageGenerationChannel> {
-    val expectedFamily = backendFamily(requirements.backend)
-        .takeIf(String::isNotBlank)
-        ?: candidates.firstOrNull()?.let { backendFamily(it.resolved.label) }
+    val expectedFamily = backendFamily(requirements.backend).takeIf(String::isNotBlank)
     val seen = HashSet<String>()
     return candidates.filter { channel ->
         if (!seen.add(channel.identity)) return@filter false
         val capabilities = channel.resolved.client.capabilities
         val sameFamily = expectedFamily.isNullOrBlank() ||
             backendFamily(channel.resolved.label).equals(expectedFamily, ignoreCase = true)
-        sameFamily &&
+        !(requirements.nsfw && channel.resolved.settings?.isSfwOnly == true) && sameFamily &&
+            (requirements.promptDialectTags == null || capabilities.tags == requirements.promptDialectTags) &&
             capabilities.maxCharacters >= requirements.characterCount &&
             capabilities.maxReferences >= requirements.referenceCount &&
             capabilities.maxCharacterReferences >= requirements.characterReferenceCount &&
@@ -152,10 +225,12 @@ internal fun backendFamily(label: String): String =
 
 fun ImageRecipe.generationChannelRequirements(): ImageGenerationChannelRequirements =
     ImageGenerationChannelRequirements(
-        backend = backend,
+        backend = if (automaticRouting) "" else backend,
         characterCount = cast.size,
         referenceCount = references.size,
         characterReferenceCount = references.count { it.kind == ReferenceKind.CHARACTER },
-        needsSeed = seed != null,
-        preferredPresetId = generationChannelPresetId
+        needsSeed = seed != null && !seedIsAutomatic,
+        preferredPresetId = generationChannelPresetId,
+        purpose = purpose, nsfw = nsfw, automatic = automaticRouting,
+        promptDialectTags = promptDialectTags
     )

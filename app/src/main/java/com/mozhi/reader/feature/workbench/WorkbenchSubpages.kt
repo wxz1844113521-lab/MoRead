@@ -40,13 +40,15 @@ fun WorkbenchChaptersScreen(
     viewModel: NovelWorkbenchViewModel,
     onBack: () -> Unit,
     onOpenTasks: () -> Unit,
-    onPreview: (Long, Int) -> Unit
+    onPreview: (Long, Int) -> Unit,
+    onOpenChapter: (Int) -> Unit = {}
 ) {
     val books by viewModel.books.collectAsStateWithLifecycle()
     val selected by viewModel.selectedBook.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val range by viewModel.chapterRange.collectAsStateWithLifecycle()
     val bounded by viewModel.readBounded.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
     val book = books.firstOrNull { it.id == selected }
     var showRange by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -74,16 +76,16 @@ fun WorkbenchChaptersScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { viewModel.plan(range.first, range.second, bounded, withArt = false, onDone = onOpenTasks) },
-                            modifier = Modifier.weight(1f), enabled = book != null
+                            modifier = Modifier.weight(1f).testTag("workbench-plan-mark"), enabled = book != null && state.chapters.isNotEmpty() && !busy
                         ) { Text(stringResource(R.string.wb_only_mark)) }
                         Button(
                             onClick = { viewModel.plan(range.first, range.second, bounded, withArt = true, onDone = onOpenTasks) },
-                            modifier = Modifier.weight(1f), enabled = book != null
+                            modifier = Modifier.weight(1f).testTag("workbench-plan-art"), enabled = book != null && state.chapters.isNotEmpty() && !busy
                         ) { Text(stringResource(R.string.wb_mark_and_art)) }
                     }
                     OutlinedButton(
                         onClick = { viewModel.art(range.first, range.second) },
-                        modifier = Modifier.fillMaxWidth(), enabled = book != null
+                        modifier = Modifier.fillMaxWidth(), enabled = book != null && state.chapters.isNotEmpty() && !busy
                     ) { Text(stringResource(R.string.wb_plan_art)) }
                 }
             }
@@ -91,20 +93,21 @@ fun WorkbenchChaptersScreen(
                 item { WorkbenchEmpty(onChoose = {}, title = stringResource(R.string.wb_no_tasks)) }
             } else {
                 val chapterTasks = state.tasks.filter { it.kind == "MARK" }.associateBy { it.chapterIndex }
-                state.chapters.filter { it.chapterIndex in range.first..range.second }.forEach { chapter ->
+                state.chapters.forEach { chapter ->
                     item(key = "chapter-${chapter.id}") {
                         val task = chapterTasks[chapter.chapterIndex]
                         val adopted = state.marks.firstOrNull { it.chapterIndex == chapter.chapterIndex && it.status == "DONE" }
                         ChapterWorkbenchRow(
                             title = chapter.title,
-                            status = task?.let { stringResource(R.string.wb_task_status, workbenchKindName(it.kind), it.status) }
+                            status = task?.let { stringResource(R.string.wb_task_status, workbenchKindName(it.kind), workbenchStatusLabel(it.status)) }
                                 ?: adopted?.let { stringResource(R.string.wb_confirmed) }
-                                ?: stringResource(R.string.wb_waiting_count, 0),
+                                ?: stringResource(R.string.wb_not_organized),
                             task = task,
                             onAdopt = { task?.let { viewModel.adopt(it.id) } },
                             onDiscard = { task?.let { viewModel.discard(it.id) } },
                             onRetry = { task?.let { viewModel.retry(it.id) } },
-                            onPreview = { book?.let { onPreview(it.id, chapter.chapterIndex) } }
+                            onPreview = { book?.let { onPreview(it.id, chapter.chapterIndex) } },
+                            onOpen = { onOpenChapter(chapter.chapterIndex) }
                         )
                     }
                 }
@@ -235,9 +238,9 @@ fun WorkbenchCharacterLibraryScreen(
                             Text(stringResource(R.string.wb_portrait_empty), style = MaterialTheme.typography.titleMedium)
                         } else {
                             WorkbenchImageCard(
-                                path = current.imagePath, title = person.name,
+                                path = current.imagePath, title = workbenchImageName(current, state),
                                 channel = stringResource(R.string.wb_stage_default_use), onAdopt = null, onDiscard = null,
-                                galleryPaths = allPaths
+                                galleryPaths = allPaths, extraContent = { SavedImageActions(current, workbenchImageName(current, state), viewModel) }
                             )
                         }
                         Text(stringResource(R.string.wb_lock_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -281,7 +284,8 @@ fun WorkbenchCharacterLibraryScreen(
                                             Checkerboard(Modifier.matchParentSize())
                                             AsyncImage(File(entry.image.imagePath), person.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                                         }
-                                        Text(workbenchKindName(entry.purpose), style = MaterialTheme.typography.labelMedium)
+                                        Text(workbenchImageName(entry.image, state), style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        SavedImageActions(entry.image, workbenchImageName(entry.image, state), viewModel)
                                         Button(
                                             onClick = { viewModel.switchCharacterPortrait(characterKey, entry.image.id) {
                                                 android.widget.Toast.makeText(context, R.string.wb_portrait_switched, android.widget.Toast.LENGTH_SHORT).show()
@@ -393,9 +397,10 @@ fun WorkbenchArtScreen(
                             items(uses, key = { "use-${it.useKey}-${it.illustrationId}" }) { use ->
                                 state.images.firstOrNull { it.id == use.illustrationId }?.let { image ->
                                     WorkbenchImageCard(
-                                        path = image.imagePath, title = image.prompt, channel = workbenchKindName(use.purpose),
+                                        path = image.imagePath, title = workbenchImageName(image, state), channel = workbenchKindName(use.purpose),
                                         onAdopt = null, onDiscard = null, galleryPaths = allPaths, onEdit = { viewModel.editRegenerate(image.id) },
                                         extraContent = {
+                                            SavedImageActions(image, workbenchImageName(image, state), viewModel)
                                             TextButton(onClick = { viewModel.unlink(use) }) { Text(stringResource(R.string.wb_unlink)) }
                                             OutlinedButton(onClick = { deleting = image }, modifier = Modifier.fillMaxWidth()) {
                                                 Text(stringResource(R.string.wb_delete_image))
@@ -429,11 +434,12 @@ fun WorkbenchArtScreen(
                         }
                         items(library.saved, key = { "character-image-${key}-${it.image.id}" }) { entry ->
                             WorkbenchImageCard(
-                                path = entry.image.imagePath, title = person?.name ?: key,
+                                path = entry.image.imagePath, title = workbenchImageName(entry.image, state),
                                 channel = stringResource(if (entry.isCurrent) R.string.wb_portrait_active_badge else R.string.wb_saved_portraits),
                                 onAdopt = null, onDiscard = null, galleryPaths = library.saved.map { it.image.imagePath },
                                 badge = if (entry.isCurrent) stringResource(R.string.wb_portrait_active_badge) else null,
                                 extraContent = {
+                                    SavedImageActions(entry.image, workbenchImageName(entry.image, state), viewModel)
                                     if (!entry.isCurrent) TextButton(onClick = { viewModel.switchCharacterPortrait(key, entry.image.id) }) {
                                         Text(stringResource(R.string.wb_set_current_portrait))
                                     }
@@ -448,10 +454,11 @@ fun WorkbenchArtScreen(
                     if (unlinked.isEmpty()) item { WorkbenchSectionCard { Text(stringResource(R.string.wb_no_art)) } }
                     items(unlinked, key = { "unlinked-${it.id}" }) { image ->
                         WorkbenchImageCard(
-                            path = image.imagePath, title = image.prompt,
+                            path = image.imagePath, title = workbenchImageName(image, state),
                             channel = stringResource(R.string.wb_unlinked_art), onAdopt = null, onDiscard = null,
                             galleryPaths = allPaths, onEdit = { viewModel.editRegenerate(image.id) },
                             extraContent = {
+                                SavedImageActions(image, workbenchImageName(image, state), viewModel)
                                 Button(onClick = { linkImage = image }, modifier = Modifier.fillMaxWidth()) {
                                     Text(stringResource(R.string.wb_link_chapter))
                                 }
@@ -489,111 +496,6 @@ fun WorkbenchArtScreen(
             onSelect = { chapter -> viewModel.linkImage(image.id, chapter); linkImage = null }
         )
     }
-}
-
-@Composable
-fun WorkbenchTasksScreen(viewModel: NovelWorkbenchViewModel, onBack: () -> Unit) {
-    val books by viewModel.books.collectAsStateWithLifecycle()
-    val selected by viewModel.selectedBook.collectAsStateWithLifecycle()
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val counts by viewModel.taskCounts.collectAsStateWithLifecycle()
-    val history by viewModel.history.collectAsStateWithLifecycle()
-    val paused by viewModel.paused.collectAsStateWithLifecycle()
-    val busy by viewModel.busy.collectAsStateWithLifecycle()
-    val book = books.firstOrNull { it.id == selected }
-    val activeCounts = remember(counts) { WorkbenchCounts.fromBatches(activeWorkbenchBatches(counts).values.flatten()) }
-    val doneCount = remember(counts) { counts.filter { it.status in setOf("DONE", "DISMISSED") }.sumOf { it.count } }
-    val snackbar = remember { SnackbarHostState() }
-    var section by remember(selected) { mutableIntStateOf(0) }
-    var clearingHistory by remember { mutableStateOf(false) }
-    var unknownTask by remember { mutableStateOf<NovelWorkbenchTaskEntity?>(null) }
-    fun selectSection(next: Int) {
-        if (next == 3 && section != 3) viewModel.loadHistory()
-        if (section == 3 && next != 3) viewModel.hideHistory()
-        section = next
-    }
-    WorkbenchSnackbarEffect(viewModel, snackbar)
-
-    Box(Modifier.fillMaxSize()) {
-        MoReadSecondaryPage(
-            title = stringResource(R.string.wb_tasks), onBack = onBack, subtitle = book?.title,
-            modifier = Modifier.testTag("workbench-tasks-page")
-        ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatusMetricCell(R.string.wb_running_count, activeCounts.running, "running", section == 0, { selectSection(0) }, Modifier.weight(1f))
-                        StatusMetricCell(R.string.wb_review_count, activeCounts.review, "review", section == 1, { selectSection(1) }, Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatusMetricCell(R.string.wb_failed_count, activeCounts.failed, "failed", section == 2, { selectSection(2) }, Modifier.weight(1f))
-                        StatusMetricCell(R.string.wb_done_count, doneCount, "done", section == 3, { selectSection(3) }, Modifier.weight(1f))
-                    }
-                }
-            }
-            item {
-                WorkbenchSectionCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SummaryChip(stringResource(R.string.wb_waiting_count, activeCounts.waiting))
-                        Text(stringResource(if (paused) R.string.wb_queue_paused else R.string.wb_queue_ready),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    }
-                    if (activeCounts.total > 0) LinearProgressIndicator(
-                        progress = { activeCounts.fraction }, modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { if (paused) viewModel.resume() else viewModel.pause() }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(if (paused) R.string.wb_resume else R.string.wb_pause))
-                        }
-                        OutlinedButton(onClick = { viewModel.retry() }, enabled = !busy && state.tasks.any { it.status == "FAILED" }, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.wb_retry_all))
-                        }
-                    }
-                    Text(stringResource(R.string.wb_pause_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            val titles = listOf(R.string.wb_current_tasks, R.string.wb_review_tasks, R.string.wb_problem_tasks, R.string.wb_task_history)
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(titles[section]), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    if (section == 3) TextButton(onClick = { clearingHistory = true }, enabled = history.isNotEmpty()) {
-                        Text(stringResource(R.string.wb_clear_history))
-                    }
-                }
-            }
-            val visible = when (section) {
-                0 -> state.tasks.filter { it.status in setOf("RUNNING", "PENDING", "PAUSED") }
-                1 -> state.tasks.filter { it.status == "REVIEW" }
-                2 -> state.tasks.filter { it.status in setOf("FAILED", "UNKNOWN", "BLOCKED") }
-                else -> history
-            }
-            if (visible.isEmpty()) item { WorkbenchSectionCard { Text(stringResource(R.string.wb_no_tasks)) } }
-            items(visible, key = { it.id }) { task ->
-                TaskWorkbenchRow(
-                    task, { viewModel.adopt(task.id) }, { viewModel.discard(task.id) },
-                    { if (task.status == "UNKNOWN") unknownTask = task else viewModel.retry(task.id) },
-                    { viewModel.editTask(task) }
-                )
-            }
-            if (section == 3 && history.size >= 30) item {
-                OutlinedButton(onClick = { viewModel.loadHistory() }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.wb_load_more))
-                }
-            }
-        }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 16.dp, end = 16.dp))
-    }
-    WorkbenchGenerationPanel(viewModel)
-    unknownTask?.let { task -> UnknownTaskDialog(onDismiss = { unknownTask = null }, onRetry = {
-        viewModel.retry(task.id); unknownTask = null
-    }) }
-    if (clearingHistory) AlertDialog(
-        onDismissRequest = { clearingHistory = false },
-        title = { Text(stringResource(R.string.wb_clear_history)) },
-        text = { Text(stringResource(R.string.wb_clear_history_hint)) },
-        confirmButton = { TextButton(onClick = { viewModel.clearHistory(); clearingHistory = false }) { Text(stringResource(R.string.wb_clear_history)) } },
-        dismissButton = { TextButton(onClick = { clearingHistory = false }) { Text(stringResource(R.string.common_cancel)) } }
-    )
 }
 
 @Composable
@@ -641,36 +543,6 @@ private fun CharacterWorkbenchCard(
             TextButton(onClick = onSuggestVoice, enabled = !person.voiceLocked) { Text(stringResource(R.string.wb_suggest_voice)) }
         }
     }
-}
-
-@Composable
-private fun ChapterRangeDialog(
-    chapters: List<ChapterEntity>, range: Pair<Int, Int>, bounded: Boolean,
-    onDismiss: () -> Unit, onSave: (Int, Int, Boolean) -> Unit
-) {
-    val first = chapters.firstOrNull()?.chapterIndex ?: 0
-    val last = chapters.lastOrNull()?.chapterIndex ?: first
-    var start by remember(range, first, last) { mutableFloatStateOf(range.first.coerceIn(first, last).toFloat()) }
-    var end by remember(range, first, last) { mutableFloatStateOf(range.second.coerceIn(first, last).toFloat()) }
-    var readBounded by remember(bounded) { mutableStateOf(bounded) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.wb_select_range)) },
-        text = {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.wb_start_chapter, start.toInt() + 1))
-                if (last > first) Slider(start, { start = it.coerceAtMost(end) }, valueRange = first.toFloat()..last.toFloat())
-                Text(stringResource(R.string.wb_end_chapter, end.toInt() + 1))
-                if (last > first) Slider(end, { end = it.coerceAtLeast(start) }, valueRange = first.toFloat()..last.toFloat())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(readBounded, { readBounded = it })
-                    Text(stringResource(if (readBounded) R.string.wb_read_scope else R.string.wb_whole_book))
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(start.toInt(), end.toInt().coerceAtLeast(start.toInt()), readBounded) }) { Text(stringResource(R.string.common_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
-    )
 }
 
 @Composable
@@ -766,16 +638,4 @@ private fun ChapterLinkDialog(chapters: List<ChapterEntity>, onDismiss: () -> Un
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
     )
-}
-@Composable
-private fun StatusMetricCell(
-    label: Int, count: Int, tag: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick, modifier = modifier.testTag("workbench-status-$tag"), shape = RoundedCornerShape(20.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Text(stringResource(label, count), Modifier.padding(horizontal = 18.dp, vertical = 24.dp),
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-    }
 }

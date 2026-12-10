@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.novel.workbenchSize
+import com.mozhi.reader.ai.novel.workbenchAssetSize
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.di.ApplicationScope
@@ -14,6 +16,7 @@ import com.mozhi.reader.core.media.ImageGenerationParameters
 import com.mozhi.reader.core.media.ImageMetadataWriter
 import com.mozhi.reader.core.media.ImageStorageSettingsStore
 import com.mozhi.reader.core.media.ImageStorageTranscoder
+import com.mozhi.reader.core.media.isSfwOnly
 import com.mozhi.reader.core.speech.SpeechCacheStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -103,6 +106,7 @@ class AiMediaGenerationService @Inject constructor(
 ) {
     private val sharedSpeechGenerations =
         SharedGenerationRegistry<String, CachedSpeech>(applicationScope)
+    private val automaticRotation = ImageChannelRotation()
 
     /** 生图出口此刻能不能用（已配置且拿得到 Key）。只查配置，不发请求。 */
     suspend fun illustrationBackendReady(): Boolean = try {
@@ -170,30 +174,63 @@ class AiMediaGenerationService @Inject constructor(
         /** 分发调度已解析的渠道；为空时保持原来的当前渠道行为。 */
         resolvedClient: com.mozhi.reader.ai.client.ResolvedImageGeneration? = null,
         /** Explicit workbench scope captured when the user plans this task. */
-        authorizedScope: com.mozhi.reader.core.retrieval.ReadingScope? = null
+        authorizedScope: com.mozhi.reader.core.retrieval.ReadingScope? = null,
+        /** Background automation must authorize the final resolved lane, including fixed single-lane jobs. */
+        automation: Boolean = false,
+        /** Explicit confirmation for this manual request; automatic routing is not background automation. */
+        allowPaidRequest: Boolean = false
     ): IllustrationEntity {
         val cleanPrompt = prompt.trim().take(MAX_PROMPT_CHARS)
         require(cleanPrompt.isNotEmpty()) { "生图提示词不能为空" }
         check(beforePaidRequest()) { "生成条件已改变" }
-        val api = resolvedClient?.settings ?: imageApiSettings.current()
-        val resolved = resolvedClient ?: clientFactory.imageGeneration()
-        val effectiveSize = api.effectiveSizeFor(size ?: recipe?.size)
+        val initialApi = resolvedClient?.settings ?: imageApiSettings.current()
         val plannedRecipe = recipe ?: imageConsistency.plan(
             bookId,
             chapterIndex,
             cleanPrompt,
             castKeys = castKeys,
-            size = effectiveSize
+            size = initialApi.effectiveSizeFor(size)
         )
+        val dispatch = imageApiSettings.currentGenerationDispatchSettings()
+        val automaticDispatch = plannedRecipe.automaticRouting && dispatch.enabled
+        check(!(plannedRecipe.automaticRouting && resolvedClient != null && !dispatch.enabled)) {
+            context.getString(R.string.image_routing_blocked)
+        }
+        val resolved = if (automaticDispatch && resolvedClient == null && !plannedRecipe.generationChannelBound) {
+            val candidates = ImageGenerationChannelResolver(clientFactory, imageApiSettings).resolve(dispatch, plannedRecipe.generationChannelRequirements())
+            check(candidates.isNotEmpty()) { context.getString(R.string.image_dispatch_no_compatible_channel) }
+            automaticRotation.next(candidates).resolved
+        } else resolvedClient ?: plannedRecipe.generationChannelPresetId?.let { clientFactory.imageGeneration(it) }
+            ?: clientFactory.imageGeneration()
+        check(plannedRecipe.generationChannelConfigHash.isBlank() ||
+            resolved.matchesSavedConfigurationHash(plannedRecipe.generationChannelConfigHash)) {
+            context.getString(R.string.image_routing_blocked)
+        }
+        val api = resolved.settings ?: initialApi
+        check(!plannedRecipe.nsfw || !api.isSfwOnly) { context.getString(R.string.image_routing_sfw_blocked) }
+        val requestedSize = if (plannedRecipe.automaticRouting) api.workbenchSize(size ?: plannedRecipe.size.orEmpty()).ifBlank {
+            api.workbenchSize(api.provider.workbenchAssetSize(plannedRecipe.purpose.name))
+        } else size ?: plannedRecipe.size
+        val effectiveSize = api.effectiveSizeFor(requestedSize)
+        val authorizedSize = authorizeImageRequest(effectiveSize, automation = automation,
+            allowPaidRequest = allowPaidRequest, resolved = resolved).effectiveSize
+            .takeIf(String::isNotBlank) ?: effectiveSize
         val sampling = api.provider in setOf(com.mozhi.reader.core.media.ImageApiProvider.NOVELAI,
             com.mozhi.reader.core.media.ImageApiProvider.SD_WEBUI) || com.mozhi.reader.core.media.isNovelAiDialectModel(api.model)
         val actualRecipe = plannedRecipe.copy(
             generation = RecipeGenerationParameters(api.effectiveSteps().takeIf { sampling },
                 api.sampler.takeIf { sampling && it.isNotBlank() }, api.scale.takeIf { sampling },
                 api.aspectRatio.takeIf(String::isNotBlank), api.resolution.takeIf(String::isNotBlank)),
-            size = effectiveSize.takeIf(String::isNotBlank) ?: plannedRecipe.size,
-            generationChannelPresetId = resolved.presetId ?: plannedRecipe.generationChannelPresetId
+            size = authorizedSize.takeIf(String::isNotBlank) ?: plannedRecipe.size,
+            generationChannelPresetId = if (plannedRecipe.automaticRouting) resolved.presetId
+                else resolved.presetId ?: plannedRecipe.generationChannelPresetId,
+            backend = if (plannedRecipe.automaticRouting) resolved.label else plannedRecipe.backend,
+            generationChannelBound = true,
+            seed = plannedRecipe.seed.takeIf { resolved.client.capabilities.seed || !plannedRecipe.seedIsAutomatic }
         )
+        check(dispatch.routing.permits(
+            resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, automaticDispatch
+        )) { context.getString(R.string.image_routing_blocked) }
         imageConsistency.validateRecipe(bookId, actualRecipe, chapterIndex, authorizedScope)
         // 分发到同一模型族的不同中转渠道时，后端 label 不同但请求方言一致；配方仍可按目标能力重新组装。
         require(actualRecipe.backend.isBlank() || actualRecipe.backend == resolved.label ||
@@ -201,13 +238,29 @@ class AiMediaGenerationService @Inject constructor(
             "生图服务已更换，请重新调整配方"
         }
         check(beforePaidRequest()) { "生成条件已改变" }
-        val request = imageConsistency.request(actualRecipe, resolved.client, bookId)
+        val request = imageConsistency.request(actualRecipe, resolved.client, bookId, planSettings = api)
         val generatedPrompt = request.prompt
         check(beforePaidRequest()) { "生成条件已改变" }
         val bytes = ImageGenerationLanes.withLane(resolved) {
             check(beforePaidRequest()) { "生成条件已改变" }
-            val generated = resolved.client.generateImages(request).first()
-            resolved.client.materializeImage(generated)
+            val latestDispatch = imageApiSettings.currentGenerationDispatchSettings()
+            check(!automaticDispatch || latestDispatch.enabled) {
+                context.getString(R.string.image_routing_blocked)
+            }
+            check(latestDispatch.routing.permits(
+                resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, automaticDispatch
+            )) { context.getString(R.string.image_routing_blocked) }
+            if (actualRecipe.nsfw) {
+                val latestApi = if (resolved.presetId != null) {
+                    imageApiSettings.settingsForPreset(resolved.presetId)
+                        ?: error(context.getString(R.string.image_routing_blocked))
+                } else imageApiSettings.current()
+                check(!api.isSfwOnly && !latestApi.isSfwOnly) { context.getString(R.string.image_routing_sfw_blocked) }
+            }
+            ImageRequestTrace.request(resolved) {
+                val generated = resolved.client.generateImages(request).first()
+                resolved.client.materializeImage(generated)
+            }
         }
         require(bytes.size <= MAX_MEDIA_BYTES) { "生成图片超过 30 MB，已取消保存" }
         val storage = storageSettings.current()

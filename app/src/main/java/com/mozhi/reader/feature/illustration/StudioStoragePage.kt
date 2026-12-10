@@ -12,10 +12,14 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
 import com.mozhi.reader.core.media.ImageStorageQuality
 import com.mozhi.reader.ui.components.MoReadSection
@@ -32,6 +36,24 @@ import java.io.File
 internal fun LazyListScope.storagePage(state: StudioState, actions: StudioActions) {
     item("storage-quality") { StorageQualitySection(state, actions) }
     item("storage-usage") { StorageUsageSection(state) }
+}
+
+@Composable
+fun GlobalImageStorageSection(
+    viewModel: ImageStudioViewModel = hiltViewModel(key = "drawing-workshop-global")
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel) {
+        viewModel.enter(0L, StudioEntry())
+    }
+    StorageQualitySection(
+        state = state,
+        actions = StudioActions(
+            storageQuality = viewModel::storageQuality,
+            storageWriteParameters = viewModel::storageWriteParameters,
+            clearStorageNotice = viewModel::clearStorageNotice
+        )
+    )
 }
 
 @Composable

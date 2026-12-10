@@ -6,6 +6,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StageSettingsTest {
+
+    @org.junit.Test fun vnPresentationDefaultsMigrateAndRemainIndependentFromOrdinaryStage() {
+        val old = StageSettings.decode("{\"revision\":5,\"fullscreen\":false}")
+        org.junit.Assert.assertTrue(old.novelFullscreen)
+        org.junit.Assert.assertTrue(old.novelMotion)
+        org.junit.Assert.assertTrue(old.novelEnsemble)
+        val saved = StageSettings.decode(StageSettings.encode(old.copy(novelFullscreen = false,
+            novelMotion = false, novelEnsemble = false, novelTextSize = 26f, fullscreen = true)))
+        org.junit.Assert.assertFalse(saved.novelFullscreen)
+        org.junit.Assert.assertFalse(saved.novelMotion)
+        org.junit.Assert.assertFalse(saved.novelEnsemble)
+        org.junit.Assert.assertTrue(saved.fullscreen)
+        org.junit.Assert.assertEquals(26f, saved.novelTextSize)
+        org.junit.Assert.assertEquals(18f, old.copy(novelTextSize = Float.NaN).normalized().novelTextSize)
+        org.junit.Assert.assertEquals(14f, old.copy(novelTextSize = 1f).normalized().novelTextSize)
+    }
     @Test fun `默认值坏JSON与未知字段`() {
         val defaults = StageSettings()
         assertEquals(StageTheme.XUAN, defaults.theme)
@@ -107,6 +123,20 @@ class StageSettingsTest {
         assertEquals(StageSettings.MAX_NOVEL_AHEAD, normalized.novelAhead)
         assertEquals(1, normalized.novelParallel)
         assertEquals(0, value.copy(novelAhead = -1).normalized().novelAhead)
+    }
+
+    @Test fun `视觉小说逐字默认关闭并独立于舞台显示效果保存`() {
+        assertFalse(StageSettings().novelTypewriter)
+        val old = StageSettings.decode("""{"textReveal":"TYPE","typingSpeed":1.6,"revision":5}""")
+        assertFalse(old.novelTypewriter)
+        assertEquals(StageTextReveal.TYPE, old.textReveal)
+
+        val enabled = StageSettings.decode(StageSettings.encode(old.copy(novelTypewriter = true)))
+        assertTrue(enabled.novelTypewriter)
+        val disabled = StageSettings.decode(StageSettings.encode(enabled.copy(novelTypewriter = false)))
+        assertFalse(disabled.novelTypewriter)
+        assertEquals(StageTextReveal.TYPE, disabled.textReveal)
+        assertEquals(1.6f, disabled.typingSpeed)
     }
 
     @Test fun `正文插图默认开启仅单本关闭`() {

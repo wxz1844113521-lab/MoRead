@@ -61,6 +61,45 @@ class ReaderViewModelPersistenceTest {
     private val regionalSource = "網際網路".repeat(12) + "主機板" + "資料庫".repeat(12)
 
     @Test
+    fun lateTitleConversionRefreshesLaidPagesWithoutUndoingLaterNavigation() = withReader("Content " + "text ".repeat(50)) { reader ->
+        val originalTitle = "章節"
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        every { reader.converter.convert(originalTitle, ChineseConversionMode.OFF) } answers {
+            entered.complete(Unit)
+            kotlinx.coroutines.runBlocking { release.await() }
+            originalTitle
+        }
+        try {
+            reader.viewModel.setChineseConversionMode(ChineseConversionMode.OFF)
+            entered.await()
+            reader.viewModel.uiState.first { it.isContentReady }
+            reader.viewModel.goToPosition(0, 12)
+            release.complete(Unit)
+            reader.viewModel.uiState.first { it.chapters.firstOrNull()?.title == originalTitle }
+            while ((reader.viewModel.contentController.turnPages(0).firstOrNull() as? com.mozhi.reader.feature.reader.engine.RenderPage.Laid)?.chapterTitle != originalTitle) {
+                kotlinx.coroutines.yield()
+            }
+            assertEquals(12, reader.viewModel.contentController.charOffset)
+        } finally { release.complete(Unit) }
+    }
+
+    @Test
+    fun firstOpenOfLegacyBookPreparesOnlyThatBookAndUsesNewlyCommittedTextRanges() =
+        withReader("Legacy book text", legacy = true) { reader ->
+            assertEquals(1, reader.materializationCalls)
+            assertEquals("Legacy book text", reader.viewModel.contentController.chapterBody(0))
+            assertEquals(LibraryRepository.CURRENT_TEXT_VERSION, reader.viewModel.uiState.value.book!!.textVersion)
+            io.mockk.coVerify(exactly = 1) { reader.materializer.materializeLegacyBook(match { it.id == 1L }) }
+        }
+
+    @Test
+    fun currentBookDoesNotInitializeLegacyImporterWhenOpened() = withReader("Current text") { reader ->
+        assertEquals(0, reader.materializationCalls)
+        verify(exactly = 0) { reader.importer.get() }
+    }
+
+    @Test
     fun epubNotePreviewContainsNoteTextAfterNumberAndPreservesJumpAnchor() {
         val parsed = com.mozhi.reader.core.epub.EpubLayoutDocumentParser().parseWithText(
             """<html><body><p>Some text.</p><p><a id="note1">[1]</a> A complete explanation.</p><p id="note2">[2] Another note.</p></body></html>""".toByteArray(),
@@ -309,7 +348,7 @@ class ReaderViewModelPersistenceTest {
             val media = mockk<AiMediaGenerationService> {
                 coEvery { billingDecision(any()) } returns billing
                 coEvery { authorizeImageRequest(any(), any(), any()) } returns billing
-                coEvery { generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+                coEvery { generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), allowPaidRequest = any()) } coAnswers {
                     IllustrationEntity(
                         bookId = firstArg(), chapterIndex = secondArg(), charOffset = thirdArg(),
                         sourceText = arg(3), prompt = arg(4), textAnchorJson = arg(6),
@@ -409,9 +448,10 @@ class ReaderViewModelPersistenceTest {
     private fun withReader(body: String, pageMode: PageMode = PageMode.PAGINATED,
         layout: com.mozhi.reader.core.library.EpubLayoutChapterBundle? = null,
         translations: List<ParagraphTranslation> = emptyList(),
+        legacy: Boolean = false,
         test: suspend (ReaderFixture) -> Unit) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val reader = ReaderFixture(body, pageMode, layout, translations)
+        val reader = ReaderFixture(body, pageMode, layout, translations, legacy)
         try {
             reader.viewModel.uiState.first { it.isContentReady }
             while (reader.progress.tryReceive().isSuccess) { /* Discard progress from opening the fixture. */ }
@@ -428,7 +468,10 @@ class ReaderViewModelPersistenceTest {
     /** Real ViewModel/controller/presenter/repositories; only storage and unrelated services are doubled. */
     private class ReaderFixture(body: String, pageMode: PageMode = PageMode.PAGINATED,
         layout: com.mozhi.reader.core.library.EpubLayoutChapterBundle? = null,
-        translations: List<ParagraphTranslation> = emptyList()) {
+        translations: List<ParagraphTranslation> = emptyList(), legacy: Boolean = false) {
+        val materializer = mockk<com.mozhi.reader.feature.importer.ImportCoordinator>()
+        val importer = mockk<dagger.Lazy<com.mozhi.reader.feature.importer.ImportCoordinator>> { every { get() } returns materializer }
+        var materializationCalls = 0
         var cachedTranslations = translations
         var translationCalls = 0
         val translationClient = mockk<ChatApiClient>()
@@ -452,10 +495,18 @@ class ReaderViewModelPersistenceTest {
                 bookId = 1, chapterIndex = 0, title = "章節", href = "", charCount = body.length,
                 textByteOffset = 0, textByteLength = body.toByteArray().size
             )
+            var storedBook = if (legacy) book.copy(textVersion = 0) else book
+            var storedChapter = if (legacy) chapter.copy(charCount = 0, textByteLength = 0) else chapter
+            coEvery { materializer.materializeLegacyBook(any()) } coAnswers {
+                materializationCalls++
+                storedBook = book
+                storedChapter = chapter
+                true
+            }
             val bookDao = mockk<BookDao> {
-                coEvery { getBook(1) } returns book
+                coEvery { getBook(1) } answers { storedBook }
                 every { observeBook(1) } returns flowOf(book)
-                coEvery { getChapters(1) } returns listOf(chapter)
+                coEvery { getChapters(1) } answers { listOf(storedChapter) }
                 every { observeBookmarks(1) } returns storedBookmarks
                 coEvery { getBookmarks(1) } answers { storedBookmarks.value }
                 coEvery { deleteBookmark(any()) } answers {
@@ -482,7 +533,7 @@ class ReaderViewModelPersistenceTest {
                 }
             }
             val textStore = mockk<BookTextStore> {
-                coEvery { readChapter(1, 0, any()) } returns body
+                coEvery { readChapter(1, 0, any()) } answers { if (arg<Int>(2) == 0 && body.isNotEmpty()) "" else body }
             }
             val mediaStore = mockk<BookMediaStore> {
                 coEvery { read(1) } returns emptyList()
@@ -531,7 +582,7 @@ class ReaderViewModelPersistenceTest {
                         translationCalls++
                         ResolvedChatClient(translationClient, ChatOptions(), mockk(), "translation")
                     }
-                }
+                }, importer
             )
             viewModel.contentController.updateEnvironment(
                 TypesetSpec(100f, 200f, 25f, 34f, 9f, 9f, 10f, 25f),

@@ -28,7 +28,7 @@ class NovelWorkbenchMigrationTest {
         override fun getDatabasePath(name: String) = File(temporary.root, name)
     }
     private fun open() = Room.databaseBuilder(context, MoReadDatabase::class.java, "workbench.db")
-        .addMigrations(DatabaseMigrations.Migration40To41, DatabaseMigrations.Migration41To42).build()
+        .addMigrations(DatabaseMigrations.Migration40To41, DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43).build()
 
     @Test fun upgradeKeepsBooksReadingPositionVoiceAndStageAndReopensWorkInProgress() = runBlocking {
         val relative = "schemas/com.mozhi.reader.core.database.MoReadDatabase/40.json"
@@ -125,6 +125,45 @@ class NovelWorkbenchMigrationTest {
         val reopened = open()
         try { assertEquals(11, reopened.workbenchRefinementDao().vnProgress(7)!!.chapterIndex) }
         finally { reopened.close() }
+    }
+
+    @Test fun room42UpgradeKeepsPromptRecipeReferencesAndProgressWhileNamesPersist() = runBlocking {
+        val relative = "schemas/com.mozhi.reader.core.database.MoReadDatabase/42.json"
+        val schema = Json.parseToJsonElement(listOf(File(relative), File("app/$relative")).first { it.isFile }.readText())
+            .jsonObject.getValue("database").jsonObject
+        SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("workbench.db"), null).use { old ->
+            schema.getValue("entities").jsonArray.forEach { item ->
+                val entity = item.jsonObject
+                val table = entity.getValue("tableName").jsonPrimitive.content
+                old.execSQL(entity.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                entity["indices"]?.jsonArray.orEmpty().forEach { index ->
+                    old.execSQL(index.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                }
+            }
+            schema.getValue("setupQueries").jsonArray.forEach { old.execSQL(it.jsonPrimitive.content) }
+            old.execSQL("INSERT INTO books (id,title,author,epubPath,sourceType,importedAt,totalChapters,lastReadChapterIndex,lastReadCharOffset,lastReadAt,textVersion,tags,metadataEdited,maxReachedChapterIndex,maxReachedCharOffset) VALUES (7,'Book','','','TXT',1,40,29,880,99,4,'',0,30,123)")
+            old.execSQL("INSERT INTO illustrations (id,bookId,chapterIndex,charOffset,sourceText,prompt,imagePath,pixelWidth,pixelHeight,createdAt,recipeJson) VALUES (9,7,11,100,'quote','long English prompt','cg.png',32,48,1,'original recipe')")
+            old.execSQL("INSERT INTO illustration_uses (bookId,useKey,illustrationId,chapterIndex,charOffset,anchorJson,purpose,characterKey,current,updatedAt) VALUES (7,'CG:11',9,11,100,'anchor','CG','',1,2)")
+            old.version = 42
+        }
+        val db = open()
+        try {
+            val image = db.illustrationDao().get(9)!!
+            assertEquals("", image.displayName)
+            assertEquals("long English prompt", image.prompt)
+            assertEquals("original recipe", image.recipeJson)
+            assertEquals(29, db.bookDao().getBook(7)!!.lastReadChapterIndex)
+            assertEquals(9L, db.workbenchRefinementDao().uses(7).single().illustrationId)
+            assertNull(db.workbenchRefinementDao().vnProgress(7))
+            db.illustrationDao().rename(9, 7, "Bedroom")
+        } finally { db.close() }
+        val reopened = open()
+        try {
+            assertEquals("Bedroom", reopened.illustrationDao().get(9)!!.displayName)
+            assertEquals("long English prompt", reopened.illustrationDao().get(9)!!.prompt)
+            assertEquals("original recipe", reopened.illustrationDao().get(9)!!.recipeJson)
+            assertEquals(1, reopened.workbenchRefinementDao().uses(7).size)
+        } finally { reopened.close() }
     }
 
 }

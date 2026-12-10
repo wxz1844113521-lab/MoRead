@@ -242,7 +242,11 @@ class AiClientFactory @Inject constructor(
                 ?: throw AiClientException.MissingKey(resolved.provider.name)
             return standaloneImageGeneration(effective, key, exactPrompts).copy(configurationIdentity = identity)
         }
-        return ResolvedImageGeneration(client = resolved.client, label = resolved.model.modelName,
+        val apiKey = providerRepository.apiKeyFor(resolved.provider)?.takeIf(String::isNotBlank)
+            ?: throw AiClientException.MissingKey(resolved.provider.name)
+        val client = OpenAiMediaClient(resolved.provider, resolved.model, apiKey, imageHttpClient,
+            systemPrompt = effective.systemPrompt, userMessagePrefix = effective.userMessagePrefix)
+        return ResolvedImageGeneration(client = client, label = resolved.model.modelName,
             settings = effective, configurationIdentity = identity)
     }
 
@@ -260,6 +264,7 @@ class AiClientFactory @Inject constructor(
                     model = config.model,
                     defaultSize = config.effectiveSizeFor(config.effectiveSize).ifBlank { "832x1216" },
                     positivePrompt = config.positivePrompt,
+                    userMessagePrefix = config.userMessagePrefix,
                     exactPrompts = exactPrompts,
                     negativePrompt = config.negativePrompt,
                     sampler = config.sampler,
@@ -357,7 +362,8 @@ class AiClientFactory @Inject constructor(
             createdAt = 0
         )
         return ResolvedImageGeneration(
-            client = OpenAiMediaClient(provider, model, apiKey, imageHttpClient),
+            client = OpenAiMediaClient(provider, model, apiKey, imageHttpClient,
+                systemPrompt = config.systemPrompt, userMessagePrefix = config.userMessagePrefix),
             label = config.model,
             billingSummary = config.billingSummary(),
             presetId = config.activePresetId,

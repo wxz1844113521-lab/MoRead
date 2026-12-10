@@ -97,6 +97,7 @@ private enum class WorkshopLexiconSubTab { PACKS, CUSTOM, STYLES }
 fun DrawingWorkshopScreen(
     onBack: () -> Unit,
     initialTab: DrawingWorkshopTab = DrawingWorkshopTab.MATERIALS,
+    onOpenImageApi: (() -> Unit)? = null,
     studioViewModel: ImageStudioViewModel = hiltViewModel(key = "drawing-workshop-global"),
     apiViewModel: ImageGenSettingsViewModel = hiltViewModel()
 ) {
@@ -107,9 +108,16 @@ fun DrawingWorkshopScreen(
         studioViewModel.workbenchTab(WorkbenchTab.MATERIALS)
     }
 
-    var activeTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+    var activeTab by rememberSaveable(initialTab) {
+        mutableStateOf(if (initialTab == DrawingWorkshopTab.API) DrawingWorkshopTab.MATERIALS else initialTab)
+    }
+    var showInlineApi by rememberSaveable(initialTab) { mutableStateOf(initialTab == DrawingWorkshopTab.API) }
     var materialSubTab by rememberSaveable { mutableStateOf(WorkshopMaterialSubTab.ASSETS) }
     var lexiconSubTab by rememberSaveable { mutableStateOf(WorkshopLexiconSubTab.PACKS) }
+
+    val openApi: () -> Unit = {
+        if (onOpenImageApi != null) onOpenImageApi() else showInlineApi = true
+    }
 
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -122,6 +130,7 @@ fun DrawingWorkshopScreen(
 
     val navigateBack: () -> Unit = {
         when {
+            showInlineApi -> showInlineApi = false
             studioState.page == StudioPage.MATERIAL_EDITOR || studioState.page == StudioPage.STYLE_EDITOR ->
                 studioViewModel.back()
             activeTab == DrawingWorkshopTab.MATERIALS &&
@@ -136,18 +145,10 @@ fun DrawingWorkshopScreen(
                 studioViewModel.editCustomEntry(null)
                 studioViewModel.page(StudioPage.GALLERY)
             }
-            activeTab == DrawingWorkshopTab.API -> {
-                scope.launch {
-                    apiViewModel.flushPendingWrites()
-                    onBack()
-                }
-            }
             else -> onBack()
         }
     }
-    if (activeTab != DrawingWorkshopTab.API || isSubEditor) {
-        BackHandler(onBack = navigateBack)
-    }
+    BackHandler(enabled = showInlineApi || isSubEditor, onBack = navigateBack)
 
     val actions = rememberStudioActions(
         viewModel = studioViewModel,
@@ -155,9 +156,12 @@ fun DrawingWorkshopScreen(
         onDismiss = onBack,
         onOpenSettings = {
             studioViewModel.page(StudioPage.GALLERY)
-            activeTab = DrawingWorkshopTab.API
+            openApi()
         },
-        onOpenWorkshop = { activeTab = DrawingWorkshopTab.MATERIALS }
+        onOpenWorkshop = {
+            showInlineApi = false
+            activeTab = DrawingWorkshopTab.MATERIALS
+        }
     ).copy(
         openMacroRules = {
             studioViewModel.page(StudioPage.GALLERY)
@@ -181,6 +185,15 @@ fun DrawingWorkshopScreen(
         }
     )
 
+    if (showInlineApi) {
+        com.mozhi.reader.feature.settings.ImageGenSettingsScreen(
+            onBack = { showInlineApi = false; studioViewModel.refreshService() },
+            storageTabContent = { GlobalImageStorageSection(studioViewModel) },
+            viewModel = apiViewModel
+        )
+        return
+    }
+
     MoReadBackdrop {
         Box(Modifier.fillMaxSize()) {
             Column(
@@ -201,7 +214,7 @@ fun DrawingWorkshopScreen(
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.drawing_workshop_back))
                     }
                     Text(
-                        stringResource(R.string.drawing_workshop_title),
+                        stringResource(R.string.workshop_global_assets_title),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -217,11 +230,7 @@ fun DrawingWorkshopScreen(
                         activeTab = activeTab,
                         onSelect = { tab ->
                             activeTab = tab
-                            if (tab == DrawingWorkshopTab.API) {
-                                scope.launch { apiViewModel.flushPendingWrites() }
-                            } else {
-                                studioViewModel.refreshService()
-                            }
+                            studioViewModel.refreshService()
                         }
                     )
                 }
@@ -289,27 +298,6 @@ fun DrawingWorkshopScreen(
                                         onClick = actions.saveStyleEditor,
                                         enabled = studioState.canSaveStyleEditor,
                                         modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    activeTab == DrawingWorkshopTab.API -> {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            if (!apiState.isLoaded) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator()
-                                }
-                            } else {
-                                androidx.compose.runtime.key(apiState.settings.activePresetId, apiState.settings.provider) {
-                                    ImageGenSettingsContent(
-                                        state = apiState,
-                                        onBack = onBack,
-                                        viewModel = apiViewModel,
-                                        showChrome = false,
-                                        extraBottomContent = {
-                                            StorageQualitySection(studioState, actions)
-                                        }
                                     )
                                 }
                             }
@@ -414,7 +402,7 @@ fun DrawingWorkshopScreen(
                         } else {
                             WorkshopApiStatusBar(
                                 apiState = apiState,
-                                onClick = { activeTab = DrawingWorkshopTab.API }
+                                onClick = openApi
                             )
                         }
                     }
@@ -432,8 +420,7 @@ private fun WorkshopPrimaryTabBar(
     val tabs = listOf(
         DrawingWorkshopTab.MATERIALS to stringResource(R.string.drawing_workshop_tab_materials),
         DrawingWorkshopTab.LEXICON to stringResource(R.string.drawing_workshop_tab_lexicon),
-        DrawingWorkshopTab.PRESETS to stringResource(R.string.drawing_workshop_tab_presets),
-        DrawingWorkshopTab.API to stringResource(R.string.drawing_workshop_tab_api)
+        DrawingWorkshopTab.PRESETS to stringResource(R.string.drawing_workshop_tab_presets)
     )
     Row(
         modifier = Modifier

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.ai.provider.ImageModelCatalogFetcher
 import com.mozhi.reader.core.media.ImageApiPreset
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
@@ -17,6 +18,8 @@ import com.mozhi.reader.core.media.ImageProviderProfile
 import com.mozhi.reader.core.media.defaultBaseUrl
 import com.mozhi.reader.core.media.defaultModel
 import com.mozhi.reader.core.media.usesNovelAiDialect
+import com.mozhi.reader.core.media.isSfwOnly
+import com.mozhi.reader.core.media.isKnownSfwImageEndpoint
 import com.mozhi.reader.core.security.ApiKeyStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,6 +27,7 @@ import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,7 +49,8 @@ data class ImageGenSettingsUiState(
     val hasApiKey: Boolean = false,
     val isTesting: Boolean = false,
     val testImagePath: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    val modelCatalog: ImageModelCatalogState = ImageModelCatalogState()
 )
 
 @HiltViewModel
@@ -55,13 +60,15 @@ class ImageGenSettingsViewModel @Inject constructor(
     private val apiKeyStore: ApiKeyStore,
     private val clientFactory: AiClientFactory,
     private val mediaGeneration: AiMediaGenerationService,
-    @ApplicationScope private val applicationScope: CoroutineScope
+    @ApplicationScope private val applicationScope: CoroutineScope,
+    catalogFetcher: ImageModelCatalogFetcher
 ) : ViewModel() {
 
     private val keyRevision = MutableStateFlow(0)
     private val testing = MutableStateFlow(false)
     private val testImage = MutableStateFlow<String?>(null)
     private val message = MutableStateFlow<String?>(null)
+    private val modelCatalog = ImageModelCatalogController(viewModelScope, catalogFetcher)
     private val writes = SettingsWriteQueue(
         CoroutineScope(applicationScope.coroutineContext + Dispatchers.Main.immediate)
     ) { error -> message.value = "保存失败：${error.message ?: "请重试"}" }
@@ -86,7 +93,8 @@ class ImageGenSettingsViewModel @Inject constructor(
         keyRevision,
         testing,
         testImage,
-        message
+        message,
+        modelCatalog.state
     ) { values ->
         val (settings, presets, profiles) = values[0] as com.mozhi.reader.core.media.ImageApiSettingsSnapshot
         val dispatchSettings = values[1] as ImageGenerationDispatchSettings
@@ -112,7 +120,10 @@ class ImageGenSettingsViewModel @Inject constructor(
             hasApiKey = !currentKey.isNullOrBlank(),
             isTesting = isTesting,
             testImagePath = imagePath,
-            message = msg
+            message = msg,
+            modelCatalog = (values[6] as ImageModelCatalogState).let {
+                if (it.matches(settings)) it else ImageModelCatalogState()
+            }
         )
     }.stateIn(
         scope = viewModelScope,
@@ -121,6 +132,7 @@ class ImageGenSettingsViewModel @Inject constructor(
     )
 
     fun setProvider(provider: ImageApiProvider) {
+        modelCatalog.dismiss()
         writes.enqueue("switchProvider") {
             store.migrateCredentials(apiKeyStore)
             store.switchProvider(provider)
@@ -129,8 +141,26 @@ class ImageGenSettingsViewModel @Inject constructor(
         }
     }
 
-    fun setBaseUrl(value: String) = update("setBaseUrl") { it.copy(baseUrl = value) }
+    fun setBaseUrl(value: String): Deferred<Boolean> {
+        modelCatalog.dismiss()
+        return update("setBaseUrl") { it.copy(baseUrl = value) }
+    }
+    fun dismissModelCatalog() = modelCatalog.dismiss()
+
+    fun fetchModelCatalog(expectedPresetId: String?, expectedProvider: ImageApiProvider) {
+        val request = modelCatalog.prepareRequest()
+        viewModelScope.launch {
+            if (!writes.flush()) return@launch
+            val config = store.current()
+            if (!modelCatalog.isCurrentRequest(request)) return@launch
+            if (config.activePresetId != expectedPresetId || config.provider != expectedProvider) return@launch
+            modelCatalog.fetch(config, apiKeyStore.get(config.apiKeyAlias))
+        }
+    }
     fun setModel(value: String) = update("setModel") { it.copy(model = value) }
+    fun setSfwOnly(value: Boolean) = update("setSfwOnly") {
+        it.copy(sfwOnly = value || isKnownSfwImageEndpoint(it.baseUrl))
+    }
     fun setSize(value: String) = update("setSize") { it.copy(size = value) }
     fun setAspectRatio(value: String) = update("setAspectRatio") { it.copy(aspectRatio = value) }
     fun setResolution(value: String) = update("setResolution") { it.copy(resolution = value) }
@@ -161,7 +191,16 @@ class ImageGenSettingsViewModel @Inject constructor(
         it.copy(promptAssistant = value.take(MAX_PROMPT_ASSISTANT_CHARS))
     }
 
-    fun saveApiKey(raw: String) = writes.enqueue("apiKey") {
+    fun setSystemPrompt(value: String) = update("setSystemPrompt") {
+        it.copy(systemPrompt = value.take(6_000))
+    }
+    fun setUserMessagePrefix(value: String) = update("setUserMessagePrefix") {
+        it.copy(userMessagePrefix = value.take(500))
+    }
+
+    fun saveApiKey(raw: String): Deferred<Boolean> {
+        modelCatalog.dismiss()
+        return writes.enqueue("apiKey") {
         val key = raw.trim()
         if (key.isEmpty()) return@enqueue
         store.migrateCredentials(apiKeyStore)
@@ -169,13 +208,17 @@ class ImageGenSettingsViewModel @Inject constructor(
         apiKeyStore.put(config.apiKeyAlias, key)
         keyRevision.value++
         message.value = "当前方案的 API Key 已保存"
+        }
     }
 
-    fun clearApiKey() = writes.enqueue("apiKey") {
+    fun clearApiKey(): Deferred<Boolean> {
+        modelCatalog.dismiss()
+        return writes.enqueue("apiKey") {
         store.migrateCredentials(apiKeyStore)
         apiKeyStore.remove(store.current().apiKeyAlias)
         keyRevision.value++
         message.value = "已删除当前方案的 API Key"
+        }
     }
 
     fun saveAllSettings() {
@@ -196,6 +239,7 @@ class ImageGenSettingsViewModel @Inject constructor(
     }
 
     fun applyPreset(presetId: String) {
+        modelCatalog.dismiss()
         writes.enqueue("applyPreset") {
             store.migrateCredentials(apiKeyStore)
             val applied = store.applyPreset(presetId)
@@ -238,6 +282,27 @@ class ImageGenSettingsViewModel @Inject constructor(
         store.updateGenerationDispatchSettings { it.copy(maxConcurrency = concurrency) }
     }
 
+    fun setPurposeEnabled(purpose: com.mozhi.reader.core.media.ImagePurpose, enabled: Boolean) = updateRouting {
+        val rule = it.purposes[purpose] ?: com.mozhi.reader.core.media.ImagePurposeRule()
+        it.copy(purposes = it.purposes + (purpose to rule.copy(enabled = enabled)))
+    }
+    fun togglePurposePreset(purpose: com.mozhi.reader.core.media.ImagePurpose, id: String) = updateRouting {
+        val rule = it.purposes[purpose] ?: com.mozhi.reader.core.media.ImagePurposeRule()
+        it.copy(purposes = it.purposes + (purpose to rule.copy(presetIds =
+            if (id in rule.presetIds) rule.presetIds - id else rule.presetIds + id)))
+    }
+    fun toggleNsfwPreset(id: String) = writes.enqueue("routing") {
+        val eligible = store.settingsForPreset(id)?.isSfwOnly == false
+        store.updateGenerationDispatchSettings { current ->
+            val routing = current.routing
+            current.copy(routing = routing.copy(nsfwPresetIds =
+                if (id in routing.nsfwPresetIds || !eligible) routing.nsfwPresetIds - id else routing.nsfwPresetIds + id,
+                invalid = false))
+        }
+    }
+    private fun updateRouting(transform: (com.mozhi.reader.core.media.ImageRoutingSettings) -> com.mozhi.reader.core.media.ImageRoutingSettings) =
+        writes.enqueue("routing") { store.updateGenerationDispatchSettings { it.copy(routing = transform(it.routing).copy(invalid = false)) } }
+
     fun renamePreset(presetId: String, name: String) {
         writes.enqueue("renamePreset") {
             val saved = store.renamePreset(presetId, name)
@@ -246,6 +311,7 @@ class ImageGenSettingsViewModel @Inject constructor(
     }
 
     fun newPreset(provider: ImageApiProvider, name: String) {
+        modelCatalog.dismiss()
         writes.enqueue("newPreset") {
             val defaults = ImageApiSettings(
                 provider = provider,

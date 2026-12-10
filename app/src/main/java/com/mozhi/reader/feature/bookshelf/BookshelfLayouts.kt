@@ -6,7 +6,6 @@ import com.mozhi.reader.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,7 +63,6 @@ import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,7 +109,11 @@ internal fun BookGrid(
     onStartSelection: () -> Unit,
     onOpenShelfGroups: () -> Unit,
     onOpenShelfTags: () -> Unit,
-    onImport: () -> Unit
+    onImport: () -> Unit,
+    onGroupSwipeActivity: (Boolean) -> Unit = {},
+    transientGroupBarVisible: Boolean = false,
+    groupContentMotion: ShelfGroupMotionState? = null,
+    onTransientGroupBarSelected: () -> Unit = {}
 ) {
     val gridState = rememberLazyGridState()
     val windowWidth = rememberMoReadWindowWidth()
@@ -146,7 +148,8 @@ internal fun BookGrid(
                 selectionMode = state.isSelectionMode,
                 searchQuery = searchQuery,
                 thresholdPx = groupSwipeThreshold,
-                onSelectGroup = onSelectGroup
+                onSelectGroup = onSelectGroup,
+                onSwipeActivity = onGroupSwipeActivity
             ),
         contentPadding = PaddingValues(
             start = horizontalPadding, top = if (tablet) 30.dp else 18.dp, end = horizontalPadding,
@@ -191,15 +194,20 @@ internal fun BookGrid(
                 onSelectGroup = onSelectGroup,
                 onToggleTagFilter = onToggleTagFilter,
                 onOpenShelfGroups = onOpenShelfGroups,
+                transientGroupBarVisible = transientGroupBarVisible,
+                onTransientGroupBarSelected = onTransientGroupBarSelected,
             )
         }
         }
         if (entries.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth().shelfGroupContentMotion(groupContentMotion)) {
                 if (state.totalBooks == 0) EmptyBookshelf(onImport) else NoShelfResults(query = searchQuery, filter = state.filter)
+                }
             }
         }
         gridItems(entries, key = ShelfEntry::key) { entry ->
+            Box(Modifier.fillMaxWidth().shelfGroupContentMotion(groupContentMotion)) {
             when (entry) {
                 is ShelfEntry.Book -> GridBookItem(
                     entry = entry,
@@ -219,6 +227,7 @@ internal fun BookGrid(
                     onOpen = { onCollectionEntryClick(entry) },
                     collectionDragState = collectionDragState
                 )
+            }
             }
         }
     }
@@ -248,7 +257,11 @@ internal fun BookList(
     onStartSelection: () -> Unit,
     onOpenShelfGroups: () -> Unit,
     onOpenShelfTags: () -> Unit,
-    onImport: () -> Unit
+    onImport: () -> Unit,
+    onGroupSwipeActivity: (Boolean) -> Unit = {},
+    transientGroupBarVisible: Boolean = false,
+    groupContentMotion: ShelfGroupMotionState? = null,
+    onTransientGroupBarSelected: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val tablet = rememberMoReadWindowWidth() != MoReadWindowWidth.COMPACT
@@ -280,7 +293,8 @@ internal fun BookList(
                 selectionMode = state.isSelectionMode,
                 searchQuery = searchQuery,
                 thresholdPx = groupSwipeThreshold,
-                onSelectGroup = onSelectGroup
+                onSelectGroup = onSelectGroup,
+                onSwipeActivity = onGroupSwipeActivity
             ),
         contentPadding = PaddingValues(
             start = if (tablet) 48.dp else 20.dp, top = if (tablet) 30.dp else 18.dp, end = if (tablet) 48.dp else 20.dp,
@@ -321,13 +335,20 @@ internal fun BookList(
                 onSelectGroup = onSelectGroup,
                 onToggleTagFilter = onToggleTagFilter,
                 onOpenShelfGroups = onOpenShelfGroups,
+                transientGroupBarVisible = transientGroupBarVisible,
+                onTransientGroupBarSelected = onTransientGroupBarSelected,
             )
         }
         }
         if (entries.isEmpty()) {
-            item { if (state.totalBooks == 0) EmptyBookshelf(onImport) else NoShelfResults(query = searchQuery, filter = state.filter) }
+            item {
+                Box(Modifier.fillMaxWidth().shelfGroupContentMotion(groupContentMotion)) {
+                    if (state.totalBooks == 0) EmptyBookshelf(onImport) else NoShelfResults(query = searchQuery, filter = state.filter)
+                }
+            }
         }
         listItems(entries, key = ShelfEntry::key) { entry ->
+            Box(Modifier.fillMaxWidth().shelfGroupContentMotion(groupContentMotion)) {
             when (entry) {
                 is ShelfEntry.Book -> ListBookItem(
                     entry = entry,
@@ -348,35 +369,9 @@ internal fun BookList(
                     collectionDragState = collectionDragState
                 )
             }
+            }
         }
     }
-}
-
-private fun Modifier.shelfGroupSwipe(
-    groups: List<com.mozhi.reader.core.database.entity.ShelfGroupEntity>,
-    selectedGroupId: Long?,
-    ungroupedOnly: Boolean,
-    selectionMode: Boolean,
-    searchQuery: String,
-    thresholdPx: Float,
-    onSelectGroup: (Long?, Boolean) -> Unit
-): Modifier = pointerInput(groups, selectedGroupId, ungroupedOnly, selectionMode, searchQuery, thresholdPx) {
-    val selections = shelfGroupSelections(groups)
-    if (selectionMode || searchQuery.isNotBlank()) return@pointerInput
-    var dragDistance = 0f
-    detectHorizontalDragGestures(
-        onDragStart = { dragDistance = 0f },
-        onDragEnd = {
-            shelfGroupSwipeSelection(
-                groups = groups,
-                selectedGroupId = selectedGroupId,
-                ungroupedOnly = ungroupedOnly,
-                dragDistance = dragDistance,
-                thresholdPx = thresholdPx
-            )?.let { onSelectGroup(it.groupId, it.ungroupedOnly) }
-        },
-        onDragCancel = { dragDistance = 0f }
-    ) { _, delta -> dragDistance += delta }
 }
 
 @Composable

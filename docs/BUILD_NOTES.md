@@ -1,5 +1,37 @@
 # 构建说明（Windows）
 
+## 1.29.0 生图模型目录拉取修订（2026-12-10）
+
+- 拉取/重试提交 Base URL 草稿；等待写入前绑定请求意图，关闭、切换方案/服务商及改 Key 时令旧意图失效。目录请求取消时中断 OkHttp I/O 并关闭响应；错误支持中英界面。
+- 新功能10套33项通过；完整`:app:testDebugUnitTest :app:assembleRelease :app:assembleDebug -PmoreadTestForks=1 --max-workers=2`成功：543套3057项，3057中有18个可选材料跳过，0失败/错误。静态门禁通过；独立只读审查PASS。
+- 当前最新 Debug APK：`dist/verification/1.29.0/image-model-fetch-final-debug-20261210.apk`，68,637,026字节，SHA-256 `A638899D5C4A88C0B03970FAA9031CAEC05E3E722252FA21C7521C1CEA53F34A`，Android Debug APK v2签名通过。未连接设备、未调用真实生图服务。
+- [验收报告](releases/v1.29.0-image-model-fetch.md)；[完整测试计数](../dist/verification/1.29.0/image-model-fetch-full-test-summary-20261210.json)。
+
+## 1.29.0 生图方案弹窗与主页分组动画（2026-12-10）
+
+- 方案选择改为紧凑弹窗；主页分组栏滑动时临时显示，结束约1.4秒后淡出，书架内容按方向过渡。
+- 5套19项定向回归通过；另跑分组栏延时收起测试2项通过（与前一轮有1项重叠），治理门禁通过。
+- 当前 APK：`dist/verification/1.29.0/image-list-and-shelf-transient-groups-debug-20261210.apk`，68,625,510字节，SHA-256 `50B119494A20E8F477320315889CD91A4ACC1579F9611A67464A3402F3391FFA`。Debug APK v2签名通过；本轮未连接设备。
+- [完整交互与验证记录](releases/v1.29.0-image-list-and-shelf-transitions.md)。
+
+## 1.29.0 多渠道生图续修（2026-12-08）
+
+- 当前源码定向16套199项通过，0失败、0错误、0跳过；同轮`:app:assembleDebug`成功（1m3s）。本条为本轮定向结果，不沿用下方历史全量数。
+- 经真实工作台提交、请求快照、客户端HTTP和PNG保存路径验证三路重叠执行；按用途独立轮转、后台费用边界、队列原渠道与配置指纹绑定、SFW限制和虾蹬尺寸协议均有回归。测试HTTP由进程内拦截器隔离。
+- 最终日志`dist/verification/1.29.0/routing-final-tests-and-apk-20261208.log`，JUnit计数`routing-final-test-summary-20261208.json`及`routing-final-junit/`。使用`M:`工作树、JDK21和`-g C:\Users\ze233\.gradle`，`--tests`紧跟`:app:testDebugUnitTest`，随后才指定`:app:assembleDebug`；并行fork为2。
+- 当前交付`dist/verification/1.29.0/image-routing-final-debug-20261208.apk`，67,118,599字节，SHA-256 `30ABF11072B9548D87DC4514B5FC87050A0D6EDF9D578A90AF74CAE499BB4E6C`；1.29.0/vc126/Room43，APK v2 Android Debug签名通过。
+- API35 x86_64模拟器覆盖安装、冷启动和安装APK哈希核对通过，当前进程未见崩溃。ADB无实体手机；本轮未做手机触控验收。
+- 线上安全题材最终同批冒烟：虾蹬200且图片可解码；AI生图200且图片可解码，但请求横图实际返回1024×1024；签到公益站最新轮及复查403。三个渠道均仅SFW，未发NSFW，密钥不写入报告。
+- [完整修复与验证](releases/v1.29.0-image-routing-verification.md)。
+
+
+## 1.29.0 单章管理与图片体验（2026-12-07）
+
+- 版本1.29.0/vc126/Room43；定向13套92项通过，全量516套2901项：2883通过、0失败/错误、18可选材料跳过，Debug构建成功（4m2s）。
+- `dist/mozhi-1.29.0-vc126-debug.apk`，66,976,396字节，SHA-256 `BE82F16F9211ACC1D52793C0EA58D8FDF3A578600866C13F2D6E8D324D28BB86`；APK v2 Android Debug签名通过。
+- 最终包已安装离线模拟器并启动进入单章详情；用户要求“先不要测试了”后停止后续测试与设备操作，剩余设备体验不作通过结论。
+- [发布](releases/v1.29.0.md) · [既有验证](releases/v1.29.0-test-report.md) · [迁移](releases/v1.29.0-migration.md)。未操作实体手机或调用真实收费服务。
+
 ## 1.28.0-vc125 最新验收（2026-12-07）
 
 - Room保持42，无新增迁移。完成工作台四个独立页面、角色立绘库、多图切换与任务四格分区。

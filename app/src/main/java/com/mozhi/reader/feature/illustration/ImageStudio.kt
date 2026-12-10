@@ -50,6 +50,7 @@ import com.mozhi.reader.ui.theme.sectionHairline
 import java.io.File
 
 internal data class StudioActions(
+    val imagePurpose: (com.mozhi.reader.core.media.ImagePurpose) -> Unit = {}, val nsfw: (Boolean) -> Unit = {},
     val page: (StudioPage) -> Unit = {}, val back: () -> Unit = {}, val close: () -> Unit = {},
     val style: (StyleSpec) -> Unit = {}, val openStyle: () -> Unit = {}, val saveStyle: () -> Unit = {},
     val openLook: (String) -> Unit = {}, val look: (LookSpec) -> Unit = {}, val saveLook: () -> Unit = {}, val newVersion: (Int) -> Unit = {},
@@ -146,12 +147,16 @@ internal data class StudioActions(
     val clearPresetNotice: () -> Unit = {},
     val installBuiltinPreset: (String) -> Unit = {},
     val openWorkshop: () -> Unit = {},
+    val openWorkbench: (() -> Unit)? = null,
     val dismissStudio: () -> Unit = close
 )
+
+private enum class StudioOverlay { MATERIALS, API }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImageStudio(bookId: Long, entry: StudioEntry = StudioEntry(), onDismiss: () -> Unit,
+    onOpenWorkbench: (() -> Unit)? = null,
     onEvidence: ((LookAttribute) -> Unit)? = null,
     onResultSaved: (() -> Unit)? = null,
     viewModel: ImageStudioViewModel = hiltViewModel(key = "image-studio-$bookId")) {
@@ -171,7 +176,7 @@ fun ImageStudio(bookId: Long, entry: StudioEntry = StudioEntry(), onDismiss: () 
     val preferences = remember { context.getSharedPreferences("image-studio-notices", 0) }
     var uploadStyle by remember { mutableStateOf(false) }
     var rights by remember { mutableStateOf(false) }
-    var workshopTab by remember { mutableStateOf<DrawingWorkshopTab?>(null) }
+    var overlay by remember { mutableStateOf<StudioOverlay?>(null) }
     var evidence by remember { mutableStateOf<LookAttribute?>(null) }
     val pageStates = rememberSaveableStateHolder()
     val generationList = rememberLazyListState()
@@ -186,8 +191,9 @@ fun ImageStudio(bookId: Long, entry: StudioEntry = StudioEntry(), onDismiss: () 
             uploadStyle = style
             if (preferences.getBoolean("rights", false)) picker.launch("image/*") else rights = true
         },
-        onOpenSettings = { workshopTab = DrawingWorkshopTab.API },
-        onOpenWorkshop = { workshopTab = DrawingWorkshopTab.MATERIALS },
+        onOpenSettings = { overlay = StudioOverlay.API },
+        onOpenWorkshop = { overlay = StudioOverlay.MATERIALS },
+        onOpenWorkbench = onOpenWorkbench,
         onEvidence = { if (onEvidence != null) onEvidence(it) else evidence = it }
     )
     val close = actions.close
@@ -209,12 +215,17 @@ fun ImageStudio(bookId: Long, entry: StudioEntry = StudioEntry(), onDismiss: () 
             ImageGenerationPanel(state, actions, Modifier.fillMaxWidth().fillMaxHeight(.9f), generationList)
         }
     }
-    workshopTab?.let { targetTab ->
-        MoReadPageDialog({ workshopTab = null; viewModel.refreshService() }) {
-            DrawingWorkshopScreen(
-                initialTab = targetTab,
-                onBack = { workshopTab = null; viewModel.refreshService() }
-            )
+    overlay?.let { target ->
+        MoReadPageDialog({ overlay = null; viewModel.refreshService() }) {
+            when (target) {
+                StudioOverlay.MATERIALS -> DrawingWorkshopScreen(
+                    onBack = { overlay = null; viewModel.refreshService() },
+                    onOpenImageApi = { overlay = StudioOverlay.API }
+                )
+                StudioOverlay.API -> com.mozhi.reader.feature.settings.ImageGenSettingsScreen(
+                    onBack = { overlay = null; viewModel.refreshService() }
+                )
+            }
         }
     }
     if (rights) AlertDialog(onDismissRequest = { rights = false }, text = { Text(stringResource(R.string.image_studio_rights)) },
@@ -245,6 +256,7 @@ internal fun rememberStudioActions(
     onUpload: (Boolean) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenWorkshop: () -> Unit = {},
+    onOpenWorkbench: (() -> Unit)? = null,
     onEvidence: (LookAttribute) -> Unit = {}
 ): StudioActions {
     val close: () -> Unit = {
@@ -257,6 +269,8 @@ internal fun rememberStudioActions(
         }
     }
     return StudioActions(
+        openWorkbench = onOpenWorkbench,
+        imagePurpose = viewModel::imagePurpose, nsfw = viewModel::nsfw,
         page = viewModel::page, back = viewModel::back, close = close,
         style = viewModel::style, openStyle = viewModel::openStyle,
         saveStyle = viewModel::saveStyle, openLook = viewModel::openLook, look = viewModel::look,
@@ -427,14 +441,39 @@ internal fun ImageStudioPage(state: StudioState, actions: StudioActions,
             subtitle = subtitle,
             actions = {
                 if (page == StudioPage.LOOK) LookMenu(state, actions)
-                if (page == StudioPage.GALLERY && state.workbenchDetail == null) {
-                    IconButton(onClick = actions.openWorkshop) {
-                        Icon(Icons.Outlined.Palette, stringResource(R.string.image_studio_open_workshop))
-                    }
-                }
                 if (page == StudioPage.GALLERY || page == StudioPage.QUEUE || page == StudioPage.GENERATE) {
                     IconButton(onClick = actions.settings) {
-                        Icon(Icons.Outlined.Tune, stringResource(R.string.drawing_workshop_tab_api))
+                        Icon(Icons.Outlined.Tune, stringResource(R.string.image_api_title))
+                    }
+                }
+                if (page == StudioPage.GALLERY && state.workbenchDetail == null) {
+                    var galleryMore by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(
+                            onClick = { galleryMore = true },
+                            modifier = Modifier.testTag("image-studio-more-menu")
+                        ) {
+                            Icon(Icons.Outlined.MoreVert, stringResource(R.string.image_studio_more))
+                        }
+                        MoReadDropdownMenu(galleryMore, { galleryMore = false }) {
+                            MoReadMenuItem(
+                                stringResource(R.string.image_studio_menu_queue),
+                                { galleryMore = false; actions.page(StudioPage.QUEUE) },
+                                icon = Icons.Outlined.PendingActions
+                            )
+                            actions.openWorkbench?.let { openWorkbench ->
+                                MoReadMenuItem(
+                                    stringResource(R.string.image_studio_menu_workbench),
+                                    { galleryMore = false; openWorkbench() },
+                                    icon = Icons.Outlined.MenuBook
+                                )
+                            }
+                            MoReadMenuItem(
+                                stringResource(R.string.workshop_global_assets_title),
+                                { galleryMore = false; actions.openWorkshop() },
+                                icon = Icons.Outlined.CollectionsBookmark
+                            )
+                        }
                     }
                 }
                 if (page != StudioPage.GALLERY || state.workbenchDetail != null) {

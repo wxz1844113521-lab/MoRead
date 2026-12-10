@@ -15,6 +15,7 @@ import com.mozhi.reader.ai.media.*
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.*
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
+import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.MaterialMacros
 import com.mozhi.reader.core.media.MacroMaterial
@@ -326,10 +327,12 @@ class ImageConsistencyRepository @Inject constructor(
         val refs = planReferences(client.client.capabilities, cast, style, useReferences)
         return ImageRecipe(style = style, cast = cast, shot = shot.copy(cast = selected), references = refs.references,
             seed = if (client.client.capabilities.seed) style.seed ?: randomImageSeed() else null,
-            size = size ?: client.client.defaultImageSize, backend = client.label)
+            size = size ?: client.client.defaultImageSize, backend = client.label,
+            seedIsAutomatic = style.seed == null, promptDialectTags = client.client.capabilities.tags)
     }
 
-    suspend fun request(recipe: ImageRecipe, client: ImageGenerationClient, bookId: Long? = null): ImageRequest {
+    suspend fun request(recipe: ImageRecipe, client: ImageGenerationClient, bookId: Long? = null,
+        planSettings: ImageApiSettings? = null): ImageRequest {
         val caps = client.capabilities
         require(recipe.cast.size <= caps.maxCharacters) { "当前模型支持的出场人物数量不足，请减少出场人物" }
         val assembled = RecipeAssembler.assemble(recipe, caps)
@@ -354,12 +357,13 @@ class ImageConsistencyRepository @Inject constructor(
             } else {
                 ImagePromptFormat.NATURAL_LANGUAGE
             }
-            if (prompt.containsHan()) prompt = promptComposer.compose(prompt, format)
+            val conversionSettings = planSettings ?: imageApiSettings.current()
+            if (prompt.containsHan()) prompt = promptComposer.compose(prompt, format, planSettings = conversionSettings)
             characterPrompts = characterPrompts.map { text ->
-                if (text.containsHan()) promptComposer.compose(text, format) else text
+                if (text.containsHan()) promptComposer.compose(text, format, planSettings = conversionSettings) else text
             }
             if (negative.containsHan()) {
-                negative = promptComposer.compose(negative, format, negative = true)
+                negative = promptComposer.compose(negative, format, negative = true, planSettings = conversionSettings)
             }
         }
         if (requiresEnglish) {
@@ -381,6 +385,9 @@ class ImageConsistencyRepository @Inject constructor(
                     withContext(Dispatchers.IO) {
                         val cache = File(context.filesDir, "image-vibes/$cacheKey.bin")
                         if (cache.isFile && cache.length() in 1..30L * 1024 * 1024) cache.readBytes() else {
+                            check(imageApiSettings.currentGenerationDispatchSettings().routing.permits(
+                                recipe.generationChannelPresetId, recipe.purpose, recipe.nsfw, recipe.automaticRouting
+                            )) { context.getString(com.mozhi.reader.R.string.image_routing_blocked) }
                             val data = client.encodeVibe(bytes, ref.informationExtracted)
                             cache.parentFile?.mkdirs()
                             val temporary = File(cache.parentFile, "$cacheKey.tmp")

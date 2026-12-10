@@ -11,6 +11,8 @@ import com.mozhi.reader.core.datastore.*
 import com.mozhi.reader.core.library.*
 import com.mozhi.reader.core.media.ImageStorageSettings
 import com.mozhi.reader.core.media.ImageStorageSettingsStore
+import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.ImageGenerationDispatchSettings
 import io.mockk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -31,6 +33,7 @@ class StyleEditorViewModelTest {
     private val settings = mockk<ReaderSettingsRepository>()
     private val studioLibrary = mockk<StudioLibraryRepository>()
     private val storageSettings = mockk<ImageStorageSettingsStore>()
+    private val imageApiSettings = mockk<ImageApiSettingsStore>()
     private val store = ViewModelStore()
     private val original = StyleSpec(natural = "existing watercolor", referenceIds = listOf("old-reference"), seed = 42)
     private val templates = MutableStateFlow(emptyList<ImageStyleTemplateEntity>())
@@ -52,6 +55,7 @@ class StyleEditorViewModelTest {
         every { studioLibrary.observeMacroRules() } returns flowOf(emptyList())
         every { studioLibrary.observePromptChannels() } returns flowOf(emptyList())
         every { storageSettings.settings } returns flowOf(ImageStorageSettings())
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns ImageGenerationDispatchSettings()
         every { queue.running } returns MutableStateFlow(emptySet())
         coEvery { clients.imageGeneration() } throws IllegalStateException("unconfigured")
         coEvery { database.personaDao().getPersonas() } returns emptyList()
@@ -64,7 +68,7 @@ class StyleEditorViewModelTest {
                 ImageRecipeCodec.json.encodeToString(StyleSpec.serializer(), arg(1)), 1)
         }
         model = ImageStudioViewModel(repository, library, illustrations, mockk(), settings, clients,
-            mockk(), queue, database, studioLibrary, storageSettings, mockk(), mockk())
+            mockk(), queue, database, studioLibrary, storageSettings, imageApiSettings, mockk())
         store.put("studio", model)
         model.enter(7, StudioEntry(StudioPage.STYLE))
     }

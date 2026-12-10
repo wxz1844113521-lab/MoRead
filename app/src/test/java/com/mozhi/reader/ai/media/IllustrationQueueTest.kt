@@ -44,16 +44,21 @@ class IllustrationQueueTest {
             ImageBillingDecision(ImageBillingRisk.FREE_SAFE, "1024x1024", 28, "安全档")
         coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
             ImageGenerationDispatchSettings()
+        coEvery { channelResolver.resolveOne(any(), any()) } answers {
+            val presetId = firstArg<String?>()
+            val current = channel(presetId ?: "current", "OpenAI fixture")
+            current.copy(presetId = presetId, resolved = current.resolved.copy(presetId = presetId))
+        }
         queue = IllustrationQueue(db, library, recipes, media, imageApiSettings, channelResolver, scope)
     }
     @After fun close() { scope.cancel(); db.close() }
     private fun row(index: Int, status: String = "pending") = IllustrationQueueEntity("job-$index", 1, index, "source",
-        ImageRecipe(shot = ShotSpec(action = "scene $index")).encode(), status, createdAt = 1)
+        ImageRecipe(shot = ShotSpec(action = "scene $index"), automaticRouting = true).encode(), status, createdAt = 1)
     private suspend fun done() { withTimeout(10_000) { queue.running.first { it.isEmpty() } } }
 
     @Test fun pauseFinishesPaidRequestAndResumeSkipsCompletedChapters() = runBlocking {
         var calls = 0
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
             calls++
             if (calls == 1) queue.pause(1)
             IllustrationEntity(bookId = 1, chapterIndex = arg(1), prompt = "prompt", imagePath = "candidate-$calls.png", createdAt = 1)
@@ -68,7 +73,7 @@ class IllustrationQueueTest {
     }
     @Test fun restartDoesNotAutomaticallyReplayUnknownPaidRequestsAndFailureIsIndividuallyRetryable() = runBlocking {
         var calls = 0
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
             calls++
             if (calls == 1) error("network failed")
             IllustrationEntity(bookId = 1, prompt = "prompt", imagePath = "image.png", createdAt = 1)
@@ -87,7 +92,7 @@ class IllustrationQueueTest {
     @Test fun twentyChapterBatchResumesAndRetriesOnlyTheFailedChapter() = runBlocking {
         val calls = mutableListOf<Int>()
         var failedOnce = false
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
             val chapter = arg<Int>(1)
             calls += chapter
             if (chapter == 7 && !failedOnce) { failedOnce = true; error("temporary network failure") }
@@ -109,7 +114,7 @@ class IllustrationQueueTest {
 
     @Test fun batchRetryTouchesOnlyFailedRowsAndKeepsDoneRowsAndAssets() = runBlocking {
         val calls = mutableListOf<Int>()
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
             val chapter = arg<Int>(1)
             calls += chapter
             IllustrationEntity(bookId = 1, chapterIndex = chapter, prompt = "prompt",
@@ -144,7 +149,7 @@ class IllustrationQueueTest {
 
     @Test fun duplicateStartWhileQueueIsRunningDoesNotReplayPendingRows() = runBlocking {
         var calls = 0
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
             calls++
             IllustrationEntity(bookId = 1, chapterIndex = arg(1), prompt = "prompt",
                 imagePath = "duplicate-$calls.png", createdAt = 1)
@@ -164,6 +169,7 @@ class IllustrationQueueTest {
     @Test fun dispatchUsesTwoChannelsConcurrentlyWithoutExceedingTheLimit() = runBlocking {
         val active = java.util.concurrent.atomic.AtomicInteger()
         val peak = java.util.concurrent.atomic.AtomicInteger()
+        val bothStarted = CompletableDeferred<Unit>()
         val channels = listOf(
             channel("primary", "NovelAI nai-diffusion-4-5-full"),
             channel("relay-a", "NovelAI nai-diffusion-4-5-full")
@@ -171,11 +177,12 @@ class IllustrationQueueTest {
         coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
             ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("relay-a"), maxConcurrency = 2)
         coEvery { channelResolver.resolve(any(), any()) } returns channels
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
             val chapter = arg<Int>(1)
             val current = active.incrementAndGet()
             peak.updateAndGet { old -> maxOf(old, current) }
-            delay(80)
+            if (current == 2) bothStarted.complete(Unit)
+            withTimeout(5_000) { bothStarted.await() }
             active.decrementAndGet()
             IllustrationEntity(bookId = 1, chapterIndex = chapter, prompt = "prompt",
                 imagePath = "parallel-$chapter.png", createdAt = 1)
@@ -197,6 +204,87 @@ class IllustrationQueueTest {
         assertEquals(setOf("primary", "relay-a"), boundPresetIds)
     }
 
+    @Test fun automaticQueueRecipeWithSavedCurrentPresetStillRotatesAcrossConfiguredChannels() = runBlocking {
+        val primary = channel("primary", "OpenAI primary")
+        val relay = channel("relay-a", "OpenAI relay")
+        val assigned = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        val active = java.util.concurrent.atomic.AtomicInteger()
+        val peak = java.util.concurrent.atomic.AtomicInteger()
+        val bothStarted = CompletableDeferred<Unit>()
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("relay-a"), maxConcurrency = 2)
+        coEvery { channelResolver.resolve(any(), any()) } returns listOf(primary, relay)
+        coEvery { channelResolver.resolveOne(any(), any()) } answers {
+            if (firstArg<String>() == "primary") primary else relay
+        }
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
+            val recipe = arg<ImageRecipe>(10)
+            val selected = arg<ResolvedImageGeneration>(13)
+            assigned += selected.presetId
+            assertEquals(selected.presetId, recipe.generationChannelPresetId)
+            val running = active.incrementAndGet()
+            peak.updateAndGet { old -> maxOf(old, running) }
+            if (running == 2) bothStarted.complete(Unit)
+            withTimeout(5_000) { bothStarted.await() }
+            active.decrementAndGet()
+            IllustrationEntity(bookId = 1, chapterIndex = arg(1), prompt = "prompt",
+                imagePath = "auto-bound-${arg<Int>(1)}.png", createdAt = 1)
+        }
+
+        val autoBoundRows = (0..1).map { index ->
+            row(index).copy(recipeJson = ImageRecipe(
+                shot = ShotSpec(action = "scene $index"),
+                generationChannelPresetId = "primary",
+                automaticRouting = true
+            ).encode())
+        }
+        queue.enqueue(autoBoundRows)
+        queue.start(1)
+        done()
+
+        assertEquals(2, peak.get())
+        assertEquals(setOf("primary", "relay-a"), assigned.toSet())
+        assertTrue(db.imageConsistencyDao().queue(1).all { it.status == "done" })
+        coVerify(exactly = 0) { channelResolver.resolveOne(any(), any()) }
+    }
+
+    @Test fun disabledDispatchLeavesFinalLaneBillingAuthorizationToMediaService() = runBlocking {
+        val fallbackPresetId = "saved-free-lane"
+        val autoRecipe = ImageRecipe(
+            shot = ShotSpec(action = "safe landscape"),
+            generationChannelPresetId = fallbackPresetId,
+            automaticRouting = true
+        )
+        coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } coAnswers {
+            error("Queue must not authorize against the unrelated current profile")
+        }
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
+            assertEquals(fallbackPresetId, arg<ImageRecipe>(10).generationChannelPresetId)
+            assertNull(arg<ResolvedImageGeneration?>(13))
+            IllustrationEntity(
+                bookId = 1,
+                chapterIndex = arg(1),
+                prompt = "safe landscape",
+                imagePath = "fallback-${arg<Int>(1)}.png",
+                createdAt = 1
+            )
+        }
+
+        queue.enqueue(listOf(row(0).copy(recipeJson = autoRecipe.encode())))
+        queue.start(1)
+        done()
+
+        assertEquals("done", db.imageConsistencyDao().queue(1).single().status)
+        coVerify(exactly = 0) { media.authorizeImageRequest(any(), any(), any(), any()) }
+        coVerify(exactly = 1) {
+            media.generateIllustration(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                match { it.generationChannelPresetId == fallbackPresetId }, any(), any(), null,
+                any(), automation = true
+            )
+        }
+    }
+
     @Test fun oneQueueFailureDoesNotCancelConcurrentRows() = runBlocking {
         val channels = listOf(
             channel("primary", "NovelAI nai-diffusion-4-5-full"),
@@ -205,7 +293,7 @@ class IllustrationQueueTest {
         coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
             ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("relay-a"), maxConcurrency = 2)
         coEvery { channelResolver.resolve(any(), any()) } returns channels
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
             val chapter = arg<Int>(1)
             if (chapter == 0) error("relay timed out")
             IllustrationEntity(bookId = 1, chapterIndex = chapter, prompt = "prompt",
@@ -229,6 +317,7 @@ class IllustrationQueueTest {
         val highRequirement = row(1).copy(
             recipeJson = ImageRecipe(
                 shot = ShotSpec(action = "scene"),
+                automaticRouting = true,
                 cast = (1..3).map { LookSpec(id = "look-$it", characterKey = "character-$it", name = "Character $it") }
             ).encode()
         )
@@ -240,7 +329,7 @@ class IllustrationQueueTest {
         coEvery {
             channelResolver.resolve(any(), match { it.characterCount == 3 })
         } returns listOf(relay)
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
             val chapter = arg<Int>(1)
             boundChannels[chapter] = arg<ImageRecipe>(10).generationChannelPresetId
             IllustrationEntity(
@@ -282,7 +371,7 @@ class IllustrationQueueTest {
         coVerify(exactly = 0) {
             media.generateIllustration(
                 any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any()
+                any(), any(), any(), any(), any(), any(), any(), automation = true
             )
         }
     }
@@ -296,7 +385,7 @@ class IllustrationQueueTest {
         coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
             ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("relay-a"), maxConcurrency = 2)
         coEvery { channelResolver.resolve(any(), any()) } returns channels
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
             val call = calls.incrementAndGet()
             if (call == 2) queue.pause(1)
             delay(40)
@@ -329,7 +418,7 @@ class IllustrationQueueTest {
             ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("primary"), maxConcurrency = 2)
         coEvery { channelResolver.resolve(any(), any()) } returns listOf(primary, relay)
         coEvery { channelResolver.resolveOne("relay-a", any()) } returns relay
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
             calls += "relay-a"
             IllustrationEntity(bookId = 1, chapterIndex = arg(1), prompt = "prompt",
                 imagePath = "retry-relay.png", createdAt = 1)
@@ -351,7 +440,8 @@ class IllustrationQueueTest {
             recipeJson = ImageRecipe(
                 shot = ShotSpec(action = "scene"),
                 backend = "NovelAI nai-diffusion-4-5-full",
-                generationChannelPresetId = "deleted-relay"
+                generationChannelPresetId = "deleted-relay",
+                automaticRouting = true
             ).encode()
         )
         db.imageConsistencyDao().saveQueue(bound)
@@ -366,7 +456,55 @@ class IllustrationQueueTest {
         val saved = db.imageConsistencyDao().queue(1).single()
         assertEquals("failed", saved.status)
         assertTrue(saved.error.contains("原生成渠道不可用"))
-        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) }
+    }
+
+    @Test fun automaticBatchRetryKeepsEachPersistedChannelInsteadOfRotatingAgain() = runBlocking {
+        val primary = channel("primary", "OpenAI primary")
+        val relay = channel("relay-a", "OpenAI relay")
+        val assigned = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("relay-a"), maxConcurrency = 2)
+        coEvery { channelResolver.resolve(any(), any()) } returns listOf(primary, relay)
+        coEvery { channelResolver.resolveOne("primary", any()) } returns primary
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
+            assigned += arg<ResolvedImageGeneration>(13).presetId
+            IllustrationEntity(bookId = 1, chapterIndex = arg(1), prompt = "prompt", imagePath = "retry-${arg<Int>(1)}.png", createdAt = 1)
+        }
+        db.imageConsistencyDao().saveQueue((0..1).map { index -> row(index, "failed").copy(recipeJson = ImageRecipe(
+            shot = ShotSpec(action = "scene"), generationChannelPresetId = "primary", automaticRouting = true
+        ).encode()) })
+
+        queue.retryFailed(1); done()
+
+        assertEquals(listOf("primary", "primary"), assigned)
+        assertTrue(db.imageConsistencyDao().queue(1).all { it.status == "done" })
+    }
+
+    @Test fun interleavedQueueRequirementsRotateWithinEachPool() = runBlocking {
+        val primary = channel("primary", "OpenAI primary")
+        val relay = channel("relay-a", "OpenAI relay")
+        val sprite = channel("sprite", "OpenAI sprite")
+        val assigned = java.util.concurrent.ConcurrentHashMap<Int, String>()
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, maxConcurrency = 3)
+        coEvery { channelResolver.resolve(any(), any()) } answers {
+            if (secondArg<ImageGenerationChannelRequirements>().purpose == com.mozhi.reader.core.media.ImagePurpose.SPRITE)
+                listOf(sprite) else listOf(primary, relay)
+        }
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {
+            val chapter = arg<Int>(1)
+            assigned[chapter] = arg<ResolvedImageGeneration>(13).presetId!!
+            IllustrationEntity(bookId = 1, chapterIndex = chapter, prompt = "prompt", imagePath = "mixed-$chapter.png", createdAt = 1)
+        }
+        queue.enqueue((0..3).map { index -> row(index).copy(recipeJson = ImageRecipe(
+            shot = ShotSpec(action = "scene"), automaticRouting = true,
+            purpose = if (index % 2 == 0) com.mozhi.reader.core.media.ImagePurpose.BACKGROUND else com.mozhi.reader.core.media.ImagePurpose.SPRITE
+        ).encode()) })
+        queue.start(1); done()
+
+        assertEquals(setOf("primary", "relay-a"), listOf(assigned[0], assigned[2]).toSet())
+        assertEquals(setOf("sprite"), listOf(assigned[1], assigned[3]).toSet())
     }
 
     @Test fun summaryCountsEveryDurableQueueState() {
@@ -423,7 +561,8 @@ class IllustrationQueueTest {
         return ImageGenerationChannel(
             name = id,
             presetId = id,
-            resolved = ResolvedImageGeneration(client = client, label = label, presetId = id)
+            resolved = ResolvedImageGeneration(client = client, label = label, presetId = id,
+                settings = com.mozhi.reader.core.media.ImageApiSettings(baseUrl = "https://$id.test", model = label))
         )
     }
 }

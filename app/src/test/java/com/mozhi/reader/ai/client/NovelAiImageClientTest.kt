@@ -26,6 +26,28 @@ import org.junit.Test
 class NovelAiImageClientTest {
 
     @Test
+    fun configuredUserMessageOpeningPrecedesPlanTagsAndDynamicTags() {
+        val client = NovelAiImageClient(
+            baseUrl = "https://image.novelai.net",
+            apiKey = "k",
+            model = "nai-diffusion-4-5-full",
+            defaultSize = "832x1216",
+            positivePrompt = "best quality",
+            negativePrompt = "",
+            httpClient = OkHttpClient(),
+            userMessagePrefix = "1girl, solo"
+        )
+
+        val payload = client.buildPayload("reading, book", "832x1216")
+
+        assertEquals("1girl, solo, best quality, reading, book", payload.string("input"))
+        assertEquals(
+            payload.string("input"),
+            payload.obj("parameters").obj("v4_prompt").obj("caption").string("base_caption")
+        )
+    }
+
+    @Test
     fun v4ModelBuildsStructuredPrompt() {
         val client = client(model = "nai-diffusion-4-5-full", negative = "")
         val payload = client.buildPayload("starry_sky, town", "832x1216")

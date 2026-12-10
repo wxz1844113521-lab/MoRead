@@ -75,6 +75,8 @@ data class StudioState(
     val count: Int = 1, val sizeIndex: Int = 0, val recipe: ImageRecipe? = null,
     val candidates: List<IllustrationEntity> = emptyList(), val selectedCandidate: Int = 0,
     val generatedCount: Int = 0, val portrait: Boolean = false, val promptOverride: String = "",
+    val imagePurpose: com.mozhi.reader.core.media.ImagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE,
+    val nsfw: Boolean = false,
     val generationProgress: GenerationProgress = GenerationProgress(),
     val billingConfirm: Boolean = false, val billingConfirmMessage: String = "",
     val negativeOverride: String = "", val promptDirty: Boolean = false, val negativeDirty: Boolean = false,
@@ -478,6 +480,7 @@ class ImageStudioViewModel @Inject constructor(
     fun newGeneration() {
         mutable.update { it.copy(page = StudioPage.GENERATE, panelReturn = it.page.takeIf { page -> page != StudioPage.GENERATE }, source = "", recipe = null,
             candidates = emptyList(), portrait = false, useReferences = true, promptOverride = "", negativeOverride = "",
+            imagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE, nsfw = false,
             generationProgress = GenerationProgress(),
             promptDirty = false, negativeDirty = false, regenerateConfirm = false,
             selectMode = StudioSelectMode.CHARACTER, selectedParagraphs = emptySet(), chapterBody = "", paragraphs = emptyList(),
@@ -507,10 +510,14 @@ class ImageStudioViewModel @Inject constructor(
             shot = ShotSpec(listOf(look.characterKey), "standing, neutral pose", "plain background",
                 "multiple views, turnaround, reference sheet, full body, face close-up in corner, no text"),
             seed = if (s.capabilities.seed) randomImageSeed() else null,
-            references = planReferences(s.capabilities, listOf(look), style).references)
+            references = planReferences(s.capabilities, listOf(look), style).references,
+            seedIsAutomatic = true, promptDialectTags = s.capabilities.tags,
+            purpose = com.mozhi.reader.core.media.ImagePurpose.SPRITE,
+            automaticRouting = imageApiSettings.currentGenerationDispatchSettings().enabled)
         mutable.update { it.copy(page = StudioPage.GENERATE, panelReturn = StudioPage.LOOK, portrait = true, selectedCast = listOf(look.characterKey),
             chapterIndex = maxOf(s.chapterIndex, look.sinceChapter),
             source = recipe.shot.text(), recipe = recipe, count = 4, candidates = emptyList(),
+            imagePurpose = recipe.purpose, nsfw = recipe.nsfw,
             generationProgress = GenerationProgress(),
             promptOverride = RecipeAssembler.assemble(recipe, s.capabilities).prompt,
             negativeOverride = recipe.style.negative, promptDirty = false, negativeDirty = false) }
@@ -566,9 +573,12 @@ class ImageStudioViewModel @Inject constructor(
         val chapter = library.getChapter(s.bookId, s.chapterIndex) ?: return@work
         val source = com.mozhi.reader.core.retrieval.ReadingScope.uptoProgress(book)
             .readableText(chapter.chapterIndex, library.readChapterText(s.bookId, chapter)).take(2_000)
-        val recipe = repository.plan(s.bookId, s.chapterIndex, source, useReferences = true, styleOverride = previewStyle)
+        val recipe = repository.plan(s.bookId, s.chapterIndex, source, useReferences = true, styleOverride = previewStyle).copy(
+            purpose = com.mozhi.reader.core.media.ImagePurpose.INLINE,
+            automaticRouting = imageApiSettings.currentGenerationDispatchSettings().enabled)
         mutable.update { it.copy(source = source, page = StudioPage.GENERATE, count = 1, stylePreviewOrigin = s.page,
             candidates = emptyList(), generationProgress = GenerationProgress(), recipe = recipe, portrait = false,
+            imagePurpose = recipe.purpose, nsfw = recipe.nsfw,
             promptOverride = RecipeAssembler.assemble(recipe, s.capabilities).prompt,
             negativeOverride = recipe.style.negative,
             promptDirty = false, negativeDirty = false, useReferences = true,
@@ -577,6 +587,7 @@ class ImageStudioViewModel @Inject constructor(
     }
     fun leavePanel() { mutable.update { it.copy(page = it.panelReturn ?: StudioPage.GALLERY, panelReturn = null,
         candidates = emptyList(), generationProgress = GenerationProgress(), recipe = null, portrait = false, promptOverride = "", negativeOverride = "",
+        imagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE, nsfw = false,
         promptDirty = false, negativeDirty = false, regenerateConfirm = false, selectedParagraphs = emptySet()) } }
     fun leaveStylePreview() { mutable.update { it.copy(page = it.stylePreviewOrigin ?: StudioPage.STYLE,
         stylePreviewOrigin = null, candidates = emptyList(), generationProgress = GenerationProgress(), recipe = null) } }
@@ -587,8 +598,14 @@ class ImageStudioViewModel @Inject constructor(
             else listOf("1024x1536", "1024x1024", "1536x1024")[s.sizeIndex]
         val previewStyle = when (s.stylePreviewOrigin) { StudioPage.STYLE_EDITOR -> s.styleEditorDraft; StudioPage.STYLE -> s.styleDraft; else -> null }
         val base = s.recipe ?: repository.plan(s.bookId, s.chapterIndex, s.source, s.selectedCast, s.useReferences, size, previewStyle)
-        return base.withPromptOverrides(s.promptOverride, s.negativeOverride)
+        return base.withPromptOverrides(s.promptOverride, s.negativeOverride).copy(
+            purpose = if (s.portrait) com.mozhi.reader.core.media.ImagePurpose.SPRITE else s.imagePurpose,
+            nsfw = s.nsfw || base.nsfw,
+            promptDialectTags = base.promptDialectTags ?: s.capabilities.tags
+        ).forInteractiveGeneration(imageApiSettings.currentGenerationDispatchSettings().enabled)
     }
+    fun imagePurpose(value: com.mozhi.reader.core.media.ImagePurpose) { mutable.update { it.copy(imagePurpose = value, recipe = it.recipe?.copy(purpose = value)) } }
+    fun nsfw(value: Boolean) { mutable.update { it.copy(nsfw = value, recipe = it.recipe?.copy(nsfw = value)) } }
     fun generate(reroll: Boolean = false) = launchGeneration(reroll, allowPaidRequest = false)
 
     fun confirmBillingAndGenerate() {
@@ -622,12 +639,8 @@ class ImageStudioViewModel @Inject constructor(
                 var recipe = buildRecipe()
                 if (reroll && start.capabilities.seed) recipe = recipe.copy(seed = randomImageSeed())
                 val dispatch = imageApiSettings.currentGenerationDispatchSettings().normalized()
-                val channels = if (dispatch.enabled) {
-                    resolveDispatchChannels(start.copy(recipe = recipe), dispatch)
-                } else {
-                    emptyList()
-                }
-                if (dispatch.enabled && channels.isEmpty()) {
+                val channels = resolveDispatchChannels(start.copy(recipe = recipe), dispatch)
+                if (channels.isEmpty()) {
                     mutable.update {
                         it.copy(
                             error = UiText.of(R.string.image_dispatch_no_compatible_channel),
@@ -780,7 +793,7 @@ class ImageStudioViewModel @Inject constructor(
         val concurrency = if (channels.size > 1) dispatch.maxConcurrency.coerceAtMost(channels.size) else 1
         val assignedChannels = distributeAcrossChannels(indices, channels)
         val work = indices.mapIndexed { position, index -> index to assignedChannels.getOrNull(position) }
-        val results = dispatchGenerationSlots(work, concurrency) { (index, channel) ->
+        val results = dispatchGenerationSlots(work, concurrency, laneKey = { (_, channel) -> channel?.resolved?.let(ImageGenerationLanes::identity) }) { (index, channel) ->
             runGenerationSlot(start, index, allowPaidRequest, channel)
             index
         }
@@ -852,6 +865,7 @@ class ImageStudioViewModel @Inject constructor(
             persist = false,
             recipe = authorizedRecipe,
             resolvedClient = resolved,
+            allowPaidRequest = allowPaidRequest,
             beforePersist = {
                 mutable.update {
                     it.copy(generationProgress = ImageGenerationStateMachine.persisted(
@@ -1638,6 +1652,7 @@ class ImageStudioViewModel @Inject constructor(
         mutable.update { it.copy(page = StudioPage.GENERATE, panelReturn = it.page.takeIf { page -> page != StudioPage.GENERATE },
             candidates = listOf(result), selectedCandidate = 0, generationProgress = GenerationProgress(),
             recipe = recipe, source = result.sourceText.ifBlank { result.prompt }, chapterIndex = result.chapterIndex ?: it.progress,
+            imagePurpose = recipe?.purpose ?: com.mozhi.reader.core.media.ImagePurpose.INLINE, nsfw = recipe?.nsfw ?: false,
             charOffset = result.charOffset, anchor = result.textAnchorJson, selectedCast = recipe?.cast?.map { c -> c.characterKey }.orEmpty(),
             portrait = false, count = 1, useReferences = recipe?.references?.isNotEmpty() == true,
             sizeIndex = when (recipe?.size) { "1024x1024" -> 1; "1536x1024", "1216x832" -> 2; else -> 0 },

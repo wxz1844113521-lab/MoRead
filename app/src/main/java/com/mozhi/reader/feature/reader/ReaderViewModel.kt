@@ -19,6 +19,7 @@ import com.mozhi.reader.ai.companion.dailyAnnotationBudgetNotice
 import com.mozhi.reader.core.database.entity.AnnotationColors
 import com.mozhi.reader.core.database.entity.AnnotationEntity
 import com.mozhi.reader.core.database.entity.AnnotationStyle
+import com.mozhi.reader.core.database.entity.BookEntity
 import com.mozhi.reader.core.database.entity.BookSourceType
 import com.mozhi.reader.core.database.entity.BookmarkEntity
 import com.mozhi.reader.core.database.entity.BookTocEntryEntity
@@ -116,7 +117,8 @@ class ReaderViewModel @Inject constructor(
     private val chineseTextConverter: ChineseTextConverter,
     private val paragraphTranslations: ParagraphTranslationRepository,
     private val novelStageRepository: NovelStageRepository,
-    private val translationClients: AiClientFactory
+    private val translationClients: AiClientFactory,
+    private val importCoordinator: dagger.Lazy<com.mozhi.reader.feature.importer.ImportCoordinator>
 ) : ViewModel(), ReaderContentController.Listener {
     private val bookId: Long = savedStateHandle.requireBookId()
     private var progressSession = libraryRepository.readingProgress.begin(bookId, com.mozhi.reader.core.library.ReadingProgressType.Shared)
@@ -231,6 +233,7 @@ class ReaderViewModel @Inject constructor(
 
     private var chapterEntities: List<ChapterEntity> = emptyList()
     private var conversionMode = ChineseConversionMode.OFF
+    private var titleConversionJob: Job? = null
     private val presentationResolver = ReaderPresentationResolver(::currentPresentation)
 
     private fun currentPresentation() = ReaderPresentationSnapshot(conversionMode, contentController.sourceGeneration)
@@ -312,7 +315,7 @@ class ReaderViewModel @Inject constructor(
             observeReaderLibrary(libraryRepository, bookId).collect { observed ->
                 val changedToc = if (rawTocEntries != observed.tocEntries) {
                     rawTocEntries = observed.tocEntries
-                    displayTocEntries()
+                    displayCurrentToc()
                 } else null
                 mutableState.update { state -> state.copy(
                     book = observed.book ?: state.book,
@@ -399,12 +402,13 @@ class ReaderViewModel @Inject constructor(
             }
             val settings = settingsAsync.await()
             conversionMode = settings.chineseConversionModeFor(bookId)
+            val shownToc = displayCurrentToc()
             mutableState.update {
-                it.copy(book = book, settings = settings, tocEntries = displayTocEntries())
+                it.copy(book = book, settings = settings, tocEntries = shownToc)
             }
             var resolved = book
             if (book.textVersion < 1) {
-                // Imported before plain text existed; the backfill worker runs at app start.
+                // Prepare only this book on demand; full-library maintenance waits for device idle.
                 mutableState.update { it.copy(isPreparingText = true) }
                 val ready = awaitTextMaterialized()
                 mutableState.update { it.copy(isPreparingText = false) }
@@ -417,15 +421,21 @@ class ReaderViewModel @Inject constructor(
                 // 只有走过补齐这条慢路径才需要重读，正常进书不该多打一次库。
                 resolved = libraryRepository.getBook(bookId) ?: book
             }
-            val chapters = chaptersAsync.await()
+            val chapters = if (book.textVersion < 1) {
+                chaptersAsync.await() // Finish the obsolete query before reading the committed ranges.
+                libraryRepository.getChapters(bookId)
+            } else chaptersAsync.await()
             if (chapters.isEmpty()) {
                 mutableState.update { it.copy(isLoading = false, errorMessage = "本书没有章节") }
                 return@launch
             }
             chapterEntities = chapters
-            rawInlineImages = imagesAsync.await()
+            rawInlineImages = if (book.textVersion < 1) {
+                imagesAsync.await()
+                loadInlineImages()
+            } else imagesAsync.await()
             val mode = conversionMode
-            val shownChapters = displayChapters(mode)
+            val shownChapters = withContext(Dispatchers.Default) { displayChapters(mode) }
             contentController.setChapters(
                 shownChapters.map { ChapterMeta(it.chapterIndex, it.title, it.charCount) }
             )
@@ -516,27 +526,25 @@ class ReaderViewModel @Inject constructor(
             }
 
     private suspend fun awaitTextMaterialized(): Boolean {
-        repeat(TEXT_WAIT_ATTEMPTS) {
-            val book = libraryRepository.getBook(bookId) ?: return false
-            if (book.textVersion >= 1) return true
-            delay(TEXT_WAIT_INTERVAL_MS)
-        }
-        return false
+        val book = libraryRepository.getBook(bookId) ?: return false
+        if (book.textVersion >= 1) return true
+        return prepareCurrentBook(book)
     }
+
+    private suspend fun prepareCurrentBook(book: BookEntity): Boolean = try {
+        withContext(Dispatchers.IO) { importCoordinator.get().materializeLegacyBook(book) }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) { false }
 
     private suspend fun awaitMaterializedAssets(
         sourceType: BookSourceType,
         expectedTextLengths: List<Int>
     ): Boolean {
-        repeat(ASSET_WAIT_ATTEMPTS) {
-            val book = libraryRepository.getBook(bookId) ?: return false
-            val textReady = book.textVersion >= LibraryRepository.CURRENT_TEXT_VERSION
-            val layoutReady = sourceType != BookSourceType.EPUB ||
-                layoutStore.hasCurrentLayout(bookId, expectedTextLengths)
-            if (textReady && layoutReady) return true
-            delay(TEXT_WAIT_INTERVAL_MS)
-        }
-        return false
+        val book = libraryRepository.getBook(bookId) ?: return false
+        val textReady = book.textVersion >= LibraryRepository.CURRENT_TEXT_VERSION
+        val layoutReady = sourceType != BookSourceType.EPUB || layoutStore.hasCurrentLayout(bookId, expectedTextLengths)
+        return (textReady && layoutReady) || prepareCurrentBook(book)
     }
 
     private fun displayChapters(mode: ChineseConversionMode = conversionMode) =
@@ -544,10 +552,18 @@ class ReaderViewModel @Inject constructor(
             chapter.copy(title = chineseTextConverter.convert(chapter.title, mode))
         }
 
-    private fun displayTocEntries(mode: ChineseConversionMode = conversionMode) =
-        rawTocEntries.map { entry ->
-            entry.copy(title = chineseTextConverter.convert(entry.title, mode))
+    private suspend fun displayCurrentToc(): List<BookTocEntryEntity> {
+        while (true) {
+            val entries = rawTocEntries
+            val mode = conversionMode
+            val shown = withContext(Dispatchers.Default) {
+                entries.map { it.copy(title = chineseTextConverter.convert(it.title, mode)) }
+            }
+            // A settings tap or TOC refresh can supersede work while Default is initializing
+            // dictionaries. Never publish a stale mode over a newer title conversion.
+            if (rawTocEntries === entries && conversionMode == mode) return shown
         }
+    }
 
     private suspend fun loadPresentedChapter(chapterIndex: Int, mode: ChineseConversionMode): ReaderChapterContent? {
         val chapter = chapterEntities.getOrNull(chapterIndex) ?: return null
@@ -1907,7 +1923,7 @@ class ReaderViewModel @Inject constructor(
         )
         chapterEntities = chapters
         supersedePendingNavigation()
-        val shownChapters = displayChapters()
+        val shownChapters = withContext(Dispatchers.Default) { displayChapters() }
         contentController.setChapters(
             shownChapters.map { ChapterMeta(it.chapterIndex, it.title, it.charCount) }
         )
@@ -1941,8 +1957,7 @@ class ReaderViewModel @Inject constructor(
             ReaderTextAnchors.create(it.body, sourceOffset, sourceOffset, ChineseConversionMode.OFF)
         } ?: previousPending?.anchor
         conversionMode = mode
-        val shownChapters = displayChapters(mode)
-        val shownTocEntries = displayTocEntries(mode)
+        titleConversionJob?.cancel()
         pendingAnchorJump = PendingAnchorJump(chapter, sourceAnchor, sourceOffset)
         mutableState.update { state ->
             state.copy(
@@ -1951,21 +1966,24 @@ class ReaderViewModel @Inject constructor(
                         if (mode == ChineseConversionMode.OFF) remove(bookId) else put(bookId, mode)
                     }
                 ),
-                chapters = shownChapters,
-                tocEntries = shownTocEntries,
                 isContentReady = false
             )
         }
-        contentController.setChapters(
-            shownChapters.map { chapterEntity ->
-                ChapterMeta(
-                    chapterEntity.chapterIndex,
-                    chapterEntity.title,
-                    chapterEntity.charCount
-                )
-            }
-        )
+        // Body reload and its source anchor remain synchronous. Title dictionary work is CPU/IO
+        // heavy on first use and must not block Main or move a later navigation back to this page.
         contentController.reloadFromSource(chapter, 0, resetBookEnd = false)
+        val originalChapters = chapterEntities
+        val originalToc = rawTocEntries
+        titleConversionJob = viewModelScope.launch {
+            val (shownChapters, shownToc) = withContext(Dispatchers.Default) {
+                originalChapters.map { it.copy(title = chineseTextConverter.convert(it.title, mode)) } to
+                    originalToc.map { it.copy(title = chineseTextConverter.convert(it.title, mode)) }
+            }
+            if (conversionMode != mode || chapterEntities !== originalChapters) return@launch
+            contentController.setChapters(shownChapters.map { ChapterMeta(it.chapterIndex, it.title, it.charCount) })
+            mutableState.update { it.copy(chapters = shownChapters,
+                tocEntries = if (rawTocEntries === originalToc) shownToc else it.tocEntries) }
+        }
         viewModelScope.launch {
             settingsRepository.setBookChineseConversionMode(bookId, mode)
         }
@@ -2369,9 +2387,6 @@ class ReaderViewModel @Inject constructor(
 
     private companion object {
         const val PROGRESS_SAVE_DEBOUNCE_MS = 750L
-        const val TEXT_WAIT_ATTEMPTS = 20
-        const val ASSET_WAIT_ATTEMPTS = 120
-        const val TEXT_WAIT_INTERVAL_MS = 1500L
         const val LINK_PREVIEW_MAX_CHARS = 360
     }
 }

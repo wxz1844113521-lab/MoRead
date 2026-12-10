@@ -52,7 +52,7 @@ class NovelStageRepositoryTest {
      */
     private fun billingAwareMedia(): AiMediaGenerationService {
         val media = mockk<AiMediaGenerationService>(relaxed = true)
-        coEvery { media.authorizeImageRequest(any(), any(), any()) } coAnswers {
+        coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } coAnswers {
             val requested = firstArg<String?>()
             ImageBillingDecision(
                 risk = ImageBillingRisk.FREE_SAFE,
@@ -74,11 +74,21 @@ class NovelStageRepositoryTest {
         settings: ReaderSettingsRepository = mockk(relaxed = true),
         bookCharacters: BookCharactersRepository = mockk(relaxed = true),
         imageConsistency: ImageConsistencyRepository = mockk(relaxed = true),
+        imageApiSettings: com.mozhi.reader.core.media.ImageApiSettingsStore = mockk(relaxed = true),
+        dispatchEnabled: Boolean = false,
         scope: CoroutineScope
-    ): NovelStageRepository = NovelStageRepository(
-        markDirector, dao, library, audiobook, illustrations,
-        dagger.Lazy { media }, settings, bookCharacters, imageConsistency, scope
-    )
+    ): NovelStageRepository {
+        coEvery { imageConsistency.plan(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            com.mozhi.reader.ai.media.ImageRecipe(
+                shot = com.mozhi.reader.ai.media.ShotSpec(action = arg(2)), size = arg(5))
+        }
+        coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
+            com.mozhi.reader.core.media.ImageGenerationDispatchSettings(enabled = dispatchEnabled)
+        return NovelStageRepository(
+            markDirector, dao, library, audiobook, illustrations,
+            dagger.Lazy { media }, settings, bookCharacters, imageConsistency, imageApiSettings, scope
+        )
+    }
 
     @Test fun `读者与舞台各自持有调度任务`() = runTest {
         val started = CompletableDeferred<Unit>()
@@ -177,6 +187,7 @@ class NovelStageRepositoryTest {
         )
         coEvery {
             media.generateIllustration(
+                automation = true,
                 bookId = 9L,
                 chapterIndex = null,
                 charOffset = any(),
@@ -186,7 +197,7 @@ class NovelStageRepositoryTest {
                 textAnchorJson = any(),
                 persist = any(),
                 beforePaidRequest = any(),
-                beforePersist = any(),
+                beforePersist = any(), recipe = any(),
                 size = any(),
                 castKeys = any()
             )
@@ -216,6 +227,7 @@ class NovelStageRepositoryTest {
         )
         coEvery {
             media.generateIllustration(
+                automation = true,
                 bookId = 9L,
                 chapterIndex = null,
                 charOffset = any(),
@@ -225,13 +237,14 @@ class NovelStageRepositoryTest {
                 textAnchorJson = any(),
                 persist = any(),
                 beforePaidRequest = any(),
-                beforePersist = any(),
+                beforePersist = any(), recipe = any(),
                 size = any(),
                 castKeys = listOf("lin_waner")
             )
         } returns spriteImage
         coEvery {
             media.generateIllustration(
+                automation = true,
                 bookId = 9L,
                 chapterIndex = 0,
                 charOffset = any(),
@@ -241,7 +254,7 @@ class NovelStageRepositoryTest {
                 textAnchorJson = any(),
                 persist = any(),
                 beforePaidRequest = any(),
-                beforePersist = any(),
+                beforePersist = any(), recipe = any(),
                 size = any(),
                 castKeys = listOf("lin_waner")
             )
@@ -259,6 +272,7 @@ class NovelStageRepositoryTest {
             settings = settings,
             bookCharacters = bookCharacters,
             imageConsistency = imageConsistency,
+            dispatchEnabled = true,
             scope = scope
         )
 
@@ -272,6 +286,13 @@ class NovelStageRepositoryTest {
         assertEquals(1, result.failures.size)
         assertEquals("背景「青石茶馆」", result.failures.first().first)
         assertEquals("未配置生图 API Key", result.failures.first().second)
+        coVerify(exactly = 0) { media.authorizeImageRequest(any(), any(), any(), any()) }
+        coVerify(exactly = 1) {
+            media.generateIllustration(automation = true, bookId = 9L, chapterIndex = 0, charOffset = any(), sourceText = any(),
+                prompt = any(), personaId = any(), textAnchorJson = any(), persist = any(),
+                beforePaidRequest = any(), beforePersist = any(), size = any(), castKeys = any(),
+                recipe = match { it.automaticRouting && it.purpose == com.mozhi.reader.core.media.ImagePurpose.CG })
+        }
 
         assetsFlow.value = listOf(StageArtAssetEntity(9L, NovelStageRepository.ASSET_SPRITE, "林婉儿", 101L, "sprite", 1L))
         imagesFlow.value = listOf(spriteImage, cgImage)
@@ -400,6 +421,7 @@ class NovelStageRepositoryTest {
         coEvery { illustrations.get(203L) } returns spriteImage
         coEvery {
             media.generateIllustration(
+                automation = true,
                 bookId = 15L,
                 chapterIndex = 0,
                 charOffset = any(),
@@ -409,13 +431,14 @@ class NovelStageRepositoryTest {
                 textAnchorJson = any(),
                 persist = any(),
                 beforePaidRequest = any(),
-                beforePersist = any(),
+                beforePersist = any(), recipe = any(),
                 size = any(),
                 castKeys = any()
             )
         } returns cgImage
         coEvery {
             media.generateIllustration(
+                automation = true,
                 bookId = 15L,
                 chapterIndex = null,
                 charOffset = any(),
@@ -425,13 +448,14 @@ class NovelStageRepositoryTest {
                 textAnchorJson = any(),
                 persist = any(),
                 beforePaidRequest = any(),
-                beforePersist = any(),
+                beforePersist = any(), recipe = any(),
                 size = any(),
                 castKeys = any()
             )
         } returns bgImage
         coEvery {
             media.generateIllustration(
+                automation = true,
                 bookId = 15L,
                 chapterIndex = null,
                 charOffset = any(),
@@ -441,7 +465,7 @@ class NovelStageRepositoryTest {
                 textAnchorJson = any(),
                 persist = any(),
                 beforePaidRequest = any(),
-                beforePersist = any(),
+                beforePersist = any(), recipe = any(),
                 size = any(),
                 castKeys = any()
             )
@@ -461,6 +485,7 @@ class NovelStageRepositoryTest {
         assertTrue(readerResult.failures.isEmpty())
         coVerify(exactly = 0) {
             media.generateIllustration(
+                automation = true,
                 bookId = 15L,
                 chapterIndex = null,
                 charOffset = any(),
@@ -470,7 +495,7 @@ class NovelStageRepositoryTest {
                 textAnchorJson = any(),
                 persist = any(),
                 beforePaidRequest = any(),
-                beforePersist = any(),
+                beforePersist = any(), recipe = any(),
                 size = any(),
                 castKeys = any()
             )
@@ -478,6 +503,12 @@ class NovelStageRepositoryTest {
 
         val vnResult = repository.refreshArt(15L, 0, NovelStageRepository.OWNER_VISUAL_NOVEL)
         assertEquals(2, vnResult.generatedCount)
+        coVerify(exactly = 1) {
+            media.generateIllustration(automation = true, bookId = 15L, chapterIndex = null, charOffset = any(), sourceText = any(),
+                prompt = match { it.contains("竹林小筑") }, personaId = any(), textAnchorJson = any(), persist = any(),
+                beforePaidRequest = any(), beforePersist = any(), size = any(), castKeys = any(),
+                recipe = match { !it.automaticRouting && it.purpose == com.mozhi.reader.core.media.ImagePurpose.BACKGROUND })
+        }
         scope.cancel()
     }
 
@@ -562,6 +593,7 @@ class NovelStageRepositoryTest {
         coEvery { illustrations.get(302L) } returns outfitSprite
         coEvery {
             media.generateIllustration(
+                automation = true,
                 bookId = 18L,
                 chapterIndex = any(),
                 charOffset = any(),
@@ -571,7 +603,7 @@ class NovelStageRepositoryTest {
                 textAnchorJson = any(),
                 persist = any(),
                 beforePaidRequest = any(),
-                beforePersist = any(),
+                beforePersist = any(), recipe = any(),
                 size = any(),
                 castKeys = any()
             )
@@ -590,7 +622,7 @@ class NovelStageRepositoryTest {
         val runResult = repository.refreshArt(18L, 1, NovelStageRepository.OWNER_VISUAL_NOVEL)
         assertEquals(0, runResult.generatedCount)
         coVerify(exactly = 0) {
-            media.generateIllustration(18L, any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            media.generateIllustration(18L, any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true)
         }
 
         val statusBefore = repository.observeStatus(18L, 1).first()
@@ -656,6 +688,7 @@ class NovelStageRepositoryTest {
         var bgFailOnce = true
         coEvery {
             media.generateIllustration(
+                automation = true,
                 bookId = 22L,
                 chapterIndex = null,
                 charOffset = any(),
@@ -665,7 +698,7 @@ class NovelStageRepositoryTest {
                 textAnchorJson = any(),
                 persist = any(),
                 beforePaidRequest = any(),
-                beforePersist = any(),
+                beforePersist = any(), recipe = any(),
                 size = any(),
                 castKeys = any()
             )
@@ -679,6 +712,7 @@ class NovelStageRepositoryTest {
         var spFailOnce = true
         coEvery {
             media.generateIllustration(
+                automation = true,
                 bookId = 22L,
                 chapterIndex = null,
                 charOffset = any(),
@@ -688,7 +722,7 @@ class NovelStageRepositoryTest {
                 textAnchorJson = any(),
                 persist = any(),
                 beforePaidRequest = any(),
-                beforePersist = any(),
+                beforePersist = any(), recipe = any(),
                 size = "832x1216",
                 castKeys = any()
             )
@@ -715,10 +749,10 @@ class NovelStageRepositoryTest {
 
         // 先验证默认传给生图服务的是 free 档尺寸 1216x832 与 832x1216
         coVerify(exactly = 1) {
-            media.generateIllustration(bookId = 22L, chapterIndex = null, charOffset = any(), sourceText = any(), prompt = match { it.contains("青石巷") }, personaId = any(), textAnchorJson = any(), persist = any(), beforePaidRequest = any(), beforePersist = any(), size = "1216x832", castKeys = any())
+            media.generateIllustration(automation = true, bookId = 22L, chapterIndex = null, charOffset = any(), sourceText = any(), prompt = match { it.contains("青石巷") }, personaId = any(), textAnchorJson = any(), persist = any(), beforePaidRequest = any(), beforePersist = any(), recipe = any(), size = "1216x832", castKeys = any())
         }
         coVerify(exactly = 1) {
-            media.generateIllustration(bookId = 22L, chapterIndex = null, charOffset = any(), sourceText = any(), prompt = match { it.contains("long hair") }, personaId = any(), textAnchorJson = any(), persist = any(), beforePaidRequest = any(), beforePersist = any(), size = "832x1216", castKeys = any())
+            media.generateIllustration(automation = true, bookId = 22L, chapterIndex = null, charOffset = any(), sourceText = any(), prompt = match { it.contains("long hair") }, personaId = any(), textAnchorJson = any(), persist = any(), beforePaidRequest = any(), beforePersist = any(), recipe = any(), size = "832x1216", castKeys = any())
         }
 
         // 只单独改词重画背景「青石巷」，不能连带重画「苏婉」或 CG
@@ -733,10 +767,10 @@ class NovelStageRepositoryTest {
         assertEquals(1, singleBgResult.generatedCount)
         assetsFlow.value = listOf(StageArtAssetEntity(22L, NovelStageRepository.ASSET_BACKGROUND, "青石巷", 402L, "bg", 2L))
         coVerify(exactly = 1) {
-            media.generateIllustration(bookId = 22L, chapterIndex = null, charOffset = any(), sourceText = any(), prompt = "custom alley, warm lantern", personaId = any(), textAnchorJson = any(), persist = any(), beforePaidRequest = any(), beforePersist = any(), size = "1216x832", castKeys = any())
+            media.generateIllustration(automation = true, bookId = 22L, chapterIndex = null, charOffset = any(), sourceText = any(), prompt = "custom alley, warm lantern", personaId = any(), textAnchorJson = any(), persist = any(), beforePaidRequest = any(), beforePersist = any(), recipe = any(), size = "1216x832", castKeys = any())
         }
         coVerify(exactly = 1) {
-            media.generateIllustration(bookId = 22L, chapterIndex = null, charOffset = any(), sourceText = any(), prompt = match { it.contains("long hair") }, personaId = any(), textAnchorJson = any(), persist = any(), beforePaidRequest = any(), beforePersist = any(), size = "832x1216", castKeys = any())
+            media.generateIllustration(automation = true, bookId = 22L, chapterIndex = null, charOffset = any(), sourceText = any(), prompt = match { it.contains("long hair") }, personaId = any(), textAnchorJson = any(), persist = any(), beforePaidRequest = any(), beforePersist = any(), recipe = any(), size = "832x1216", castKeys = any())
         }
 
         // 一键仅重试失败项：只补剩下的「苏婉」立绘
@@ -744,7 +778,7 @@ class NovelStageRepositoryTest {
         assertEquals(1, failedRetry.generatedCount)
         assertTrue(failedRetry.failures.isEmpty())
         coVerify(exactly = 2) {
-            media.generateIllustration(bookId = 22L, chapterIndex = null, charOffset = any(), sourceText = any(), prompt = match { it.contains("long hair") }, personaId = any(), textAnchorJson = any(), persist = any(), beforePaidRequest = any(), beforePersist = any(), size = "832x1216", castKeys = any())
+            media.generateIllustration(automation = true, bookId = 22L, chapterIndex = null, charOffset = any(), sourceText = any(), prompt = match { it.contains("long hair") }, personaId = any(), textAnchorJson = any(), persist = any(), beforePaidRequest = any(), beforePersist = any(), recipe = any(), size = "832x1216", castKeys = any())
         }
         scope.cancel()
     }

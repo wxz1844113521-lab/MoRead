@@ -225,12 +225,19 @@ class ReaderContentController(
     }
 
     fun setChapters(list: List<ChapterMeta>) {
+        val titlesChanged = chapters.isNotEmpty() && chapters.map { it.title } != list.map { it.title }
         chapters = list
         cumulativeChars = LongArray(list.size + 1)
         for (i in list.indices) {
             cumulativeChars[i + 1] = cumulativeChars[i] + list[i].charCount
         }
         totalChars = cumulativeChars.lastOrNull() ?: 0
+        if (titlesChanged) {
+            // Title conversion may finish after body layout. Refresh loaded slots and make any
+            // in-flight layout retry against the new metadata without resetting source/position.
+            environmentVersion++
+            relayoutVisibleSlots()
+        }
     }
 
     /**

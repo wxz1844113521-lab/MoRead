@@ -6,6 +6,9 @@ import com.mozhi.reader.ui.openBook
 import com.mozhi.reader.ui.rememberAnimationsEnabled
 import com.mozhi.reader.ui.rememberBookCoverCapture
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -403,70 +406,6 @@ internal fun ShelfHeaderActions(
                 }
             }
         }
-}
-
-@Composable
-internal fun LibraryToolbar(
-    bookCount: Int,
-    searching: Boolean,
-    state: BookshelfUiState,
-    onSelectGroup: (Long?, Boolean) -> Unit,
-    onToggleTagFilter: (Long) -> Unit,
-    onOpenShelfGroups: () -> Unit,
-) {
-    var groupMenuExpanded by remember { mutableStateOf(false) }
-    val filter = state.filter
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box {
-                Column(modifier = Modifier.clickable { groupMenuExpanded = true }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(state.selectedGroupName, style = MaterialTheme.typography.headlineSmall)
-                        Icon(Icons.Outlined.ExpandMore, contentDescription = "选择分组")
-                    }
-                    Text(
-                        text = buildString {
-                            if (searching) append("找到 $bookCount 本") else append("$bookCount 本")
-                            filter.readState?.let { append(" · ").append(it.label()) }
-                            if (!searching && !filter.isActive) {
-                                append(
-                                    if (state.readingOrderAffectsShelf) " · 阅读后前移"
-                                    else " · 手动排序"
-                                )
-                            }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
-                ShelfGroupDropdown(
-                    expanded = groupMenuExpanded,
-                    onDismiss = { groupMenuExpanded = false },
-                    groups = state.groups,
-                    groupCounts = state.groupCounts,
-                    selectedGroupId = filter.groupId,
-                    ungroupedOnly = filter.ungroupedOnly,
-                    onSelect = onSelectGroup,
-                    onCreate = { groupMenuExpanded = false; onOpenShelfGroups() },
-                    onManage = { groupMenuExpanded = false; onOpenShelfGroups() }
-                )
-            }
-        }
-        ShelfTagIndex(
-            tags = state.tags,
-            selectedTagIds = filter.tagIds,
-            onToggle = onToggleTagFilter,
-            onClear = { filter.tagIds.forEach(onToggleTagFilter) },
-            modifier = Modifier.padding(top = 4.dp)
-        )
-    }
 }
 
 /**

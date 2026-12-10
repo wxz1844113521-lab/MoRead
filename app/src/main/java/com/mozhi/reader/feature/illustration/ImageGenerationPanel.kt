@@ -139,6 +139,9 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
             if (showResults) resultItems(state, actions)
             else {
                 item("source") { SceneCard(state, editingSource, { editingSource = !editingSource }, actions) }
+                item("routing") { ImageContentControls(
+                    if (state.portrait) com.mozhi.reader.core.media.ImagePurpose.SPRITE else state.imagePurpose,
+                    state.nsfw || state.recipe?.nsfw == true, actions.imagePurpose, actions.nsfw, !state.busy) }
                 item("settings") { MoReadSection {
                     PanelRow(stringResource(R.string.image_studio_cast)) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.s), verticalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {

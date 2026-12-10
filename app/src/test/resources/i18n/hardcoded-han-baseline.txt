@@ -9,7 +9,7 @@ feature/bookdetail/BookDetailScreen.kt	31
 feature/bookdetail/BookDetailViewModel.kt	41
 feature/bookshelf/BookCollectionComponents.kt	18
 feature/bookshelf/BookCovers.kt	1
-feature/bookshelf/BookshelfHeader.kt	36
+feature/bookshelf/BookshelfHeader.kt	31
 feature/bookshelf/BookshelfLayouts.kt	21
 feature/bookshelf/BookshelfScreen.kt	15
 feature/bookshelf/BookshelfViewModel.kt	31
@@ -140,8 +140,8 @@ feature/reader/engine/ImmersiveArtworkFit.kt	1
 feature/reader/engine/PageSpread.kt	3
 feature/reader/engine/ReaderContentController.kt	4
 feature/reader/engine/epub/EpubFlowModel.kt	11
-feature/reader/novelvn/NovelVnScreen.kt	53
 feature/reader/novelvn/NovelVnViewModel.kt	37
+feature/reader/novelvn/VnControlSheet.kt	28
 feature/reader/render/PageBitmapRenderer.kt	4
 feature/reader/render/ReaderPageStyle.kt	1
 feature/review/ReadingReviewComposer.kt	29
@@ -170,7 +170,7 @@ feature/settings/FontLibraryScreen.kt	32
 feature/settings/FontLibraryViewModel.kt	7
 feature/settings/GlobalPresetSettingsScreen.kt	20
 feature/settings/GlobalPresetSettingsViewModel.kt	3
-feature/settings/ImageGenSettingsScreen.kt	60
+feature/settings/ImageGenSettingsScreen.kt	43
 feature/settings/ImageGenSettingsViewModel.kt	15
 feature/settings/ImageLibraryScreen.kt	32
 feature/settings/ImageLibraryViewModel.kt	13

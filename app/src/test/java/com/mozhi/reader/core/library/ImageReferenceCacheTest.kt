@@ -56,7 +56,10 @@ class ImageReferenceCacheTest {
                 .body(byteArrayOf(1, 2, 3).toResponseBody("application/binary".toMediaType())).build()
         }.build()
         val client = NovelAiImageClient("https://image.novelai.net", "test", "nai-diffusion-4-5-full", "832x1216", negativePrompt = "", httpClient = http)
-        fun repository() = ImageConsistencyRepository(mockk(), mockk(), mockk(), settings, mockk(), mockk(), mockk(), context)
+        var dispatch = com.mozhi.reader.core.media.ImageGenerationDispatchSettings()
+        val imageSettings = mockk<com.mozhi.reader.core.media.ImageApiSettingsStore>()
+        coEvery { imageSettings.currentGenerationDispatchSettings() } answers { dispatch }
+        fun repository() = ImageConsistencyRepository(mockk(), mockk(), mockk(), settings, mockk(), imageSettings, mockk(), context)
         val recipe = ImageRecipe(backend = "nai-diffusion-4-5-full", shot = ShotSpec(action = "snow"), references = listOf(ReferenceSpec("ref", ReferenceKind.STYLE)))
         assertTrue(repository().request(recipe, client).references.single().encodedVibe)
         repository().request(recipe, client)
@@ -64,6 +67,9 @@ class ImageReferenceCacheTest {
         repository().request(recipe.copy(references = listOf(recipe.references.single().copy(informationExtracted = .5f))), client)
         assertEquals(2, encodes)
         repository().request(recipe.copy(backend = "nai-diffusion-5-full"), client)
+        assertEquals(3, encodes)
+        dispatch = dispatch.copy(routing = com.mozhi.reader.core.media.ImageRoutingSettings(invalid = true))
+        assertTrue(runCatching { repository().request(recipe.copy(backend = "uncached-model"), client) }.isFailure)
         assertEquals(3, encodes)
     }
     @Test fun preciseReferenceUsesOfficialCanvasAndBlackPadding() = runBlocking {

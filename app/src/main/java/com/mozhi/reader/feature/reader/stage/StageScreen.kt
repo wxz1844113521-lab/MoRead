@@ -30,8 +30,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -90,7 +88,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -447,14 +444,14 @@ private fun BoxScope.StageStage(
         }
     }
     val goBack: () -> Unit = {
-        controls.direction = -1
-        controls.nextInstant = true
-        viewModel.previous()
+        controls.auto = false
+        controls.skipping = false
+        if (index > 0 || chapter.index > 0) {
+            controls.direction = -1
+            controls.nextInstant = true
+            viewModel.previous()
+        }
     }
-    // 手势处理器只创建一次，必须经由最新的引用调用，否则会拿着第一拍的揭示时钟。
-    val currentAdvance by rememberUpdatedState(advance)
-    val currentExit by rememberUpdatedState(exit)
-    val currentFullscreen by rememberUpdatedState(settings.fullscreen)
     // 刚打开全屏或刚呼出时先露一下工具栏，几秒不碰就淡出；弹层开着时不收。
     // 第一次收起时轻提示一次怎么叫回来，免得读者以为按钮没了。
     val chromeHint = stringResource(R.string.stage_fullscreen_toast)
@@ -576,6 +573,7 @@ private fun BoxScope.StageStage(
         if (!controls.auto || !revealed || !voiceDone || controls.backlogOpen || controls.catalogOpen || controls.settingsOpen) return@LaunchedEffect
         if (beat == null) {
             delay(2_000)
+            if (!controls.auto) return@LaunchedEffect
             if (viewModel.hasNextChapter) {
                 controls.toast = nextChapterToast
                 viewModel.nextChapter()
@@ -585,6 +583,7 @@ private fun BoxScope.StageStage(
         } else if (!beat.isSkipped()) {
             // 念完配音之后只留一小口气，不再按字数整段地停。
             delay(if (voiceClips.isEmpty()) StageReveal.autoHoldMillis(beat, settings.autoSpeed) else VOICE_TAIL_MS)
+            if (!controls.auto) return@LaunchedEffect
             controls.direction = 1
             viewModel.next()
         }
@@ -594,6 +593,7 @@ private fun BoxScope.StageStage(
         if (!controls.skipping) return@LaunchedEffect
         if (beat != null && index < state.skipLimit) {
             delay(90)
+            if (!controls.skipping) return@LaunchedEffect
             controls.direction = 1
             controls.nextInstant = true
             viewModel.next()
@@ -636,8 +636,6 @@ private fun BoxScope.StageStage(
     val keys = remember { ReaderHardwareKeyDispatcher() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val density = LocalDensity.current
-    val swipeUp = with(density) { 60.dp.toPx() }
-    val swipeDown = with(density) { 100.dp.toPx() }
     Box(
         Modifier
             .fillMaxSize()
@@ -664,57 +662,24 @@ private fun BoxScope.StageStage(
                     scaleY = scaleX
                 }
             }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    // 气泡上的声波键与工具按钮自己处理点击：这里不能把它们当成「下一拍」。
-                    if (down.isConsumed) {
-                        while (awaitPointerEvent().changes.any { it.pressed }) Unit
-                        return@awaitEachGesture
-                    }
-                    val start = down.position
-                    var moved = false
-                    var consumed = down.isConsumed
-                    var released: Offset? = null
-                    val timedOut = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                        while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed) consumed = true
-                            if ((change.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
-                            if (!change.pressed) { released = change.position; break }
-                        }
-                    } == null
-                    if (timedOut && !moved && !consumed) {
-                        // 长按：快进到读过的地方，松手停下。
-                        controls.auto = false
-                        controls.skipping = true
-                        while (awaitPointerEvent().changes.any { it.pressed }) Unit
-                        controls.skipping = false
-                        return@awaitEachGesture
-                    }
-                    while (released == null) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (change.isConsumed) consumed = true
-                        if (!change.pressed) released = change.position
-                    }
-                    val end = released ?: return@awaitEachGesture
-                    if (consumed) return@awaitEachGesture
-                    val dx = end.x - start.x
-                    val dy = end.y - start.y
-                    when {
-                        // 全屏演出：工具栏收着时上滑先把它呼出来，再上滑才是回看。
-                        dy < -swipeUp && abs(dy) > abs(dx) && currentFullscreen && !controls.chromeShown -> controls.chromeShown = true
-                        dy < -swipeUp && abs(dy) > abs(dx) -> { controls.auto = false; controls.backlogOpen = true }
-                        dy > swipeDown && abs(dy) > abs(dx) -> currentExit()
-                        !moved -> {
-                            controls.auto = false
-                            // 点屏幕继续读：顺手收起刚呼出的工具栏。
-                            if (currentFullscreen) controls.chromeShown = false
-                            currentAdvance()
-                        }
-                    }
+            .stageGestures(
+                onAdvance = {
+                    controls.auto = false
+                    if (settings.fullscreen) controls.chromeShown = false
+                    advance()
+                },
+                onPrevious = goBack,
+                onSwipeUp = {
+                    // 全屏演出先呼出工具栏，再上滑打开回看。
+                    if (settings.fullscreen && !controls.chromeShown) controls.chromeShown = true
+                    else { controls.auto = false; controls.backlogOpen = true }
+                },
+                onExit = exit,
+                onSkipping = { skipping ->
+                    controls.auto = false
+                    controls.skipping = skipping
                 }
-            }
+            )
     ) {
         Column(
             Modifier
@@ -1474,6 +1439,7 @@ private fun BoxScope.StageGuide(
             Spacer(Modifier.height(MoReadSpacing.l))
             listOf(
                 R.string.stage_guide_tap,
+                R.string.stage_guide_swipe_left,
                 R.string.stage_guide_long_press,
                 R.string.stage_guide_swipe_up,
                 R.string.stage_guide_swipe_down

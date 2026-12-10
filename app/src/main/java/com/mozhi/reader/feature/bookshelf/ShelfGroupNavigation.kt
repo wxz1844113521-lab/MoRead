@@ -1,5 +1,8 @@
 package com.mozhi.reader.feature.bookshelf
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import com.mozhi.reader.core.database.entity.ShelfGroupEntity
 import kotlin.math.abs
 
@@ -39,4 +42,27 @@ internal fun shelfGroupSwipeSelection(
     val next = current + if (dragDistance < 0f) 1 else -1
     if (next !in selections.indices) return null
     return selections[next]
+}
+
+internal fun Modifier.shelfGroupSwipe(
+    groups: List<ShelfGroupEntity>,
+    selectedGroupId: Long?,
+    ungroupedOnly: Boolean,
+    selectionMode: Boolean,
+    searchQuery: String,
+    thresholdPx: Float,
+    onSelectGroup: (Long?, Boolean) -> Unit,
+    onSwipeActivity: (Boolean) -> Unit
+): Modifier = pointerInput(groups, selectedGroupId, ungroupedOnly, selectionMode, searchQuery, thresholdPx) {
+    if (selectionMode || searchQuery.isNotBlank()) return@pointerInput
+    var dragDistance = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { dragDistance = 0f; onSwipeActivity(true) },
+        onDragEnd = {
+            shelfGroupSwipeSelection(groups, selectedGroupId, ungroupedOnly, dragDistance, thresholdPx)
+                ?.let { onSelectGroup(it.groupId, it.ungroupedOnly) }
+            onSwipeActivity(false)
+        },
+        onDragCancel = { dragDistance = 0f; onSwipeActivity(false) }
+    ) { _, delta -> dragDistance += delta }
 }

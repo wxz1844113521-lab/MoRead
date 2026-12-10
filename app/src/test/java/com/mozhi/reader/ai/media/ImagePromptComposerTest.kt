@@ -35,6 +35,18 @@ class ImagePromptComposerTest {
     }
 
     @Test
+    fun novelAiPlanSystemPromptIsAddedWithoutReplacingTagOutputContract() {
+        val instruction = ImagePromptComposer.systemInstruction(
+            format = ImagePromptFormat.NOVELAI_DANBOORU,
+            backendSystemPrompt = "Favor cinematic framing and quiet moods."
+        )
+
+        assertTrue(instruction.contains("Output only comma-separated tags"))
+        assertTrue(instruction.contains("Additional system prompt for this NovelAI image plan"))
+        assertTrue(instruction.contains("Favor cinematic framing and quiet moods."))
+    }
+
+    @Test
     fun negativePromptUsesNegativeOnlyContract() {
         val instruction = ImagePromptComposer.systemInstruction(
             format = ImagePromptFormat.NOVELAI_DANBOORU,

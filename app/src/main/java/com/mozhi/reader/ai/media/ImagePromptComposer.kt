@@ -8,6 +8,7 @@ import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.client.ImageClientSupport
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.usesNovelAiDialect
 import javax.inject.Inject
@@ -28,23 +29,34 @@ class ImagePromptComposer @Inject constructor(
     suspend fun compose(
         source: String,
         format: ImagePromptFormat? = null,
-        negative: Boolean = false
+        negative: Boolean = false,
+        planSettings: ImageApiSettings? = null
     ): String {
         val clean = source.trim()
         require(clean.isNotEmpty()) { "生图提示词不能为空" }
-        val target = format ?: currentFormat()
+        val settings = planSettings ?: imageSettings.current()
+        val target = format ?: formatFor(settings)
         if (!clean.containsHan()) {
             if (target == ImagePromptFormat.NATURAL_LANGUAGE) return clean
             normalizeDanbooruTags(clean)
                 .takeIf(::isDanbooruTagList)
                 ?.let { return it }
         }
-        val custom = imageSettings.current().promptAssistant
         val chat = resolvePromptChat()
         return try {
             val result = chat.client.chat(
                 messages = listOf(
-                    ChatMessage(ChatRole.SYSTEM, systemInstruction(target, custom, negative)),
+                    ChatMessage(
+                        ChatRole.SYSTEM,
+                        systemInstruction(
+                            format = target,
+                            custom = settings.promptAssistant,
+                            negative = negative,
+                            backendSystemPrompt = settings.systemPrompt.takeIf {
+                                target == ImagePromptFormat.NOVELAI_DANBOORU
+                            }.orEmpty()
+                        )
+                    ),
                     ChatMessage(ChatRole.USER, clean)
                 ),
                 options = chat.options.copy(reasoning = null)
@@ -68,8 +80,9 @@ class ImagePromptComposer @Inject constructor(
         }
     }
 
-    suspend fun currentFormat(): ImagePromptFormat {
-        val settings = imageSettings.current()
+    suspend fun currentFormat(): ImagePromptFormat = formatFor(imageSettings.current())
+
+    private fun formatFor(settings: ImageApiSettings): ImagePromptFormat {
         return if (settings.configured && settings.usesNovelAiDialect()) {
             ImagePromptFormat.NOVELAI_DANBOORU
         } else {
@@ -97,7 +110,8 @@ class ImagePromptComposer @Inject constructor(
         internal fun systemInstruction(
             format: ImagePromptFormat,
             custom: String = "",
-            negative: Boolean = false
+            negative: Boolean = false,
+            backendSystemPrompt: String = ""
         ): String {
             val base = when (format) {
                 ImagePromptFormat.NATURAL_LANGUAGE ->
@@ -115,12 +129,21 @@ class ImagePromptComposer @Inject constructor(
                         "No Chinese, sentences, explanation, Markdown, captions, text or watermark."
                 }
             }
-            val extra = custom.trim().take(MAX_CUSTOM_INSTRUCTION_CHARS)
-            return if (extra.isEmpty()) base else buildString {
+            val assistantExtra = custom.trim().take(MAX_CUSTOM_INSTRUCTION_CHARS)
+            val backendExtra = backendSystemPrompt.trim().take(MAX_CUSTOM_INSTRUCTION_CHARS)
+            if (assistantExtra.isEmpty() && backendExtra.isEmpty()) return base
+            return buildString {
                 append(base)
-                append("\n\nAdditional direction from the reader. Follow it when choosing wording, framing and mood, ")
-                append("but never change the required output format or add explanations:\n")
-                append(extra)
+                if (assistantExtra.isNotEmpty()) {
+                    append("\n\nAdditional direction for the prompt-writing assistant. Follow it when choosing wording, framing and mood, ")
+                    append("but never change the required output format or add explanations:\n")
+                    append(assistantExtra)
+                }
+                if (backendExtra.isNotEmpty()) {
+                    append("\n\nAdditional system prompt for this NovelAI image plan. Use it while selecting and ordering tags, ")
+                    append("while preserving the required comma-separated output format and avoiding explanations:\n")
+                    append(backendExtra)
+                }
             }
         }
 

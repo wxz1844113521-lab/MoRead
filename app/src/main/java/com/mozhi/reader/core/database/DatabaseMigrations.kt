@@ -4,6 +4,11 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 object DatabaseMigrations {
+    val Migration42To43 = object : Migration(42, 43) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE illustrations ADD COLUMN displayName TEXT NOT NULL DEFAULT ''")
+        }
+    }
     val Migration41To42 = object : Migration(41, 42) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("CREATE TABLE IF NOT EXISTS vn_reading_progress (bookId INTEGER NOT NULL PRIMARY KEY, chapterIndex INTEGER NOT NULL, charOffset INTEGER NOT NULL, anchorJson TEXT NOT NULL, sourceRevision TEXT NOT NULL, beatIndex INTEGER NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(bookId) REFERENCES books(id) ON DELETE CASCADE)")

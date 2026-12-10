@@ -109,6 +109,23 @@ class SpriteCutoutCacheTest {
         }
     }
 
+    @Test fun oldAlgorithmPngAndSkipAreNeverReused() = runTest {
+        val source = sourceSprite("v2")
+        val oldValue = listOf("portrait-cutout-v1", source.absolutePath, source.length().toString(),
+            source.lastModified().toString()).joinToString("\u0000")
+        val oldKey = MessageDigest.getInstance("SHA-256").digest(oldValue.toByteArray()).take(16)
+            .joinToString("") { "%02x".format(it) }
+        val directory = File(source.parentFile, ".cutout").apply { mkdirs() }
+        val stale = File(directory, "$oldKey.png").apply { writeBytes(source.readBytes()) }
+        File(directory, "$oldKey.skip").writeText("EDGE_RESIDUE")
+        val result = SpriteCutoutCache.resolvePath(context, source.absolutePath)
+        assertNotEquals(source.absolutePath, result)
+        assertNotEquals(stale.absolutePath, result)
+        val bitmap = BitmapFactory.decodeFile(result)
+        assertEquals(0, Color.alpha(bitmap.getPixel(0, 0)))
+        bitmap.recycle()
+    }
+
     private fun sourceBytes(tag: String, width: Int, height: Int): ByteArray {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.WHITE)

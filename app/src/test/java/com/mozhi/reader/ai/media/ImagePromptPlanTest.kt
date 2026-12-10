@@ -1,0 +1,106 @@
+package com.mozhi.reader.ai.media
+
+import android.content.Context
+import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.client.ChatApiClient
+import com.mozhi.reader.ai.client.ChatMessage
+import com.mozhi.reader.ai.client.ChatOptions
+import com.mozhi.reader.ai.client.ImageGenerationClient
+import com.mozhi.reader.ai.client.ResolvedChatClient
+import com.mozhi.reader.core.database.entity.AiProviderEntity
+import com.mozhi.reader.core.database.entity.AiProviderType
+import com.mozhi.reader.core.datastore.ReaderSettings
+import com.mozhi.reader.core.datastore.ReaderSettingsRepository
+import com.mozhi.reader.core.library.ImageConsistencyRepository
+import com.mozhi.reader.core.media.ImageApiProvider
+import com.mozhi.reader.core.media.ImageApiSettings
+import com.mozhi.reader.core.media.ImageApiSettingsStore
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ImagePromptPlanTest {
+    private val factory = mockk<AiClientFactory>()
+    private val chat = mockk<ChatApiClient>()
+    private val store = mockk<ImageApiSettingsStore>()
+    private val instructions = mutableListOf<String>()
+    private val selectedPlan = ImageApiSettings(
+        provider = ImageApiProvider.NOVELAI,
+        baseUrl = "https://image.novelai.net",
+        model = "nai-diffusion-4-5-full",
+        promptAssistant = "SELECTED_ASSISTANT",
+        systemPrompt = "SELECTED_SYSTEM"
+    )
+
+    private fun composer(): ImagePromptComposer {
+        coEvery { store.current() } returns ImageApiSettings(
+            provider = ImageApiProvider.OPENAI_IMAGES,
+            promptAssistant = "ACTIVE_ASSISTANT",
+            systemPrompt = "ACTIVE_SYSTEM"
+        )
+        val provider = AiProviderEntity(
+            id = 1, name = "chat", baseUrl = "https://example.test",
+            apiKeyAlias = "test", type = AiProviderType.CHAT, createdAt = 0
+        )
+        coEvery { factory.forRole(any()) } returns ResolvedChatClient(chat, ChatOptions.Default, provider, "chat")
+        coEvery { chat.chat(any(), any()) } answers {
+            val messages = firstArg<List<ChatMessage>>()
+            instructions += messages.first().content
+            if (messages.first().content.contains("negative tags")) "watermark, text" else "1girl, rain"
+        }
+        return ImagePromptComposer(factory, store)
+    }
+
+    @Test
+    fun explicitPlanSuppliesBothDialectAndInstructionsInsteadOfActivePlan() = runTest {
+        val result = composer().compose("雨中的少女", planSettings = selectedPlan)
+
+        assertEquals("1girl, rain", result)
+        assertTrue(instructions.single().contains("Danbooru"))
+        assertSelectedPlanUsed()
+    }
+
+    @Test
+    fun illustrationRequestKeepsSelectedPlanForSceneCharacterAndNegativeConversion() = runTest {
+        val readerSettings = mockk<ReaderSettingsRepository> {
+            every { settings } returns flowOf(ReaderSettings())
+        }
+        val repository = ImageConsistencyRepository(
+            mockk(), mockk(), mockk(), readerSettings, factory, store, composer(), mockk<Context>()
+        )
+        val client = mockk<ImageGenerationClient> {
+            every { capabilities } returns ImageCapabilities(tags = true)
+        }
+        val recipe = ImageRecipe(
+            promptOverride = "雨中的少女",
+            cast = listOf(LookSpec("look", "girl", "Girl", tags = "黑色长发")),
+            style = StyleSpec(negative = "文字和水印")
+        )
+
+        val request = repository.request(recipe, client, planSettings = selectedPlan)
+
+        assertEquals("1girl, rain", request.prompt)
+        assertEquals(listOf("1girl, rain"), request.characterPrompts)
+        assertEquals("watermark, text", request.negative)
+        assertEquals(3, instructions.size)
+        assertEquals(1, instructions.count { it.contains("negative tags") })
+        assertSelectedPlanUsed()
+    }
+
+    private fun assertSelectedPlanUsed() {
+        instructions.forEach { instruction ->
+            assertTrue(instruction.contains("SELECTED_ASSISTANT"))
+            assertTrue(instruction.contains("SELECTED_SYSTEM"))
+            assertFalse(instruction.contains("ACTIVE_ASSISTANT"))
+            assertFalse(instruction.contains("ACTIVE_SYSTEM"))
+        }
+        coVerify(exactly = 0) { store.current() }
+    }
+}

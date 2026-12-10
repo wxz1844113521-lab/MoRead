@@ -97,7 +97,8 @@ class TabletSettingsVisualTest {
         capture("tablet-settings-dark.png")
         compose.onNodeWithText("日间").performClick()
         compose.onNodeWithText("伴读与联网").performClick()
-        compose.onNodeWithText("绘画助手工坊").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("伴读记忆").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("绘画助手工坊").assertDoesNotExist()
         val anchor = scroll()
         capture("tablet-settings-companion.png")
         sidebar("阅读与外观").performClick()
@@ -106,7 +107,7 @@ class TabletSettingsVisualTest {
         compose.runOnIdle { narrow = true }
         compose.onNodeWithTag("settings-sidebar").assertDoesNotExist()
         compose.onNodeWithContentDescription("返回").assertIsDisplayed()
-        compose.onNodeWithText("绘画助手工坊").assertExists()
+        compose.onNodeWithText("伴读记忆").assertExists()
     }
 
     @Test @Config(qualifiers = "zh-rCN-w900dp-h1200dp-mdpi")

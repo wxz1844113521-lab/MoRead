@@ -2,6 +2,7 @@ package com.mozhi.reader.ai.media
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 /** Persisted snapshots contain asset IDs, never credentials, transient URLs or image bytes. */
 @Serializable
@@ -70,14 +71,30 @@ data class ImageRecipe(
     val generationChannelPresetId: String? = null,
     val exactRequest: Boolean = false,
     val generation: RecipeGenerationParameters? = null,
-    val referenceVersions: Map<String, String> = emptyMap()
+    val referenceVersions: Map<String, String> = emptyMap(),
+    val purpose: com.mozhi.reader.core.media.ImagePurpose = com.mozhi.reader.core.media.ImagePurpose.GENERAL,
+    val nsfw: Boolean = false,
+    val automaticRouting: Boolean = false,
+    val seedIsAutomatic: Boolean = false,
+    val promptDialectTags: Boolean? = null,
+    /** True after a request has been assigned, so retry cannot silently pick another lane. */
+    val generationChannelBound: Boolean = false,
+    /** Non-credential configuration fingerprint captured by the durable queue before HTTP. */
+    val generationChannelConfigHash: String = ""
 ) {
     fun encode(): String = ImageRecipeCodec.json.encodeToString(serializer(), this)
 }
 
+/** Applies the dispatch setting for a newly started interactive generation. */
+internal fun ImageRecipe.forInteractiveGeneration(dispatchEnabled: Boolean): ImageRecipe =
+    copy(automaticRouting = dispatchEnabled, generationChannelBound = false, generationChannelConfigHash = "")
+
 object ImageRecipeCodec {
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     fun decode(raw: String): ImageRecipe? = runCatching { json.decodeFromString<ImageRecipe>(raw) }.getOrNull()
+    fun hasAutomaticRoutingField(raw: String): Boolean = runCatching {
+        json.parseToJsonElement(raw).jsonObject.containsKey("automaticRouting")
+    }.getOrDefault(false)
 }
 
 data class ImageCapabilities(

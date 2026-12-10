@@ -108,6 +108,13 @@ data class StageSettings(
     val novelCg: Boolean = true,
     /** 提前画：整理到哪章就把那章缺的可用素材（受模式开关约束）提前画出来（默认只在翻到时画）。 */
     val novelPregenerateArt: Boolean = false,
+    /** 独立视觉小说的逐字显示，默认关闭；不跟随舞台阅读的文字效果。 */
+    val novelTypewriter: Boolean = false,
+    /** 独立 VN 的画面偏好，与普通舞台阅读的全屏设置分开。 */
+    val novelFullscreen: Boolean = true,
+    val novelMotion: Boolean = true,
+    val novelEnsemble: Boolean = true,
+    val novelTextSize: Float = 18f,
     /** 旁白默认合句；对白、心声与版式特写仍按原拍演出。 */
     val narrationRhythm: StageNarrationRhythm = StageNarrationRhythm.MERGE,
     /** 全屏演出：隐藏顶栏与底栏，全屏点按都走下一拍；上滑呼出工具栏，几秒不碰自己淡出。 */
@@ -142,6 +149,7 @@ data class StageSettings(
         musicVolume = musicVolume.finiteIn(0f, 1f, .45f),
         novelAhead = novelAhead.coerceIn(0, MAX_NOVEL_AHEAD),
         novelParallel = novelParallel.coerceIn(1, MAX_NOVEL_PARALLEL),
+        novelTextSize = novelTextSize.finiteIn(14f, 26f, 18f),
         revision = CURRENT_REVISION
     )
 

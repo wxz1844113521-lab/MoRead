@@ -17,6 +17,8 @@ import io.mockk.*
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -70,6 +72,37 @@ class NovelWorkbenchRepositoryTest {
         NovelWorkbenchTaskEntity(id, 1, chapter, kind, if (kind == "CG") chapter.toString() else id,
             "scene", prompt = "scene", scopeEnd = 6, sourceRevision = "revision", status = status, createdAt = 1, updatedAt = 1)
 
+    @Test fun nsfwAutoPoolKeepsTagDialectFromSfwOnlyTemplate() = runBlocking {
+        val factory = mockk<AiClientFactory>()
+        val tagClient = mockk<ImageGenerationClient>()
+        every { tagClient.capabilities } returns ImageCapabilities(tags = true, multilingual = true)
+        val template = ImageApiSettings(ImageApiProvider.NOVELAI, "https://template.test", "nai-diffusion-4-5-full", activePresetId = "a")
+        val allowed = template.copy(baseUrl = "https://allowed.test", activePresetId = "b")
+        val configs = listOf(template, allowed)
+        every { settings.presets } returns kotlinx.coroutines.flow.flowOf(configs.map {
+            ImageApiPreset(it.activePresetId!!, it.activePresetId, it.provider,
+                ImageProviderProfile(baseUrl = it.baseUrl, model = it.model))
+        })
+        coEvery { settings.current() } returns template
+        coEvery { settings.currentGenerationDispatchSettings() } returns ImageGenerationDispatchSettings(
+            enabled = true, presetIds = setOf("b"), routing = ImageRoutingSettings(nsfwPresetIds = setOf("b")))
+        coEvery { factory.imageGeneration() } returns ResolvedImageGeneration(tagClient, "NovelAI model", presetId = "a", settings = template)
+        coEvery { factory.imageGeneration(any<String>()) } answers {
+            val cfg = configs.first { it.activePresetId == firstArg<String>() }
+            ResolvedImageGeneration(tagClient, "NovelAI model", presetId = cfg.activePresetId, settings = cfg)
+        }
+        val realResolver = ImageGenerationChannelResolver(factory, settings)
+        val subject = NovelWorkbenchRepository(context, db, library, director,
+            IllustrationRepository(context, db.illustrationDao(), readerSettings), consistency, audiobook, media, settings, realResolver, tts)
+        val item = task("tag-pool", "BACKGROUND")
+        subject.submit(listOf(GenerationPlanItem(item, GenerationDraft(item.id, "scenery, forest",
+            presetId = "a", size = "1216x832", automaticRouting = true, nsfw = true))), true)
+        val snapshot = GenerationRequestSnapshot.decode(db.novelWorkbenchDao().task(item.id)!!.requestSnapshotJson)!!
+        assertEquals(listOf("b"), snapshot.channels.map { it.presetId })
+        assertEquals(true, snapshot.recipe.promptDialectTags)
+        assertTrue(snapshot.recipe.nsfw)
+    }
+
     @Test fun initialDraftFramingFollowsAssetTypeAndExplicitDefaultsAndHistoryWin() = runBlocking {
         var config = ImageApiSettings(provider = ImageApiProvider.GEMINI, activePresetId = "fake", aspectRatio = "auto")
         val client = mockk<ImageGenerationClient>()
@@ -102,6 +135,98 @@ class NovelWorkbenchRepositoryTest {
         assertEquals(0, repository.planChapters(1, 0, 2, readBounded = true))
         coVerify(exactly = 0) { library.readChapterText(1, chapters[2]) }
         coVerify(exactly = 0) { director.analyzeChapter(any(), any(), any()) }
+    }
+
+    @Test fun prepareArtUpgradesExistingPendingAndReviewWithoutDuplicateAnalysis() = runBlocking {
+        for (status in listOf("PENDING", "PAUSED", "REVIEW", "UNKNOWN")) {
+            val item = task("upgrade-$status", status = status, chapter = 0).copy(scopeEnd = 12)
+            db.novelWorkbenchDao().saveTask(item)
+            repository.planChapters(1, 0, 0, false, prepareArt = true)
+            assertEquals("PREPARE_ART", db.novelWorkbenchDao().task(item.id)!!.prompt)
+            assertEquals(status, db.novelWorkbenchDao().task(item.id)!!.status)
+            db.novelWorkbenchDao().saveTask(db.novelWorkbenchDao().task(item.id)!!.copy(status = "DISMISSED"))
+        }
+        coVerify(exactly = 0) { director.analyzeChapter(any(), any(), any()) }
+    }
+
+    @Test fun upgradeDuringAnalysisSurvivesCompletion() = runBlocking {
+        val item = task("upgrade-running", chapter = 0).copy(scopeEnd = 12, prompt = "")
+        db.novelWorkbenchDao().saveTask(item)
+        coEvery { director.analyzeChapter(1, 0, 12) } coAnswers {
+            repository.planChapters(1, 0, 0, false, prepareArt = true)
+            NovelMarkOutcome.Success(emptyMarks)
+        }
+        repository.run(1)
+        val result = db.novelWorkbenchDao().task(item.id)!!
+        assertEquals("REVIEW", result.status)
+        assertEquals("PREPARE_ART", result.prompt)
+        coVerify(exactly = 1) { director.analyzeChapter(1, 0, 12) }
+        assertEquals(1, db.novelWorkbenchDao().tasks(1).size)
+    }
+
+    @Test fun upgradeDuringFailedAnalysisSurvivesExplicitRetryAndAdoption() = runBlocking {
+        val item = task("upgrade-failed", chapter = 0).copy(scopeEnd = 12, prompt = "")
+        db.novelWorkbenchDao().saveTask(item)
+        coEvery { director.analyzeChapter(1, 0, 12) } coAnswers {
+            repository.planChapterBatch(1, 0, 0, false, prepareArt = true)
+            NovelMarkOutcome.Failed("offline")
+        }
+        repository.run(1)
+        assertEquals("FAILED", db.novelWorkbenchDao().task(item.id)!!.status)
+        assertEquals("PREPARE_ART", db.novelWorkbenchDao().task(item.id)!!.prompt)
+        coEvery { director.analyzeChapter(1, 0, 12) } returns NovelMarkOutcome.Success(emptyMarks)
+        repository.retry(1, item.id)
+        repository.run(1)
+        val adopted = repository.adopt(item.id)!!
+        assertEquals("PREPARE_ART", adopted.prompt)
+        assertEquals("DONE", db.novelWorkbenchDao().task(item.id)!!.status)
+    }
+
+    @Test fun cancelledAnalysisKeepsUpgradeAndUnknownNeverAutomaticallyResubmits() = runBlocking {
+        val item = task("upgrade-cancelled", chapter = 0).copy(scopeEnd = 12, prompt = "")
+        db.novelWorkbenchDao().saveTask(item)
+        coEvery { director.analyzeChapter(1, 0, 12) } coAnswers {
+            repository.planChapterBatch(1, 0, 0, false, prepareArt = true)
+            throw kotlinx.coroutines.CancellationException("cancel")
+        }
+        try { repository.run(1); fail("expected cancellation") } catch (_: kotlinx.coroutines.CancellationException) { }
+        val result = repository.planChapterBatch(1, 0, 0, false, prepareArt = true)
+        assertEquals(0, result.queued)
+        assertEquals(1, result.existing)
+        assertEquals(1, result.unknown)
+        assertEquals(0, result.runnable)
+        repository.run(1)
+        assertEquals("UNKNOWN", db.novelWorkbenchDao().task(item.id)!!.status)
+        assertEquals("PREPARE_ART", db.novelWorkbenchDao().task(item.id)!!.prompt)
+        coVerify(exactly = 1) { director.analyzeChapter(1, 0, 12) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test fun adoptedChaptersPrepareOnlyReadableDraftsWithNoAnalysisOrImageSubmission() = runBlocking {
+        val body = "read\n\nfuture"
+        coEvery { library.getBook(1) } returns book.copy(maxReachedCharOffset = 4)
+        coEvery { library.readChapterText(1, any()) } returns body
+        val marks = NovelMarkResult(emptyMap(), listOf(NovelPlaceMark(1, "read-place", "day"),
+            NovelPlaceMark(2, "future-place", "night")), emptyList(), NovelCgMark(2, "future-CG"))
+        db.novelStageDao().saveMark(ChapterStageMarkEntity(1, 1, "revision", "DONE", marksJson = NovelMarksCodec.encode(marks), updatedAt = 1, scopeEnd = body.length))
+        db.novelWorkbenchDao().saveCharacter(NovelWorkbenchCharacterEntity(1, "known", "Known", appearance = "blue coat", confirmed = true, updatedAt = 1))
+        db.novelWorkbenchDao().saveCharacter(NovelWorkbenchCharacterEntity(1, "future", "Future", appearance = "red coat", sinceChapter = 1, confirmed = true, updatedAt = 1))
+        val result = repository.planChapterBatch(1, 1, 2, true, prepareArt = true)
+        assertEquals(listOf(1), result.adoptedChapters)
+        assertEquals(1, result.outsideScope)
+        assertEquals(0, result.queued)
+        assertEquals(0, result.runnable)
+        val drafts = repository.proposeAdoptedArt(1, result.adoptedChapters, true)
+        assertEquals(setOf("SPRITE" to "known", "BACKGROUND" to "read-place"), drafts.map { it.kind to it.assetKey }.toSet())
+        assertEquals(4, drafts.first { it.kind == "BACKGROUND" }.scopeEnd)
+        val fullDrafts = repository.proposeArt(1, 1, 1,
+            authorizedScope = com.mozhi.reader.core.retrieval.ReadingScope.upto(1, body.length))
+        assertEquals(setOf("SPRITE" to "known", "SPRITE" to "future", "BACKGROUND" to "read-place",
+            "BACKGROUND" to "future-place", "CG" to "1"), fullDrafts.map { it.kind to it.assetKey }.toSet())
+        assertTrue(db.novelWorkbenchDao().tasks(1).isEmpty())
+        coVerify(exactly = 0) { director.analyzeChapter(any(), any(), any()) }
+        coVerify(exactly = 0) { media.authorizeImageRequest(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { library.readChapterText(1, chapters[2]) }
     }
     @Test fun chapterResultsRemainCandidatesUntilAdoptedAndKeepExistingCg() = runBlocking {
         db.novelStageDao().saveMark(ChapterStageMarkEntity(1, 1, "revision", "DONE", marksJson = "previous",
@@ -193,7 +318,7 @@ class NovelWorkbenchRepositoryTest {
         coEvery { channels.resolveSnapshot(any(), any()) } returns null
         repository.run(1)
         assertTrue(db.novelWorkbenchDao().tasks(1).all { it.status == "BLOCKED" })
-        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
     @Test fun channelPoolRejectsDifferentConcreteModelsBeforePersistingOrRequesting() = runBlocking {
         val client = mockk<ImageGenerationClient>()
@@ -211,7 +336,7 @@ class NovelWorkbenchRepositoryTest {
         db.novelWorkbenchDao().saveTask(task("one", "BACKGROUND"))
         db.novelWorkbenchDao().saveTask(task("two", "BACKGROUND"))
         var requests = 0
-        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             requests++
             if (requests == 1) throw AiClientException.Timeout()
             IllustrationEntity(bookId = 1, prompt = "scene", imagePath = "candidate.png", createdAt = 1)
@@ -228,6 +353,130 @@ class NovelWorkbenchRepositoryTest {
         assertEquals(recipe, ImageRecipeCodec.decode(db.novelWorkbenchDao().task("one")!!.recipeJson))
         assertEquals(3, requests)
         assertTrue(db.illustrationDao().getForBook(1).isEmpty())
+    }
+    @Test fun legacyAutomaticTasksUsePurposePoolsAndIgnoreStoredPreferredPreset() = runBlocking {
+        fun lane(id: String, model: String = id): ImageGenerationChannel {
+            val client = mockk<ImageGenerationClient>()
+            every { client.capabilities } returns ImageCapabilities()
+            return ImageGenerationChannel(id, id, ResolvedImageGeneration(client, model, presetId = id))
+        }
+        val background = listOf(lane("background-a", "OpenAI Images"), lane("background-b", "Xiadeng image"))
+        val sprites = listOf(lane("sprite-a"), lane("sprite-b"))
+        val routing = ImageRoutingSettings(purposes = mapOf(
+            ImagePurpose.BACKGROUND to ImagePurposeRule(enabled = true, presetIds = background.mapNotNull { it.presetId }.toSet()),
+            ImagePurpose.SPRITE to ImagePurposeRule(enabled = true, presetIds = sprites.mapNotNull { it.presetId }.toSet())
+        ))
+        coEvery { settings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("global"), maxConcurrency = 3, routing = routing)
+        val requirementsSeen = mutableListOf<ImageGenerationChannelRequirements>()
+        coEvery { channels.resolve(any(), any()) } answers {
+            val requirements = secondArg<ImageGenerationChannelRequirements>()
+            requirementsSeen += requirements
+            if (!requirements.automatic) listOf(lane("legacy-preset")) else when (requirements.purpose) {
+                ImagePurpose.BACKGROUND -> background
+                ImagePurpose.SPRITE -> sprites
+                else -> listOf(channel)
+            }
+        }
+        val generatedRecipes = mutableListOf<ImageRecipe?>()
+        val generatedChannels = mutableListOf<ResolvedImageGeneration?>()
+        coEvery {
+            media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                captureNullable(generatedRecipes), any(), any(), captureNullable(generatedChannels), any(), any(), any())
+        } answers {
+            IllustrationEntity(bookId = 1, prompt = "candidate", imagePath = "candidate.png", createdAt = 1)
+        }
+        val pending = listOf(
+            task("background-1", "BACKGROUND"), task("background-2", "BACKGROUND"),
+            task("sprite-1", "SPRITE"), task("sprite-2", "SPRITE")
+        ).map { legacy ->
+            legacy.copy(recipeJson = ImageRecipe(
+                // Imported historical recipes used GENERAL before workbench purposes were saved.
+                purpose = ImagePurpose.GENERAL,
+                generationChannelPresetId = "legacy-preset",
+                promptOverride = legacy.id,
+                automaticRouting = true
+            ).encode())
+        }
+        val preDispatchRecipe = ImageRecipe(backend = "NovelAI nai-diffusion-4-5-full", generationChannelPresetId = "legacy-preset",
+            promptOverride = "background-pre-dispatch-schema")
+        val preDispatchJson = JsonObject(
+            ImageRecipeCodec.json.parseToJsonElement(preDispatchRecipe.encode()).jsonObject - "automaticRouting"
+        ).toString()
+        val pendingWithPreDispatchTask = pending + task("background-pre-dispatch-schema", "BACKGROUND").copy(
+            recipeJson = preDispatchJson
+        )
+        val fixed = task("background-fixed", "BACKGROUND").copy(recipeJson = ImageRecipe(
+            backend = "NovelAI nai-diffusion-4-5-full", generationChannelPresetId = "legacy-preset",
+            promptOverride = "background-fixed", automaticRouting = false
+        ).encode())
+        (pendingWithPreDispatchTask + fixed).forEach { db.novelWorkbenchDao().saveTask(it) }
+
+        repository.run(1)
+
+        assertEquals(setOf(ImagePurpose.BACKGROUND, ImagePurpose.SPRITE), requirementsSeen.map { it.purpose }.toSet())
+        assertEquals(3, requirementsSeen.size)
+        assertEquals(2, requirementsSeen.count { it.automatic })
+        val automaticBackground = requirementsSeen.single { it.purpose == ImagePurpose.BACKGROUND && it.automatic }
+        assertTrue(automaticBackground.backend.isBlank())
+        assertEquals(2, compatibleGenerationChannels(background, automaticBackground).size)
+        assertTrue(requirementsSeen.any { !it.automatic && it.preferredPresetId == "legacy-preset" &&
+            it.backend == "NovelAI nai-diffusion-4-5-full" })
+        val finished = db.novelWorkbenchDao().tasks(1)
+        assertEquals(finished.joinToString { "${it.id}: ${it.status} ${it.error}" },
+            List(6) { "REVIEW" }, finished.map { it.status })
+        assertEquals(6, generatedRecipes.size)
+        assertEquals(6, generatedChannels.size)
+        val actual = generatedRecipes.zip(generatedChannels).associate { (recipe, resolved) ->
+            requireNotNull(recipe).promptOverride to (recipe.purpose to resolved?.presetId)
+        }
+        assertEquals(setOf(ImagePurpose.BACKGROUND to "background-a", ImagePurpose.BACKGROUND to "background-b"),
+            actual.filterKeys { it.startsWith("background-") && it != "background-fixed" }.values.toSet())
+        assertEquals(setOf(ImagePurpose.SPRITE to "sprite-a", ImagePurpose.SPRITE to "sprite-b"),
+            actual.filterKeys { it.startsWith("sprite-") }.values.toSet())
+        assertEquals(ImagePurpose.BACKGROUND to "legacy-preset", actual["background-fixed"])
+        assertTrue(db.novelWorkbenchDao().tasks(1).all { it.status == "REVIEW" })
+    }
+    @Test fun corruptNonemptyRequestSnapshotIsBlockedWithoutUsingCurrentRoutingSettings() = runBlocking {
+        coEvery { settings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("fake"), maxConcurrency = 4)
+        val corrupt = task("corrupt-snapshot", "BACKGROUND").copy(
+            recipeJson = ImageRecipe(generationChannelPresetId = "fake", automaticRouting = true).encode(),
+            requestSnapshotJson = "{not valid json"
+        )
+        db.novelWorkbenchDao().saveTask(corrupt)
+
+        repository.run(1)
+
+        val blocked = db.novelWorkbenchDao().task(corrupt.id)!!
+        assertEquals("BLOCKED", blocked.status)
+        assertEquals(context.getString(com.mozhi.reader.R.string.wb_config_changed), blocked.error)
+        coVerify(exactly = 0) { channels.resolve(any(), any()) }
+        coVerify(exactly = 0) { channels.resolveSnapshot(any(), any()) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+    @Test fun legacyNsfwTaskWithNoAuthorizedChannelDoesNotStartGeneration() = runBlocking {
+        val routing = ImageRoutingSettings(
+            purposes = mapOf(ImagePurpose.BACKGROUND to ImagePurposeRule(enabled = true, presetIds = setOf("safe-a", "safe-b"))),
+            nsfwPresetIds = emptySet()
+        )
+        coEvery { settings.currentGenerationDispatchSettings() } returns
+            ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("safe-a", "safe-b"), routing = routing)
+        coEvery { channels.resolve(any(), any()) } returns emptyList()
+        val oldTask = task("legacy-nsfw", "BACKGROUND").copy(recipeJson = ImageRecipe(
+            generationChannelPresetId = "safe-a", automaticRouting = true, nsfw = true
+        ).encode())
+        db.novelWorkbenchDao().saveTask(oldTask)
+
+        repository.run(1)
+
+        assertEquals("FAILED", db.novelWorkbenchDao().task(oldTask.id)!!.status)
+        coVerify(exactly = 1) { channels.resolve(any(), match {
+            it.purpose == ImagePurpose.BACKGROUND && it.nsfw && it.automatic
+        }) }
+        coVerify(exactly = 0) { channels.resolveOne(any(), any()) }
+        coVerify(exactly = 0) { media.authorizeImageRequest(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
     @Test fun imageAdoptionPromotesPngAndPublishesStageReferenceOnlyOnce() = runBlocking {
         val dir = File(context.filesDir, "illustrations/1/annotations").apply { mkdirs() }
@@ -378,6 +627,83 @@ class NovelWorkbenchRepositoryTest {
         assertTrue(runCatching { repository.switchCharacterPortrait(1, "hero", image) }.isFailure)
         assertTrue(db.workbenchRefinementDao().uses(1).none { it.characterKey == "hero" })
         assertTrue(db.novelStageDao().getAssets(1).isEmpty())
+    }
+
+    @Test fun forcedSingleChapterAnalysisKeepsOldResultAndOnlyQueuesThatChapter() = runBlocking {
+        val previous = ChapterStageMarkEntity(1, 1, "revision", "DONE", marksJson = NovelMarksCodec.encode(emptyMarks), cgIllustrationId = 91, updatedAt = 1)
+        db.novelStageDao().saveMark(previous)
+        assertEquals(0, repository.planChapters(1, 1, 1, false))
+        repository.pause(1)
+        assertEquals(1, repository.planChapters(1, 1, 1, false, force = true))
+        assertEquals(0, repository.planChapters(1, 1, 1, false, force = true))
+        val planned = db.novelWorkbenchDao().tasks(1).single()
+        assertEquals(1, planned.chapterIndex)
+        assertEquals("PAUSED", planned.status)
+        assertEquals(12, planned.scopeEnd)
+        assertEquals(previous, db.novelStageDao().getMark(1, 1))
+        repository.resume(1)
+        coEvery { director.analyzeChapter(1, 1, 12) } returns NovelMarkOutcome.Success(emptyMarks)
+        repository.run(1)
+        assertEquals(previous, db.novelStageDao().getMark(1, 1))
+        assertEquals("REVIEW", db.novelWorkbenchDao().task(planned.id)!!.status)
+        repository.adopt(planned.id)
+        assertEquals(91L, db.novelStageDao().getMark(1, 1)!!.cgIllustrationId)
+        coVerify(exactly = 0) { library.readChapterText(1, chapters[0]) }
+        coVerify(exactly = 0) { library.readChapterText(1, chapters[2]) }
+    }
+
+    @Test fun editingChapterAndCandidateRejectsStaleWritesAndRetiresUnusedSceneReference() = runBlocking {
+        val original = emptyMarks.copy(lines = mapOf(1 to listOf(NovelQuoteMark("Hero", ""))),
+            places = listOf(NovelPlaceMark(1, "Old room", "night")))
+        val previous = ChapterStageMarkEntity(1, 1, "revision", "DONE", marksJson = NovelMarksCodec.encode(original), cgIllustrationId = 91, updatedAt = 1)
+        db.novelStageDao().saveMark(previous)
+        val id = db.illustrationDao().insert(IllustrationEntity(bookId = 1, prompt = "original prompt", imagePath = "room.png", createdAt = 1))
+        db.novelStageDao().saveAsset(StageArtAssetEntity(1, "BACKGROUND", "Old room", id, "original prompt", 1))
+        repository.backfillUses(1)
+        assertTrue(db.workbenchRefinementDao().uses(1).any { it.current && it.chapterIndex == 1 })
+        val changed = original.copy(places = listOf(NovelPlaceMark(1, "New room", "day")))
+        repository.saveChapterResult(previous, changed)
+        val saved = db.novelStageDao().getMark(1, 1)!!
+        assertEquals(changed, NovelMarksCodec.decode(saved.marksJson))
+        assertEquals(91L, saved.cgIllustrationId)
+        assertTrue(db.workbenchRefinementDao().uses(1).none { it.current && it.chapterIndex == 1 })
+        assertNotNull(db.illustrationDao().get(id))
+        assertTrue(runCatching { repository.saveChapterResult(previous, original) }.isFailure)
+        val candidate = task("editable", status = "REVIEW").copy(candidateJson = NovelMarksCodec.encode(original))
+        db.novelWorkbenchDao().saveTask(candidate)
+        repository.saveChapterCandidate(candidate, changed)
+        assertEquals("REVIEW", db.novelWorkbenchDao().task(candidate.id)!!.status)
+        assertEquals(saved, db.novelStageDao().getMark(1, 1))
+        assertTrue(runCatching { repository.saveChapterCandidate(candidate, original) }.isFailure)
+        coEvery { library.bookTextRevision(1) } returns "new-text"
+        assertTrue(runCatching { repository.saveChapterResult(saved, original) }.isFailure)
+    }
+
+    @Test fun renamingImageChangesOnlyDisplayNameAndRejectsOtherBookAndInvalidName() = runBlocking {
+        val image = IllustrationEntity(bookId = 1, prompt = "long English generation prompt", imagePath = "original.png", recipeJson = "recipe-unchanged", createdAt = 1)
+        val id = db.illustrationDao().insert(image)
+        repository.renameImage(1, id, "  黄家卧室  ")
+        assertEquals(image.copy(id = id, displayName = "黄家卧室"), db.illustrationDao().get(id))
+        listOf("", "line\nbreak", "x".repeat(81)).forEach { assertTrue(runCatching { repository.renameImage(1, id, it) }.isFailure) }
+        assertTrue(runCatching { repository.renameImage(2, id, "Other book") }.isFailure)
+    }
+
+    @Test fun editingChapterAliasKeepsExistingPortraitReferenceWithoutChangingConfirmedProfile() = runBlocking {
+        val cast = NovelCastMark("Hero", "", "boy", "hair", "robe", "", "", "")
+        val original = emptyMarks.copy(lines = mapOf(1 to listOf(NovelQuoteMark("Hero", ""))), cast = listOf(cast))
+        val person = NovelWorkbenchCharacterEntity(1, "hero-key", "Hero", appearance = "confirmed custom appearance", confirmed = true, appearanceLocked = true, updatedAt = 1)
+        db.novelWorkbenchDao().saveCharacter(person)
+        val imageId = db.illustrationDao().insert(IllustrationEntity(bookId = 1, prompt = "portrait", imagePath = "hero.png", createdAt = 1))
+        db.novelStageDao().saveAsset(StageArtAssetEntity(1, "SPRITE", person.characterKey, imageId, "portrait", 1))
+        val previous = ChapterStageMarkEntity(1, 1, "revision", "DONE", marksJson = NovelMarksCodec.encode(original), updatedAt = 1)
+        db.novelStageDao().saveMark(previous)
+        repository.backfillUses(1)
+        assertTrue(db.workbenchRefinementDao().uses(1).any { it.current && it.chapterIndex == 1 && it.illustrationId == imageId })
+        val changed = original.copy(lines = mapOf(1 to listOf(NovelQuoteMark("Captain", ""))), cast = listOf(cast.copy(aliases = "Captain")))
+        repository.saveChapterResult(previous, changed)
+        assertEquals(person, db.novelWorkbenchDao().characters(1).single().copy(updatedAt = person.updatedAt))
+        assertTrue(db.workbenchRefinementDao().uses(1).any { it.current && it.chapterIndex == 1 && it.illustrationId == imageId })
+        assertNotNull(db.illustrationDao().get(imageId))
     }
 
 }

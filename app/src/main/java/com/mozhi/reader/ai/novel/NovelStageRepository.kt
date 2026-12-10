@@ -14,6 +14,7 @@ import com.mozhi.reader.core.library.AudiobookRepository
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.novel.NovelCastMark
 import com.mozhi.reader.core.novel.NovelCastMarks
 import com.mozhi.reader.core.novel.NovelChapterParagraph
@@ -187,6 +188,7 @@ class NovelStageRepository @Inject constructor(
     private val settingsRepository: ReaderSettingsRepository,
     private val bookCharactersRepository: BookCharactersRepository,
     private val imageConsistencyRepository: ImageConsistencyRepository,
+    private val imageApiSettings: ImageApiSettingsStore,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) {
     private val locks = mutableMapOf<Any, Mutex>()
@@ -1438,7 +1440,9 @@ class NovelStageRepository @Inject constructor(
             )
         }
         return try {
-            val billing = mediaGeneration.get().authorizeImageRequest(size, automation = true)
+            val recipe = imageConsistencyRepository.plan(bookId, chapterIndex, prompt, castKeys = castKeys, size = size).copy(
+                purpose = com.mozhi.reader.core.media.ImagePurpose.fromTask(artKey.kind),
+                automaticRouting = imageApiSettings.currentGenerationDispatchSettings().enabled)
             val entity = mediaGeneration.get().generateIllustration(
                 bookId = bookId,
                 chapterIndex = chapterIndex,
@@ -1449,8 +1453,10 @@ class NovelStageRepository @Inject constructor(
                 textAnchorJson = "",
                 persist = true,
                 beforePaidRequest = { !artCancelRequested.contains(bookId) && beforePaidRequest() },
-                size = billing.effectiveSize,
-                castKeys = castKeys
+                recipe = recipe,
+                size = size,
+                castKeys = castKeys,
+                automation = true
             )
             ArtGenerationOutcome.Generated(entity.id)
         } catch (cancelled: CancellationException) {

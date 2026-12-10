@@ -96,7 +96,7 @@ class WorkbenchVisualTest {
         }
         assertNotEquals("缩放 100%", viewport.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
         viewport.performTouchInput { swipe(center, center + Offset(50f, 20f)) }
-        compose.onNodeWithText("复位").performClick()
+        compose.onNodeWithContentDescription("复位").performClick()
         viewport.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "缩放 100%"))
         viewport.performTouchInput {
             pinch(Offset(centerX - 25, centerY), Offset(centerX + 25, centerY),
@@ -153,7 +153,7 @@ class WorkbenchVisualTest {
         screenshot("character-locked-can-generate")
     }
 
-    @Test fun generationPanelKeepsEditedPromptLocalAndCancelDoesNotSubmit() {
+    @Test fun generationPanelSubmitsWithoutRiskCheckboxAndCancelDoesNotSubmitAgain() {
         val vm = model(0)
         val plan = MutableStateFlow(listOf(GenerationPlanItem(task("draft", "PENDING"),
             GenerationDraft("draft", "full body portrait, grey robe", "cropped feet", "fake", size = "832x1216", seed = 123))))
@@ -163,14 +163,20 @@ class WorkbenchVisualTest {
         every { vm.updateDraft(any(), any()) } answers {
             plan.value = listOf(plan.value.single().copy(draft = secondArg()))
         }
-        compose.setContent { MoReadTheme { WorkbenchGenerationPanel(vm) } }
+        every { vm.submitGeneration(any()) } answers { firstArg<() -> Unit>().invoke() }
+        var submitted = false
+        compose.setContent { MoReadTheme { WorkbenchGenerationPanel(vm) { submitted = true } } }
+        compose.onNodeWithText("我已了解实际费用未知或可能扣费，同意提交本次请求").assertDoesNotExist()
         compose.onNode(hasText("本次正向提示词") and hasSetTextAction()).performTextReplacement("edited full body portrait")
         assertEquals("edited full body portrait", plan.value.single().draft.positive)
         verify(exactly = 0) { vm.submitGeneration(any()) }
         screenshot("generation-panel")
+        compose.onNodeWithText("开始生成").performClick()
+        verify(exactly = 1) { vm.submitGeneration(any()) }
+        assertTrue(submitted)
         compose.onNodeWithText("取消").performClick()
         verify(exactly = 1) { vm.closeGeneration() }
-        verify(exactly = 0) { vm.submitGeneration(any()) }
+        verify(exactly = 1) { vm.submitGeneration(any()) }
     }
 
     @Test fun unconfirmedCharacterCanEditAppearanceAndConfirmGenerationFromLibrary() {
@@ -185,12 +191,17 @@ class WorkbenchVisualTest {
         verify(exactly = 0) { vm.art(any(), any(), any()) }
     }
 
-    @Test fun chaptersPageUsesSelectedRangeAndPreviewIsReadonlyEntry() {
+    @Test fun chaptersPageListsAllChaptersAndCardOpensManagerWithoutStartingAnalysis() {
         val vm = model(0)
         every { vm.chapterRange } returns MutableStateFlow(11 to 12)
         var preview: Pair<Long, Int>? = null
-        compose.setContent { MoReadTheme { WorkbenchChaptersScreen(vm, {}, {}, { book, chapter -> preview = book to chapter }) } }
-        compose.onNodeWithText("第1章").assertDoesNotExist()
+        var opened: Int? = null
+        compose.setContent { MoReadTheme { WorkbenchChaptersScreen(vm, {}, {}, { book, chapter -> preview = book to chapter }, { opened = it }) } }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("第18章"))
+        compose.onNodeWithText("第18章").performClick()
+        assertEquals(17, opened)
+        verify(exactly = 0) { vm.organizeChapter(any(), any()) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         compose.onNode(hasText("视觉小说预览") and hasClickAction()).performClick()
         assertEquals(7L to 11, preview)
         screenshot("workbench-chapters")
@@ -209,7 +220,8 @@ class WorkbenchVisualTest {
         val list = compose.onNode(hasScrollToIndexAction())
         list.performScrollToNode(hasText("第12章"))
         compose.onNodeWithText("第12章").performClick()
-        list.performScrollToNode(hasText(image.prompt))
+        list.performScrollToNode(hasTestTag("workbench-image-preview"))
+        compose.onNodeWithText(image.prompt).assertDoesNotExist()
         compose.onNodeWithTag("workbench-image-preview").assertExists()
         screenshot("chapter-art")
         list.performScrollToNode(hasText("第12章"))
@@ -267,7 +279,7 @@ class WorkbenchVisualTest {
         compose.onNodeWithTag("workbench-portrait-10").performClick()
         compose.onNodeWithText("2/2").assertIsDisplayed()
         screenshot("portrait-library-viewer")
-        compose.onNodeWithText("关闭").performClick()
+        compose.onNodeWithContentDescription("关闭").performClick()
         list.performScrollToNode(hasText("设为当前使用"))
         compose.onNodeWithText("设为当前使用").performClick()
         verify(exactly = 1) { vm.switchCharacterPortrait("shen", 10L, any()) }
@@ -299,6 +311,26 @@ class WorkbenchVisualTest {
     private fun task(id: String, status: String) = NovelWorkbenchTaskEntity(id, 7, 11, "INLINE", "scene", "雪夜城门",
         sourceRevision = "v1", status = status, createdAt = 1, updatedAt = 1)
 
+    @Test fun chapterButtonsInvokeBothPlansAndShowFeedbackWhileBusyBlocksDuplicateClicks() {
+        val vm = model(0)
+        val busy = MutableStateFlow(false)
+        val notice = MutableStateFlow<String?>(null)
+        every { vm.busy } returns busy
+        every { vm.notice } returns notice
+        every { vm.plan(0, 29, true, false, any()) } answers { busy.value = true }
+        every { vm.plan(0, 29, true, true, any()) } answers { notice.value = "已排队 2 章，等待采用后准备画面。" }
+        compose.setContent { MoReadTheme { WorkbenchChaptersScreen(vm, {}, {}, { _, _ -> }) } }
+        compose.onNodeWithTag("workbench-plan-mark").performClick()
+        compose.onNodeWithTag("workbench-plan-mark").assertIsNotEnabled()
+        compose.onNodeWithTag("workbench-plan-art").assertIsNotEnabled()
+        verify(exactly = 1) { vm.plan(0, 29, true, false, any()) }
+        compose.runOnIdle { busy.value = false }
+        compose.onNodeWithTag("workbench-plan-art").performClick()
+        verify(exactly = 1) { vm.plan(0, 29, true, true, any()) }
+        compose.onNodeWithText("已排队 2 章，等待采用后准备画面。").assertIsDisplayed()
+        screenshot("chapter-buttons-feedback")
+    }
+
     private fun model(tab: Int, state: WorkbenchBookState = WorkbenchBookState(), counts: List<WorkbenchTaskCount> = emptyList()): NovelWorkbenchViewModel {
         val vm = mockk<NovelWorkbenchViewModel>(relaxed = true)
         every { vm.books } returns MutableStateFlow(listOf(book))
@@ -311,6 +343,7 @@ class WorkbenchVisualTest {
         every { vm.paused } returns MutableStateFlow(false)
         every { vm.busy } returns MutableStateFlow(false)
         every { vm.error } returns MutableStateFlow(null)
+        every { vm.notice } returns MutableStateFlow(null)
         every { vm.dispatch } returns MutableStateFlow(ImageGenerationDispatchSettings())
         every { vm.history } returns MutableStateFlow(emptyList())
         every { vm.taskCounts } returns MutableStateFlow(counts)
@@ -334,6 +367,60 @@ class WorkbenchVisualTest {
                 else -> NovelWorkbenchScreen(PaddingValues(0.dp), onPreview = { _, _ -> }, viewModel = vm)
             }
         } }
+    }
+
+
+    @Test fun chapterManagerConfirmsSingleChapterAndCancelDoesNotQueue() {
+        val vm = model(0)
+        compose.setContent { MoReadTheme { WorkbenchChapterDetailScreen(17, vm, {}, {}, {}, { _, _ -> }) } }
+        compose.onNodeWithText("整理本章").performClick()
+        verify(exactly = 0) { vm.organizeChapter(any(), any()) }
+        compose.onNodeWithText("取消").performClick()
+        verify(exactly = 0) { vm.organizeChapter(any(), any()) }
+        compose.onNodeWithText("整理本章").performClick()
+        screenshot("chapter-confirmation")
+        compose.onNode(hasText("整理本章") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        verify(exactly = 1) { vm.organizeChapter(17, false) }
+    }
+
+    @Test fun imageNameIsShortAndRenameDoesNotAlterPromptUntilDetailsExpanded() {
+        val path = fixture("named-image", 900, 300)
+        val image = IllustrationEntity(9, 7, prompt = "very long English prompt to hide", imagePath = path, createdAt = 1)
+        val vm = model(2)
+        compose.setContent { MoReadTheme { Column {
+            WorkbenchImageCard(path, "黄家卧室", null, null, null,
+                extraContent = { SavedImageActions(image, "黄家卧室", vm) })
+        } } }
+        compose.onNodeWithText(image.prompt).assertDoesNotExist()
+        compose.onNodeWithText("修改名称").performClick()
+        compose.onNode(hasText("图片名称") and hasSetTextAction()).performTextReplacement("清晨的卧室")
+        compose.onNodeWithText("保存").performClick()
+        verify { vm.renameImage(image, "清晨的卧室", any()) }
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("生成详情").performClick()
+        compose.onNodeWithText(image.prompt).assertExists()
+        screenshot("image-name-details")
+    }
+
+    @Test fun chapterEditorKeepsBothSceneFieldEdits() {
+        val original = com.mozhi.reader.core.novel.NovelMarkResult(emptyMap(),
+            listOf(com.mozhi.reader.core.novel.NovelPlaceMark(1, "旧场景", "白天")), emptyList(), null)
+        var saved: com.mozhi.reader.core.novel.NovelMarkResult? = null
+        compose.setContent { MoReadTheme { ChapterResultEditor(original, false, onDismiss = {}) { saved = it } } }
+        compose.onNode(hasText("场景名称") and hasSetTextAction()).performTextReplacement("新场景")
+        compose.onNode(hasText("时间") and hasSetTextAction()).performTextReplacement("夜晚")
+        compose.onNodeWithText("保存").performClick()
+        assertEquals("新场景", saved!!.places.single().place)
+        assertEquals("夜晚", saved!!.places.single().time)
+        assertEquals(1, saved!!.places.single().paragraphNo)
+        screenshot("chapter-result-editor")
+    }
+
+    @Test fun chapterEditorDisplaysOriginalParagraphBesideSpeaker() {
+        val original = com.mozhi.reader.core.novel.NovelMarkResult(mapOf(1 to listOf(com.mozhi.reader.core.novel.NovelQuoteMark("Hero", ""))), emptyList(), emptyList(), null)
+        compose.setContent { MoReadTheme { ChapterResultEditor(original, false,
+            listOf(com.mozhi.reader.core.novel.NovelChapterParagraph(1, 0, 16, "Source dialogue to edit")), onDismiss = {}) {} } }
+        compose.onNodeWithText("Source dialogue to edit").assertIsDisplayed()
     }
 
     private fun bitmap(): Bitmap {

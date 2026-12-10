@@ -159,6 +159,7 @@ fun BookDetailScreen(
     onOpenAudiobookRoles: (Long) -> Unit = {},
     onOpenAudiobookProduction: (Long) -> Unit = {},
     onOpenAnnotationLimits: (Long) -> Unit = {},
+    onOpenWorkbench: (Long) -> Unit = {},
     onLocateAnnotation: (AnnotationEntity) -> Unit = {},
     /** 书架长按菜单的深链动作：edit = 直接开信息编辑，cover = 直接开封面选择。 */
     initialAction: String? = null,
@@ -694,7 +695,14 @@ fun BookDetailScreen(
     }
 
     if (showGallery) {
-        com.mozhi.reader.feature.illustration.ImageStudio(bookId = bookId, onDismiss = { showGallery = false })
+        com.mozhi.reader.feature.illustration.ImageStudio(
+            bookId = bookId,
+            onDismiss = { showGallery = false },
+            onOpenWorkbench = {
+                showGallery = false
+                onOpenWorkbench(bookId)
+            }
+        )
     }
 
     if (showNoteEditor) {

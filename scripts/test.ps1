@@ -8,6 +8,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+if (-not $All -and $ClassPattern.Count -eq 0) {
+    throw "请选择 -ClassPattern 运行局部测试，或 -All 运行完整回归。"
+}
 if ($All -and $ClassPattern.Count -gt 0) {
     throw "-All 与 -ClassPattern 不能同时使用。"
 }

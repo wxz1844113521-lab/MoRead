@@ -297,7 +297,7 @@ class BookCoverService @Inject constructor(
         , useReferences = true, size = billing.effectiveSize)
         val resolved = clientFactory.imageGeneration()
         onProgress(BookCoverGenerationProgress(0.48f, "正在调用 ${resolved.label} · ${billing.summary}"))
-        val generated = resolved.client.generateImages(imageConsistency.request(recipe, resolved.client)).firstOrNull()
+        val generated = resolved.client.generateImages(imageConsistency.request(recipe, resolved.client, planSettings = resolved.settings)).firstOrNull()
             ?: error("生图 API 已响应，但没有返回可用图片")
         onProgress(
             BookCoverGenerationProgress(

@@ -193,13 +193,6 @@ class BookshelfViewModel @Inject constructor(
         initialValue = BookshelfUiState(isLoaded = false)
     )
 
-    init {
-        viewModelScope.launch {
-            runCatching { importGateway.backfillMissingCovers() }
-            runCatching { importGateway.backfillMissingEpubToc() }
-        }
-    }
-
     fun importDocument(uri: Uri, allowDuplicate: Boolean = false) {
         viewModelScope.launch {
             importing.value = true

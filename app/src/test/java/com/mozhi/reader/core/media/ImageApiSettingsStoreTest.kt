@@ -27,6 +27,44 @@ import io.mockk.verify
 
 class ImageApiSettingsStoreTest {
 
+    @Test fun sfwRestrictionSurvivesPresetCopiesProviderSwitchesAndStoredSnapshots() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "sfw-restriction.preferences_pb")
+            store.update { it.copy(baseUrl = "https://fixture.test/v1", model = "fixture", sfwOnly = true) }
+            val saved = store.saveNamedPreset("safe")
+            assertTrue(store.current().sfwOnly)
+            assertTrue(store.settingsForPreset(saved.id)!!.sfwOnly)
+            assertTrue(store.profilesByProvider.first().getValue(ImageApiProvider.OPENAI_IMAGES).sfwOnly)
+            store.switchProvider(ImageApiProvider.GEMINI)
+            assertFalse(store.current().sfwOnly)
+            store.switchProvider(ImageApiProvider.OPENAI_IMAGES)
+            assertTrue(store.current().sfwOnly)
+            val copied = store.saveNamedPreset("safe-copy", settings = store.current())
+            assertTrue(copied.profile.sfwOnly)
+            store.update { it.copy(sfwOnly = false) }
+            store.applyPreset(saved.id)
+            assertTrue(store.current().sfwOnly)
+            assertTrue(store.snapshot.first().presets.first { it.id == saved.id }.profile.sfwOnly)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun routingSurvivesPersistenceAndDeletingLastPresetKeepsClosedRule() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "routing.preferences_pb")
+            val p = store.saveNamedPreset("safe", settings = ImageApiSettings(baseUrl = "https://example.test/v1", model = "fixture"))
+            store.updateGenerationDispatchSettings { it.copy(routing = ImageRoutingSettings(
+                mapOf(ImagePurpose.BACKGROUND to ImagePurposeRule(true, setOf(p.id))), setOf(p.id))) }
+            assertTrue(store.generationDispatchSettings.first().routing.permits(p.id, ImagePurpose.BACKGROUND, true, true))
+            store.deletePreset(p.id)
+            val saved = store.currentGenerationDispatchSettings().routing
+            assertTrue(saved.purposes.getValue(ImagePurpose.BACKGROUND).enabled)
+            assertTrue(saved.purposes.getValue(ImagePurpose.BACKGROUND).presetIds.isEmpty())
+            assertTrue(saved.nsfwPresetIds.isEmpty())
+        } finally { scope.cancel() }
+    }
+
     @get:Rule
     val tempFolder = TemporaryFolder()
 
@@ -35,6 +73,8 @@ class ImageApiSettingsStoreTest {
         val defaults = ImageApiSettings()
         assertEquals(23, defaults.steps)
         assertTrue(defaults.freeTierOnly)
+        assertEquals("", defaults.systemPrompt)
+        assertEquals("", defaults.userMessagePrefix)
 
         val nai = ImageApiSettings(
             provider = ImageApiProvider.NOVELAI,
@@ -168,6 +208,8 @@ class ImageApiSettingsStoreTest {
                 model = "nai-diffusion-4-5-full",
                 size = "832x1216",
                 positivePrompt = "masterpiece",
+                systemPrompt = "Use soft watercolor lighting.",
+                userMessagePrefix = "1girl, best quality",
                 steps = 23,
                 freeTierOnly = true
             )
@@ -186,15 +228,29 @@ class ImageApiSettingsStoreTest {
         assertEquals("https://relay.example.com", restoredNai.baseUrl)
         assertEquals("nai-diffusion-4-5-full", restoredNai.model)
         assertEquals("masterpiece", restoredNai.positivePrompt)
+        assertEquals("Use soft watercolor lighting.", restoredNai.systemPrompt)
+        assertEquals("1girl, best quality", restoredNai.userMessagePrefix)
         assertEquals(23, restoredNai.steps)
 
         store.switchProvider(ImageApiProvider.OPENAI_IMAGES)
         assertEquals("https://openai.custom.test/v1", store.current().baseUrl)
+        store.update {
+            it.copy(
+                systemPrompt = "Keep the focal subject centered.",
+                userMessagePrefix = "Editorial illustration."
+            )
+        }
+        store.switchProvider(ImageApiProvider.NOVELAI)
+        store.switchProvider(ImageApiProvider.OPENAI_IMAGES)
+        assertEquals("Keep the focal subject centered.", store.current().systemPrompt)
+        assertEquals("Editorial illustration.", store.current().userMessagePrefix)
 
         store.applyPreset(savedPreset.id)
         val viaPreset = store.current()
         assertEquals(ImageApiProvider.NOVELAI, viaPreset.provider)
         assertEquals("https://relay.example.com", viaPreset.baseUrl)
+        assertEquals("Use soft watercolor lighting.", viaPreset.systemPrompt)
+        assertEquals("1girl, best quality", viaPreset.userMessagePrefix)
         assertEquals(1, store.presets.first().size)
 
         scope.cancel()
@@ -211,7 +267,9 @@ class ImageApiSettingsStoreTest {
                     provider = ImageApiProvider.NOVELAI,
                     baseUrl = "https://first.example",
                     model = "nai-diffusion-4-5-full",
-                    promptAssistant = "first assistant rules"
+                    promptAssistant = "first assistant rules",
+                    systemPrompt = "first system rules",
+                    userMessagePrefix = "first opening"
                 )
             )
             val second = store.saveNamedPreset(
@@ -220,7 +278,9 @@ class ImageApiSettingsStoreTest {
                     provider = ImageApiProvider.NOVELAI,
                     baseUrl = "https://second.example",
                     model = "nai-diffusion-4-5-full",
-                    promptAssistant = "second assistant rules"
+                    promptAssistant = "second assistant rules",
+                    systemPrompt = "second system rules",
+                    userMessagePrefix = "second opening"
                 )
             )
 
@@ -230,6 +290,14 @@ class ImageApiSettingsStoreTest {
             assertEquals(second.id, store.current().activePresetId)
             assertEquals("https://second.example", store.current().baseUrl)
             assertEquals("second assistant rules", store.current().promptAssistant)
+            assertEquals("second system rules", store.current().systemPrompt)
+            assertEquals("second opening", store.current().userMessagePrefix)
+            store.applyPreset(first.id)
+            assertEquals("first system rules", store.current().systemPrompt)
+            assertEquals("first opening", store.current().userMessagePrefix)
+            store.applyPreset(second.id)
+            assertEquals("second system rules", store.current().systemPrompt)
+            assertEquals("second opening", store.current().userMessagePrefix)
             assertNotEquals(
                 ImageApiSettingsStore.presetApiKeyAlias(first.id),
                 ImageApiSettingsStore.presetApiKeyAlias(second.id)

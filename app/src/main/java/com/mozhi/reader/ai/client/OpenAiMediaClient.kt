@@ -71,9 +71,12 @@ class OpenAiMediaClient(
     private val model: AiModelEntity,
     private val apiKey: String,
     private val httpClient: OkHttpClient,
-    private val ttsProvider: TtsApiProvider? = null
+    private val ttsProvider: TtsApiProvider? = null,
+    private val systemPrompt: String = "",
+    private val userMessagePrefix: String = ""
 ) : ImageGenerationClient {
-    private val base = openAiCompatibleBase(
+    private val fullImageEndpoint = provider.baseUrl.trimEnd('/').endsWith("/images/generations")
+    private val base = if (fullImageEndpoint) normalizeBase(provider.baseUrl.trimEnd('/').removeSuffix("/images/generations")) else openAiCompatibleBase(
         provider.baseUrl,
         model.endpointPath,
         skipVersionPrefix = provider.baseUrl.contains("image.novelai.net", ignoreCase = true)
@@ -99,6 +102,22 @@ class OpenAiMediaClient(
             tags = isNovelAiDialectModel(name))
     }
 
+    /** This model documents ratio tokens and '*' pixel sizes instead of OpenAI's 'x' sizes. */
+    private fun imageWireSize(size: String): String {
+        if (!model.modelName.equals("xiadeng-image-1", ignoreCase = true)) return size
+        val normalized = size.trim().replace('x', '*').replace('×', '*')
+        if (normalized in setOf("1*1", "9*16", "16*9", "2K", "2048*2048", "2048*1080", "1920*1080",
+                "4K", "4096*4096", "3840*2160", "2160*3840")) return normalized
+        val parts = normalized.split('*')
+        val width = parts.getOrNull(0)?.toIntOrNull() ?: return size
+        val height = parts.getOrNull(1)?.toIntOrNull() ?: return size
+        return when {
+            width > height -> "16*9"
+            width < height -> "9*16"
+            else -> "1*1"
+        }
+    }
+
     override suspend fun generateImages(request: ImageRequest): List<GeneratedImage> {
         require(request.count in 1..4)
         require(request.references.size <= capabilities.maxReferences)
@@ -114,7 +133,7 @@ class OpenAiMediaClient(
         }
         val fields = overrides.body.toMutableMap().apply {
             put("model", JsonPrimitive(model.modelName))
-            put("prompt", JsonPrimitive(request.prompt))
+            put("prompt", JsonPrimitive(imageEndpointPrompt(request.prompt)))
             put("n", JsonPrimitive(if (isNovelAiDialectModel(model.modelName)) 1 else request.count))
             request.size?.let { put("size", JsonPrimitive(it)) }
             remove("response_format")
@@ -164,19 +183,32 @@ class OpenAiMediaClient(
         }
         val fields = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
             "model" to JsonPrimitive(model.modelName),
-            "prompt" to JsonPrimitive(prompt)
+            "prompt" to JsonPrimitive(imageEndpointPrompt(prompt))
         )
         fields.putAll(overrides.body)
         fields["model"] = JsonPrimitive(model.modelName)
-        fields["prompt"] = JsonPrimitive(prompt)
+        if (model.modelName.isBlank()) fields.remove("model")
+        fields["prompt"] = JsonPrimitive(imageEndpointPrompt(prompt))
         fields["n"] = JsonPrimitive(count)
         size?.takeIf(String::isNotBlank)?.let { fields["size"] = JsonPrimitive(it) }
+        (fields["size"] as? JsonPrimitive)?.contentOrNull?.let {
+            fields["size"] = JsonPrimitive(imageWireSize(it))
+        }
         // NovelAI 方言的中转通常只回 b64_json；显式声明可避免默认 URL 形态。
         if (isNovelAiDialectModel(model.modelName)) {
             fields["response_format"] = JsonPrimitive("b64_json")
         }
         val body = execute(httpClient, request(path, JsonObject(fields)), errorMapper = ::imageHttpError)
         return parseImageResponse(body)
+    }
+
+    /** Images endpoints accept a single prompt rather than message roles. */
+    private fun imageEndpointPrompt(prompt: String): String = buildString {
+        systemPrompt.trim().takeIf(String::isNotBlank)?.let {
+            append("Global image instructions:\n").append(it).append("\n\nImage prompt:\n")
+        }
+        userMessagePrefix.trim().takeIf(String::isNotBlank)?.let { append(it).append("\n\n") }
+        append(prompt.trim())
     }
 
     private fun parseImageResponse(body: String): List<GeneratedImage> {
@@ -205,7 +237,8 @@ class OpenAiMediaClient(
     /** chat/completions 出图：发一轮用户消息，从响应各处（images[] / markdown / data URI）捞图。 */
     private suspend fun generateImagesViaChat(prompt: String, path: String,
         references: List<ImageReferenceInput> = emptyList(), size: String? = null): List<GeneratedImage> {
-        val text = if (size == null) prompt else "$prompt\nCanvas: $size."
+        val userText = listOf(userMessagePrefix.trim(), prompt.trim()).filter(String::isNotBlank).joinToString("\n\n")
+        val text = if (size == null) userText else "$userText\nCanvas: $size."
         val content: JsonElement = if (references.isEmpty()) JsonPrimitive(text) else JsonArray(
             listOf(JsonObject(mapOf("type" to JsonPrimitive("text"), "text" to JsonPrimitive(text)))) + references.map { ref ->
                 JsonObject(mapOf("type" to JsonPrimitive("image_url"), "image_url" to JsonObject(mapOf(
@@ -217,14 +250,24 @@ class OpenAiMediaClient(
                 "content" to content
             )
         )
-        val fields = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
-            "model" to JsonPrimitive(model.modelName),
-            "messages" to kotlinx.serialization.json.JsonArray(listOf(message)),
-            "stream" to JsonPrimitive(false),
-            "modalities" to kotlinx.serialization.json.JsonArray(
-                listOf(JsonPrimitive("image"), JsonPrimitive("text"))
+        val messages = buildList {
+            systemPrompt.trim().takeIf(String::isNotBlank)?.let {
+                add(JsonObject(mapOf("role" to JsonPrimitive("system"), "content" to JsonPrimitive(it))))
+            }
+            add(message)
+        }
+        val fields = linkedMapOf<String, kotlinx.serialization.json.JsonElement>().apply {
+            model.modelName.takeIf(String::isNotBlank)?.let { put("model", JsonPrimitive(it)) }
+            putAll(
+                mapOf(
+                    "messages" to kotlinx.serialization.json.JsonArray(messages),
+                    "stream" to JsonPrimitive(false),
+                    "modalities" to kotlinx.serialization.json.JsonArray(
+                        listOf(JsonPrimitive("image"), JsonPrimitive("text"))
+                    )
+                )
             )
-        )
+        }
         overrides.body.forEach { (key, value) ->
             if (key !in setOf("size", "messages", "model", "stream", "n")) fields[key] = value
         }

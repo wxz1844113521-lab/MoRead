@@ -44,7 +44,8 @@ class NovelAiImageClient(
     private val httpClient: OkHttpClient,
     private val maxPixelArea: Long = MAX_PIXEL_AREA,
     /** Tests pass a no-op waiter; production uses real exponential backoff. */
-    private val waitBeforeRetry: suspend (Long) -> Unit = { delay(it) }
+    private val waitBeforeRetry: suspend (Long) -> Unit = { delay(it) },
+    private val userMessagePrefix: String = ""
 ) : ImageGenerationClient {
 
     private val base = normalizeBase(baseUrl.ifBlank { DEFAULT_BASE_URL })
@@ -123,7 +124,7 @@ class NovelAiImageClient(
 
     private suspend fun generateViaRelay(input: ImageRequest, size: String): GeneratedImage {
         val (width, height) = parseSize(size)
-        val prompt = mergePositivePrompt(positivePrompt, input.prompt)
+        val prompt = mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, input.prompt))
             .let(ImageClientSupport::clampNovelAiPrompt)
             .let(ImageClientSupport::sanitizeEnglishTags)
         val request = relayRequest(
@@ -328,7 +329,7 @@ class NovelAiImageClient(
 
     internal fun buildPayload(request: ImageRequest, size: String): JsonObject {
         val (width, height) = parseSize(size)
-        val effectivePrompt = mergePositivePrompt(positivePrompt, request.prompt)
+        val effectivePrompt = mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, request.prompt))
             .let(ImageClientSupport::clampNovelAiPrompt)
             .let(ImageClientSupport::sanitizeEnglishTags)
         val negative = mergePositivePrompt(

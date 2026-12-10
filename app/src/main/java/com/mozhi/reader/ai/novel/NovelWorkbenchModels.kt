@@ -16,18 +16,18 @@ data class WorkbenchCandidate(
     val bookId: Long, val chapterIndex: Int? = null, val charOffset: Int? = null,
     val sourceText: String = "", val prompt: String, val imagePath: String,
     val mediaType: String? = null, val pixelWidth: Int = 0, val pixelHeight: Int = 0,
-    val recipeJson: String = "", val castKeys: String = "[]", val textAnchorJson: String = "", val createdAt: Long
+    val recipeJson: String = "", val castKeys: String = "[]", val textAnchorJson: String = "", val createdAt: Long, val displayName: String = ""
 ) {
     fun entity() = IllustrationEntity(bookId = bookId, chapterIndex = chapterIndex, charOffset = charOffset,
         sourceText = sourceText, prompt = prompt, imagePath = imagePath, mediaType = mediaType,
         pixelWidth = pixelWidth, pixelHeight = pixelHeight, recipeJson = recipeJson,
-        castKeys = castKeys, textAnchorJson = textAnchorJson, createdAt = createdAt)
+        castKeys = castKeys, textAnchorJson = textAnchorJson, createdAt = createdAt, displayName = displayName)
     fun encode(): String = json.encodeToString(serializer(), this)
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
         fun from(image: IllustrationEntity) = WorkbenchCandidate(image.bookId, image.chapterIndex, image.charOffset,
             image.sourceText, image.prompt, image.imagePath, image.mediaType, image.pixelWidth, image.pixelHeight,
-            image.recipeJson, image.castKeys, image.textAnchorJson, image.createdAt)
+            image.recipeJson, image.castKeys, image.textAnchorJson, image.createdAt, image.displayName)
         fun decode(raw: String): WorkbenchCandidate? = runCatching { json.decodeFromString(serializer(), raw) }.getOrNull()
     }
 }

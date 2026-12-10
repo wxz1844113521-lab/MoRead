@@ -17,7 +17,8 @@ data class NovelVnBeat(
     val spritePath: String? = null,
     val isSpeakerActive: Boolean = false,
     val cgPath: String? = null,
-    val cgDescription: String? = null
+    val cgDescription: String? = null,
+    val actors: List<NovelVnActor> = emptyList()
 )
 
 object NovelVnScript {
@@ -145,7 +146,7 @@ object NovelVnScript {
                 }
             }
         }
-        return out
+        return attachVnActors(out)
     }
 
     /** 根据进入视觉小说模式时的原始正文偏移，定位到包含该偏移的那一拍。 */

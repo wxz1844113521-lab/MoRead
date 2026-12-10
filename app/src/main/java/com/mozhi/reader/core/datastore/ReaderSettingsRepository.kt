@@ -1228,6 +1228,13 @@ class ReaderSettingsRepository @Inject constructor(
         dataStore.edit { it[Keys.StageSettings] = StageSettings.encode(value) }
     }
 
+    suspend fun updateStageSettings(transform: (StageSettings) -> StageSettings) {
+        dataStore.edit { prefs ->
+            val current = StageSettings.decode(prefs[Keys.StageSettings])
+            prefs[Keys.StageSettings] = StageSettings.encode(transform(current))
+        }
+    }
+
     /** 伴读「过程」卡的显示程度；书内伴读、书库伴读与段评讨论共用。 */
     val companionProcessDisplay: Flow<CompanionProcessDisplay> =
         dataStore.data.map { CompanionProcessDisplay.decode(it[Keys.CompanionProcessDisplay]) }.distinctUntilChanged()

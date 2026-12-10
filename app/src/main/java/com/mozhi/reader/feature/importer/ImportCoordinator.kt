@@ -96,6 +96,7 @@ class ImportCoordinator @Inject constructor(
                 }
             }.onFailure {
                 extractedCover?.delete()
+                if (it is kotlinx.coroutines.CancellationException) throw it
             }
         }
         runCatching { marker.writeText("completed") }
@@ -112,7 +113,7 @@ class ImportCoordinator @Inject constructor(
                 } finally {
                     publication.close()
                 }
-            }
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         }
         repairEpubChapterTitles()
     }
@@ -142,7 +143,7 @@ class ImportCoordinator @Inject constructor(
                 repaired.forEach { (index, title) ->
                     libraryRepository.updateChapterTitle(book.id, index, title)
                 }
-            }
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         }
         runCatching { marker.createNewFile() }
     }
