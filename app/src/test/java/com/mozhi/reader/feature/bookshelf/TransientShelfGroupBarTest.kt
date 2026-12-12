@@ -82,7 +82,7 @@ class TransientShelfGroupBarTest {
     }
 
     @Test
-    fun transientBarOccupiesCurrentGroupHeadingInsteadOfAddingASecondRow() {
+    fun currentGroupHeadingStaysCompactWithoutTransientCapsuleOrSecondRow() {
         val state = BookshelfUiState(
             groups = listOf(ShelfGroupEntity(id = 1, name = "科幻", createdAt = 1)),
             filter = ShelfFilter(ungroupedOnly = true)
@@ -102,12 +102,10 @@ class TransientShelfGroupBarTest {
         }
         compose.waitForIdle()
 
-        val slot = compose.onNodeWithTag("shelf-group-slot").fetchSemanticsNode().boundsInRoot
-        val bar = compose.onNodeWithTag("transient-shelf-group-bar").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("transient-shelf-group-bar").assertDoesNotExist()
+        val heading = compose.onNodeWithTag("shelf-group-heading").fetchSemanticsNode().boundsInRoot
         val count = compose.onNodeWithTag("shelf-group-counts").fetchSemanticsNode().boundsInRoot
-        assertTrue(slot.width >= bar.width)
-        assertEquals(slot.top, bar.top, 1f)
-        assertEquals(slot.bottom, bar.bottom, 1f)
-        assertTrue(bar.bottom < count.top)
+        assertTrue(heading.height <= 52f)
+        assertTrue(heading.bottom <= count.top)
     }
 }

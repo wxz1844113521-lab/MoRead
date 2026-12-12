@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wb_flow_prompts">Prompts</string>
+    <string name="wb_flow_advanced">Advanced settings</string>
+    <string name="wb_flow_advice">Instructions for this task (optional)</string>
+    <string name="wb_flow_size_count">Size and count · %1$s · %2$d images</string>
+    <string name="wb_flow_task_only">Edits apply to this task. Saving defaults is a separate action.</string>
+    <string name="wb_flow_preview">Review chapter results</string>
+    <string name="wb_flow_preview_hint">Awaiting review · Returning keeps the candidate without adopting it</string>
+    <string name="wb_flow_dialogues">Dialogue</string>
+    <string name="wb_flow_characters">Cast</string>
+    <string name="wb_flow_scenes">Scenes</string>
+    <string name="wb_flow_changes">Changes</string>
+    <string name="wb_flow_later">Later</string>
+    <string name="wb_flow_source_missing">Source text is unavailable</string>
+    <string name="wb_flow_adoption_scope">Adoption updates chapter dialogue and scenes and adds new characters. Existing character settings are kept unless selected below; appearance locks remain effective.</string>
+    <string name="wb_flow_advice_pending">Generate and accept revised prompts before starting.</string>
+</resources>

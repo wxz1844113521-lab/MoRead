@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_style_word_conflict">The style specifies watercolor. Fixed positive terms include %1$s. Edit the terms above if you do not want to combine them.</string>
+    <string name="image_style_word_source">Source: %1$s · fixed positive terms</string>
+    <string name="image_style_remove_word">Remove “%1$s”</string>
+    <string name="image_rules_to_copy">Text to copy into scene planning</string>
+    <string name="image_scheme_save_book">Use as this book’s category preset</string>
+    <string name="image_scheme_save_global">Use as the global category preset</string>
+    <string name="image_preset_fixed_positive">Fixed positive words</string>
+    <string name="image_preset_legacy_rules">Original conversion and revision rules</string>
+    <string name="image_service_creative_moved">Fixed words and style belong to image presets. Original settings are retained as My original setup. Conversion rules keep their original scope.</string>
+    <string name="image_scheme_title">Choose image setup</string>
+    <string name="image_category_model">Category default model</string>
+    <string name="image_model_fallback">Use current API configuration</string>
+    <string name="image_model_empty">No saved models. Add one in API management.</string>
+    <string name="image_model_save_default">Also save as this category’s default model</string>
+    <string name="image_generation_preset">Image preset</string>
+    <string name="image_scheme_keep_style">Keep current preset</string>
+    <string name="image_scheme_manual_hint">Your edited prompts will be kept when switching presets.</string>
+    <string name="image_scheme_replace_prompt">Clear edited prompts and prepare with the new preset</string>
+    <string name="image_scheme_apply">Apply to this image</string>
+    <string name="image_scheme_summary">Image preset: %1$s</string>
+    <string name="image_workflow_home">Generate</string>
+    <string name="image_workflow_advanced">Advanced tools</string>
+    <string name="image_workflow_back">Back to image workspace</string>
+    <string name="image_workflow_category_hint">Background, character and CG defaults are independent. Other categories stay unchanged.</string>
+    <string name="image_workflow_books">Choose a novel to generate</string>
+    <string name="image_workflow_books_empty">Import a novel to get started.</string>
+    <string name="image_workflow_advanced_hint">Macros and channels assist prompt planning. Lexicons only provide typing suggestions. All are optional.</string>
+    <string name="image_workflow_backup">Backup and migration</string>
+    <string name="image_workflow_presets_hint">Existing style templates remain available as image presets, including style, tags, negatives, seed and reference images.</string>
+    <string name="image_preset_conversion">Conversion and revision rules (not automatically used for planning)</string>
+    <string name="image_preset_steps">Steps (empty inherits service)</string>
+    <string name="image_preset_sampler">Sampler (empty inherits service)</string>
+    <string name="image_preset_scale">Guidance scale</string>
+    <string name="image_task_evidence">Scene evidence and configuration sources</string>
+    <string name="image_task_instruction">Instructions for this image (optional)</string>
+    <string name="image_redraw_strength">Redraw strength %1$d%%</string>
+</resources>

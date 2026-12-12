@@ -77,4 +77,19 @@ class BookMediaArchiveTest {
         assertEquals(value, EpubArchiveAsset.parse(value.encode()))
         assertNull(EpubArchiveAsset.parse("/a/local/image.png"))
     }
+
+    @Test fun chapterWindowReadsMatchTheFullManifestAndRefreshAfterReplacementAndDeletion() = runTest {
+        val bytes = png(Color.CYAN)
+        val store = BookMediaStore(context)
+        store.replace(1, (0..12).map { BookImageInput(it, it * 2, "image-$it.png", "chapter-$it", bytes) })
+        val full = store.read(1)
+        assertEquals(full.filter { it.chapterIndex in 5..7 }, store.read(1, setOf(7, 5, 6)))
+        assertEquals(full.filter { it.chapterIndex == 11 }, store.read(1, setOf(11)))
+        assertTrue(store.read(1, emptySet()).isEmpty())
+        store.replace(1, listOf(BookImageInput(6, 42, "replacement.png", "replacement", bytes)))
+        assertEquals(42, store.read(1, setOf(6)).single().charOffset)
+        assertTrue(store.read(1, setOf(11)).isEmpty())
+        store.delete(1)
+        assertTrue(store.read(1).isEmpty())
+    }
 }

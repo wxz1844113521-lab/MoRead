@@ -1,8 +1,5 @@
 package com.mozhi.reader.ai.client
 
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -66,7 +63,7 @@ class NovelAiImageClient(
         return ImageCapabilities(maxReferences = if (isOfficial && (v4 || v5)) 3 else 0,
             maxCharacterReferences = if (v45) 1 else 0, maxCharacters = if (v5) 22 else if (v4) 6 else Int.MAX_VALUE,
             perCharacterPrompt = v4 || v5, seed = true, vibe = v4 || v5,
-            exclusiveCharacterAndStyle = true, characterReferenceCost = 5, tags = true, multilingual = v5)
+            exclusiveCharacterAndStyle = true, characterReferenceCost = 5, tags = true, multilingual = v5, imageToImage = isOfficial, supportsRedrawStrength = isOfficial)
     }
 
     override suspend fun generateImages(
@@ -88,11 +85,13 @@ class NovelAiImageClient(
     private suspend fun generateOne(input: ImageRequest): GeneratedImage {
         require(input.prompt.isNotBlank()) { "生图提示词不能为空" }
         val size = input.size ?: defaultSize
+        require(!input.imageToImage || isOfficial) { "当前 NovelAI 中转不支持图生图" }
         return if (isOfficial) generateViaOfficial(input, size) else generateViaRelay(input, size)
     }
 
     private suspend fun generateViaOfficial(input: ImageRequest, size: String): GeneratedImage {
         val payload = buildPayload(input, size)
+        observeSerializedImageRequest("NovelAI official", payload)
         val request = Request.Builder()
             .url("$base/ai/generate-image")
             .header("Authorization", "Bearer $apiKey")
@@ -127,7 +126,7 @@ class NovelAiImageClient(
         val prompt = mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, input.prompt))
             .let(ImageClientSupport::clampNovelAiPrompt)
             .let(ImageClientSupport::sanitizeEnglishTags)
-        val request = relayRequest(
+        val request = relayRequest("NovelAI relay",
             linkedMapOf<String, JsonElement>(
                 "model" to JsonPrimitive(model),
                 "prompt" to JsonPrimitive(prompt),
@@ -152,7 +151,7 @@ class NovelAiImageClient(
 
         val simplifiedPrompt = ImageClientSupport.simplifyEnglishTags(prompt)
         if (simplifiedPrompt.isBlank()) throw firstFailure
-        val fallback = relayRequest(
+        val fallback = relayRequest("NovelAI relay fallback",
             linkedMapOf<String, JsonElement>(
                 "model" to JsonPrimitive(model),
                 "prompt" to JsonPrimitive(simplifiedPrompt),
@@ -182,7 +181,7 @@ class NovelAiImageClient(
             }
             // 最后一层兼容：部分中转会在 response_format / n 等可选字段上返回 500。
             // 这时保留同一画面意图的最短 tags，只发送模型、提示词和尺寸。
-            val minimal = relayRequest(
+            val minimal = relayRequest("NovelAI relay minimal fallback",
                 linkedMapOf<String, JsonElement>(
                     "model" to JsonPrimitive(model),
                     "prompt" to JsonPrimitive(shortestPrompt),
@@ -202,13 +201,16 @@ class NovelAiImageClient(
         }
     }
 
-    private fun relayRequest(fields: LinkedHashMap<String, JsonElement>): Request =
-        Request.Builder()
+    private suspend fun relayRequest(label: String, fields: LinkedHashMap<String, JsonElement>): Request {
+        val payload = JsonObject(fields)
+        observeSerializedImageRequest(label, payload)
+        return Request.Builder()
             .url("$relayBase/images/generations")
             .header("Authorization", "Bearer $apiKey")
             .header("Accept", "application/json")
-            .post(JsonObject(fields).toString().toRequestBody(JSON_MEDIA_TYPE))
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
+    }
 
     private fun shouldSimplifyRelayRequest(error: AiClientException.Http): Boolean {
         if (error.code !in RELAY_PROMPT_FALLBACK_CODES) return false
@@ -342,17 +344,25 @@ class NovelAiImageClient(
         val parameters = linkedMapOf<String, JsonElement>(
             "width" to JsonPrimitive(width),
             "height" to JsonPrimitive(height),
-            "scale" to JsonPrimitive(scale.coerceIn(0f, 10f)),
-            "sampler" to JsonPrimitive(sampler.trim().ifBlank { DEFAULT_SAMPLER }),
-            "steps" to JsonPrimitive(steps.coerceIn(1, 50)),
+            "scale" to JsonPrimitive((request.generation?.scale ?: scale).coerceIn(0f, 10f)),
+            "sampler" to JsonPrimitive((request.generation?.sampler ?: sampler).trim().ifBlank { DEFAULT_SAMPLER }),
+            "steps" to JsonPrimitive((request.generation?.steps ?: steps).coerceIn(1, 50)),
             "n_samples" to JsonPrimitive(1),
             "ucPreset" to JsonPrimitive(0),
             "qualityToggle" to JsonPrimitive(true),
             "negative_prompt" to JsonPrimitive(negative)
         )
         request.seed?.let { parameters["seed"] = JsonPrimitive(it and 0xffffffffL) }
-        val characterRefs = request.references.filter { it.spec.kind == ReferenceKind.CHARACTER }
-        val styleRefs = request.references.filter { it.spec.kind == ReferenceKind.STYLE }
+        if (request.imageToImage) {
+            require(request.references.size == 1) { "图生图需要一张原图" }
+            parameters["image"] = JsonPrimitive(Base64.getEncoder().encodeToString(request.references.single().bytes))
+            parameters["strength"] = JsonPrimitive(request.redrawStrength.coerceIn(0f, 1f))
+            parameters["noise"] = JsonPrimitive(0f)
+            parameters["extra_noise_seed"] = JsonPrimitive(request.seed?.and(0xffffffffL) ?: Random.nextLong(0x100000000L))
+        }
+        val referenceInputs = request.references.takeUnless { request.imageToImage }.orEmpty()
+        val characterRefs = referenceInputs.filter { it.spec.kind == ReferenceKind.CHARACTER }
+        val styleRefs = referenceInputs.filter { it.spec.kind == ReferenceKind.STYLE }
         require(characterRefs.size <= capabilities.maxCharacterReferences)
         require(characterRefs.isEmpty() || styleRefs.isEmpty()) { "角色参考不能与 Vibe 同时使用" }
         if (characterRefs.isNotEmpty()) {
@@ -401,7 +411,7 @@ class NovelAiImageClient(
             mapOf(
                 "input" to JsonPrimitive(effectivePrompt),
                 "model" to JsonPrimitive(model),
-                "action" to JsonPrimitive("generate"),
+                "action" to JsonPrimitive(if (request.imageToImage) "img2img" else "generate"),
                 "parameters" to JsonObject(parameters)
             )
         )
@@ -472,42 +482,5 @@ class NovelAiImageClient(
                 .map { it.trim().trim(',') }
                 .filter(String::isNotBlank)
                 .joinToString(", ")
-    }
-}
-
-/** NovelAI zip 响应解包：取第一张图片文件，读取时限流防 zip 炸弹。 */
-internal object NovelAiZipParser {
-    private const val MAX_ENTRY_BYTES = 30 * 1024 * 1024
-    private val IMAGE_SUFFIXES = listOf(".png", ".jpg", ".jpeg", ".webp")
-
-    fun firstImage(bytes: ByteArray): ByteArray? {
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-            var entry = zip.nextEntry
-            while (entry != null) {
-                if (!entry.isDirectory) {
-                    val name = entry.name.lowercase()
-                    if (IMAGE_SUFFIXES.any(name::endsWith)) {
-                        return readLimited(zip)
-                    }
-                }
-                zip.closeEntry()
-                entry = zip.nextEntry
-            }
-        }
-        return null
-    }
-
-    private fun readLimited(input: ZipInputStream): ByteArray {
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        var total = 0
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            total += read
-            require(total <= MAX_ENTRY_BYTES) { "生成图片超过 30 MB，已取消保存" }
-            output.write(buffer, 0, read)
-        }
-        return output.toByteArray()
     }
 }

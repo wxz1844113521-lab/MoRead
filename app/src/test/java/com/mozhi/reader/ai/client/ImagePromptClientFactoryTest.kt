@@ -49,7 +49,7 @@ class ImagePromptClientFactoryTest {
         positivePrompt = "unused_positive", negativePrompt = ""
     )
 
-    @Test fun snapshotsAppendThePlanOpeningExactlyOnceForEverySupportedProtocol() = runBlocking {
+    @Test fun snapshotsSendFrozenPromptsWithoutLegacyApiRulesForEverySupportedProtocol() = runBlocking {
         val clients = factory()
         val recipe = ImageRecipe(promptOverride = "reading, book", exactRequest = true)
         val snapshot = GenerationRequestSnapshot(recipe, emptyList(), 23, "", 5f, "", "", true)
@@ -60,16 +60,16 @@ class ImagePromptClientFactoryTest {
             val body = bodies.last()
             val prompt = if (provider == ImageApiProvider.OPENAI_CHAT) {
                 val messages = body.getValue("messages").jsonArray
-                assertEquals("PLAN_SYSTEM", messages.first().jsonObject.getValue("content").jsonPrimitive.content)
+                assertFalse(messages.toString().contains("PLAN_SYSTEM"))
                 messages.last().jsonObject.getValue("content").jsonPrimitive.content
             } else body.getValue("prompt").jsonPrimitive.content
-            assertEquals(provider.name, 1, Regex("plan_opening").findAll(prompt).count())
+            assertEquals(provider.name, 0, Regex("plan_opening").findAll(prompt).count())
             assertTrue(prompt.contains("reading, book"))
             assertFalse(prompt.contains("unused_positive"))
         }
     }
 
-    @Test fun assignedImageModelKeepsTheCurrentPlansInstructions() = runBlocking {
+    @Test fun assignedImageModelDoesNotReintroduceArchivedCreativeFields() = runBlocking {
         val clients = factory()
         coEvery { settings.current() } returns plan(ImageApiProvider.OPENAI_IMAGES).copy(baseUrl = "", model = "")
         val provider = AiProviderEntity(id = 7, name = "fixture", baseUrl = "https://fixture.test/v1",
@@ -83,8 +83,8 @@ class ImagePromptClientFactoryTest {
         clients.imageGeneration().client.generateImages("reading, book")
 
         val prompt = bodies.single().getValue("prompt").jsonPrimitive.content
-        assertTrue(prompt.contains("PLAN_SYSTEM"))
-        assertTrue(prompt.contains("plan_opening"))
+        assertFalse(prompt.contains("PLAN_SYSTEM"))
+        assertFalse(prompt.contains("plan_opening"))
         assertTrue(prompt.endsWith("reading, book"))
     }
 }

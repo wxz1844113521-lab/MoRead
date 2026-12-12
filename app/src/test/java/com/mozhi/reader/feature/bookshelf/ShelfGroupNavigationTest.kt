@@ -2,6 +2,8 @@ package com.mozhi.reader.feature.bookshelf
 
 import com.mozhi.reader.core.database.entity.ShelfGroupEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class ShelfGroupNavigationTest {
@@ -89,5 +91,17 @@ class ShelfGroupNavigationTest {
                 dragDistance = -120f, thresholdPx = 40f
             )
         )
+    }
+
+    @Test
+    fun `predictive release chooses one neighbor and stops at the ends`() {
+        val selections = shelfGroupSelections(groups)
+        val all = selections.first()
+        assertEquals(selections[1], predictiveShelfGroupSelection(selections, all, -20f, -900f, 100f))
+        assertNull(predictiveShelfGroupSelection(selections, all, -20f, 500f, 100f))
+        assertNull(predictiveShelfGroupSelection(selections, all, -12f, 0f, 100f))
+        assertNotNull(predictiveShelfGroupSelection(selections, all, -100f, 0f, 100f))
+        assertNull(predictiveShelfGroupSelection(selections, selections.last(), -100f, 0f, 100f))
+        assertEquals(selections[1], predictiveShelfGroupSelection(selections, all, -900f, -3_000f, 100f))
     }
 }

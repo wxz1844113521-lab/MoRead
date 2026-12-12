@@ -193,11 +193,11 @@ class OpenAiResponsesClient(
             .mergeExtras(requestOverrides.body)
         val request = Request.Builder()
             .url(endpointUrl(embeddingEndpointPath, "/embeddings"))
-            .header("Authorization", "Bearer $apiKey")
             .header("Accept", "application/json")
             .apply {
                 requestOverrides.headers.forEach { (key, value) -> header(key, value) }
             }
+            .header("Authorization", "Bearer $apiKey")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
         val body = execute(plainClient, request)
@@ -240,9 +240,9 @@ class OpenAiResponsesClient(
         ).jsonObject.mergeExtras(options.extraBody)
         return Request.Builder()
             .url(endpointUrl(responsesEndpointPath, "/responses"))
-            .header("Authorization", "Bearer $apiKey")
             .header("Accept", "application/json")
             .apply { options.extraHeaders.forEach { (key, value) -> header(key, value) } }
+            .header("Authorization", "Bearer $apiKey")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
     }

@@ -112,11 +112,11 @@ class ImageStudioVisualTest {
         compose.onNodeWithTag("new-style-blank").assertIsDisplayed().performClick()
         compose.onNodeWithTag("style-editor-name").assertIsDisplayed()
         compose.onNodeWithText("水彩插画").assertDoesNotExist()
-        compose.onNodeWithText("保存画风").assertIsNotEnabled()
+        compose.onNodeWithText("保存预设").assertIsNotEnabled()
         compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("style-editor-name"))).performTextInput("柔和绘本")
         compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("style-editor-description"))).performTextInput("暖色纸张、柔和线条、低饱和配色")
         screenshot("diy-light")
-        compose.onNodeWithText("保存画风").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithText("保存预设").assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals("柔和绘本", saved!!.name)
         assertEquals("暖色纸张、柔和线条、低饱和配色", ImageRecipeCodec.json.decodeFromString<StyleSpec>(saved!!.specJson).natural)
     }
@@ -129,8 +129,8 @@ class ImageStudioVisualTest {
             StudioActions(editStyle = { edited = it }, applyTemplate = { selected = it }))
         compose.onNodeWithTag("secondary-page-list").performScrollToNode(hasTestTag("style-template-template"))
         screenshot("templates-in-grid")
-        compose.onNodeWithContentDescription("更多操作").performClick()
-        compose.onNodeWithText("编辑画风").performClick()
+        compose.onNode(hasContentDescription("更多操作") and hasAnyAncestor(hasTestTag("style-template-template"))).performClick()
+        compose.onNodeWithText("编辑生图预设").performClick()
         assertEquals(template, edited)
         compose.onNodeWithText(template.name).performClick()
         assertEquals(template, selected)
@@ -138,8 +138,8 @@ class ImageStudioVisualTest {
     @Test fun diyDarkLongTextKeepsSaveReachableAndAdvancedFieldsCollapsed() {
         page(ready().copy(page = StudioPage.STYLE_EDITOR, styleEditorName = "低饱和的雨夜水彩与复古侦探插图方案",
             styleEditorDraft = StyleSpec(presetId = "custom", natural = "雨夜街灯下的水彩纸张质感，安静细腻。".repeat(12))), true, "diy-dark")
-        compose.onNodeWithText("保存画风").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText("NovelAI 画师串 / 标签").assertDoesNotExist()
+        compose.onNodeWithText("保存预设").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("固定随机种子").assertDoesNotExist()
     }
     @Test fun characterLookHasVersioningAndDarkThemePreview() = page(ready().copy(page = StudioPage.LOOK,
         lookDraft = look, looks = listOf(look, look.copy(id = "future", sinceChapter = 80, natural = "未来白发疤痕"))), true, "look-dark")
@@ -376,10 +376,10 @@ class ImageStudioVisualTest {
         sheet(false, { ready().copy(count = 2, candidates = listOf(
             com.mozhi.reader.core.database.entity.IllustrationEntity(bookId = 1, prompt = "scene", imagePath = "missing.png", createdAt = 0))) })
         compose.onNodeWithText("收入插图廊").assertIsDisplayed()
+        compose.onNodeWithTag("image-panel-list").performScrollToNode(hasText("同配方重来"))
         compose.onNodeWithText("同配方重来").assertIsDisplayed()
         screenshot("panel-result")
     }
-
     /** 选段模式：点一段就整段选中，再点取消；多段按原文顺序拼接。 */
     @Test fun segmentModeSelectsWholeParagraphsAndKeepsOrder() {
         val body = "雪停之后，城门开了一条缝。\n\n沈砚把伞递给她，什么也没说。\n\n苏晚低头看着伞柄上的旧痕。"
@@ -506,7 +506,7 @@ class ImageStudioVisualTest {
         compose.waitForIdle()
         when (state.page) {
             StudioPage.STYLE -> compose.onNodeWithText("试一张").assertIsDisplayed()
-            StudioPage.STYLE_EDITOR -> compose.onNodeWithText("保存画风").assertIsDisplayed()
+            StudioPage.STYLE_EDITOR -> compose.onNodeWithText("保存预设").assertIsDisplayed()
             StudioPage.LOOK -> compose.onNodeWithText("保存").assertIsDisplayed()
             else -> Unit
         }

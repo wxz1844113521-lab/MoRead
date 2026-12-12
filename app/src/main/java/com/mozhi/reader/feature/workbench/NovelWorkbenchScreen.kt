@@ -32,6 +32,8 @@ import com.mozhi.reader.ai.novel.WorkbenchCounts
 import com.mozhi.reader.ai.novel.activeWorkbenchBatches
 import com.mozhi.reader.core.database.entity.*
 import com.mozhi.reader.core.novel.NovelMarksCodec
+import com.mozhi.reader.feature.illustration.ImageGenerationTaskDetails
+import com.mozhi.reader.feature.illustration.ImageGenerationTaskSummary
 import com.mozhi.reader.feature.listen.PlayGeneratedPreview
 import com.mozhi.reader.ui.components.MoReadRootPage
 import java.io.File
@@ -54,13 +56,22 @@ fun NovelWorkbenchScreen(
     val selectedId by viewModel.selectedBook.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val taskCounts by viewModel.taskCounts.collectAsStateWithLifecycle()
+    val allTasks by viewModel.allTasks.collectAsStateWithLifecycle()
     val range by viewModel.chapterRange.collectAsStateWithLifecycle()
     val readBounded by viewModel.readBounded.collectAsStateWithLifecycle()
+    var scopeEditor by remember { mutableStateOf(false) }
     var chooser by remember { mutableStateOf(false) }
+    var taskDetails by remember(selectedId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedId, taskDetails) { viewModel.retainTaskDetails(taskDetails) }
+    DisposableEffect(viewModel) { onDispose { viewModel.retainTaskDetails(null) } }
 
     val currentBook = books.firstOrNull { it.id == selectedId }
     val activeBatches = remember(taskCounts) { activeWorkbenchBatches(taskCounts) }
     val counts = remember(activeBatches) { WorkbenchCounts.fromBatches(activeBatches.values.flatten()) }
+    val imageTasks = remember(allTasks, activeBatches) {
+        val batches = activeBatches.keys
+        workbenchImageTasks(allTasks, batches)
+    }
     val snackbar = remember { SnackbarHostState() }
 
     WorkbenchSnackbarEffect(viewModel, snackbar)
@@ -80,85 +91,28 @@ fun NovelWorkbenchScreen(
             modifier = Modifier.testTag("novel-workbench")
         ) {
             item {
-                WorkbenchHero(
-                    book = currentBook,
-                    bookCount = books.size,
-                    progress = counts,
-                    range = range,
-                    readBounded = readBounded,
-                    hasChapters = state.chapters.isNotEmpty(),
-                    onBookClick = { chooser = true },
-                    onPreview = { currentBook?.let { onPreview(it.id, range.first) } }
-                )
+                WorkbenchProjectHeader(currentBook, range, readBounded,
+                    { chooser = true }, { scopeEditor = true },
+                    { currentBook?.let { onPreview(it.id, range.first) } })
+            }
+            if (imageTasks.isNotEmpty()) item {
+                ImageGenerationTaskSummary(imageTasks, onDetails = { taskDetails = it })
             }
             if (currentBook == null) {
                 item { WorkbenchEmpty(onChoose = { chooser = true }, title = stringResource(R.string.wb_select_book)) }
             } else {
-                val organizedChapters = state.marks.count { it.status == "DONE" }
-                val totalChapters = state.chapters.size
+                val (organizedChapters, totalChapters) = state.marks.count { it.status == "DONE" } to state.chapters.size
                 val confirmedPeople = state.characters.count { it.confirmed }
-                val portraitPeople = state.characters.count {
-                    state.portraitLibrary(it.characterKey).saved.isNotEmpty()
-                }
+                val portraitPeople = state.characterKeysWithSavedPortraits.size
                 val reviewArtCount = state.tasks.count { it.kind != "MARK" && it.status == "REVIEW" }
                 item {
-                    WorkbenchHubCard(
-                        title = stringResource(R.string.wb_chapters),
-                        subtitle = stringResource(
-                            R.string.wb_overview_chapters_desc,
-                            range.first + 1,
-                            range.second + 1,
-                            organizedChapters,
-                            totalChapters
-                        ),
-                        icon = Icons.Outlined.MenuBook,
-                        testTag = "workbench-hub-chapters",
-                        onClick = onOpenChapters
-                    )
-                }
-                item {
-                    WorkbenchHubCard(
-                        title = stringResource(R.string.wb_characters),
-                        subtitle = stringResource(
-                            R.string.wb_overview_characters_desc,
-                            state.characters.size,
-                            confirmedPeople,
-                            portraitPeople
-                        ),
-                        icon = Icons.Outlined.Group,
-                        testTag = "workbench-hub-characters",
-                        onClick = onOpenCharacters
-                    )
-                }
-                item {
-                    WorkbenchHubCard(
-                        title = stringResource(R.string.wb_art),
-                        subtitle = stringResource(
-                            R.string.wb_overview_art_desc,
-                            state.images.size,
-                            reviewArtCount
-                        ),
-                        icon = Icons.Outlined.Palette,
-                        badge = reviewArtCount.takeIf { it > 0 }?.let { stringResource(R.string.wb_review_count, it) },
-                        testTag = "workbench-hub-art",
-                        onClick = onOpenArt
-                    )
-                }
-                item {
-                    WorkbenchHubCard(
-                        title = stringResource(R.string.wb_tasks),
-                        subtitle = stringResource(
-                            R.string.wb_overview_tasks_desc,
-                            counts.running,
-                            counts.review,
-                            counts.failed
-                        ),
-                        icon = Icons.Outlined.PendingActions,
-                        badge = counts.failed.takeIf { it > 0 }?.let { stringResource(R.string.wb_failed_count, it) }
-                            ?: counts.review.takeIf { it > 0 }?.let { stringResource(R.string.wb_review_count, it) },
-                        testTag = "workbench-hub-tasks",
-                        onClick = onOpenTasks
-                    )
+                    WorkbenchWorkspaceGrid(
+                        listOf(stringResource(R.string.wb_chapters), stringResource(R.string.wb_characters), stringResource(R.string.wb_art), stringResource(R.string.wb_tasks)),
+                        listOf(stringResource(R.string.ex_chapter_summary, organizedChapters, totalChapters),
+                            stringResource(R.string.ex_character_summary, state.characters.size, portraitPeople),
+                            stringResource(R.string.ex_art_summary, state.images.size, reviewArtCount),
+                            stringResource(R.string.ex_task_summary, counts.running, counts.review, counts.failed)),
+                        listOf(onOpenChapters, onOpenCharacters, onOpenArt, onOpenTasks))
                 }
             }
             item {
@@ -188,12 +142,20 @@ fun NovelWorkbenchScreen(
                     onClick = onOpenImageApi
                 )
             }
-            item { Spacer(Modifier.height(24.dp)) }
+            item { Spacer(Modifier.height(120.dp)) }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 120.dp, start = 16.dp, end = 16.dp))
     }
 
     WorkbenchGenerationPanel(viewModel, onSubmitted = onOpenTasks)
+    taskDetails?.let { id ->
+        ImageGenerationTaskDetails(workbenchImageTasks(allTasks, activeBatches.keys, id), id, onDismiss = { taskDetails = null },
+            onRegenerate = { selected -> allTasks.firstOrNull { it.id == selected }?.let {
+                viewModel.editTask(it); taskDetails = null
+            } })
+    }
+    if (scopeEditor) ChapterRangeDialog(state.chapters, range, readBounded,
+        { scopeEditor = false }, { start, end, bounded -> viewModel.updateRange(start, end, bounded); scopeEditor = false })
     if (chooser) {
         BookChooserDialog(
             books = books,
@@ -311,78 +273,6 @@ private fun WorkbenchHubCard(
 }
 
 @Composable
-private fun WorkbenchHero(
-    book: BookEntity?,
-    bookCount: Int,
-    progress: WorkbenchCounts,
-    range: Pair<Int, Int>,
-    readBounded: Boolean,
-    hasChapters: Boolean,
-    onBookClick: () -> Unit,
-    onPreview: () -> Unit,
-    onOpen: (() -> Unit)? = null
-) {
-    WorkbenchSectionCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(64.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        if (book == null) "M" else book.title.take(1),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-            }
-            Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                Text(
-                    book?.title ?: stringResource(R.string.wb_project),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    book?.author ?: stringResource(R.string.wb_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            TextButton(onClick = onBookClick) {
-                Icon(Icons.Outlined.SwapHoriz, null)
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.wb_project))
-            }
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            SummaryChip(stringResource(R.string.wb_chapter_count, book?.totalChapters ?: bookCount))
-            if (hasChapters) {
-                SummaryChip(stringResource(R.string.wb_range_badge, range.first + 1, range.second + 1))
-            }
-            SummaryChip(stringResource(if (readBounded) R.string.wb_read_scope else R.string.wb_whole_book))
-            if (progress.review > 0) SummaryChip(stringResource(R.string.wb_review_count, progress.review))
-            if (progress.failed > 0) SummaryChip(stringResource(R.string.wb_failed_count, progress.failed))
-        }
-        if (book != null) {
-            FilledTonalButton(onClick = onPreview, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Icon(Icons.Outlined.Visibility, null)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.wb_preview))
-            }
-        }
-    }
-}
-
-@Composable
 internal fun WorkbenchSectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = RoundedCornerShape(23.dp),
@@ -424,99 +314,6 @@ internal fun WorkbenchEmpty(onChoose: () -> Unit, title: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         TextButton(onClick = onChoose) { Text(stringResource(R.string.wb_select_book)) }
-    }
-}
-
-@Composable
-internal fun ChapterWorkbenchRow(
-    title: String,
-    status: String,
-    task: NovelWorkbenchTaskEntity?,
-    onAdopt: () -> Unit,
-    onDiscard: () -> Unit,
-    onRetry: () -> Unit,
-    onPreview: () -> Unit,
-    onOpen: (() -> Unit)? = null
-) {
-    val marks = remember(task?.candidateJson) { task?.takeIf { it.kind == "MARK" }?.let { NovelMarksCodec.decode(it.candidateJson) } }
-    WorkbenchSectionCard(modifier = if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(status, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            IconButton(onClick = onPreview) { Icon(Icons.Outlined.Visibility, stringResource(R.string.wb_preview)) }
-        }
-        if (marks != null) {
-            Text(stringResource(R.string.wb_dialogue_count, marks.lines.size), style = MaterialTheme.typography.bodySmall)
-            Text(
-                stringResource(R.string.wb_people_count, marks.cast.size) + " · " + stringResource(R.string.wb_places_count, marks.places.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            val names = marks.cast.take(5).joinToString(" · ") { it.name }
-            if (names.isNotBlank()) Text(names, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        } else task?.error?.takeIf(String::isNotBlank)?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-        when (task?.status) {
-            "REVIEW" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAdopt, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.wb_adopt)) }
-                OutlinedButton(onClick = onDiscard, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.wb_discard)) }
-            }
-            "FAILED", "UNKNOWN" -> OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Refresh, null)
-                Spacer(Modifier.width(5.dp))
-                Text(stringResource(if (task.status == "UNKNOWN") R.string.wb_unknown else R.string.wb_retry))
-            }
-        }
-    }
-}
-
-@Composable
-internal fun TaskWorkbenchRow(
-    task: NovelWorkbenchTaskEntity,
-    onAdopt: () -> Unit,
-    onDiscard: () -> Unit,
-    onRetry: () -> Unit,
-    onEdit: (() -> Unit)? = null
-) {
-    if (task.status == "REVIEW" && task.kind != "MARK") {
-        val candidate = remember(task.candidateJson) { WorkbenchCandidate.decode(task.candidateJson) }
-        if (candidate != null) WorkbenchImageCard(candidate.imagePath, task.label, task.channelName, onAdopt, onDiscard)
-        return
-    }
-    val status = when (task.status) {
-        "DONE", "DISMISSED" -> stringResource(R.string.wb_done_count, 1)
-        "REVIEW" -> stringResource(R.string.wb_review_count, 1)
-        "FAILED" -> stringResource(R.string.wb_failed_count, 1)
-        "UNKNOWN" -> stringResource(R.string.wb_unknown)
-        "BLOCKED" -> stringResource(R.string.wb_config_changed)
-        "RUNNING" -> stringResource(R.string.wb_running_count, 1)
-        else -> stringResource(R.string.wb_waiting_count, 1)
-    }
-    WorkbenchSectionCard {
-        Text(task.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Text(
-            stringResource(R.string.wb_task_status, workbenchKindName(task.kind), status),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (task.status in setOf("FAILED", "UNKNOWN", "BLOCKED")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-        )
-        Text(
-            task.error.ifBlank { task.channelName },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
-        )
-        when (task.status) {
-            "REVIEW" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAdopt, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.wb_adopt)) }
-                OutlinedButton(onClick = onDiscard, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.wb_discard)) }
-            }
-            "FAILED", "UNKNOWN" -> TextButton(onClick = onRetry) { Text(stringResource(R.string.wb_retry)) }
-            "BLOCKED" -> onEdit?.let { TextButton(onClick = it) { Text(stringResource(R.string.wb_edit_regenerate)) } }
-        }
     }
 }
 

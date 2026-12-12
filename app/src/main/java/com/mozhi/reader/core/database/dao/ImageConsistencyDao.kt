@@ -10,6 +10,8 @@ interface ImageConsistencyDao {
     fun observeStyle(bookId: Long): Flow<BookImageStyleEntity?>
     @Query("SELECT * FROM book_image_styles WHERE bookId = :bookId")
     suspend fun style(bookId: Long): BookImageStyleEntity?
+    @Query("SELECT * FROM book_image_styles")
+    suspend fun allStyles(): List<BookImageStyleEntity>
     @Query("SELECT * FROM character_looks WHERE bookId = :bookId ORDER BY sinceChapter")
     fun observeLooks(bookId: Long): Flow<List<CharacterLookEntity>>
     @Query("SELECT * FROM character_looks WHERE bookId = :bookId ORDER BY sinceChapter")

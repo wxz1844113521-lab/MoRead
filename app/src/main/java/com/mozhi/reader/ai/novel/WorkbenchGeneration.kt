@@ -1,6 +1,7 @@
 package com.mozhi.reader.ai.novel
 
 import com.mozhi.reader.ai.media.ImageRecipe
+import com.mozhi.reader.ai.media.ImageGenerationTrace
 import com.mozhi.reader.ai.media.ImageRecipeCodec
 import com.mozhi.reader.core.media.*
 import kotlinx.serialization.Serializable
@@ -11,7 +12,10 @@ data class GenerationDraft(
     val allowedPresetIds: List<String> = emptyList(), val size: String = "832x1216", val count: Int = 1,
     val seed: Long? = null, val aspectRatio: String = "", val resolution: String = "", val skipped: Boolean = false, val knownHistory: Boolean = true,
     val original: HistoricalImageParameters? = null, val assetOrientedSize: Boolean = false,
-    val automaticRouting: Boolean? = null, val nsfw: Boolean = false
+    val automaticRouting: Boolean? = null, val nsfw: Boolean = false,
+    val sourceImagePath: String? = null, val imageToImage: Boolean = false,
+    val revisionAdvice: String = "",
+    val creativeStyle: com.mozhi.reader.ai.media.StyleSpec? = null, val editStrength: Float = 0.6f
 )
 
 @Serializable
@@ -22,7 +26,10 @@ data class GenerationChannelSnapshot(val presetId: String?, val name: String, va
 data class GenerationRequestSnapshot(
     val recipe: ImageRecipe, val channels: List<GenerationChannelSnapshot>, val steps: Int,
     val sampler: String, val scale: Float, val aspectRatio: String, val resolution: String,
-    val billingConfirmed: Boolean, val referenceVersions: Map<String, String> = emptyMap(), val channelSlot: Int = 0
+    /** Legacy snapshot field retained so persisted tasks from earlier app versions still decode. */
+    val billingConfirmed: Boolean, val referenceVersions: Map<String, String> = emptyMap(), val channelSlot: Int = 0,
+    val inputImagePath: String? = null, val imageEditAdvice: String = "",
+    val trace: ImageGenerationTrace = ImageGenerationTrace(), val editPromptResolved: Boolean = false
 ) {
     fun encode() = ImageRecipeCodec.json.encodeToString(serializer(), this)
     companion object {
@@ -33,6 +40,15 @@ data class GenerationRequestSnapshot(
 }
 
 data class GenerationPlanItem(val task: com.mozhi.reader.core.database.entity.NovelWorkbenchTaskEntity, val draft: GenerationDraft)
+
+/** A fresh draft uses recoverable source content; retry keeps the original snapshot instead. */
+internal fun com.mozhi.reader.core.database.entity.NovelWorkbenchTaskEntity.forCurrentScheme() = copy(
+    id = java.util.UUID.randomUUID().toString(), sourceTaskId = id,
+    prompt = ImageRecipeCodec.decode(recipeJson)?.shot?.text()?.takeIf(String::isNotBlank)
+        ?: sourceText.takeIf(String::isNotBlank) ?: label,
+    recipeJson = "", requestSnapshotJson = "", candidateJson = "", illustrationId = null,
+    status = "PENDING", error = "", channelName = ""
+)
 
 /** Matches the pixel alignment applied by the actual provider client, before user confirmation. */
 internal fun ImageApiSettings.workbenchSize(requested: String): String {

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wb_flow_prompts">提示词</string>
+    <string name="wb_flow_advanced">高级设置</string>
+    <string name="wb_flow_advice">本次要求（可选）</string>
+    <string name="wb_flow_size_count">画幅与数量 · %1$s · %2$d 张</string>
+    <string name="wb_flow_task_only">编辑仅用于本次任务；保存默认需单独操作。</string>
+    <string name="wb_flow_preview">查看整理结果</string>
+    <string name="wb_flow_preview_hint">待确认 · 返回不会采用或丢弃候选</string>
+    <string name="wb_flow_dialogues">对白</string>
+    <string name="wb_flow_characters">角色</string>
+    <string name="wb_flow_scenes">场景</string>
+    <string name="wb_flow_changes">变更</string>
+    <string name="wb_flow_later">暂不采用</string>
+    <string name="wb_flow_source_missing">原文暂不可用</string>
+    <string name="wb_flow_adoption_scope">采用后更新本章对白与场景，并添加新角色。已有角色默认保留原设定；需在下方勾选修改，外貌锁继续生效。</string>
+    <string name="wb_flow_advice_pending">先生成并采用新提示词，再开始生图。</string>
+</resources>

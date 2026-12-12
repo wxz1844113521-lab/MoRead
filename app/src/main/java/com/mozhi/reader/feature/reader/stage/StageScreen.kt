@@ -1,5 +1,4 @@
 package com.mozhi.reader.feature.reader.stage
-
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -139,7 +138,6 @@ import kotlin.math.sin
 
 /** 全屏演出时工具栏呼出后，多久不碰就自己淡出。 */
 private const val CHROME_HIDE_MILLIS = 3_000L
-
 /** 舞台上的临时状态：自动、快进、弹层、提示与下一拍的出场方式。都不落盘。 */
 @Stable
 private class StageControls {
@@ -186,9 +184,7 @@ fun StageScreen(
     val readerSettings by viewModel.readerSettings.collectAsStateWithLifecycle()
     val portraits by viewModel.portraits.collectAsStateWithLifecycle()
     val palette = stagePalette(settings.theme, readerPalette(readerSettings, isDarkTheme()))
-    val fonts = remember(readerSettings.font, readerSettings.customFontPath, settings.typeface, settings.brush) {
-        stageFonts(readerSettings, settings.typeface).copy(brush = StageBrushFamily.takeIf { settings.brush })
-    }
+    val fonts = rememberStageFonts(readerSettings, settings.typeface, settings.brush)
     val context = LocalContext.current
     // 演出是一屏一拍地看下去：自动播放时息屏会把节奏打断，所以演出期间保持亮屏，退出即还回系统。
     val activity = context.findStageActivity()
@@ -340,8 +336,9 @@ fun StageScreen(
                     speechState = speechState,
                     speakingKey = speakingKey,
                     onGenerateImage = generateStageImage,
-                    onRerollImage = speechViewModel::rerollImage,
-                    onCancelImage = speechViewModel::cancelOperation,
+                    onRerollImage = speechViewModel::rerollImage, onRewrite = speechViewModel::previewImagePrompt,
+                    onCancelImage = speechViewModel::cancelOperation, onKeepImage = speechViewModel::keepCurrentImage,
+                    onRetryImage = speechViewModel::retryImage, onRegenerateImage = speechViewModel::regenerateImage,
                     onSpeak = { beat ->
                         val speaker = beat.speaker?.label
                         val key = stageSpeakingKey(speaker, beat.text)
@@ -399,11 +396,12 @@ private fun BoxScope.StageStage(
     speechState: SelectionMediaUiState = SelectionMediaUiState(),
     speakingKey: String? = null,
     onGenerateImage: (Int, Int) -> Unit = { _, _ -> },
-    onRerollImage: (String, String) -> Unit = { _, _ -> },
-    onCancelImage: () -> Unit = {},
+    onRerollImage: (String, String, Boolean, Float?) -> Unit = { _, _, _, _ -> },
+    onRewrite: suspend (String, String) -> String = { prompt, _ -> prompt },
+    onCancelImage: () -> Unit = {}, onKeepImage: () -> Unit = {},
+    onRetryImage: () -> Unit = {}, onRegenerateImage: () -> Unit = {},
     onSpeak: (StageBeat) -> Unit = {}
 ) {
-    // 精排书的内嵌字体随章加载；没有时就是阅读页的字体。
     val bookFonts = rememberBookFonts(chapter.fonts)
     val fonts = remember(baseFonts, bookFonts) { baseFonts.copy(book = bookFonts) }
     val beats = chapter.beats
@@ -918,8 +916,9 @@ private fun BoxScope.StageStage(
             state = speechState,
             palette = palette,
             fonts = fonts,
-            onReroll = onRerollImage,
-            onCancel = onCancelImage,
+            onReroll = onRerollImage, onRewrite = onRewrite,
+            onCancel = onCancelImage, onKeep = onKeepImage,
+            onRetry = onRetryImage, onRegenerate = onRegenerateImage,
             onDismiss = {
                 controls.imageOpen = false
             }
@@ -1458,7 +1457,6 @@ private fun BoxScope.StageGuide(
         }
     }
 }
-
 /** 从 Compose 的 Context 里找出宿主 Activity：保持亮屏的窗口标记要挂在它上面。 */
 private tailrec fun Context.findStageActivity(): Activity? = when (this) {
     is Activity -> this

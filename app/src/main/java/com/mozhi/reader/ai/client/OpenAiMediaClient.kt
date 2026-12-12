@@ -1,5 +1,4 @@
 package com.mozhi.reader.ai.client
-
 import com.mozhi.reader.core.database.entity.AiModelEntity
 import com.mozhi.reader.core.database.entity.AiProviderAdapter
 import com.mozhi.reader.core.database.entity.AiProviderEntity
@@ -28,19 +27,16 @@ import okhttp3.MultipartBody
 import okhttp3.MediaType.Companion.toMediaType
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.core.media.isNovelAiDialectModel
-
 data class GeneratedImage(
     val bytes: ByteArray?,
     val url: String?,
     val mediaType: String?
 )
-
 data class SynthesizedSpeech(
     val bytes: ByteArray,
     val mediaType: String?,
     val generationId: String?
 )
-
 /**
  * OpenAI 兼容中转（New API 等）要求 `/v1` 前缀。用户只填 `https://host` 且端点仍是
  * OpenAI 标准路径时补上；已带路径（`/v1`、OpenRouter 的 `/api/v1`）或端点本身是
@@ -59,12 +55,10 @@ internal fun openAiCompatibleBase(
     if (firstSegment !in OPENAI_STANDARD_ROOTS) return base
     return "$base/v1"
 }
-
 /** OpenAI 兼容服务的标准一级路径；其余一级路径视为服务商自有的绝对路径。 */
 private val OPENAI_STANDARD_ROOTS = setOf(
     "", "images", "audio", "chat", "embeddings", "models", "responses", "rerank", "completions"
 )
-
 /** OpenAI-compatible media endpoints；OpenRouter 的生图默认路径单独适配为 `/images`。 */
 class OpenAiMediaClient(
     private val provider: AiProviderEntity,
@@ -89,7 +83,6 @@ class OpenAiMediaClient(
     private val isMiniMax = provider.adapter == AiProviderAdapter.MINIMAX ||
         provider.baseUrl.contains("minimax", ignoreCase = true) ||
         provider.baseUrl.contains("minimaxi", ignoreCase = true)
-
     override val capabilities: ImageCapabilities get() {
         val name = model.modelName.lowercase()
         val chat = model.endpointPath.contains("chat/completion", true)
@@ -99,9 +92,8 @@ class OpenAiMediaClient(
         val max = if (gpt) 16 else if (chat && gemini3) 14 else if (chat && gemini) 3 else if (chat) 4 else 0
         return ImageCapabilities(maxReferences = max,
             maxCharacterReferences = if (gemini3) { if (name.contains("pro")) 5 else 4 } else max,
-            tags = isNovelAiDialectModel(name))
+            tags = isNovelAiDialectModel(name), imageToImage = max > 0 && !isNovelAiDialectModel(name))
     }
-
     /** This model documents ratio tokens and '*' pixel sizes instead of OpenAI's 'x' sizes. */
     private fun imageWireSize(size: String): String {
         if (!model.modelName.equals("xiadeng-image-1", ignoreCase = true)) return size
@@ -117,7 +109,6 @@ class OpenAiMediaClient(
             else -> "1*1"
         }
     }
-
     override suspend fun generateImages(request: ImageRequest): List<GeneratedImage> {
         require(request.count in 1..4)
         require(request.references.size <= capabilities.maxReferences)
@@ -154,9 +145,9 @@ class OpenAiMediaClient(
             .header("Authorization", "Bearer $apiKey").header("Accept", "application/json")
             .apply { overrides.headers.filterKeys { !it.equals("content-type", true) }.forEach { (k, v) -> header(k, v) } }
             .post(form.build()).build()
+        observeSerializedImageRequest("OpenAI compatible multipart", JsonObject(fields))
         return parseImageResponse(execute(httpClient, httpRequest, errorMapper = ::imageHttpError))
     }
-
     override suspend fun generateImages(
         prompt: String,
         count: Int,
@@ -198,6 +189,7 @@ class OpenAiMediaClient(
         if (isNovelAiDialectModel(model.modelName)) {
             fields["response_format"] = JsonPrimitive("b64_json")
         }
+        observeSerializedImageRequest("OpenAI compatible", JsonObject(fields))
         val body = execute(httpClient, request(path, JsonObject(fields)), errorMapper = ::imageHttpError)
         return parseImageResponse(body)
     }
@@ -271,6 +263,7 @@ class OpenAiMediaClient(
         overrides.body.forEach { (key, value) ->
             if (key !in setOf("size", "messages", "model", "stream", "n")) fields[key] = value
         }
+        observeSerializedImageRequest("OpenAI compatible chat", JsonObject(fields))
         val body = execute(httpClient, request(path, JsonObject(fields)), errorMapper = ::imageHttpError)
         val images = ChatImageExtractor.extract(body).mapNotNull(::imageFromRef)
         if (images.isEmpty()) {

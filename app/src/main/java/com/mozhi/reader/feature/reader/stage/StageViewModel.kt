@@ -169,10 +169,7 @@ class StageViewModel @Inject constructor(
     /** 原文称呼 → 人物键（见 [StagePortraits]）；人物档案读出来之后才有。 */
     private val portraitKeys = MutableStateFlow<Map<String, String>>(emptyMap())
 
-    /**
-     * 名牌头像：原文称呼 → 定妆图文件。形象按章节生效，只取演到的这一章为止定下的那一版，
-     * 后面才换的装束不会提前出现。
-     */
+    /** 名牌头像按章节生效，后续装束不会提前出现。 */
     val portraits: StateFlow<Map<String, String>> = kotlinx.coroutines.flow.combine(
         portraitKeys,
         imageConsistency.observeLooks(bookId),
@@ -191,7 +188,7 @@ class StageViewModel @Inject constructor(
 
     private var chapters: List<ChapterEntity> = emptyList()
     private var knownNames: List<StageKnownName> = emptyList()
-    private var inlineImages: Map<Int, List<BookInlineImage>> = emptyMap()
+    @Volatile private var inlineImages: Map<Int, List<BookInlineImage>> = emptyMap()
     private val texts = LinkedHashMap<Int, String>(16, 0.75f, true)
     private val compiled = HashMap<Int, StageChapter>()
     private val compileLock = Mutex()
@@ -271,9 +268,8 @@ class StageViewModel @Inject constructor(
         maxReachedChapter = book.maxReachedChapterIndex
         maxReachedOffset = book.maxReachedCharOffset
         knownNames = runCatching { loadKnownNames() }.getOrDefault(emptyList())
-        inlineImages = runCatching { mediaStore.read(bookId).groupBy { it.chapterIndex } }.getOrDefault(emptyMap())
-        val chapterIndex = (if (startChapter >= 0) startChapter else book.lastReadChapterIndex)
-            .coerceIn(0, chapters.lastIndex)
+        val chapterIndex = (if (startChapter >= 0) startChapter else book.lastReadChapterIndex).coerceIn(0, chapters.lastIndex)
+        inlineImages = runCatching { mediaStore.read(bookId, (chapterIndex - 1..chapterIndex + 1).toSet()).groupBy { it.chapterIndex } }.getOrDefault(emptyMap())
         novelStageRepository.onChapterEntered(bookId, chapterIndex, NovelStageRepository.OWNER_STAGE)
         val chapter = runCatching { compile(chapterIndex) }.getOrNull()
         if (chapter == null) {
@@ -515,7 +511,7 @@ class StageViewModel @Inject constructor(
      * 书里的字体、颜色与边框也一并读出（返回的第二项是内嵌字体路径）。没有精排数据（TXT、旧导入）时只带插图。
      */
     private suspend fun readBookLayout(index: Int, body: String): Pair<StageBookLayout, Map<String, String>>? {
-        val images = inlineImages[index].orEmpty()
+        val images = inlineImages[index] ?: mediaStore.read(bookId, setOf(index))
         val sources = images.map { StageBookImageSource(it.charOffset, it.imagePath, it.pixelWidth, it.pixelHeight) }
         val bundle = layoutStore.readChapter(bookId, chapters[index].chapterIndex, body)
         val dom = bundle?.dom

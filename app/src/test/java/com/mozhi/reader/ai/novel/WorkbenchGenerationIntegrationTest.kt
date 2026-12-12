@@ -62,6 +62,7 @@ class WorkbenchGenerationIntegrationTest {
             coEvery { imageSettings.migrateCredentials(any()) } just Runs
             coEvery { imageSettings.current() } returns cfg
             coEvery { imageSettings.settingsForPreset("local") } returns cfg
+            coEvery { imageSettings.setBookStyleTemplateId(7, any(), any()) } just Runs
             coEvery { imageSettings.currentGenerationDispatchSettings() } returns ImageGenerationDispatchSettings()
             val png = ByteArrayOutputStream().also { output ->
                 Bitmap.createBitmap(32, 48, Bitmap.Config.ARGB_8888).also { bitmap ->
@@ -87,13 +88,29 @@ class WorkbenchGenerationIntegrationTest {
                 mockk<AudiobookRepository>(), media, imageSettings, ImageGenerationChannelResolver(clients, imageSettings), mockk<TtsSettingsStore>())
             val task = NovelWorkbenchTaskEntity("wire", 7, 11, "INLINE", "selection-4", "Selected scene",
                 prompt = "initial prompt", sourceText = "rain has stopped", charOffset = 4,
-                scopeEnd = 40, sourceRevision = "fixture-v1", createdAt = 1, updatedAt = 1)
+                scopeEnd = 40, sourceRevision = "fixture-v1", createdAt = 1, updatedAt = 1,
+                recipeJson = ImageRecipe(style = StyleSpec(referenceIds = listOf("removed")),
+                    references = listOf(ReferenceSpec("removed", ReferenceKind.STYLE))).encode())
             val draft = GenerationDraft(task.id, "edited portrait, full body", "watermark, cropped feet", "local",
-                size = "835x1219", seed = 123, count = 2)
+                size = "835x1219", seed = 123, count = 2, creativeStyle = StyleSpec(referenceIds = emptyList()))
             repository.submit(listOf(GenerationPlanItem(task, draft)), true)
+            val frozenRequests = db.novelWorkbenchDao().tasks(7).associate { it.id to it.requestSnapshotJson }
+            consistency.saveStyleDefault(7, ImagePurpose.INLINE,
+                StyleSpec(natural = "new watercolor", fixedPositive = "new scheme only", negative = "new negative", schemaVersion = 2))
+            repository.saveDefault(7, "INLINE", draft.copy(negative = "changed default", size = "1024x1024"))
+            assertEquals(frozenRequests, db.novelWorkbenchDao().tasks(7).associate { it.id to it.requestSnapshotJson })
             repository.run(7)
             val tasks = db.novelWorkbenchDao().tasks(7)
             assertEquals(listOf("REVIEW", "REVIEW"), tasks.map { it.status })
+            tasks.forEach { completed ->
+                val attempt = completed.generationTrace().current!!
+                assertEquals(listOf(ImageGenerationPhase.Preparing, ImageGenerationPhase.Requesting, ImageGenerationPhase.Persisting),
+                    attempt.phases.map { it.phase })
+                assertTrue(attempt.phases.all { it.endedAt != null && it.endedAt >= it.startedAt })
+                assertNotNull(attempt.endedAt)
+                assertEquals("Local fake", attempt.channel)
+                assertEquals("chosen-checkpoint", attempt.model)
+            }
             assertEquals(2, bodies.size)
             bodies.forEachIndexed { index, body ->
                 assertEquals(draft.positive, body["prompt"]!!.jsonPrimitive.content)

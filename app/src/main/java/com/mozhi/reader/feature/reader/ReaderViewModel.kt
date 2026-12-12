@@ -1,5 +1,7 @@
 package com.mozhi.reader.feature.reader
 
+import com.mozhi.reader.core.datastore.setReaderBottomBar
+import com.mozhi.reader.core.datastore.setImagePickParagraph
 import android.net.Uri
 import com.mozhi.reader.R
 import com.mozhi.reader.core.datastore.PageMode
@@ -59,6 +61,7 @@ import com.mozhi.reader.feature.importer.TxtTocRuleLoader
 import com.mozhi.reader.feature.reader.engine.ChapterMeta
 import com.mozhi.reader.feature.reader.engine.ChineseChapterPresenter
 import com.mozhi.reader.feature.reader.engine.InlineImageSource
+import com.mozhi.reader.feature.reader.engine.asInlineImageSources
 import com.mozhi.reader.feature.reader.engine.ReaderChapterContent
 import com.mozhi.reader.feature.reader.engine.ReaderChapterSource
 import com.mozhi.reader.feature.reader.engine.ReaderContentController
@@ -96,7 +99,6 @@ import com.mozhi.reader.ai.client.*
 import com.mozhi.reader.core.database.entity.ModelRole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
-
 @HiltViewModel
 class ReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -122,7 +124,6 @@ class ReaderViewModel @Inject constructor(
 ) : ViewModel(), ReaderContentController.Listener {
     private val bookId: Long = savedStateHandle.requireBookId()
     private var progressSession = libraryRepository.readingProgress.begin(bookId, com.mozhi.reader.core.library.ReadingProgressType.Shared)
-
     // 首帧就用热缓存里的真实设置：默认值画一帧再换纸色，进场会可见地跳一下。
     private val mutableState = MutableStateFlow(
         ReaderUiState(settings = settingsRepository.cachedSettings.value)
@@ -135,10 +136,8 @@ class ReaderViewModel @Inject constructor(
         .flatMapLatest { chapterIndex ->
             novelStageRepository.observeChapterPresentation(bookId, chapterIndex)
         }
-
     val stageSettings: StateFlow<StageSettings> = settingsRepository.stageSettings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StageSettings())
-
     /** 当前章读小说状态：整理中/结果/CG/素材缺项都会自动刷新，不触发付费请求。 */
     val novelStageStatus: StateFlow<NovelStageStatus?> = uiState
         .map { it.currentChapterIndex }
@@ -147,12 +146,10 @@ class ReaderViewModel @Inject constructor(
             novelStageRepository.observeStatus(bookId, chapterIndex)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
     /** 手动整理/补图的任务状态；自动调度进度由 [NovelStageStatus.working] 单独反映。 */
     private val mutableNovelOperation = MutableStateFlow(NovelStageOperationState())
     val novelOperation: StateFlow<NovelStageOperationState> =
         mutableNovelOperation.asStateFlow()
-
     /** 读小说实际会使用的文本模型与生图模型；解析失败时保留可读的配置错误。 */
     val novelStageConfig: StateFlow<NovelStageConfigState> = flow {
         val marking = try {
@@ -185,7 +182,6 @@ class ReaderViewModel @Inject constructor(
             imageModel = "读取中…"
         )
     )
-
     /** 渲染层坐标：已转换成当前显示正文的 UTF-16 下标；正文修订变化时自动重算。 */
     val novelOverlayMarks: StateFlow<ReaderNovelOverlayMarks> = combine(
         uiState
@@ -209,7 +205,6 @@ class ReaderViewModel @Inject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReaderNovelOverlayMarks.EMPTY)
-
     private data class ReaderNovelOverlayInput(
         val chapterIndex: Int,
         val contentRevision: Int,
@@ -218,26 +213,22 @@ class ReaderViewModel @Inject constructor(
     private val bookmarkMutex = Mutex()
     private val eventChannel = Channel<ReaderEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
-
     val contentController = ReaderContentController(
         scope = viewModelScope,
         chapterLoader = { index -> loadPresentedChapter(index, conversionMode) },
         listener = this
     )
-
     // One bounded three-page render cache per reader back-stack entry, never per chat visit.
     private val paneHolderDelegate = lazy { ReaderPaneHolder(contentController) }
     internal val paneHolder: ReaderPaneHolder by paneHolderDelegate
     private val scrollPaneHolderDelegate = lazy { ScrollPaneHolder(contentController) }
     internal val scrollPaneHolder: ScrollPaneHolder by scrollPaneHolderDelegate
-
     private var chapterEntities: List<ChapterEntity> = emptyList()
     private var conversionMode = ChineseConversionMode.OFF
     private var titleConversionJob: Job? = null
     private val presentationResolver = ReaderPresentationResolver(::currentPresentation)
-
     private fun currentPresentation() = ReaderPresentationSnapshot(conversionMode, contentController.sourceGeneration)
-    private var rawInlineImages: Map<Int, List<InlineImageSource>> = emptyMap()
+    @Volatile private var rawInlineImages: Map<Int, List<InlineImageSource>> = emptyMap()
     private var rawTocEntries: List<BookTocEntryEntity> = emptyList()
     private var contentHook: ((Int) -> Unit)? = null
     private var progressSaveJob: Job? = null
@@ -247,23 +238,18 @@ class ReaderViewModel @Inject constructor(
     private var readerVisibilityEpoch = 0L
     private var enqueuedReadyChapter: Int? = null
     private var visibleReadJob: Job? = null
-
     /** 用户已看到书末；只改完成度，不改变保存的续读锚点。 */
     private var reachedEnd = false
-
     private data class PendingAnchorJump(
         val chapterIndex: Int,
         val anchor: ReaderTextAnchor?,
         /** Fallbacks use the same original coordinates as persisted position columns. */
         val fallbackOffset: Int
     )
-
     private var pendingAnchorJump: PendingAnchorJump? = null
     private var suspendedNavigationJob: Job? = null
-
     /** Guards against overwriting stored progress from a session that never opened a position. */
     private var hasOpenedPosition = false
-
     internal fun resolveNovelOverlayMarks(
         presentation: NovelStagePresentation
     ): ReaderNovelOverlayMarks {
@@ -300,7 +286,6 @@ class ReaderViewModel @Inject constructor(
         }
         return ReaderNovelOverlayMarks(quotes = quotes, places = places)
     }
-
     init {
         observeLibraryState()
         observeAnnotationState()
@@ -309,7 +294,6 @@ class ReaderViewModel @Inject constructor(
         observeNovelStageConfig()
         loadBook()
     }
-
     private fun observeLibraryState() {
         viewModelScope.launch {
             observeReaderLibrary(libraryRepository, bookId).collect { observed ->
@@ -326,7 +310,6 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     private fun observeAnnotationState() {
         viewModelScope.launch {
             observeReaderAnnotations(annotationRepository, illustrationRepository, bookId).collect { observed ->
@@ -338,7 +321,6 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     private fun observeReadingPreferences() {
         viewModelScope.launch {
             observeReaderAnnotationPreferences(settingsRepository).collect { preferences ->
@@ -356,7 +338,6 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     private fun observeAnnotationNotices() {
         viewModelScope.launch {
             settingsRepository.companionAutonomySettings.collect { autonomy ->
@@ -385,20 +366,20 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     private fun loadBook() {
         viewModelScope.launch {
-            // 四件事互不依赖，串行做等于把进书前的等待叠四份 —— 长书的 getChapters
-            // 要拉几千行，串在最后就把排版的起跑时间整个推后了。
             val bookAsync = async { libraryRepository.getBook(bookId) }
             val chaptersAsync = async { libraryRepository.getChapters(bookId) }
             val settingsAsync = async { settingsRepository.settings.first() }
-            val imagesAsync = async { runCatching { loadInlineImages() }.getOrDefault(emptyMap()) }
-
             val book = bookAsync.await()
             if (book == null || book.removedAt > 0L) {
                 mutableState.update { it.copy(isLoading = false, errorMessage = if (book == null) "书籍不存在" else "本书正文已移除，保留的记录可在存储管理中查看") }
                 return@launch
+            }
+            val imagesAsync = async {
+                val center = book.lastReadChapterIndex
+                runCatching { loadInlineImages((center - 1..center + 1).toSet()) }
+                    .getOrDefault(emptyMap())
             }
             val settings = settingsAsync.await()
             conversionMode = settings.chineseConversionModeFor(bookId)
@@ -509,34 +490,18 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
-    private suspend fun loadInlineImages(): Map<Int, List<InlineImageSource>> =
-        mediaStore.read(bookId)
-            .groupBy { it.chapterIndex }
-            .mapValues { (_, images) ->
-                images.map { image ->
-                    InlineImageSource(
-                        charOffset = image.charOffset,
-                        imagePath = image.imagePath,
-                        pixelWidth = image.pixelWidth,
-                        pixelHeight = image.pixelHeight,
-                        altText = image.altText
-                    )
-                }
-            }
-
+    private suspend fun loadInlineImages(chapters: Set<Int>? = null): Map<Int, List<InlineImageSource>> =
+        mediaStore.read(bookId, chapters).asInlineImageSources()
     private suspend fun awaitTextMaterialized(): Boolean {
         val book = libraryRepository.getBook(bookId) ?: return false
         if (book.textVersion >= 1) return true
         return prepareCurrentBook(book)
     }
-
     private suspend fun prepareCurrentBook(book: BookEntity): Boolean = try {
         withContext(Dispatchers.IO) { importCoordinator.get().materializeLegacyBook(book) }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) { false }
-
     private suspend fun awaitMaterializedAssets(
         sourceType: BookSourceType,
         expectedTextLengths: List<Int>
@@ -546,12 +511,10 @@ class ReaderViewModel @Inject constructor(
         val layoutReady = sourceType != BookSourceType.EPUB || layoutStore.hasCurrentLayout(bookId, expectedTextLengths)
         return (textReady && layoutReady) || prepareCurrentBook(book)
     }
-
     private fun displayChapters(mode: ChineseConversionMode = conversionMode) =
         chapterEntities.map { chapter ->
             chapter.copy(title = chineseTextConverter.convert(chapter.title, mode))
         }
-
     private suspend fun displayCurrentToc(): List<BookTocEntryEntity> {
         while (true) {
             val entries = rawTocEntries
@@ -564,9 +527,11 @@ class ReaderViewModel @Inject constructor(
             if (rawTocEntries === entries && conversionMode == mode) return shown
         }
     }
-
     private suspend fun loadPresentedChapter(chapterIndex: Int, mode: ChineseConversionMode): ReaderChapterContent? {
         val chapter = chapterEntities.getOrNull(chapterIndex) ?: return null
+        if (chapterIndex !in rawInlineImages) {
+            rawInlineImages = rawInlineImages + (chapterIndex to loadInlineImages(setOf(chapterIndex))[chapterIndex].orEmpty())
+        }
         val body = libraryRepository.readChapterText(bookId, chapter)
         val layout = layoutStore.readChapter(bookId, chapterIndex, body)
         val presented = withContext(Dispatchers.Default) {
@@ -579,21 +544,15 @@ class ReaderViewModel @Inject constructor(
         }
         return presented.copy(translations = paragraphTranslations.load(bookId, chapterIndex, presented.body))
     }
-
     private var translationJob: Job? = null
-
     fun setBilingualVisible(visible: Boolean) = viewModelScope.launch { settingsRepository.setBilingual(bookId, visible) }
     fun toggleBilingualVisible() { setBilingualVisible(bookId !in mutableState.value.settings.bilingualBooks) }
-
     /** 本书插图的两种看法之间切换：排进正文（默认） / 仅点开查看。 */
     fun toggleArtEmbedded() = viewModelScope.launch {
         settingsRepository.setArtEmbedded(bookId, !mutableState.value.settings.isArtEmbedded(bookId))
     }
-
     fun stopTranslation() { translationJob?.cancel() }
-
     fun translateCurrentChapter(replaceCached: Boolean = false) = translateParagraphs(contentController.chapterIndex, null, replaceCached = replaceCached)
-
     fun translateCurrentPage(replaceCached: Boolean = false) {
         if (mutableState.value.settings.pageMode == PageMode.SCROLL && scrollPaneHolderDelegate.isInitialized()) {
             scrollPaneHolder.visibleSourceRange(contentController.chapterIndex)?.let { range ->
@@ -606,17 +565,14 @@ class ReaderViewModel @Inject constructor(
         val end = lines.maxOfOrNull { it.chapterPosition + it.charLength } ?: start + 1
         translateParagraphs(contentController.chapterIndex, start until end, replaceCached = replaceCached)
     }
-
     /** First request translates; subsequent requests toggle only this paragraph's cached result. */
     fun toggleParagraphTranslation(chapterIndex: Int, offset: Int) = translateParagraphs(chapterIndex, offset..offset, toggleSingle = true)
-
     suspend fun paragraphTranslationAt(chapterIndex: Int, offset: Int): ReaderParagraphTranslation? {
         val body = contentController.chapterBody(chapterIndex) ?: return null
         return paragraphTranslations.load(bookId, chapterIndex, body)
             .firstOrNull { offset in it.start until it.end }
             ?.let { ReaderParagraphTranslation(chapterIndex, it) }
     }
-
     fun retranslateParagraph(target: ReaderParagraphTranslation) {
         val body = contentController.chapterBody(target.chapterIndex) ?: return
         if (!target.translation.matches(body)) {
@@ -625,7 +581,6 @@ class ReaderViewModel @Inject constructor(
         }
         translateParagraphs(target.chapterIndex, target.translation.start..target.translation.start, replaceCached = true)
     }
-
     fun deleteParagraphTranslation(target: ReaderParagraphTranslation) {
         if (mutableState.value.translation.busy) return
         val body = contentController.chapterBody(target.chapterIndex) ?: return
@@ -642,7 +597,6 @@ class ReaderViewModel @Inject constructor(
             } finally { mutableState.update { it.copy(translation = it.translation.copy(busy = false)) } }
         }
     }
-
     private fun translateParagraphs(chapterIndex: Int, range: IntRange?, toggleSingle: Boolean = false, replaceCached: Boolean = false) {
         if (mutableState.value.translation.busy) return
         val body = contentController.chapterBody(chapterIndex) ?: return
@@ -707,13 +661,11 @@ class ReaderViewModel @Inject constructor(
             } finally { mutableState.update { it.copy(translation = it.translation.copy(busy = false)) } }
         }
     }
-
     /** 本书的学习语言：手动选择优先，否则按当前章节文字识别。 */
     private fun resolvedLearningLanguage(body: String): com.mozhi.reader.core.dictionary.LearningLanguage =
         com.mozhi.reader.core.dictionary.LearningLanguage.fromCode(mutableState.value.settings.learningLanguages[bookId])
             .takeUnless { it == com.mozhi.reader.core.dictionary.LearningLanguage.AUTO }
             ?: com.mozhi.reader.core.dictionary.ScriptDetector.detect(body)
-
     private fun currentAnchor(
         chapterIndex: Int,
         start: Int,
@@ -721,7 +673,6 @@ class ReaderViewModel @Inject constructor(
     ): ReaderTextAnchor? = contentController.chapterBody(chapterIndex)?.let { body ->
         ReaderTextAnchors.create(body, start, end, conversionMode)
     }
-
     /** Source-backed consumers (listen/citations) cross into the current presentation here. */
     suspend fun resolveSourceRange(
         chapterIndex: Int,
@@ -742,7 +693,6 @@ class ReaderViewModel @Inject constructor(
             )
         resolveSourceAnchor(chapterIndex, anchor, start, end, source, snapshot)
     }
-
     private suspend fun resolveSourceAnchor(
         chapterIndex: Int,
         anchor: ReaderTextAnchor,
@@ -774,7 +724,6 @@ class ReaderViewModel @Inject constructor(
             )
         }
     }
-
     /** Converts one displayed reader boundary back to the raw source used by ListenEngine. */
     suspend fun sourceOffsetForDisplayed(chapterIndex: Int, displayOffset: Int): Int? {
         if (!mutableState.value.isContentReady) return null
@@ -789,7 +738,6 @@ class ReaderViewModel @Inject constructor(
             source
         )
     }
-
     private suspend fun sourceOffsetForCapturedPresentation(
         displayOffset: Int,
         displayedAnchor: ReaderTextAnchor,
@@ -805,7 +753,6 @@ class ReaderViewModel @Inject constructor(
             )
         }
     }
-
     /** Captures original selection data and its display anchor together, before any mode switch. */
     suspend fun sourceSelectionForDisplayed(chapterIndex: Int, range: IntRange): ReaderSourceSelection? {
         if (range.isEmpty() || !mutableState.value.isContentReady) return null
@@ -827,9 +774,7 @@ class ReaderViewModel @Inject constructor(
             textAnchorJson = ReaderTextAnchorCodec.encode(anchor)
         )
     }
-
     // ---- ReaderContentController.Listener ----
-
     override fun onContentChanged(relativePosition: Int) {
         if (relativePosition == 0 && contentController.isReady) {
             val pending = pendingAnchorJump
@@ -862,7 +807,6 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     override fun onSourceRevisionChanged() {
         reachedEnd = false
         previousPosition = null
@@ -871,7 +815,6 @@ class ReaderViewModel @Inject constructor(
         dismissAnnotationNotice()
         mutableState.update { it.copy(isContentReady = false, readingProgress = contentController.bookProgress()) }
     }
-
     override fun onContentError(chapterIndex: Int, error: Throwable) {
         mutableState.update {
             it.copy(
@@ -880,7 +823,6 @@ class ReaderViewModel @Inject constructor(
             )
         }
     }
-
     override fun onPositionChanged(
         chapterIndex: Int,
         charOffset: Int,
@@ -919,7 +861,6 @@ class ReaderViewModel @Inject constructor(
             persistPosition(chapterIndex, charOffset, event = progressEvent)
         }
     }
-
     /** 两个阅读模式都在视口真实抵达末尾后回调；续读坐标仍保持页首。 */
     override fun onReachedBookEnd() {
         if (reachedEnd) return
@@ -936,7 +877,6 @@ class ReaderViewModel @Inject constructor(
             )
         }
     }
-
     fun setReaderVisible(visible: Boolean) {
         if (readerVisible == visible) return
         readerVisible = visible
@@ -952,7 +892,6 @@ class ReaderViewModel @Inject constructor(
             dismissAnnotationNotice()
         } else enqueueReadyChapter()
     }
-
     /** Cold entry first publishes a placeholder; remember the first ready chapter separately. */
     private fun enqueueReadyChapter() {
         if (!readerVisible || !contentController.isReady) return
@@ -962,54 +901,43 @@ class ReaderViewModel @Inject constructor(
         annotationScheduler.onChapterEntered(bookId, chapter)
         novelStageRepository.onChapterEntered(bookId, chapter)
     }
-
     fun dismissAnnotationNotice() {
         mutableState.update { it.copy(annotationNotice = null) }
     }
-
     fun setCompanionSidePaneEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setCompanionSidePaneEnabled(enabled) }
     }
-
     fun setNovelOverlay(enabled: Boolean) {
         updateStageSettings { it.copy(novelOverlay = enabled).normalized() }
     }
-
     fun setNovelMarking(enabled: Boolean) {
         updateStageSettings { it.copy(novelMarking = enabled).normalized() }
         if (enabled && readerVisible && contentController.isReady) {
             novelStageRepository.onChapterEntered(bookId, contentController.chapterIndex)
         }
     }
-
     fun setNovelAhead(value: Int) {
         updateStageSettings { it.copy(novelAhead = value).normalized() }
     }
-
     fun setNovelParallel(value: Int) {
         updateStageSettings { it.copy(novelParallel = value).normalized() }
     }
-
     fun setNovelCg(enabled: Boolean) {
         updateStageSettings { it.copy(novelCg = enabled).normalized() }
         if (enabled) refreshNovelArt()
     }
-
     fun setNovelBackgroundMode(mode: com.mozhi.reader.core.datastore.NovelArtMode) {
         updateStageSettings { it.copy(novelBackgroundMode = mode).normalized() }
         if (mode == com.mozhi.reader.core.datastore.NovelArtMode.ALWAYS) refreshNovelArt()
     }
-
     fun setNovelSpriteMode(mode: com.mozhi.reader.core.datastore.NovelArtMode) {
         updateStageSettings { it.copy(novelSpriteMode = mode).normalized() }
         if (mode == com.mozhi.reader.core.datastore.NovelArtMode.ALWAYS) refreshNovelArt()
     }
-
     fun setNovelPregenerateArt(enabled: Boolean) {
         updateStageSettings { it.copy(novelPregenerateArt = enabled).normalized() }
         if (enabled) refreshNovelArt()
     }
-
     fun retryNovelStage() {
         if (!readerVisible || !contentController.isReady) return
         if (mutableNovelOperation.value.marking) return
@@ -1036,7 +964,6 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     fun refreshNovelArt() {
         if (!readerVisible || !contentController.isReady) return
         if (mutableNovelOperation.value.art) return
@@ -1068,16 +995,13 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     fun startNovelBatchMark(startChapterIndex: Int, endChapterIndex: Int, generateArt: Boolean) {
         if (!readerVisible) return
         novelStageRepository.startBatchMark(bookId, startChapterIndex, endChapterIndex, generateArt)
     }
-
     fun stopNovelBatchMark() {
         novelStageRepository.stopBatchMark(bookId)
     }
-
     fun confirmNovelOutfit(pending: com.mozhi.reader.ai.novel.NovelPendingOutfit) {
         if (!readerVisible || mutableNovelOperation.value.art) return
         mutableNovelOperation.update { it.copy(art = true) }
@@ -1104,14 +1028,12 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     fun ignoreNovelOutfit(pending: com.mozhi.reader.ai.novel.NovelPendingOutfit) {
         viewModelScope.launch {
             novelStageRepository.ignoreOutfitChange(bookId, pending)
             eventChannel.send(ReaderEvent.ShowMessage("已保留 ${pending.characterName} 的现有立绘"))
         }
     }
-
     fun retrySingleNovelArt(kind: String, name: String, promptOverride: String? = null, sizeOverride: String? = null) {
         if (!readerVisible || !contentController.isReady) return
         if (mutableNovelOperation.value.art) return
@@ -1141,7 +1063,6 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     fun retryFailedNovelArt() {
         if (!readerVisible || !contentController.isReady) return
         if (mutableNovelOperation.value.art) return
@@ -1167,33 +1088,27 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     fun cancelNovelArt() {
         novelStageRepository.cancelArt(bookId)
         mutableNovelOperation.update { it.copy(art = false) }
     }
-
     private fun observeNovelStageConfig() {
         viewModelScope.launch { novelStageConfig.collect { } }
     }
-
     data class NovelStageOperationState(
         val marking: Boolean = false,
         val art: Boolean = false
     )
-
     data class NovelStageConfigState(
         val markingModel: String,
         val imageModel: String,
         val billingSummary: String = ""
     )
-
     private fun updateStageSettings(transform: (StageSettings) -> StageSettings) {
         viewModelScope.launch {
             settingsRepository.setStageSettings(transform(stageSettings.value))
         }
     }
-
     /** Only the page(s) actually displayed may expand spoiler scope, never prefetch or generation.
      * Resume position remains the focused source anchor, not the visible page end.
      */
@@ -1202,13 +1117,11 @@ class ReaderViewModel @Inject constructor(
             mutableState.value.settings.pageMode == PageMode.PAGINATED && contentController.isCurrentVisibleRead(snapshot)
         }
     }
-
     fun markVisibleScrollRead(snapshot: com.mozhi.reader.feature.reader.engine.ReaderVisibleReadSnapshot) {
         markVisibleRead(snapshot) {
             mutableState.value.settings.pageMode == PageMode.SCROLL && scrollPaneHolder.isCurrentVisibleRead(snapshot)
         }
     }
-
     private fun markVisibleRead(
         snapshot: com.mozhi.reader.feature.reader.engine.ReaderVisibleReadSnapshot,
         isCurrent: () -> Boolean
@@ -1229,13 +1142,11 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     /** The pane registers here so content changes re-render its bitmaps synchronously. */
     fun setContentHook(hook: ((Int) -> Unit)?) {
         contentHook = hook
         if (hook != null && contentController.isReady) hook(0)
     }
-
     fun onBoundaryHit(direction: PageTurnDirection) {
         viewModelScope.launch {
             eventChannel.send(
@@ -1253,7 +1164,6 @@ class ReaderViewModel @Inject constructor(
             )
         }
     }
-
     /**
      * Runs [NonCancellable] so backing out of the reader (which clears the ViewModel a frame
      * later) cannot cancel the final write — otherwise the last page turn would be lost.
@@ -1267,7 +1177,6 @@ class ReaderViewModel @Inject constructor(
             persistPosition(chapterIndex, charOffset, forceCompletion = reachedEnd, event = progressEvent)
         }
     }
-
     private suspend fun persistPosition(
         chapterIndex: Int,
         charOffset: Int,
@@ -1295,20 +1204,16 @@ class ReaderViewModel @Inject constructor(
             end = forceCompletion || reachedEnd
         )
     }
-
     // ---- navigation ----
-
     fun supersedePendingNavigation() {
         pendingAnchorJump = null
         suspendedNavigationJob?.cancel()
         suspendedNavigationJob = null
     }
-
     fun goToChapter(chapterIndex: Int) {
         supersedePendingNavigation()
         contentController.jumpToChapter(chapterIndex)
     }
-
     /** 目录项可能指向章内 fragment，不能只跳到章节首页。 */
     fun goToTocEntry(chapterIndex: Int, href: String) {
         supersedePendingNavigation()
@@ -1323,7 +1228,6 @@ class ReaderViewModel @Inject constructor(
             contentController.jumpToChapter(target.chapterIndex, target.offset)
         }
     }
-
     /** 点击正文脚注/标注链接时先解析并读取目标内容，是否真正跳转由用户决定。 */
     suspend fun previewEpubLink(link: ReaderPageLink): EpubLinkPreview? {
         if (link.href.startsWith("http://", true) || link.href.startsWith("https://", true)) {
@@ -1360,7 +1264,6 @@ class ReaderViewModel @Inject constructor(
             presentation = target.presentation
         )
     }
-
     fun goToEpubLink(preview: EpubLinkPreview) {
         val chapterIndex = preview.targetChapterIndex ?: return
         supersedePendingNavigation()
@@ -1374,7 +1277,6 @@ class ReaderViewModel @Inject constructor(
             contentController.jumpToChapter(target.chapterIndex, target.offset)
         }
     }
-
     private suspend fun resolveEpubTarget(
         sourceChapterIndex: Int,
         href: String,
@@ -1382,7 +1284,6 @@ class ReaderViewModel @Inject constructor(
     ): EpubTarget? = presentationResolver.resolve { snapshot ->
         resolveEpubTargetInPresentation(sourceChapterIndex, href, hintedChapterIndex, snapshot)
     }
-
     private suspend fun resolveEpubTargetInPresentation(
         sourceChapterIndex: Int,
         href: String,
@@ -1444,7 +1345,6 @@ class ReaderViewModel @Inject constructor(
         val end = matches.maxOfOrNull { it.textEnd } ?: start
         return EpubTarget(targetChapterIndex, start, end, snapshot, presented)
     }
-
     fun goToPrevChapter() {
         val target = contentController.chapterIndex - 1
         if (target < 0) {
@@ -1454,7 +1354,6 @@ class ReaderViewModel @Inject constructor(
         supersedePendingNavigation()
         contentController.jumpToChapter(target)
     }
-
     fun goToNextChapter() {
         val target = contentController.chapterIndex + 1
         if (target >= chapterEntities.size) {
@@ -1464,17 +1363,14 @@ class ReaderViewModel @Inject constructor(
         supersedePendingNavigation()
         contentController.jumpToChapter(target)
     }
-
     fun seekWithinChapter(fraction: Float) {
         supersedePendingNavigation()
         contentController.seekWithinChapter(fraction)
     }
-
     fun goToProgress(progress: Float) {
         supersedePendingNavigation()
         contentController.jumpToProgress(progress)
     }
-
     fun goToBookmark(bookmark: BookmarkEntity) {
         supersedePendingNavigation()
         pendingAnchorJump = PendingAnchorJump(
@@ -1484,28 +1380,23 @@ class ReaderViewModel @Inject constructor(
         )
         contentController.jumpToChapter(bookmark.chapterIndex, bookmark.charOffset)
     }
-
     /** 书内搜索命中跳转：charOffset 为章内 UTF-16 偏移，与书签同轨。 */
     fun goToPosition(chapterIndex: Int, charOffset: Int) {
         supersedePendingNavigation()
         contentController.jumpToChapter(chapterIndex, charOffset)
     }
-
     /** 听书自动翻页：位置已在当前显示页时不跳，避免逐句抖动。 */
     fun isShowingPosition(chapterIndex: Int, charOffset: Int): Boolean =
         contentController.isDisplaying(chapterIndex, charOffset)
-
     fun canTurnToListeningPosition(chapterIndex: Int, charOffset: Int): Boolean =
         contentController.spreadMode && contentController.hasNextSpread() &&
             contentController.nextSpread().toList().filterIsInstance<RenderPage.Laid>().any {
                 it.chapterIndex == chapterIndex && charOffset >= it.page.chapterPosition &&
                     charOffset < it.page.chapterPosition + it.page.charLength
             }
-
     fun focusReadingPosition(chapterIndex: Int, charOffset: Int) {
         if (chapterIndex == contentController.chapterIndex) contentController.focus(charOffset)
     }
-
     fun currentPageText(): String {
         val pages = if (contentController.spreadMode) contentController.curSpread().toList()
             else listOf(contentController.curPage())
@@ -1513,15 +1404,12 @@ class ReaderViewModel @Inject constructor(
             .filter { it.charLength > 0 && it.inlineImage == null }
             .joinToString(separator = "\n") { it.text }.trim()
     }
-
     fun toggleBookmark() = updateBookmark(addOnly = false)
-
     /** Pull gestures only add: repeating one must never remove a bookmark. */
     fun addBookmarkFromPull() {
         if (mutableState.value.settings.pageMode == PageMode.SCROLL) return
         updateBookmark(addOnly = true)
     }
-
     private fun updateBookmark(addOnly: Boolean) {
         val chapterIndex = contentController.chapterIndex
         val charOffset = contentController.charOffset
@@ -1569,14 +1457,12 @@ class ReaderViewModel @Inject constructor(
             eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(message)))
         }
     }
-
     private fun bookmarkDisplayOffset(bookmark: BookmarkEntity): Int? = resolveStoredRange(
         bookmark.chapterIndex,
         bookmark.charOffset,
         bookmark.charOffset,
         ReaderTextAnchorCodec.decode(bookmark.locatorJson)
     )?.start
-
     fun isCurrentPositionBookmarked(): Boolean {
         val chapterIndex = contentController.chapterIndex
         val charOffset = contentController.charOffset
@@ -1584,11 +1470,9 @@ class ReaderViewModel @Inject constructor(
             it.chapterIndex == chapterIndex && bookmarkDisplayOffset(it) == charOffset
         }
     }
-
     fun deleteBookmark(bookmarkId: Long) {
         viewModelScope.launch { libraryRepository.deleteBookmark(bookmarkId) }
     }
-
     /**
      * 即划即改第一步：一击落一条纯高亮（上次样式+颜色），返回 id 供浮条实时改写。
      * 想法内容走讨论串弹层补写，这里不再弹输入框。
@@ -1614,7 +1498,6 @@ class ReaderViewModel @Inject constructor(
             textAnchorJson = source.textAnchorJson
         )
     }
-
     fun resolveAnnotationRange(annotation: AnnotationEntity): ResolvedTextAnchor? {
         val anchor = ReaderTextAnchorCodec.decode(annotation.textAnchorJson)
             ?: ReaderTextAnchors.create(
@@ -1635,12 +1518,10 @@ class ReaderViewModel @Inject constructor(
             anchor
         )
     }
-
     fun resolveIllustrationRange(illustration: IllustrationEntity): ResolvedTextAnchor? {
         val chapter = illustration.chapterIndex ?: return null
         val source = contentController.chapterSource(chapter) ?: return null
         val anchor = ReaderTextAnchorCodec.decode(illustration.textAnchorJson)
-
         // A real text anchor is the strongest evidence. Never fall back to its ratio here:
         // legacy prompt text was historically stored as sourceText and would otherwise land
         // silently at the beginning of the chapter.
@@ -1666,7 +1547,6 @@ class ReaderViewModel @Inject constructor(
                 }
             }
         }
-
         // Older rows do not have anchor JSON. Recover them only when their saved source text
         // still occurs in the actual chapter, preferring the occurrence nearest the old offset.
         val matchedStart = illustrationSourceTextStart(
@@ -1681,7 +1561,6 @@ class ReaderViewModel @Inject constructor(
                 matchedStart + illustration.sourceText.length
             )
         }
-
         // A non-null offset remains a valid legacy locator. Null must stay unresolved rather
         // than being coerced to zero, which used to turn prompt text into a chapter-start image.
         val explicitStart = illustration.charOffset ?: return null
@@ -1696,7 +1575,6 @@ class ReaderViewModel @Inject constructor(
         }
         return chapterPresenter.resolveDisplayedRange(source, explicitStart, explicitEnd)
     }
-
     private fun illustrationSourceTextStart(
         body: String,
         sourceText: String,
@@ -1715,7 +1593,6 @@ class ReaderViewModel @Inject constructor(
         }
         return closest
     }
-
     private fun resolveStoredRange(
         chapterIndex: Int,
         start: Int,
@@ -1744,7 +1621,6 @@ class ReaderViewModel @Inject constructor(
             original.end
         )
     }
-
     /** 浮条/讨论串里改样式；同时记为下次一击的默认。 */
     fun updateAnnotationStyle(annotationId: Long, style: AnnotationStyle, colorTag: String) {
         viewModelScope.launch {
@@ -1752,17 +1628,14 @@ class ReaderViewModel @Inject constructor(
             settingsRepository.setLastAnnotationInk(style.wire, AnnotationColors.normalize(colorTag))
         }
     }
-
     /** 给纯高亮补写想法（讨论串楼主层）。 */
     fun updateAnnotationNote(annotationId: Long, note: String) {
         if (note.isBlank()) return
         viewModelScope.launch { annotationRepository.updateNote(annotationId, note.trim()) }
     }
-
     fun deleteAnnotation(annotationId: Long) {
         viewModelScope.launch { annotationRepository.delete(annotationId) }
     }
-
     /** Saves an edited selection back into the local book text and reloads the visible window. */
     fun editSelectedText(chapterIndex: Int, range: IntRange, replacement: String) {
         if (!sourceEditAllowed()) return
@@ -1784,7 +1657,6 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     /** Applies all currently enabled text-cleanup rules to this book only. */
     fun previewTextReplacementRules() {
         if (mutableState.value.cleanupBusy || !sourceEditAllowed()) return
@@ -1799,9 +1671,7 @@ class ReaderViewModel @Inject constructor(
             finally { mutableState.update { it.copy(cleanupBusy = false) } }
         }
     }
-
     fun dismissCleanupPreview() { mutableState.update { it.copy(cleanupPreview = null) } }
-
     fun applyTextReplacementRules() {
         if (mutableState.value.cleanupBusy || !sourceEditAllowed()) return
         val preview = mutableState.value.cleanupPreview ?: return
@@ -1817,15 +1687,14 @@ class ReaderViewModel @Inject constructor(
             } finally { mutableState.update { it.copy(cleanupBusy = false) } }
         }
     }
-
     fun setTapZones(zones: com.mozhi.reader.core.datastore.ReaderTapZones) {
         viewModelScope.launch { settingsRepository.setTapZones(zones) }
     }
-
+    fun setReaderBottomBar(ids: List<String>) { viewModelScope.launch { settingsRepository.setReaderBottomBar(ids) } }
+    fun setImagePickParagraph(value: Boolean) { viewModelScope.launch { settingsRepository.setImagePickParagraph(value) } }
     fun setChromeLayout(layout: com.mozhi.reader.core.datastore.ReaderChromeLayout) {
         viewModelScope.launch { settingsRepository.setChromeLayout(layout) }
     }
-
     fun saveTextReplacementRule(rule: ReaderTextReplacementRule) {
         viewModelScope.launch {
             rule.validationError()?.let { error ->
@@ -1841,11 +1710,9 @@ class ReaderViewModel @Inject constructor(
                 }
         }
     }
-
     fun deleteTextReplacementRule(ruleId: Long) {
         viewModelScope.launch { settingsRepository.deleteTextReplacementRule(ruleId) }
     }
-
     /** Lets the model inspect excerpts from all chapters and return an editable regex draft. */
     fun generateTextReplacementRule(requirement: String) {
         viewModelScope.launch {
@@ -1858,7 +1725,6 @@ class ReaderViewModel @Inject constructor(
                 }
         }
     }
-
     /** Rebuilds a TXT book's chapter table from the current local text. */
     fun reidentifyChapters(customRegex: String) {
         if (!sourceEditAllowed()) return
@@ -1904,7 +1770,6 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     private fun sourceEditAllowed(): Boolean {
         if (conversionMode == ChineseConversionMode.OFF) return true
         viewModelScope.launch {
@@ -1912,7 +1777,6 @@ class ReaderViewModel @Inject constructor(
         }
         return false
     }
-
     private suspend fun refreshTextWindow(chapterIndex: Int, charOffset: Int) {
         val chapters = libraryRepository.getChapters(bookId)
         val book = libraryRepository.getBook(bookId)
@@ -1937,9 +1801,7 @@ class ReaderViewModel @Inject constructor(
             )
         }
     }
-
     // ---- settings ----
-
     fun setChineseConversionMode(mode: ChineseConversionMode) {
         if (mode == conversionMode) return
         val previousPending = pendingAnchorJump
@@ -1988,21 +1850,18 @@ class ReaderViewModel @Inject constructor(
             settingsRepository.setBookChineseConversionMode(bookId, mode)
         }
     }
-
     fun setFontScale(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(fontScale = value) })
                 settingsRepository.setFontScale(value)
         }
     }
-
     fun setFont(value: ReaderFont, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(font = value) })
                 settingsRepository.setFont(value)
         }
     }
-
     fun selectCustomFont(id: String, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             val asset = settingsRepository.settings.first().fontLibrary.firstOrNull { it.id == id } ?: return@launch
@@ -2011,14 +1870,12 @@ class ReaderViewModel @Inject constructor(
                 settingsRepository.selectCustomFont(id)
         }
     }
-
     fun setTitleStyle(value: com.mozhi.reader.core.datastore.ReaderTitleStyle, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(titleStyle = value) })
                 settingsRepository.setTitleStyle(value)
         }
     }
-
     fun importTitleImage(uri: Uri) {
         viewModelScope.launch {
             runCatching { imageImporter.importImage(uri, selectAsBackground = false) }
@@ -2026,15 +1883,12 @@ class ReaderViewModel @Inject constructor(
                 .onFailure { eventChannel.send(ReaderEvent.ShowMessage("图片导入失败：${it.message}")) }
         }
     }
-
     fun saveTitleStylePreset(value: com.mozhi.reader.core.datastore.ReaderTitleStylePreset) {
         viewModelScope.launch { settingsRepository.saveTitleStylePreset(value) }
     }
-
     fun deleteTitleStylePreset(id: String) {
         viewModelScope.launch { settingsRepository.deleteTitleStylePreset(id) }
     }
-
     fun importTitleFont(uri: Uri) {
         viewModelScope.launch {
             runCatching {
@@ -2045,7 +1899,6 @@ class ReaderViewModel @Inject constructor(
                 .onFailure { eventChannel.send(ReaderEvent.ShowMessage("字体导入失败：${it.message}")) }
         }
     }
-
     fun importCustomFont(uri: Uri) {
         viewModelScope.launch {
             try {
@@ -2057,7 +1910,6 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     fun confirmCustomFont(pending: PendingReaderFont, displayName: String, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             try {
@@ -2073,242 +1925,198 @@ class ReaderViewModel @Inject constructor(
             }
         }
     }
-
     fun cancelCustomFontImport(pending: PendingReaderFont) {
         viewModelScope.launch { fontImporter.discard(pending) }
     }
-
     fun clearCustomFont() {
         viewModelScope.launch { settingsRepository.setFont(ReaderFont.SYSTEM) }
     }
-
     fun setLineHeight(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(lineHeight = value) })
                 settingsRepository.setLineHeight(value)
         }
     }
-
     fun setPublisherStyleMode(value: PublisherStyleMode, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(publisherStyleMode = value) })
                 settingsRepository.setPublisherStyleMode(value)
         }
     }
-
     fun setPageMargin(value: Float) {
         viewModelScope.launch { settingsRepository.setPageMargin(value) }
     }
-
     fun setPageMarginLeft(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(pageMarginLeft = value) })
                 settingsRepository.setPageMarginLeft(value)
         }
     }
-
     fun setPageMarginRight(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(pageMarginRight = value) })
                 settingsRepository.setPageMarginRight(value)
         }
     }
-
     fun setPageMarginTop(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(pageMarginTop = value) })
                 settingsRepository.setPageMarginTop(value)
         }
     }
-
     fun setPageMarginBottom(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(pageMarginBottom = value) })
                 settingsRepository.setPageMarginBottom(value)
         }
     }
-
     fun setHeaderMarginTop(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(headerMarginTop = value) })
                 settingsRepository.setHeaderMarginTop(value)
         }
     }
-
     fun setFooterMarginBottom(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(footerMarginBottom = value) })
                 settingsRepository.setFooterMarginBottom(value)
         }
     }
-
     fun setFontWeight(value: Int, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(fontWeight = value) })
                 settingsRepository.setFontWeight(value)
         }
     }
-
     fun setLetterSpacing(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(letterSpacingEm = value) })
                 settingsRepository.setLetterSpacingEm(value)
         }
     }
-
     fun setParagraphSpacing(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(paragraphSpacingEm = value) })
                 settingsRepository.setParagraphSpacingEm(value)
         }
     }
-
     fun setFirstLineIndent(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(firstLineIndentEm = value) })
                 settingsRepository.setFirstLineIndentEm(value)
         }
     }
-
     fun setTitleScale(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(titleScale = value) })
                 settingsRepository.setTitleScale(value)
         }
     }
-
     fun setTitleTopSpacing(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(titleTopSpacing = value) })
                 settingsRepository.setTitleTopSpacing(value)
         }
     }
-
     fun setTitleBottomSpacing(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(titleBottomSpacing = value) })
                 settingsRepository.setTitleBottomSpacing(value)
         }
     }
-
     fun setTextJustification(value: Boolean, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(textJustification = value) })
                 settingsRepository.setTextJustification(value)
         }
     }
-
     fun setShowHeader(value: Boolean, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(showHeader = value) })
                 settingsRepository.setShowHeader(value)
         }
     }
-
     fun setShowFooter(value: Boolean, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(showFooter = value) })
                 settingsRepository.setShowFooter(value)
         }
     }
-
     fun setTheme(value: ReaderTheme, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch { settingsRepository.setTheme(value, slot) }
     }
-
     fun selectCustomTheme(id: Long, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch { settingsRepository.selectCustomTheme(id, slot) }
     }
-
     fun saveCustomTheme(
         theme: com.mozhi.reader.core.datastore.CustomReaderTheme,
         slot: ReaderThemeSlot = ReaderThemeSlot.DAY
     ) {
         viewModelScope.launch { settingsRepository.saveCustomTheme(theme, slot) }
     }
-
     fun saveBookCustomTheme(
         theme: com.mozhi.reader.core.datastore.CustomReaderTheme,
         slot: ReaderThemeSlot
     ) {
         viewModelScope.launch { settingsRepository.saveBookCustomTheme(bookId, theme, slot) }
     }
-
     fun deleteCustomTheme(id: Long) {
         viewModelScope.launch { settingsRepository.deleteCustomTheme(id) }
     }
-
     fun setDayNightThemeAuto(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setDayNightThemeAuto(enabled) }
     }
-
     fun setBookThemeEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setBookThemeEnabled(bookId, enabled) }
     }
-
     fun setBookTheme(value: ReaderTheme, slot: ReaderThemeSlot) {
         viewModelScope.launch { settingsRepository.setBookTheme(bookId, value, slot) }
     }
-
     fun selectBookCustomTheme(id: Long, slot: ReaderThemeSlot) {
         viewModelScope.launch { settingsRepository.selectBookCustomTheme(bookId, id, slot) }
     }
-
     fun setPageTurnAnimation(value: PageTurnAnimation) {
         viewModelScope.launch { settingsRepository.setPageTurnAnimation(value) }
     }
-
     fun setModernBackTextOpacity(value: Float) {
         viewModelScope.launch { settingsRepository.setModernBackTextOpacity(value) }
     }
     fun setModernCurlRadiusScale(value: Float) {
         viewModelScope.launch { settingsRepository.setModernCurlRadiusScale(value) }
     }
-
     fun setWidePageLayout(value: com.mozhi.reader.core.datastore.WidePageLayout) {
         viewModelScope.launch { settingsRepository.setWidePageLayout(value) }
     }
-
     fun setPageMode(value: com.mozhi.reader.core.datastore.PageMode) {
         viewModelScope.launch { settingsRepository.setPageMode(value) }
     }
-
     suspend fun configureAutoRead(value: com.mozhi.reader.core.datastore.AutoReadSettings) {
         settingsRepository.setAutoReadSettings(value)
     }
-
     fun setKeepScreenOn(value: Boolean) {
         viewModelScope.launch { settingsRepository.setKeepScreenOn(value) }
     }
-
     fun setTapSentenceToSpeak(value: Boolean) {
         viewModelScope.launch { settingsRepository.setTapSentenceToSpeak(value) }
     }
-
     fun setTapDialogueOnly(value: Boolean) {
         viewModelScope.launch { settingsRepository.setTapDialogueOnly(value) }
     }
-
     fun setImmersiveReading(value: Boolean) {
         viewModelScope.launch { settingsRepository.setImmersiveReading(value) }
     }
-
     fun setVolumeKeysPageTurn(value: Boolean) {
         viewModelScope.launch { settingsRepository.setVolumeKeysPageTurn(value) }
     }
-
     fun setSelectionToolbarFirstRow(firstRow: Set<String>) {
         viewModelScope.launch { settingsRepository.setSelectionToolbarFirstRow(firstRow) }
     }
-
     fun setPhysicalKeyBindings(bindings: List<com.mozhi.reader.core.datastore.ReaderKeyBinding>) {
         viewModelScope.launch { settingsRepository.setPhysicalKeyBindings(bindings) }
     }
-
     fun setScreenBrightness(value: Float) {
         viewModelScope.launch { settingsRepository.setScreenBrightness(value) }
     }
-
     fun importBackgroundImage(uri: Uri, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch {
             // 先只入库，再按槽选中——importer 只认全局背景，日夜两套得由这里指定去处。
@@ -2327,40 +2135,31 @@ class ReaderViewModel @Inject constructor(
                 }
         }
     }
-
     fun selectBackgroundImage(imageId: String, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch { settingsRepository.selectBackgroundImage(imageId, slot) }
     }
-
     fun clearBackgroundImage(slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch { settingsRepository.setBackgroundImagePath(null, slot) }
     }
-
     fun setBackgroundImageOpacity(value: Float, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         viewModelScope.launch { settingsRepository.setBackgroundImageOpacity(value, slot) }
     }
-
     fun setSyntaxHighlightEnabled(value: Boolean) {
         viewModelScope.launch { settingsRepository.setSyntaxHighlightEnabled(value) }
     }
-
     fun saveSyntaxHighlightRule(rule: com.mozhi.reader.core.datastore.ReaderSyntaxRule) {
         viewModelScope.launch { settingsRepository.saveSyntaxHighlightRule(rule) }
     }
-
     fun deleteSyntaxHighlightRule(id: Long) {
         viewModelScope.launch { settingsRepository.deleteSyntaxHighlightRule(id) }
     }
-
     // ---- reading-time accounting ----
-
     fun onReaderResumed() {
         progressSession = libraryRepository.readingProgress.begin(bookId, com.mozhi.reader.core.library.ReadingProgressType.Shared)
         if (readingResumedAt == null) {
             readingResumedAt = System.currentTimeMillis()
         }
     }
-
     fun onReaderPaused() {
         val resumedAt = readingResumedAt ?: return
         readingResumedAt = null
@@ -2374,7 +2173,6 @@ class ReaderViewModel @Inject constructor(
             )
         }
     }
-
     override fun onCleared() {
         contentHook = null
         if (paneHolderDelegate.isInitialized()) paneHolder.release()
@@ -2384,13 +2182,11 @@ class ReaderViewModel @Inject constructor(
         visibleReadJob?.cancel()
         progressSaveJob?.cancel()
     }
-
     private companion object {
         const val PROGRESS_SAVE_DEBOUNCE_MS = 750L
         const val LINK_PREVIEW_MAX_CHARS = 360
     }
 }
-
 private data class EpubTarget(
     val chapterIndex: Int,
     val offset: Int,
@@ -2399,7 +2195,6 @@ private data class EpubTarget(
     val presented: ReaderChapterContent,
     val previewRange: IntRange? = null
 )
-
 private data class ReaderPositionSnapshot(
     val chapterIndex: Int,
     val pageIndex: Int,

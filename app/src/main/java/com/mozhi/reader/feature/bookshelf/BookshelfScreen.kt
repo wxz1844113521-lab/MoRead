@@ -1,5 +1,4 @@
 package com.mozhi.reader.feature.bookshelf
-
 import com.mozhi.reader.ui.components.MoReadBottomSheet
 import android.net.Uri
 import android.Manifest
@@ -81,12 +80,10 @@ import com.mozhi.reader.ui.MoReadWindowWidth
 import com.mozhi.reader.ui.rememberMoReadWindowWidth
 import com.mozhi.reader.ui.components.FrostedSurface
 import kotlinx.coroutines.launch
-
 private data class CollectionCreateRequest(
     val bookIds: Set<Long>,
     val shelfOrder: List<Long>? = null
 )
-
 @Composable
 fun BookshelfScreen(
     contentPadding: PaddingValues,
@@ -166,7 +163,6 @@ fun BookshelfScreen(
             onExternalImportConsumed()
         }
     }
-
     // 通知权限只为导入进度条服务，批准与否都要继续；先问一次再拉起选择器。
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -185,7 +181,6 @@ fun BookshelfScreen(
             importMenuVisible = true
         }
     }
-
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -205,7 +200,6 @@ fun BookshelfScreen(
             onDismiss = { duplicateImport = null }
         )
     }
-
     // 搜索是叠在筛选之上的第二层过滤；搜索词由根导航的搜索舱写入 ViewModel，过滤仍在 UI 层算。
     val filteredBooks = remember(
         state.books,
@@ -288,7 +282,6 @@ fun BookshelfScreen(
             }
         }
     }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -322,6 +315,12 @@ fun BookshelfScreen(
                         )
                     }
                 } else {
+                    ShelfGroupPager(state, searchQuery, viewModel::selectGroup) { pageState ->
+                    val pageBooks = if (pageState.filter == state.filter) filteredBooks else pageState.books
+                    val computedEntries = remember(pageBooks, state.allBooks, state.collections) {
+                        buildShelfEntries(pageBooks, state.allBooks, state.collections)
+                    }
+                    val pageEntries = if (pageState.filter == state.filter) previewEntries else computedEntries
                     Crossfade(
                         targetState = state.layout,
                         animationSpec = tween(durationMillis = 260),
@@ -329,9 +328,9 @@ fun BookshelfScreen(
                     ) { layout ->
                         when (layout) {
                             ShelfLayout.GRID -> BookGrid(
-                                entries = previewEntries,
-                                bookCount = filteredBooks.size,
-                                state = state,
+                                entries = pageEntries,
+                                bookCount = pageBooks.size,
+                                state = pageState,
                                 searchQuery = searchQuery,
                                 onSearchChange = viewModel::setSearchQuery,
                                 onOpenBook = onOpenBook,
@@ -346,7 +345,7 @@ fun BookshelfScreen(
                                 onSelectGroup = viewModel::selectGroup,
                                 onGroupSwipeActivity = groupMotion::onSwipeActivity,
                                 transientGroupBarVisible = groupMotion.barVisible,
-                                groupContentMotion = groupMotion,
+                                groupSwipeEnabled = false,
                                 onTransientGroupBarSelected = groupMotion::onGroupSelected,
                                 onToggleTagFilter = viewModel::toggleTagFilter,
                                 onSetTagMatchMode = viewModel::setTagMatchMode,
@@ -359,9 +358,9 @@ fun BookshelfScreen(
                                 onImport = requestImport
                             )
                             ShelfLayout.LIST -> BookList(
-                                entries = previewEntries,
-                                bookCount = filteredBooks.size,
-                                state = state,
+                                entries = pageEntries,
+                                bookCount = pageBooks.size,
+                                state = pageState,
                                 searchQuery = searchQuery,
                                 onSearchChange = viewModel::setSearchQuery,
                                 onOpenBook = onOpenBook,
@@ -376,7 +375,7 @@ fun BookshelfScreen(
                                 onSelectGroup = viewModel::selectGroup,
                                 onGroupSwipeActivity = groupMotion::onSwipeActivity,
                                 transientGroupBarVisible = groupMotion.barVisible,
-                                groupContentMotion = groupMotion,
+                                groupSwipeEnabled = false,
                                 onTransientGroupBarSelected = groupMotion::onGroupSelected,
                                 onToggleTagFilter = viewModel::toggleTagFilter,
                                 onSetTagMatchMode = viewModel::setTagMatchMode,
@@ -389,6 +388,7 @@ fun BookshelfScreen(
                                 onImport = requestImport
                             )
                         }
+                    }
                     }
                 }
             }

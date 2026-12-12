@@ -183,6 +183,15 @@ class TabletBookshelfVisualTest {
         compose.onNodeWithText("全部书籍").assertIsDisplayed()
     }
 
+    @Test @Config(qualifiers = "w360dp-h740dp-mdpi")
+    fun phoneLibraryShowsCompactGroupHeadingInContext() {
+        layout = ShelfLayout.LIST
+        show()
+        compose.onNodeWithTag("shelf-group-heading").assertIsDisplayed()
+        compose.onNodeWithTag("transient-shelf-group-bar").assertDoesNotExist()
+        capture("phone-library-compact.png")
+    }
+
     @Test fun landscapeLibraryRendersAndFiltersWithoutMovingSidebar() {
         show()
         capture("tablet-library-landscape-light.png")
@@ -290,14 +299,14 @@ class TabletBookshelfVisualTest {
     private fun top(title: String): Float =
         compose.onNodeWithText(title).fetchSemanticsNode().boundsInRoot.top
 
-    @Test @Config(qualifiers = "w411dp-h891dp-mdpi") fun phoneRetainsItsExistingLayout() {
+    @Test @Config(qualifiers = "w360dp-h740dp-mdpi") fun phoneRetainsItsExistingLayout() {
         show()
         compose.onNodeWithTag("tablet-sidebar").assertDoesNotExist()
         compose.onNodeWithText("宜读书", substring = true).assertIsDisplayed()
         capture("phone-library-light.png")
     }
 
-    @Test @Config(qualifiers = "w411dp-h891dp-mdpi") fun phoneListShowsUnboxedRows() {
+    @Test @Config(qualifiers = "w360dp-h740dp-mdpi") fun phoneListShowsUnboxedRows() {
         layout = ShelfLayout.LIST
         show()
         compose.onNodeWithTag("shelf-scroll").performScrollToIndex(4)

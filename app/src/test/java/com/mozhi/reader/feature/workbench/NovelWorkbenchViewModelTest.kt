@@ -46,7 +46,7 @@ class NovelWorkbenchViewModelTest {
             mockk(relaxed = true), voices, tts, speaker, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
     }
 
-    @Test fun planningAdoptedChaptersOpensDraftsAndNeverSubmitsOrResumesUnknownWork() = runTest {
+    @Test fun planningAdoptedChaptersOpensDraftsWithoutNavigatingAndNeverSubmitsOrResumesUnknownWork() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = mockk<NovelWorkbenchRepository>(relaxed = true)
         coEvery { repository.planChapterBatch(1, 0, 2, true, true) } returns ChapterPlanResult(existing = 1, unknown = 1, outsideScope = 1, adoptedChapters = listOf(0))
@@ -61,7 +61,7 @@ class NovelWorkbenchViewModelTest {
             assertTrue(vm.busy.value)
             runCurrent()
             assertEquals(drafts, vm.generationPlan.value)
-            assertEquals(3, vm.tab.value)
+            assertEquals(0, vm.tab.value)
             assertTrue(vm.notice.value!!.contains("1"))
             assertFalse(vm.busy.value)
             coVerify(exactly = 0) { repository.resume(any()) }
@@ -78,6 +78,7 @@ class NovelWorkbenchViewModelTest {
         var completed = false
         try {
             runCurrent()
+            vm.selectTab(1)
             vm.generationPlan.value = drafts
             coVerify(exactly = 0) { repository.submit(any(), any()) }
             vm.submitGeneration { completed = true }
@@ -85,11 +86,11 @@ class NovelWorkbenchViewModelTest {
             coVerify(exactly = 1) { repository.submit(drafts, billingConfirmed = true) }
             assertTrue(completed)
             assertTrue(vm.generationPlan.value.isEmpty())
-            assertEquals(3, vm.tab.value)
+            assertEquals(1, vm.tab.value)
         } finally { vm.viewModelScope.cancel(); Dispatchers.resetMain() }
     }
 
-    @Test fun planResumesRunnableWorkAndAdoptUsesAuthoritativePrepareIntent() = runTest {
+    @Test fun planningDoesNotResumePausedQueueAndAdoptUsesAuthoritativePrepareIntent() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = mockk<NovelWorkbenchRepository>(relaxed = true)
         coEvery { repository.planChapterBatch(1, 0, 0, true, false) } returns ChapterPlanResult(queued = 1, runnable = 1)
@@ -102,7 +103,7 @@ class NovelWorkbenchViewModelTest {
             vm.plan(0, 0, true, false); vm.plan(0, 0, true, false)
             runCurrent()
             coVerify(exactly = 1) { repository.planChapterBatch(1, 0, 0, true, false) }
-            coVerify(exactly = 1) { repository.resume(1) }
+            coVerify(exactly = 0) { repository.resume(any()) }
             vm.adopt("mark"); runCurrent()
             coVerify(exactly = 1) { repository.proposeArt(1, 0, 0, authorizedScope = ReadingScope.upto(0, item.scopeEnd)) }
             coVerify(exactly = 0) { repository.submit(any(), any()) }

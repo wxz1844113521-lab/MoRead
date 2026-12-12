@@ -1,6 +1,8 @@
 package com.mozhi.reader.feature.illustration
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +37,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,6 +79,7 @@ import com.mozhi.reader.ui.theme.fieldContainerColor
 import com.mozhi.reader.ui.theme.sectionDivider
 
 enum class DrawingWorkshopTab(val routeArg: String) {
+    HOME("home"), STYLES("styles"), ADVANCED("advanced"),
     MATERIALS("materials"),
     LEXICON("lexicon"),
     PRESETS("presets"),
@@ -81,22 +87,18 @@ enum class DrawingWorkshopTab(val routeArg: String) {
 
     companion object {
         fun fromRoute(value: String?): DrawingWorkshopTab =
-            entries.firstOrNull { it.routeArg.equals(value, ignoreCase = true) } ?: MATERIALS
+            entries.firstOrNull { it.routeArg.equals(value, ignoreCase = true) } ?: HOME
     }
 }
 
 private enum class WorkshopMaterialSubTab { ASSETS, MACROS, CHANNELS }
-private enum class WorkshopLexiconSubTab { PACKS, CUSTOM, STYLES }
+private enum class WorkshopLexiconSubTab { PACKS, CUSTOM }
 
-/**
- * 全局「绘画助手工坊」：采用 4 主页签 + 2 级子分段 + 底部常驻 API 状态栏的紧凑结构，
- * 把跨书复用的素材/宏规则/通道、Danbooru 词库与画风模板、预设包、以及生图 API & 存储配置
- * 收拢到一个统一工作台，避免在书籍插图页或 AI 伴读页多处分散重复。
- */
+/** Category models, reusable generation presets, and optional advanced tools. */
 @Composable
 fun DrawingWorkshopScreen(
     onBack: () -> Unit,
-    initialTab: DrawingWorkshopTab = DrawingWorkshopTab.MATERIALS,
+    initialTab: DrawingWorkshopTab = DrawingWorkshopTab.HOME,
     onOpenImageApi: (() -> Unit)? = null,
     studioViewModel: ImageStudioViewModel = hiltViewModel(key = "drawing-workshop-global"),
     apiViewModel: ImageGenSettingsViewModel = hiltViewModel()
@@ -109,8 +111,16 @@ fun DrawingWorkshopScreen(
     }
 
     var activeTab by rememberSaveable(initialTab) {
-        mutableStateOf(if (initialTab == DrawingWorkshopTab.API) DrawingWorkshopTab.MATERIALS else initialTab)
+        mutableStateOf(if (initialTab == DrawingWorkshopTab.API) DrawingWorkshopTab.HOME else initialTab)
     }
+    var returnTab by rememberSaveable { mutableStateOf(DrawingWorkshopTab.ADVANCED) }
+    val listStates = DrawingWorkshopTab.entries.associateWith { rememberLazyListState() }
+    val openTab: (DrawingWorkshopTab) -> Unit = { target ->
+        if (activeTab in listOf(DrawingWorkshopTab.HOME, DrawingWorkshopTab.STYLES, DrawingWorkshopTab.ADVANCED)) returnTab = activeTab
+        activeTab = target
+    }
+    var generationBook by remember { mutableStateOf<StudioBookChoice?>(null) }
+    var generationPurpose by remember { mutableStateOf(com.mozhi.reader.core.media.ImagePurpose.CG) }
     var showInlineApi by rememberSaveable(initialTab) { mutableStateOf(initialTab == DrawingWorkshopTab.API) }
     var materialSubTab by rememberSaveable { mutableStateOf(WorkshopMaterialSubTab.ASSETS) }
     var lexiconSubTab by rememberSaveable { mutableStateOf(WorkshopLexiconSubTab.PACKS) }
@@ -145,46 +155,68 @@ fun DrawingWorkshopScreen(
                 studioViewModel.editCustomEntry(null)
                 studioViewModel.page(StudioPage.GALLERY)
             }
+            activeTab in listOf(DrawingWorkshopTab.MATERIALS, DrawingWorkshopTab.LEXICON, DrawingWorkshopTab.PRESETS) -> {
+                activeTab = returnTab; studioViewModel.page(StudioPage.GALLERY)
+            }
+            activeTab != DrawingWorkshopTab.HOME -> { activeTab = DrawingWorkshopTab.HOME; studioViewModel.page(StudioPage.GALLERY) }
             else -> onBack()
         }
     }
-    BackHandler(enabled = showInlineApi || isSubEditor, onBack = navigateBack)
+    BackHandler(enabled = showInlineApi || isSubEditor || activeTab != DrawingWorkshopTab.HOME, onBack = navigateBack)
 
+    val preferences = remember { context.getSharedPreferences("image-studio-notices", 0) }
+    var uploadStyle by remember { mutableStateOf(false) }
+    var rights by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { studioViewModel.importReference(it, uploadStyle) }
+    }
+    if (rights) AlertDialog(onDismissRequest = { rights = false },
+        text = { Text(stringResource(R.string.image_studio_rights)) },
+        confirmButton = { TextButton(onClick = {
+            rights = false; preferences.edit().putBoolean("rights", true).apply(); picker.launch("image/*")
+        }) { Text(stringResource(R.string.image_studio_continue)) } })
     val actions = rememberStudioActions(
         viewModel = studioViewModel,
         state = studioState,
         onDismiss = onBack,
+        onUpload = { style ->
+            uploadStyle = style
+            if (preferences.getBoolean("rights", false)) picker.launch("image/*") else rights = true
+        },
         onOpenSettings = {
             studioViewModel.page(StudioPage.GALLERY)
             openApi()
         },
         onOpenWorkshop = {
             showInlineApi = false
-            activeTab = DrawingWorkshopTab.MATERIALS
+            openTab(DrawingWorkshopTab.MATERIALS)
         }
     ).copy(
         openMacroRules = {
             studioViewModel.page(StudioPage.GALLERY)
-            activeTab = DrawingWorkshopTab.MATERIALS
+            openTab(DrawingWorkshopTab.MATERIALS)
             materialSubTab = WorkshopMaterialSubTab.MACROS
         },
         openPromptChannels = {
             studioViewModel.page(StudioPage.GALLERY)
-            activeTab = DrawingWorkshopTab.MATERIALS
+            openTab(DrawingWorkshopTab.MATERIALS)
             materialSubTab = WorkshopMaterialSubTab.CHANNELS
         },
         openCustomLexicon = {
             studioViewModel.page(StudioPage.GALLERY)
-            activeTab = DrawingWorkshopTab.LEXICON
+            openTab(DrawingWorkshopTab.LEXICON)
             lexiconSubTab = WorkshopLexiconSubTab.CUSTOM
         },
         openLexicon = {
             studioViewModel.page(StudioPage.GALLERY)
-            activeTab = DrawingWorkshopTab.LEXICON
+            openTab(DrawingWorkshopTab.LEXICON)
             lexiconSubTab = WorkshopLexiconSubTab.PACKS
         }
     )
 
+    generationBook?.let { book -> ImageStudio(book.id,
+        StudioEntry(page = StudioPage.GENERATE, purpose = generationPurpose),
+        onDismiss = { generationBook = null }) }
     if (showInlineApi) {
         com.mozhi.reader.feature.settings.ImageGenSettingsScreen(
             onBack = { showInlineApi = false; studioViewModel.refreshService() },
@@ -287,13 +319,6 @@ fun DrawingWorkshopScreen(
                                     horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.m)
                                 ) {
                                     MoReadButton(
-                                        text = stringResource(R.string.image_studio_sample),
-                                        onClick = actions.sample,
-                                        style = MoReadButtonStyle.Tonal,
-                                        icon = Icons.Outlined.AutoAwesome,
-                                        enabled = !studioState.busy && studioState.configured && studioState.hasStyleEditorContent
-                                    )
-                                    MoReadButton(
                                         text = stringResource(R.string.image_studio_save_template_draft),
                                         onClick = actions.saveStyleEditor,
                                         enabled = studioState.canSaveStyleEditor,
@@ -321,8 +346,7 @@ fun DrawingWorkshopScreen(
                             WorkshopSubTabStrip(
                                 items = listOf(
                                     WorkshopLexiconSubTab.PACKS to stringResource(R.string.drawing_workshop_sub_lexicon),
-                                    WorkshopLexiconSubTab.CUSTOM to stringResource(R.string.drawing_workshop_sub_custom_tags),
-                                    WorkshopLexiconSubTab.STYLES to stringResource(R.string.drawing_workshop_sub_styles)
+                                    WorkshopLexiconSubTab.CUSTOM to stringResource(R.string.drawing_workshop_sub_custom_tags)
                                 ),
                                 selected = lexiconSubTab,
                                 onSelect = { lexiconSubTab = it }
@@ -331,6 +355,7 @@ fun DrawingWorkshopScreen(
 
                         LazyColumn(
                             modifier = Modifier.weight(1f).fillMaxWidth().testTag("workshop-list"),
+                            state = listStates.getValue(activeTab),
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(MoReadSpacing.m)
                         ) {
@@ -340,6 +365,13 @@ fun DrawingWorkshopScreen(
                                 }
                             }
                             when (activeTab) {
+                                DrawingWorkshopTab.HOME -> workshopHome(studioState, actions,
+                                    { book, purpose -> generationPurpose = purpose; generationBook = book })
+                                DrawingWorkshopTab.STYLES -> {
+                                    item { Hint(stringResource(R.string.image_workflow_presets_hint)) }
+                                    stylePage(studioState, actions.copy(applyTemplate = actions.editStyle))
+                                }
+                                DrawingWorkshopTab.ADVANCED -> workshopAdvanced(openTab)
                                 DrawingWorkshopTab.MATERIALS -> when (materialSubTab) {
                                     WorkshopMaterialSubTab.ASSETS -> materialsPage(
                                         state = studioState,
@@ -363,7 +395,6 @@ fun DrawingWorkshopScreen(
                                 DrawingWorkshopTab.LEXICON -> when (lexiconSubTab) {
                                     WorkshopLexiconSubTab.PACKS -> lexiconPage(studioState, actions, showCustomButton = false)
                                     WorkshopLexiconSubTab.CUSTOM -> customLexiconPage(studioState, actions)
-                                    WorkshopLexiconSubTab.STYLES -> stylePage(studioState, actions)
                                 }
                                 DrawingWorkshopTab.PRESETS -> presetPage(studioState, actions)
                                 DrawingWorkshopTab.API -> Unit
@@ -399,7 +430,7 @@ fun DrawingWorkshopScreen(
                                     .navigationBarsPadding()
                                     .padding(horizontal = 18.dp, vertical = 10.dp)
                             )
-                        } else {
+                        } else if (activeTab != DrawingWorkshopTab.HOME) {
                             WorkshopApiStatusBar(
                                 apiState = apiState,
                                 onClick = openApi
@@ -411,166 +442,3 @@ fun DrawingWorkshopScreen(
         }
     }
 }
-
-@Composable
-private fun WorkshopPrimaryTabBar(
-    activeTab: DrawingWorkshopTab,
-    onSelect: (DrawingWorkshopTab) -> Unit
-) {
-    val tabs = listOf(
-        DrawingWorkshopTab.MATERIALS to stringResource(R.string.drawing_workshop_tab_materials),
-        DrawingWorkshopTab.LEXICON to stringResource(R.string.drawing_workshop_tab_lexicon),
-        DrawingWorkshopTab.PRESETS to stringResource(R.string.drawing_workshop_tab_presets)
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .testTag("workshop-primary-tabs"),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        tabs.forEach { (tab, label) ->
-            val selected = tab == activeTab
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else fieldContainerColor()
-                    )
-                    .then(
-                        if (selected) Modifier.border(
-                            1.dp,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                            RoundedCornerShape(10.dp)
-                        ) else Modifier
-                    )
-                    .clickable { onSelect(tab) }
-                    .padding(vertical = 8.dp, horizontal = 4.dp)
-                    .testTag("workshop-tab-${tab.routeArg}"),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun <T> WorkshopSubTabStrip(
-    items: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        items.forEach { (item, label) ->
-            val active = item == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(CircleShape)
-                    .background(
-                        if (active) MaterialTheme.colorScheme.secondaryContainer
-                        else fieldContainerColor()
-                    )
-                    .clickable { onSelect(item) }
-                    .padding(vertical = 7.dp, horizontal = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (active) MaterialTheme.colorScheme.onSecondaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WorkshopApiStatusBar(
-    apiState: com.mozhi.reader.feature.settings.ImageGenSettingsUiState,
-    onClick: () -> Unit
-) {
-    val settings = apiState.settings
-    val configured = apiState.isLoaded && (apiState.hasApiKey || settings.provider == ImageApiProvider.SD_WEBUI)
-    val dotColor = when {
-        !configured -> MaterialTheme.colorScheme.error
-        settings.usesNovelAiDialect() && settings.estimatedBillingTier() == ImageBillingTier.PAID_ANLAS ->
-            MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.primary
-    }
-    val statusText = if (!configured) {
-        stringResource(R.string.drawing_workshop_status_unconfigured)
-    } else {
-        stringResource(
-            R.string.drawing_workshop_status_active,
-            settings.provider.labelShort(),
-            settings.model.ifBlank { settings.effectiveSize }
-        )
-    }
-    Surface(
-        tonalElevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag("workshop-status-bar")
-    ) {
-        Column {
-            HorizontalDivider(color = sectionDivider())
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ImageApiProvider.labelShort(): String = stringResource(
-    when (this) {
-        ImageApiProvider.OPENAI_IMAGES -> R.string.image_gen_provider_openai_images
-        ImageApiProvider.OPENAI_CHAT -> R.string.image_gen_provider_openai_chat
-        ImageApiProvider.NOVELAI -> R.string.image_gen_provider_novelai
-        ImageApiProvider.SD_WEBUI -> R.string.image_gen_provider_sd_webui
-        ImageApiProvider.GEMINI -> R.string.image_gen_provider_gemini
-        ImageApiProvider.GROK -> R.string.image_gen_provider_grok
-        ImageApiProvider.COMFYUI -> R.string.image_gen_provider_comfyui
-    }
-)

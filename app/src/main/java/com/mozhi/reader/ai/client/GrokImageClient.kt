@@ -29,7 +29,8 @@ class GrokImageClient(
 
     private val base = openAiCompatibleBase(baseUrl.ifBlank { DEFAULT_BASE_URL }, "/images/generations")
     override val capabilities: ImageCapabilities get() = ImageCapabilities(
-        maxReferences = 1, maxCharacterReferences = 1, tags = false, seed = false
+        maxReferences = 1, maxCharacterReferences = 1, tags = false, seed = false,
+        imageToImage = true
     )
 
     override suspend fun generateImages(prompt: String, count: Int, size: String?): List<GeneratedImage> =
@@ -40,6 +41,7 @@ class GrokImageClient(
         require(request.references.size <= capabilities.maxReferences) { "Grok 最多接受 1 张参考图" }
         val hasReference = request.references.isNotEmpty()
         val payload = buildPayload(request, hasReference)
+        observeSerializedImageRequest("Grok", payload)
         val path = if (hasReference) "/images/edits" else "/images/generations"
         val httpRequest = Request.Builder()
             .url("$base$path")

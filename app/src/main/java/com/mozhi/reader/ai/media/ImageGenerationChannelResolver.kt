@@ -75,7 +75,8 @@ data class ImageGenerationChannelRequirements(
     val purpose: com.mozhi.reader.core.media.ImagePurpose = com.mozhi.reader.core.media.ImagePurpose.GENERAL,
     val nsfw: Boolean = false,
     val automatic: Boolean = true,
-    val promptDialectTags: Boolean? = null
+    val promptDialectTags: Boolean? = null,
+    val imageToImage: Boolean = false
 )
 
 /**
@@ -212,7 +213,8 @@ internal fun compatibleGenerationChannels(
             capabilities.maxCharacters >= requirements.characterCount &&
             capabilities.maxReferences >= requirements.referenceCount &&
             capabilities.maxCharacterReferences >= requirements.characterReferenceCount &&
-            (!requirements.needsSeed || capabilities.seed)
+            (!requirements.needsSeed || capabilities.seed) &&
+            (!requirements.imageToImage || capabilities.imageToImage)
     }
 }
 
@@ -232,5 +234,6 @@ fun ImageRecipe.generationChannelRequirements(): ImageGenerationChannelRequireme
         needsSeed = seed != null && !seedIsAutomatic,
         preferredPresetId = generationChannelPresetId,
         purpose = purpose, nsfw = nsfw, automatic = automaticRouting,
-        promptDialectTags = promptDialectTags
+        promptDialectTags = promptDialectTags,
+        imageToImage = false
     )

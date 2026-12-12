@@ -30,7 +30,8 @@ class GeminiImageClient(
 
     private val base = normalizeGeminiBase(baseUrl.ifBlank { DEFAULT_BASE_URL })
     override val capabilities: ImageCapabilities get() = ImageCapabilities(
-        maxReferences = 3, maxCharacterReferences = 3, tags = false, multilingual = true
+        maxReferences = 3, maxCharacterReferences = 3, tags = false, multilingual = true,
+        imageToImage = true
     )
 
     override suspend fun generateImages(prompt: String, count: Int, size: String?): List<GeneratedImage> =
@@ -40,6 +41,7 @@ class GeminiImageClient(
         require(request.count in 1..4)
         require(request.references.size <= capabilities.maxReferences) { "Gemini 最多接受 3 张参考图" }
         val payload = buildPayload(request)
+        observeSerializedImageRequest("Gemini", payload)
         val url = "$base/models/${model.trim()}:generateContent"
         val httpRequest = Request.Builder()
             .url(url)

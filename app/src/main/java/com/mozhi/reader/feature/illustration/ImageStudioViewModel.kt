@@ -23,6 +23,7 @@ import com.mozhi.reader.core.media.ImageStorageSettings
 import com.mozhi.reader.core.media.ImageStorageSettingsStore
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.ImageModelCategory
 import com.mozhi.reader.core.media.usesNovelAiDialect
 import com.mozhi.reader.core.datastore.ChineseConversionMode
 import com.mozhi.reader.core.i18n.UiText
@@ -36,131 +37,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
-
-enum class StudioPage {
-    GALLERY, STYLE, STYLE_EDITOR, PEOPLE, LOOK, GENERATE, QUEUE, PROMPTS,
-    MATERIAL_EDITOR, LEXICON, MACRO_RULES, PROMPT_CHANNELS, CUSTOM_LEXICON
-}
-
-/** 自定义词条的编辑草稿；空 id 表示新建。 */
-data class CustomLexiconDraft(
-    val id: Long = 0,
-    val tag: String = "",
-    val label: String = "",
-    val aliases: String = "",
-    val weight: Int = 0
-)
-
-data class StudioEntry(val page: StudioPage = StudioPage.GALLERY, val characterKey: String? = null,
-    val source: String = "", val chapterIndex: Int? = null, val charOffset: Int? = null,
-    val anchor: String = "", val illustration: IllustrationEntity? = null, val imagePath: String? = null)
-
-data class StudioState(
-    val bookId: Long = 0, val title: String = "", val progress: Int = 0,
-    val page: StudioPage = StudioPage.GALLERY, val returnPage: StudioPage = StudioPage.GALLERY,
-    val loading: Boolean = true, val busy: Boolean = false, val error: UiText? = null,
-    val capabilities: ImageCapabilities = ImageCapabilities(), val backend: String = "", val billingSummary: String = "", val configured: Boolean = false,
-    val people: List<BookCharacter> = emptyList(), val looks: List<LookSpec> = emptyList(),
-    val style: StyleSpec = StyleSpec(), val styleDraft: StyleSpec = StyleSpec(), val lookDraft: LookSpec? = null,
-    val styleTemplates: List<ImageStyleTemplateEntity> = emptyList(),
-    val styleEditorDraft: StyleSpec = StyleSpec(presetId = "custom", natural = "", tags = ""),
-    val styleEditorName: String = "", val styleEditorTemplateId: String? = null,
-    val styleEditorReturn: StudioPage = StudioPage.STYLE, val stylePreviewOrigin: StudioPage? = null,
-    /** 从画廊、形象页等打开的生成面板，关闭后回到这里，而不是退出整个插图工作室。 */
-    val panelReturn: StudioPage? = null,
-    val assets: List<ReaderImageAsset> = emptyList(), val gallery: List<IllustrationEntity> = emptyList(),
-    val personas: List<PersonaEntity> = emptyList(),
-    val source: String = "", val chapterIndex: Int = 0, val charOffset: Int? = null, val anchor: String = "",
-    val selectedCast: List<String> = emptyList(), val useReferences: Boolean = false,
-    val count: Int = 1, val sizeIndex: Int = 0, val recipe: ImageRecipe? = null,
-    val candidates: List<IllustrationEntity> = emptyList(), val selectedCandidate: Int = 0,
-    val generatedCount: Int = 0, val portrait: Boolean = false, val promptOverride: String = "",
-    val imagePurpose: com.mozhi.reader.core.media.ImagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE,
-    val nsfw: Boolean = false,
-    val generationProgress: GenerationProgress = GenerationProgress(),
-    val billingConfirm: Boolean = false, val billingConfirmMessage: String = "",
-    val negativeOverride: String = "", val promptDirty: Boolean = false, val negativeDirty: Boolean = false,
-    val regenerateConfirm: Boolean = false,
-    val selectMode: StudioSelectMode = StudioSelectMode.CHARACTER,
-    val chapterBody: String = "", val paragraphs: List<SentenceSpan> = emptyList(),
-    val selectedParagraphs: Set<Int> = emptySet(),
-    val promptLibrary: List<ImagePromptEntity> = emptyList(), val promptQuery: String = "",
-    val promptFilter: String = "ALL", val promptDraft: ImagePromptEntity? = null,
-    val queue: List<IllustrationQueueEntity> = emptyList(), val queuePreview: List<IllustrationQueueEntity> = emptyList(),
-    val queueRunning: Boolean = false,
-    val workbenchTab: WorkbenchTab = WorkbenchTab.WORKS,
-    val storageSettings: ImageStorageSettings = ImageStorageSettings(),
-    val storageNotice: UiText? = null,
-    val materials: List<StudioMaterialEntity> = emptyList(),
-    val materialQuery: String = "",
-    /** ALL 或 StudioMaterialCategory 的 name。 */
-    val materialCategory: String = "ALL",
-    val materialDraft: StudioMaterialEntity? = null,
-    val materialNotice: UiText? = null,
-    /** 从当前章正文提取出的待导入档案；为空时不显示候选区。 */
-    val archiveCandidates: List<MaterialArchiveExtractor.Archive> = emptyList(),
-    val lexiconPacks: List<StudioLexiconPackEntity> = emptyList(),
-    val lexiconQuery: String = "",
-    val lexiconNotice: UiText? = null,
-    val lexiconReturn: StudioPage = StudioPage.GALLERY,
-    val tagSuggestions: List<StudioLexiconEntryEntity> = emptyList(),
-    val macroRules: List<StudioMacroRuleEntity> = emptyList(),
-    val macroDraft: StudioMacroRuleEntity? = null,
-    val macroQuery: String = "",
-    val promptChannels: List<StudioPromptChannelEntity> = emptyList(),
-    val channelDraft: StudioPromptChannelEntity? = null,
-    val channelQuery: String = "",
-    val customEntries: List<StudioLexiconEntryEntity> = emptyList(),
-    val customEntryDraft: CustomLexiconDraft? = null,
-    val customEntryQuery: String = "",
-    val libraryNotice: UiText? = null,
-    /** 正在批量安装的内置词库分片名；空表示没有安装任务。 */
-    val lexiconInstalling: String = "",
-    val galleryQuery: String = "",
-    val galleryFilter: WorkbenchFilter = WorkbenchFilter.ALL,
-    val gallerySort: WorkbenchSort = WorkbenchSort.NEWEST,
-    val galleryChapterFilter: Int? = null,
-    val galleryBackendFilter: String? = null,
-    val batchMode: Boolean = false,
-    val selectedIllustrations: Set<Long> = emptySet(),
-    /** 工作台里打开的作品详情；只保存记录快照，打开生成面板时不会丢失。 */
-    val workbenchDetail: IllustrationEntity? = null,
-    /** 全屏灯箱里正在看的那张作品；与详情互斥，打开详情会先关灯箱。 */
-    val workbenchLightbox: IllustrationEntity? = null,
-    /** 清理、导出等操作的非错误反馈。 */
-    val workbenchNotice: UiText? = null,
-    /** 预设整包导出/导入的反馈；与作品页提示分开，避免切页时串台。 */
-    val presetNotice: UiText? = null
-) {
-    val currentLooks: List<LookSpec> get() = selectedCast.mapNotNull { key ->
-        visibleLook(looks, key, chapterIndex) ?: people.firstOrNull { it.identity == key }?.let {
-            LookSpec("text-$key", key, it.name)
-        }
-    }
-    val referencePlan get() = planReferences(capabilities, currentLooks, recipe?.style ?: style, useReferences)
-    val result get() = candidates.getOrNull(selectedCandidate)
-    val duplicateStyleName get() = styleTemplates.any { it.id != styleEditorTemplateId && it.name.equals(styleEditorName.trim(), ignoreCase = true) }
-    val hasStyleEditorContent get() = styleEditorDraft.natural.isNotBlank() || styleEditorDraft.tags.isNotBlank() || styleEditorDraft.referenceIds.isNotEmpty()
-    val canSaveStyleEditor get() = styleEditorName.isNotBlank() && !duplicateStyleName && hasStyleEditorContent && !busy && !loading
-    val canSaveMaterial get() = materialDraft?.let { draft ->
-        draft.name.isNotBlank() &&
-            (draft.positive.isNotBlank() || draft.negative.isNotBlank() ||
-                draft.notes.isNotBlank() ||
-                MaterialParts.decodeParts(draft.partsJson).isNotEmpty() ||
-                StudioWorkbench.materialReferenceIds(draft.referenceIds).isNotEmpty())
-    } == true && !busy && !loading
-    val canSaveMacroDraft get() = macroDraft?.let { draft ->
-        draft.name.isNotBlank() && draft.targetPartsJson.length > 2
-    } == true && !busy
-    val canSaveChannelDraft get() = channelDraft?.let { draft ->
-        draft.name.isNotBlank() && draft.content.isNotBlank()
-    } == true && !busy
-    val canSaveCustomEntry get() = customEntryDraft?.let { it.tag.isNotBlank() } == true && !busy
-    val hasManualPrompt get() = promptDirty || negativeDirty
-    val selectedSource get() = StudioSegmentSelection.assemble(chapterBody, paragraphs, selectedParagraphs)
-    /** 生成面板是浮在页面上的弹层；这里是它下面应当继续显示的页面。 */
-    val basePage: StudioPage get() = if (page == StudioPage.GENERATE) stylePreviewOrigin ?: panelReturn ?: StudioPage.GENERATE else page
-}
 
 @HiltViewModel
 class ImageStudioViewModel @Inject constructor(
@@ -184,8 +60,6 @@ class ImageStudioViewModel @Inject constructor(
     val resultSaved = mutableResultSaved.asSharedFlow()
     private var binding: Job? = null
     private var operation: Job? = null
-    private var pendingBillingReroll = false
-    private var pendingBillingRetry: Int? = null
     private var lastEntry: StudioEntry? = null
     private var suggestionJob: Job? = null
 
@@ -194,17 +68,32 @@ class ImageStudioViewModel @Inject constructor(
         lastEntry = entry
         binding?.cancel()
         operation?.cancel()
-        mutable.value = StudioState(bookId = bookId, page = entry.page, source = entry.source,
-            charOffset = entry.charOffset, anchor = entry.anchor,
+        mutable.value = StudioState(bookId = bookId, page = entry.page, readerSelection = entry.readerSelection, source = entry.source, imagePurpose = entry.purpose,
+            charOffset = entry.charOffset, anchor = entry.anchor, inputImagePath = entry.imagePath,
             useReferences = entry.page != StudioPage.GENERATE, count = if (entry.page == StudioPage.GENERATE) 1 else 2)
         entry.chapterIndex?.let { chapterIndex ->
             mutable.update { it.copy(galleryChapterFilter = chapterIndex) }
         }
         binding = viewModelScope.launch {
             try {
-                val resolved = try { clients.imageGeneration() } catch (_: Exception) { null }
+                repository.migrateCreativePresets()
+                launch {
+                    imageApiSettings.snapshot.collect { snapshot ->
+                        mutable.update { current -> current.copy(
+                            apiPresets = snapshot.presets,
+                            categoryModels = snapshot.categoryModels
+                        ) }
+                    }
+                }
+                val resolved = try {
+                    val id = imageApiSettings.categoryPresetId(state.value.imagePurpose)
+                    if (id == null) clients.imageGeneration() else clients.imageGeneration(id)
+                } catch (_: Exception) { null }
                 val personas = database.personaDao().getPersonas()
                 if (bookId <= 0L) {
+                    launch { library.observeBooks().collect { books ->
+                        mutable.update { it.copy(books = books.map { book -> StudioBookChoice(book.id, book.title) }) }
+                    } }
                     mutable.update {
                         it.copy(
                             title = "",
@@ -224,7 +113,7 @@ class ImageStudioViewModel @Inject constructor(
                         )
                     }
                     launch { settings.settings.collect { preferences ->
-                        mutable.update { it.copy(assets = preferences.imageLibrary) }
+                        mutable.update { it.copy(hiddenBuiltinStyleIds = preferences.hiddenBuiltinStyleIds, assets = preferences.imageLibrary) }
                     } }
                     launch { repository.dao.observeTemplates().collect { templates ->
                         mutable.update { it.copy(styleTemplates = templates) }
@@ -250,7 +139,8 @@ class ImageStudioViewModel @Inject constructor(
                     }
                     return@launch
                 }
-                val context = repository.bookContext(bookId, entry.chapterIndex)
+                val context = repository.bookContext(bookId, entry.chapterIndex).let {
+                    it.copy(style = repository.resolveStyle(bookId, entry.purpose)) }
                 mutable.update { it.copy(title = context.book.title, people = context.people, looks = context.looks,
                     style = context.style, styleDraft = context.style, progress = context.book.maxReachedChapterIndex,
                     chapterIndex = context.chapterIndex, loading = false, backend = resolved?.label.orEmpty(),
@@ -275,7 +165,7 @@ class ImageStudioViewModel @Inject constructor(
                             val detail = current.workbenchDetail
                             val lightbox = current.workbenchLightbox
                             current.copy(style = style, looks = looks, gallery = gallery,
-                                assets = preferences.imageLibrary,
+                                hiddenBuiltinStyleIds = preferences.hiddenBuiltinStyleIds, assets = preferences.imageLibrary,
                                 // 收藏状态变化后详情要跟着刷新，避免详情页显示旧星标。
                                 workbenchDetail = detail?.let { open ->
                                     gallery.firstOrNull { it.id == open.id } ?: open
@@ -352,12 +242,18 @@ class ImageStudioViewModel @Inject constructor(
     }
     fun styleEditor(value: StyleSpec) { mutable.update { it.copy(styleEditorDraft = value.copy(presetId = "custom")) } }
     fun styleEditorName(value: String) { mutable.update { it.copy(styleEditorName = value.take(80)) } }
+    fun importLegacyPlannerRules(selected: String) = mutable.update { state ->
+        val style = state.styleEditorDraft
+        val rules = listOf(style.planningInstruction.trim(), selected.trim()).filter(String::isNotBlank).distinct()
+        state.copy(styleEditorDraft = style.copy(planningInstruction = rules.joinToString("\n\n").take(8_000)))
+    }
     fun saveStyleEditor() {
         if (!state.value.canSaveStyleEditor) return
         work {
             val s = state.value
-            repository.saveTemplate(s.styleEditorName.trim(), s.styleEditorDraft, s.styleEditorTemplateId ?: UUID.randomUUID().toString())
-            mutable.update { it.copy(styleDraft = s.styleEditorDraft,
+            val draft = if (s.styleEditorTemplateId?.startsWith("builtin:") == true) s.styleEditorDraft.copy(sourceTemplateId = s.styleEditorTemplateId) else s.styleEditorDraft
+            repository.saveTemplate(s.styleEditorName.trim(), draft, s.styleEditorTemplateId ?: UUID.randomUUID().toString())
+            mutable.update { it.copy(styleDraft = draft,
                 page = if (it.page == StudioPage.STYLE_EDITOR) it.styleEditorReturn else it.page) }
         }
     }
@@ -365,7 +261,38 @@ class ImageStudioViewModel @Inject constructor(
         val style = ImageRecipeCodec.json.decodeFromString<StyleSpec>(template.specJson)
         mutable.update { it.copy(styleDraft = style) }
     }
-    fun deleteTemplate(id: String) = work { repository.dao.deleteTemplate(id) }
+    fun editBuiltinStyle(id: String, name: String) {
+        val preset = IMAGE_STYLE_PRESETS.firstOrNull { it.id == id } ?: return
+        val existing = state.value.styleTemplates.firstOrNull { it.id == "builtin:$id" }
+        if (existing != null) { editStyle(existing); return }
+        val spec = builtinStyleSpec(preset)
+        mutable.update { it.copy(page = StudioPage.STYLE_EDITOR, styleEditorReturn = it.page,
+            styleEditorDraft = spec.copy(presetId = "custom"), styleEditorName = name, styleEditorTemplateId = "builtin:$id") }
+    }
+    fun hideBuiltin(id: String) = work {
+        settings.hideBuiltinStyle(id, true)
+        fallbackDeletedStyle(id, "builtin:$id")
+    }
+    fun restoreBuiltin(id: String) = work {
+        repository.dao.deleteTemplate("builtin:$id")
+        settings.hideBuiltinStyle(id, false)
+    }
+    private suspend fun fallbackDeletedStyle(presetId: String?, templateId: String) {
+        val current = state.value
+        val deleted = current.styleTemplates.firstOrNull { it.id == templateId }?.let {
+            runCatching { ImageRecipeCodec.json.decodeFromString<StyleSpec>(it.specJson) }.getOrNull() }
+        fun matches(style: StyleSpec) = style.sourceTemplateId == templateId ||
+            (presetId != null && style.presetId == presetId) || (deleted != null && style == deleted)
+        val fallback = StyleSpec(presetId = "custom", natural = "", tags = "", negative = "")
+        if (matches(current.style)) repository.saveStyle(current.bookId, fallback)
+        mutable.update { it.copy(style = if (matches(it.style)) fallback else it.style,
+            styleDraft = if (matches(it.styleDraft)) fallback else it.styleDraft,
+            sessionStyle = it.sessionStyle?.let { v -> if (matches(v)) fallback else v }) }
+    }
+    fun deleteTemplate(id: String) = work {
+        fallbackDeletedStyle(null, id)
+        repository.dao.deleteTemplate(id)
+    }
     fun saveStyle() = work {
         repository.saveStyle(state.value.bookId, state.value.styleDraft)
         mutable.update { it.copy(style = it.styleDraft,
@@ -412,7 +339,8 @@ class ImageStudioViewModel @Inject constructor(
         mutable.update { it.copy(negativeOverride = value.take(8_000), negativeDirty = value.isNotBlank()) }
     }
     fun dismissRegenerateConfirm() { mutable.update { it.copy(regenerateConfirm = false) } }
-    fun select(index: Int) { mutable.update { it.copy(selectedCandidate = index) } }
+    fun select(index: Int) { mutable.update { it.copy(selectedCandidate = index,
+        promptOverride = it.candidates.getOrNull(index)?.prompt.orEmpty(), promptDirty = false, revisionAdvice = "", imageToImage = false) } }
 
     /** 读取当前章正文，供段落模式点选。只读正文，不写任何内容。 */
     private suspend fun loadChapterBody() {
@@ -484,7 +412,8 @@ class ImageStudioViewModel @Inject constructor(
             generationProgress = GenerationProgress(),
             promptDirty = false, negativeDirty = false, regenerateConfirm = false,
             selectMode = StudioSelectMode.CHARACTER, selectedParagraphs = emptySet(), chapterBody = "", paragraphs = emptyList(),
-            selectedCast = emptyList(), count = 2, stylePreviewOrigin = null) }
+            selectedCast = emptyList(), count = 2, stylePreviewOrigin = null, sessionStyle = null, modelSelectionExplicit = false, selectedModelPresetId = null) }
+        refreshService()
         // 选段模式需要当前章正文；从画廊新开一张时也要能直接点段落。
         viewModelScope.launch { loadChapterBody() }
     }
@@ -498,6 +427,9 @@ class ImageStudioViewModel @Inject constructor(
     }
 
     fun portrait() = work {
+        mutable.update { it.copy(imagePurpose = com.mozhi.reader.core.media.ImagePurpose.SPRITE,
+            sessionStyle = null, modelSelectionExplicit = false, selectedModelPresetId = null) }
+        generationScheme.refresh()
         val s = state.value
         val draft = s.lookDraft ?: return@work
         val look = if (s.capabilities.tags && !s.capabilities.multilingual) repository.translateLook(draft) else draft
@@ -513,7 +445,7 @@ class ImageStudioViewModel @Inject constructor(
             references = planReferences(s.capabilities, listOf(look), style).references,
             seedIsAutomatic = true, promptDialectTags = s.capabilities.tags,
             purpose = com.mozhi.reader.core.media.ImagePurpose.SPRITE,
-            automaticRouting = imageApiSettings.currentGenerationDispatchSettings().enabled)
+            automaticRouting = false, generationChannelPresetId = imageApiSettings.categoryPresetId(s.imagePurpose))
         mutable.update { it.copy(page = StudioPage.GENERATE, panelReturn = StudioPage.LOOK, portrait = true, selectedCast = listOf(look.characterKey),
             chapterIndex = maxOf(s.chapterIndex, look.sinceChapter),
             source = recipe.shot.text(), recipe = recipe, count = 4, candidates = emptyList(),
@@ -535,9 +467,17 @@ class ImageStudioViewModel @Inject constructor(
         mutable.update { it.copy(lookDraft = translated) }
     }
 
-    fun refreshService() = work {
-        val resolved = clients.imageGeneration()
-        mutable.update { it.copy(configured = true, capabilities = resolved.client.capabilities, backend = resolved.label, recipe = null) }
+    private val generationScheme by lazy { StudioGenerationScheme(mutable, clients, imageApiSettings) }
+    fun refreshService() = work { generationScheme.refresh() }
+    internal fun applyScheme(selection: ImageSchemeSelection) = work {
+        val original = state.value
+        generationScheme.apply(selection)
+        if (state.value.bookId == original.bookId && state.value.imagePurpose == original.imagePurpose) {
+            if (selection.saveBookStyleDefault && original.bookId > 0)
+                repository.saveStyleDefault(original.bookId, original.imagePurpose, selection.style)
+            if (selection.saveGlobalStyleDefault)
+                repository.saveStyleDefault(null, original.imagePurpose, selection.style)
+        }
     }
 
     fun preparePrompt() = work {
@@ -573,332 +513,101 @@ class ImageStudioViewModel @Inject constructor(
         val chapter = library.getChapter(s.bookId, s.chapterIndex) ?: return@work
         val source = com.mozhi.reader.core.retrieval.ReadingScope.uptoProgress(book)
             .readableText(chapter.chapterIndex, library.readChapterText(s.bookId, chapter)).take(2_000)
-        val recipe = repository.plan(s.bookId, s.chapterIndex, source, useReferences = true, styleOverride = previewStyle).copy(
-            purpose = com.mozhi.reader.core.media.ImagePurpose.INLINE,
-            automaticRouting = imageApiSettings.currentGenerationDispatchSettings().enabled)
+        val modelId = imageApiSettings.categoryPresetId(com.mozhi.reader.core.media.ImagePurpose.INLINE)
+        val recipe = repository.plan(s.bookId, s.chapterIndex, source, useReferences = true,
+            styleOverride = previewStyle, generationPresetId = modelId)
+        val resolved = modelId?.let { clients.imageGeneration(it) } ?: clients.imageGeneration()
         mutable.update { it.copy(source = source, page = StudioPage.GENERATE, count = 1, stylePreviewOrigin = s.page,
             candidates = emptyList(), generationProgress = GenerationProgress(), recipe = recipe, portrait = false,
+            sessionStyle = previewStyle, selectedModelPresetId = modelId, modelSelectionExplicit = true,
+            capabilities = resolved.client.capabilities, backend = resolved.label,
             imagePurpose = recipe.purpose, nsfw = recipe.nsfw,
-            promptOverride = RecipeAssembler.assemble(recipe, s.capabilities).prompt,
+            promptOverride = RecipeAssembler.assemble(recipe, resolved.client.capabilities).prompt,
             negativeOverride = recipe.style.negative,
             promptDirty = false, negativeDirty = false, useReferences = true,
             selectedCast = recipe.cast.map { look -> look.characterKey }) }
         loadChapterBody()
     }
     fun leavePanel() { mutable.update { it.copy(page = it.panelReturn ?: StudioPage.GALLERY, panelReturn = null,
+        sessionStyle = null, modelSelectionExplicit = false, selectedModelPresetId = null,
         candidates = emptyList(), generationProgress = GenerationProgress(), recipe = null, portrait = false, promptOverride = "", negativeOverride = "",
         imagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE, nsfw = false,
         promptDirty = false, negativeDirty = false, regenerateConfirm = false, selectedParagraphs = emptySet()) } }
     fun leaveStylePreview() { mutable.update { it.copy(page = it.stylePreviewOrigin ?: StudioPage.STYLE,
-        stylePreviewOrigin = null, candidates = emptyList(), generationProgress = GenerationProgress(), recipe = null) } }
+        stylePreviewOrigin = null, sessionStyle = null, modelSelectionExplicit = false, selectedModelPresetId = null, candidates = emptyList(), generationProgress = GenerationProgress(), recipe = null) } }
 
     private suspend fun buildRecipe(): ImageRecipe {
         val s = state.value
-        val size = if (s.capabilities.tags) listOf("832x1216", "1024x1024", "1216x832")[s.sizeIndex]
+        val purpose = if (s.portrait) com.mozhi.reader.core.media.ImagePurpose.SPRITE else s.imagePurpose
+        val modelPresetId = if (s.modelSelectionExplicit) s.selectedModelPresetId else imageApiSettings.categoryPresetId(purpose)
+        val resolved = modelPresetId?.let { clients.imageGeneration(it) } ?: clients.imageGeneration()
+        val caps = resolved.client.capabilities
+        mutable.update { it.copy(backend = resolved.label, capabilities = caps, configured = true) }
+        val size = if (caps.tags) listOf("832x1216", "1024x1024", "1216x832")[s.sizeIndex]
             else listOf("1024x1536", "1024x1024", "1536x1024")[s.sizeIndex]
-        val previewStyle = when (s.stylePreviewOrigin) { StudioPage.STYLE_EDITOR -> s.styleEditorDraft; StudioPage.STYLE -> s.styleDraft; else -> null }
-        val base = s.recipe ?: repository.plan(s.bookId, s.chapterIndex, s.source, s.selectedCast, s.useReferences, size, previewStyle)
+        val previewStyle = s.sessionStyle ?: when (s.stylePreviewOrigin) { StudioPage.STYLE_EDITOR -> s.styleEditorDraft; StudioPage.STYLE -> s.styleDraft; else -> null }
+        val base = s.recipe ?: repository.plan(s.bookId, s.chapterIndex, s.source, s.selectedCast, s.useReferences,
+            size, previewStyle, modelPresetId, purpose, s.taskInstruction)
         return base.withPromptOverrides(s.promptOverride, s.negativeOverride).copy(
-            purpose = if (s.portrait) com.mozhi.reader.core.media.ImagePurpose.SPRITE else s.imagePurpose,
+            purpose = purpose, editStrength = s.editStrength, taskInstruction = s.taskInstruction,
+            generationChannelPresetId = modelPresetId,
+            backend = resolved.label,
             nsfw = s.nsfw || base.nsfw,
-            promptDialectTags = base.promptDialectTags ?: s.capabilities.tags
-        ).forInteractiveGeneration(imageApiSettings.currentGenerationDispatchSettings().enabled)
+            promptDialectTags = caps.tags
+        ).forInteractiveGeneration(false)
     }
-    fun imagePurpose(value: com.mozhi.reader.core.media.ImagePurpose) { mutable.update { it.copy(imagePurpose = value, recipe = it.recipe?.copy(purpose = value)) } }
+    fun imagePurpose(value: com.mozhi.reader.core.media.ImagePurpose) { mutable.update { it.copy(imagePurpose = value,
+        selectedModelPresetId = null, modelSelectionExplicit = false, sessionStyle = null, recipe = null) }; refreshService() }
+    fun setCategoryModel(category: ImageModelCategory, presetId: String?) = work {
+        imageApiSettings.setCategoryModel(category, presetId)
+        mutable.update { it.copy(
+            categoryModels = it.categoryModels.copy(presetIds = if (presetId == null) it.categoryModels.presetIds - category
+                else it.categoryModels.presetIds + (category to presetId)), recipe = null) }
+    }
     fun nsfw(value: Boolean) { mutable.update { it.copy(nsfw = value, recipe = it.recipe?.copy(nsfw = value)) } }
-    fun generate(reroll: Boolean = false) = launchGeneration(reroll, allowPaidRequest = false)
+    fun generate(reroll: Boolean = false) = launchGeneration(reroll)
+    fun generateCurrentScheme() { mutable.update { it.copy(recipe = null, promptOverride = "", negativeOverride = "", promptDirty = false, negativeDirty = false) }; launchGeneration(false) }
 
-    fun confirmBillingAndGenerate() {
-        val retryIndex = pendingBillingRetry
-        val reroll = pendingBillingReroll
-        pendingBillingRetry = null
-        pendingBillingReroll = false
-        mutable.update { it.copy(billingConfirm = false, billingConfirmMessage = "") }
-        if (retryIndex != null) launchRetryGenerationSlot(retryIndex, allowPaidRequest = true)
-        else launchGeneration(reroll, allowPaidRequest = true)
+    fun editStrength(value: Float) { mutable.update { it.copy(editStrength = value.coerceIn(0f, 1f)) } }
+    fun taskInstruction(value: String) { mutable.update { it.copy(taskInstruction = value.take(2000), recipe = null) } }
+    fun revisionAdvice(value: String) { mutable.update { it.copy(revisionAdvice = value.take(2_000)) } }
+    fun openZoom(path: String) { mutable.update { it.copy(zoomPath = path) } }
+    fun closeZoom() { mutable.update { it.copy(zoomPath = null) } }
+
+    fun revisePrompt() = launchImageOperation { generationRunner.revisePrompt() }
+
+    fun editMode(image: Boolean) { if (image) editFromImage() else mutable.update { it.copy(imageToImage = false) } }
+
+    fun editFromImage() {
+        val s = state.value
+        val source = s.result?.imagePath ?: s.candidates.getOrNull(s.selectedCandidate)?.imagePath
+            ?: s.inputImagePath
+        if (source.isNullOrBlank() || !File(source).isFile) {
+            mutable.update { it.copy(error = UiText.of(R.string.image_edit_source_missing)) }
+            return
+        }
+        if (!s.capabilities.imageToImage) {
+            mutable.update { it.copy(error = UiText.of(R.string.image_edit_unavailable)) }
+            return
+        }
+        mutable.update { it.copy(inputImagePath = source, imageToImage = true,
+            selectedCandidate = 0, generatedCount = 0, page = StudioPage.GENERATE) }
     }
 
-    fun dismissBillingConfirm() {
-        pendingBillingRetry = null
-        pendingBillingReroll = false
-        mutable.update { it.copy(billingConfirm = false, billingConfirmMessage = "") }
+    private val generationRunner by lazy {
+        StudioGenerationRunner(mutable, media, imageApiSettings, channelResolver, ::buildRecipe, ::rememberPrompt)
     }
 
-    private fun launchGeneration(reroll: Boolean, allowPaidRequest: Boolean) {
+    private fun launchGeneration(reroll: Boolean) = launchImageOperation { generationRunner.generate(reroll) }
+
+    /** A manual retry keeps the original slot, seed and channel. */
+    fun retryGenerationSlot(index: Int) = launchImageOperation { generationRunner.retry(index) }
+
+    private fun launchImageOperation(block: suspend () -> Unit) {
         if (state.value.busy) return
-        operation = viewModelScope.launch {
-            mutable.update {
-                it.copy(
-                    busy = true,
-                    error = null,
-                    generationProgress = GenerationProgress(stage = GenerationStage.Preparing)
-                )
-            }
-            try {
-                val start = state.value
-                var recipe = buildRecipe()
-                if (reroll && start.capabilities.seed) recipe = recipe.copy(seed = randomImageSeed())
-                val dispatch = imageApiSettings.currentGenerationDispatchSettings().normalized()
-                val channels = resolveDispatchChannels(start.copy(recipe = recipe), dispatch)
-                if (channels.isEmpty()) {
-                    mutable.update {
-                        it.copy(
-                            error = UiText.of(R.string.image_dispatch_no_compatible_channel),
-                            generationProgress = GenerationProgress()
-                        )
-                    }
-                    return@launch
-                }
-                val billingByChannel = if (channels.isNotEmpty()) {
-                    channels.map { channel -> channel to media.billingDecision(recipe.size, channel.resolved) }
-                } else {
-                    listOf(null to media.billingDecision(recipe.size))
-                }
-                val confirmationSummary = generationBillingConfirmation(
-                    billingByChannel.map { (channel, decision) -> channel?.name to decision }
-                )
-                if (confirmationSummary.isNotBlank() && !allowPaidRequest) {
-                    pendingBillingReroll = reroll
-                    mutable.update {
-                        it.copy(
-                            billingConfirm = true,
-                            billingConfirmMessage = confirmationSummary,
-                            generationProgress = GenerationProgress()
-                        )
-                    }
-                    return@launch
-                }
-                pendingBillingReroll = false
-                rememberPrompt(start, recipe)
-                val variants = (0 until start.count).map { index ->
-                    recipe.copy(seed = recipe.seed?.let { (it + index) and 0xffffffffL })
-                }
-                val progress = ImageGenerationStateMachine.prepare(variants)
-                mutable.update {
-                    it.copy(
-                        recipe = recipe,
-                        candidates = emptyList(),
-                        selectedCandidate = 0,
-                        generatedCount = 0,
-                        generationProgress = progress
-                    )
-                }
-                runGenerationSlots(variants.indices.toList(), allowPaidRequest, channels)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                mutable.update {
-                    it.copy(error = error.message?.let(UiText::raw)
-                        ?: UiText.of(R.string.image_studio_generation_all_failed))
-                }
-            } finally {
-                operation = null
-                mutable.update {
-                    val progress = if (it.generationProgress.inFlight) {
-                        ImageGenerationStateMachine.cancelUnfinished(it.generationProgress)
-                    } else {
-                        it.generationProgress
-                    }
-                    it.copy(busy = false, generationProgress = progress)
-                }
-            }
-        }
-    }
-
-    /** 只重试失败槽位；该槽位复用原配方与 seed，成功槽位保持不变。 */
-    fun retryGenerationSlot(index: Int) = launchRetryGenerationSlot(index, allowPaidRequest = false)
-
-    private fun launchRetryGenerationSlot(index: Int, allowPaidRequest: Boolean) {
-        if (state.value.busy) return
-        val failedSlot = state.value.generationProgress.slots.getOrNull(index)?.takeIf {
-            it.status == GenerationSlotStatus.Failed
-        } ?: return
-        operation = viewModelScope.launch {
-            mutable.update { it.copy(busy = true, error = null) }
-            try {
-                val channel = channelResolver.resolveOne(
-                    failedSlot.presetId,
-                    failedSlot.recipe.generationChannelRequirements()
-                )
-                if (channel == null) {
-                    mutable.update {
-                        it.copy(error = UiText.of(R.string.image_studio_generation_channel_unavailable))
-                    }
-                    return@launch
-                }
-                val billing = media.billingDecision(failedSlot.recipe.size, channel.resolved)
-                if (billing.requiresManualConfirmation && !allowPaidRequest) {
-                    pendingBillingRetry = index
-                    mutable.update {
-                        it.copy(
-                            busy = false,
-                            billingConfirm = true,
-                            billingConfirmMessage = "${channel.name}：${billing.summary}"
-                        )
-                    }
-                    operation = null
-                    return@launch
-                }
-                pendingBillingRetry = null
-                val retrying = ImageGenerationStateMachine.retry(state.value.generationProgress, index) ?: return@launch
-                mutable.update {
-                    it.copy(generationProgress = ImageGenerationStateMachine.bindChannel(
-                        retrying,
-                        index,
-                        failedSlot.presetId,
-                        failedSlot.channelName,
-                        failedSlot.backend
-                    ))
-                }
-                // 重试必须直接使用原槽位的渠道，不能再次走轮询分发，
-                // 否则失败槽位可能漂移到另一渠道，seed 与费用确认也会失去对应关系。
-                runGenerationSlot(state.value, index, allowPaidRequest, channel)
-                val finished = ImageGenerationStateMachine.finished(state.value.generationProgress)
-                mutable.update {
-                    it.copy(
-                        generationProgress = finished,
-                        generatedCount = finished.succeeded,
-                        candidates = finished.slots.mapNotNull { slot -> slot.candidate }
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                mutable.update {
-                    it.copy(error = error.message?.let(UiText::raw)
-                        ?: UiText.of(R.string.image_studio_generation_all_failed))
-                }
-            } finally {
-                operation = null
-                mutable.update {
-                    val progress = if (it.generationProgress.inFlight) {
-                        ImageGenerationStateMachine.cancelUnfinished(it.generationProgress)
-                    } else {
-                        it.generationProgress
-                    }
-                    it.copy(busy = false, generationProgress = progress)
-                }
-            }
-        }
-    }
-
-    private suspend fun runGenerationSlots(
-        indices: List<Int>,
-        allowPaidRequest: Boolean,
-        channels: List<ImageGenerationChannel>
-    ) {
-        val start = mutable.value
-        val dispatch = imageApiSettings.currentGenerationDispatchSettings().normalized()
-        val failures = java.util.concurrent.ConcurrentHashMap<Int, String>()
-        val concurrency = if (channels.size > 1) dispatch.maxConcurrency.coerceAtMost(channels.size) else 1
-        val assignedChannels = distributeAcrossChannels(indices, channels)
-        val work = indices.mapIndexed { position, index -> index to assignedChannels.getOrNull(position) }
-        val results = dispatchGenerationSlots(work, concurrency, laneKey = { (_, channel) -> channel?.resolved?.let(ImageGenerationLanes::identity) }) { (index, channel) ->
-            runGenerationSlot(start, index, allowPaidRequest, channel)
-            index
-        }
-        results.forEachIndexed { resultIndex, result ->
-            result.exceptionOrNull()?.let { error ->
-                val index = indices[resultIndex]
-                failures[index] = error.message.orEmpty()
-                mutable.update {
-                    it.copy(generationProgress = ImageGenerationStateMachine.failed(
-                        it.generationProgress,
-                        index,
-                        error.message.orEmpty().take(300)
-                    ))
-                }
-            }
-        }
-        val finished = ImageGenerationStateMachine.finished(state.value.generationProgress)
-        mutable.update {
-            it.copy(
-                generationProgress = finished,
-                generatedCount = finished.succeeded,
-                candidates = finished.slots.mapNotNull { slot -> slot.candidate },
-                error = if (finished.succeeded == 0 && finished.failed > 0) {
-                    failures.values.firstOrNull { it.isNotBlank() }?.let(UiText::raw)
-                        ?: UiText.of(R.string.image_studio_generation_all_failed)
-                } else {
-                    it.error
-                }
-            )
-        }
-    }
-
-    private suspend fun runGenerationSlot(
-        start: StudioState,
-        index: Int,
-        allowPaidRequest: Boolean,
-        channel: ImageGenerationChannel?
-    ) {
-        val slot = mutable.value.generationProgress.slots.getOrNull(index) ?: return
-        val resolved = channel?.resolved ?: clients.imageGeneration()
-        mutable.update {
-            val bound = ImageGenerationStateMachine.bindChannel(
-                it.generationProgress,
-                index,
-                resolved.presetId,
-                channel?.name ?: resolved.label,
-                resolved.label
-            )
-            it.copy(generationProgress = ImageGenerationStateMachine.requesting(
-                bound, index, GenerationStage.Requesting
-            ))
-        }
-        val billing = media.authorizeImageRequest(
-            requestedSize = slot.recipe.size,
-            allowPaidRequest = allowPaidRequest,
-            automation = false,
-            resolved = resolved
-        )
-        val authorizedRecipe = if (billing.effectiveSize.isBlank()) slot.recipe
-        else slot.recipe.copy(size = billing.effectiveSize)
-        val result = media.generateIllustration(
-            start.bookId,
-            start.chapterIndex,
-            start.charOffset,
-            start.source,
-            authorizedRecipe.shot.text().ifBlank { start.source },
-            null,
-            start.anchor,
-            persist = false,
-            recipe = authorizedRecipe,
-            resolvedClient = resolved,
-            allowPaidRequest = allowPaidRequest,
-            beforePersist = {
-                mutable.update {
-                    it.copy(generationProgress = ImageGenerationStateMachine.persisted(
-                        it.generationProgress, index
-                    ))
-                }
-            }
-        )
-        mutable.update {
-            val progress = ImageGenerationStateMachine.succeeded(it.generationProgress, index, result)
-            val candidates = progress.slots.mapNotNull { item -> item.candidate }
-            val previous = it.result?.imagePath
-            it.copy(
-                generationProgress = progress,
-                candidates = candidates,
-                generatedCount = progress.succeeded,
-                selectedCandidate = candidates.indexOfFirst { item ->
-                    item.imagePath == previous
-                }.takeIf { selected -> selected >= 0 } ?: 0
-            )
-        }
-    }
-
-    /**
-     * 只分发到可用且兼容的命名方案。当前方案始终优先；旧配置或缺少独立 Key 的方案被跳过。
-     * 同模型族允许多个中转，避免同一条配方被分到不支持相同提示词方言或人物数量的后端。
-     */
-    private suspend fun resolveDispatchChannels(
-        state: StudioState,
-        dispatch: com.mozhi.reader.core.media.ImageGenerationDispatchSettings
-    ): List<ImageGenerationChannel> {
-        val recipe = state.recipe ?: return emptyList()
-        return channelResolver.resolve(dispatch, recipe.generationChannelRequirements())
+        operation = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try { block() } finally { operation = null }
+        }.also { it.start() }
     }
 
     /** 提交前留一份历史提示词，并清掉脏标记：用户看到的就是已经送进 API 的内容。 */
@@ -1651,16 +1360,22 @@ class ImageStudioViewModel @Inject constructor(
         val recipe = ImageRecipeCodec.decode(result.recipeJson)
         mutable.update { it.copy(page = StudioPage.GENERATE, panelReturn = it.page.takeIf { page -> page != StudioPage.GENERATE },
             candidates = listOf(result), selectedCandidate = 0, generationProgress = GenerationProgress(),
-            recipe = recipe, source = result.sourceText.ifBlank { result.prompt }, chapterIndex = result.chapterIndex ?: it.progress,
+            recipe = recipe, sessionStyle = recipe?.style, selectedModelPresetId = recipe?.generationChannelPresetId,
+            modelSelectionExplicit = recipe != null, source = result.sourceText.ifBlank { result.prompt }, chapterIndex = result.chapterIndex ?: it.progress,
             imagePurpose = recipe?.purpose ?: com.mozhi.reader.core.media.ImagePurpose.INLINE, nsfw = recipe?.nsfw ?: false,
             charOffset = result.charOffset, anchor = result.textAnchorJson, selectedCast = recipe?.cast?.map { c -> c.characterKey }.orEmpty(),
             portrait = false, count = 1, useReferences = recipe?.references?.isNotEmpty() == true,
             sizeIndex = when (recipe?.size) { "1024x1024" -> 1; "1536x1024", "1216x832" -> 2; else -> 0 },
-            promptOverride = recipe?.promptOverride.orEmpty(),
+            promptOverride = result.prompt,
             negativeOverride = recipe?.style?.negative.orEmpty(),
             promptDirty = false, negativeDirty = false) }
     }
-    fun adjust() { mutable.update { it.copy(candidates = emptyList(), generationProgress = GenerationProgress()) } }
+    fun adjust() {
+        val s = state.value
+        val source = s.result?.imagePath ?: s.candidates.getOrNull(s.selectedCandidate)?.imagePath
+        mutable.update { it.copy(inputImagePath = source ?: it.inputImagePath, imageToImage = false,
+            candidates = emptyList(), generationProgress = GenerationProgress()) }
+    }
     fun useResultAsStyle() = work {
         val s = state.value
         val result = s.result ?: return@work

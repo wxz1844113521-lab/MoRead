@@ -44,6 +44,33 @@ class ImageModelFetchIntentTest {
         }
     }
 
+
+    @Test fun capabilityUsesSavedSettingsWithoutCallingGeneration() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val store = mockk<ImageApiSettingsStore>(relaxed = true)
+        val keys = mockk<ApiKeyStore>(relaxed = true)
+        val config = ImageApiSettings(activePresetId = "first", provider = ImageApiProvider.NOVELAI,
+            baseUrl = "https://image.novelai.net", model = "nai-diffusion-4-5-full")
+        coEvery { store.current() } returns config
+        every { keys.get(any()) } returns "local-test-key"
+        val client = mockk<com.mozhi.reader.ai.client.ImageGenerationClient>()
+        every { client.capabilities } returns com.mozhi.reader.ai.media.ImageCapabilities(imageToImage = true)
+        val factory = mockk<com.mozhi.reader.ai.client.AiClientFactory>()
+        coEvery { factory.imageGeneration() } returns com.mozhi.reader.ai.client.ResolvedImageGeneration(client, "NovelAI")
+        val holder = ViewModelStore()
+        val model = ImageGenSettingsViewModel(mockk(relaxed = true), store, keys, factory, mockk(), backgroundScope,
+            mockk<ImageModelCatalogFetcher>(relaxed = true))
+        holder.put("image-settings", model)
+        try {
+            org.junit.Assert.assertEquals(true, model.imageToImageCapability(config))
+            coVerify(exactly = 0) { client.generateImages(any<String>(), any(), any()) }
+            coVerify(exactly = 0) { client.generateImages(any<com.mozhi.reader.ai.client.ImageRequest>()) }
+        } finally {
+            holder.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
     private suspend fun TestScope.withPendingWrite(
         block: suspend TestScope.(ImageGenSettingsViewModel, Config, ImageModelCatalogFetcher, CompletableDeferred<Unit>) -> Unit
     ) {

@@ -104,6 +104,7 @@ internal fun ReaderScrollPane(
     onEpubImageLongPress: (ReaderPageImage) -> Unit = {},
     onTtsAction: (selection: String) -> Unit,
     onImageAction: (selection: String, context: String, range: IntRange) -> Unit,
+    imagePick: ReaderImagePickState = ReaderImagePickState(),
     onEditText: ((selection: String, range: IntRange) -> Unit)?,
     pageTurnRequest: ReaderPageTurnRequest? = null,
     autoRead: AutoReadSession? = null,
@@ -118,6 +119,8 @@ internal fun ReaderScrollPane(
     val controlsPalette = readerControlsPalette(palette)
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val latestImagePick by androidx.compose.runtime.rememberUpdatedState(imagePick.active)
+    val latestImageParagraph by androidx.compose.runtime.rememberUpdatedState(imagePick.paragraph)
     val clipboard = LocalClipboardManager.current
     val safeInsets = readerSafeInsets()
     val statusBarPx = safeInsets.topPx
@@ -145,6 +148,7 @@ internal fun ReaderScrollPane(
             onSelectionChanged = { frameTick++ }
         )
     }
+    LaunchedEffect(imagePick.active, imagePick.paragraph, imagePick.session) { selection.clear() }
 
     fun invalidate() {
         frameTick++
@@ -283,10 +287,7 @@ internal fun ReaderScrollPane(
         holder.annotations = annotations
         invalidate()
     }
-    LaunchedEffect(illustrations) {
-        holder.illustrations = illustrations
-        frameTick++
-    }
+    LaunchedEffect(illustrations) { holder.illustrations = illustrations; invalidate() }
     LaunchedEffect(novelQuotes, novelPlaces) {
         holder.novelQuotes = novelQuotes
         holder.novelPlaces = novelPlaces
@@ -310,7 +311,7 @@ internal fun ReaderScrollPane(
     DisposableEffect(controller) {
         registerContentHook { relativePosition ->
             if (relativePosition == 0) {
-                selection.clear()
+                if (!latestImagePick) selection.clear()
                 holder.onContentRefreshed()
             }
             frameTick++
@@ -385,7 +386,7 @@ internal fun ReaderScrollPane(
                         val down = awaitFirstDown()
                         val interruptedFling = holder.flinging
                         holder.interruptScroll()
-                        val hadSelection = selection.isActive
+                        val hadSelection = selection.isActive && !latestImagePick
                         var selecting = false
                         if (hadSelection) {
                             selecting = selection.grabHandle(down.position, handleGrabRadius)
@@ -402,7 +403,7 @@ internal fun ReaderScrollPane(
                         var boundaryHit: PageTurnDirection? = null
                         while (true) {
                             val event = if (
-                                !longPressFired && !slopCrossed && !hadSelection && !selecting
+                                !latestImagePick && !longPressFired && !slopCrossed && !hadSelection && !selecting
                             ) {
                                 val remaining =
                                     SCROLL_LONG_PRESS_TIMEOUT_MS - (lastUptime - down.uptimeMillis)
@@ -479,6 +480,9 @@ internal fun ReaderScrollPane(
                         }
                         holder.dragging = false
                         if (hadSelection || longPressFired) return@awaitEachGesture
+                        if (latestImagePick && selection.selectForImagePick(upPosition, latestImageParagraph, imagePick)) {
+                            return@awaitEachGesture
+                        }
                         // 纯点击：先批注热区，再左右滚屏分区，最后中央呼出 chrome。
                         val illustrationIds = holder.illustrationIdsAt(upPosition)
                         if (illustrationIds.isNotEmpty()) {
@@ -543,11 +547,11 @@ internal fun ReaderScrollPane(
                     val canvas = drawContext.canvas.nativeCanvas
                     holder.drawFrame(canvas, size.width, size.height)
                     if (trackVisibleRead) holder.onFrameDrawn({ trackVisibleRead }) { visiblePagesCallback(it) }
-                    selection.drawHighlight(this, controlsPalette)
+                    if (imagePick.active) imagePick.drawHighlight(this, controlsPalette, holder) else selection.drawHighlight(this, controlsPalette)
                 }
         )
 
-        selection.active?.takeIf { !it.dragging }?.let { active ->
+        selection.active?.takeIf { !it.dragging && !imagePick.active }?.let { active ->
             val toolbarTopPx = selection.toolbarTop(active, density)
             SelectionToolbar(
                 palette = controlsPalette,
@@ -614,8 +618,3 @@ internal fun ReaderScrollPane(
         }
     }
 }
-
-private const val SCROLL_LONG_PRESS_TIMEOUT_MS = 600L
-private const val MIN_FLING_VELOCITY = 320f
-/** 点按左右分区时滚动一「屏」的比例，留一点重叠帮助接续。 */
-private const val PAGE_STEP_FRACTION = 0.92f

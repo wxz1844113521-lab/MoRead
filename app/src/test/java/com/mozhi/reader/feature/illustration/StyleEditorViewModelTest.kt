@@ -9,6 +9,7 @@ import com.mozhi.reader.core.database.dao.StudioKnowledgeDao
 import com.mozhi.reader.core.database.entity.*
 import com.mozhi.reader.core.datastore.*
 import com.mozhi.reader.core.library.*
+import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageStorageSettings
 import com.mozhi.reader.core.media.ImageStorageSettingsStore
 import com.mozhi.reader.core.media.ImageApiSettingsStore
@@ -42,6 +43,8 @@ class StyleEditorViewModelTest {
 
     @Before fun setup() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        coEvery { repository.migrateCreativePresets() } just Runs
+        coEvery { repository.resolveStyle(7, any(), any()) } returns original
         coEvery { repository.bookContext(7, null) } returns ImageBookContext(book, emptyList(), emptyList(), original, 0)
         every { repository.observeStyle(7) } returns flowOf(original)
         every { repository.observeLooks(7) } returns flowOf(emptyList())
@@ -55,6 +58,9 @@ class StyleEditorViewModelTest {
         every { studioLibrary.observeMacroRules() } returns flowOf(emptyList())
         every { studioLibrary.observePromptChannels() } returns flowOf(emptyList())
         every { storageSettings.settings } returns flowOf(ImageStorageSettings())
+        every { imageApiSettings.snapshot } returns flowOf(com.mozhi.reader.core.media.ImageApiSettingsSnapshot(
+            ImageApiSettings(), emptyList(), emptyMap()))
+        coEvery { imageApiSettings.categoryPresetId(any()) } returns null
         coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns ImageGenerationDispatchSettings()
         every { queue.running } returns MutableStateFlow(emptySet())
         coEvery { clients.imageGeneration() } throws IllegalStateException("unconfigured")
@@ -72,7 +78,10 @@ class StyleEditorViewModelTest {
         store.put("studio", model)
         model.enter(7, StudioEntry(StudioPage.STYLE))
     }
-    @After fun teardown() { store.clear(); Dispatchers.resetMain() }
+    @After fun teardown() {
+        store.clear(); Dispatchers.resetMain()
+        unmockkStatic("com.mozhi.reader.core.datastore.ReaderExperienceSettingsKt")
+    }
 
     @Test fun newDiyIsBlankAndCancelDoesNotChangeTheSelectedStyle() = runTest {
         model.newStyle()
@@ -129,9 +138,11 @@ class StyleEditorViewModelTest {
         coEvery { library.getBook(7) } returns book
         coEvery { library.getChapter(7, 0) } returns chapter
         coEvery { library.readChapterText(7, chapter) } returns "scene"
-        coEvery { repository.plan(any(), any(), any(), any(), any(), any(), any()) } answers {
+        coEvery { repository.plan(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
             ImageRecipe(style = arg(6), shot = ShotSpec(action = "scene"))
         }
+        coEvery { clients.imageGeneration() } returns com.mozhi.reader.ai.client.ResolvedImageGeneration(
+            mockk { every { capabilities } returns ImageCapabilities() }, "Test model")
         model.newStyle()
         model.styleEditorName("Trial")
         val draft = StyleSpec(presetId = "custom", natural = "dry ink")
@@ -186,5 +197,44 @@ class StyleEditorViewModelTest {
         assertEquals(StudioPage.GALLERY, model.state.value.page)
         assertEquals(WorkbenchTab.STYLES, model.state.value.workbenchTab)
         coVerify(exactly = 1) { repository.saveStyle(7, templateStyle) }
+    }
+
+    @Test fun builtinEditsReuseStableIdAndReopenSavedValues() = runTest {
+        model.editBuiltinStyle("watercolor", "Watercolor")
+        model.styleEditorName("My watercolor")
+        model.styleEditor(model.state.value.styleEditorDraft.copy(natural = "dry watercolor"))
+        model.saveStyleEditor()
+        assertEquals("builtin:watercolor", templates.value.single().id)
+        assertEquals("builtin:watercolor", model.state.value.styleDraft.sourceTemplateId)
+        model.editBuiltinStyle("watercolor", "Watercolor")
+        assertEquals("My watercolor", model.state.value.styleEditorName)
+        assertEquals("dry watercolor", model.state.value.styleEditorDraft.natural)
+        model.saveStyleEditor()
+        assertEquals(1, templates.value.size)
+    }
+
+    @Test fun deletingInUseBuiltinFallsBackAndOnlyExplicitRestoreRemovesOverride() = runTest {
+        mockkStatic("com.mozhi.reader.core.datastore.ReaderExperienceSettingsKt")
+        coEvery { settings.hideBuiltinStyle(any(), any()) } just Runs
+        coEvery { dao.deleteTemplate(any()) } answers {
+            templates.value = templates.value.filterNot { it.id == firstArg<String>() }
+        }
+        model.editBuiltinStyle("watercolor", "Watercolor")
+        model.styleEditorName("My watercolor")
+        model.saveStyleEditor()
+        model.saveStyle()
+        model.hideBuiltin("watercolor")
+        assertEquals("custom", model.state.value.style.presetId)
+        assertEquals("", model.state.value.style.natural)
+        assertEquals(model.state.value.style, model.state.value.styleDraft)
+        assertEquals(1, templates.value.size)
+        coVerify(exactly = 1) { settings.hideBuiltinStyle("watercolor", true) }
+        coVerify(exactly = 0) { settings.hideBuiltinStyle("watercolor", false) }
+        model.restoreBuiltin("watercolor")
+        assertTrue(templates.value.isEmpty())
+        coVerify(exactly = 1) { settings.hideBuiltinStyle("watercolor", false) }
+        model.editBuiltinStyle("watercolor", "Watercolor")
+        assertEquals(builtinStyleSpec(IMAGE_STYLE_PRESETS.first { it.id == "watercolor" }).natural,
+            model.state.value.styleEditorDraft.natural)
     }
 }

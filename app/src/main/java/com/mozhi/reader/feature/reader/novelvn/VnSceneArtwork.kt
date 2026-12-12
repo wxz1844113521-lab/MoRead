@@ -1,10 +1,15 @@
 package com.mozhi.reader.feature.reader.novelvn
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -15,32 +20,75 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.mozhi.reader.core.media.SpriteCutoutCache
-import com.mozhi.reader.core.media.SpriteFraming
 import com.mozhi.reader.core.novel.NovelVnActor
 import com.mozhi.reader.core.novel.NovelVnBeat
 import com.mozhi.reader.core.novel.visibleVnActors
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Full-bleed artwork never changes size when dialogue or tools are hidden. */
 @Composable
-internal fun VnSceneArtwork(beat: NovelVnBeat?, ensemble: Boolean, motion: Boolean, modifier: Modifier = Modifier) {
+internal fun VnSceneArtwork(
+    beat: NovelVnBeat?, ensemble: Boolean, motion: Boolean, modifier: Modifier = Modifier,
+    onImageClick: (String) -> Unit = {}
+) {
     BoxWithConstraints(modifier.background(Color(0xFF172329))) {
         Crossfade(beat?.backgroundPath, animationSpec = tween(if (motion) 550 else 0), label = "vn-background") { path ->
-            if (!path.isNullOrBlank()) AsyncImage(File(path), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (!path.isNullOrBlank()) AsyncImage(File(path), null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clickable { onImageClick(path) })
             else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF30484B), Color(0xFF15232E), Color(0xFF0E161B)))))
         }
-        val actors = visibleVnActors(beat?.actors.orEmpty(), if (!ensemble) 1 else if (maxWidth >= 600.dp) 3 else 2)
+        val wideLayout = maxWidth > maxHeight * 1.2f
+        val maximumActors = when {
+            !ensemble -> 1
+            maxWidth >= 960.dp -> 3
+            else -> 2
+        }
+        val actors = visibleVnActors(beat?.actors.orEmpty(), maximumActors)
         val width = maxWidth
         val height = maxHeight
-        actors.forEachIndexed { index, actor -> key(actor.name) {
-            val centre = when (actors.size) { 1 -> .5f; 2 -> if (index == 0) .29f else .71f; else -> .18f + index * .32f }
-            val actorWidth = width * when (actors.size) { 1 -> .96f; 2 -> .72f; else -> .5f }
-            VnActorImage(actor, motion, Modifier.align(Alignment.BottomStart)
-                .offset(x = width * centre - actorWidth / 2).width(actorWidth).height(height * .92f))
-        } }
+        val actorStageWidth = width * if (wideLayout) .38f else 1f
+        (0..2).forEach { slot ->
+            val actor = actors.firstOrNull { it.slot == slot }
+            val index = actors.indexOfFirst { it.slot == slot }.coerceAtLeast(0)
+            val centre = when (actors.size) {
+                1 -> .5f
+                2 -> if (index == 0) .29f else .71f
+                else -> .18f + index * .32f
+            }
+            val actorWidth = actorStageWidth * when {
+                wideLayout && actors.size == 2 -> .44f
+                wideLayout && actors.size >= 3 -> .3f
+                actors.size == 1 -> .96f
+                actors.size == 2 -> .72f
+                else -> .5f
+            }
+            AnimatedContent(
+                targetState = actor,
+                modifier = Modifier.align(Alignment.BottomStart).fillMaxHeight()
+                    .fillMaxWidth(if (wideLayout) .38f else 1f),
+                contentAlignment = Alignment.BottomStart,
+                contentKey = { it?.let { visible -> visible.name to visible.spritePath } },
+                transitionSpec = {
+                    val identityChanged = initialState?.let { it.name to it.spritePath } !=
+                        targetState?.let { it.name to it.spritePath }
+                    val enter = if (motion && targetState != null) {
+                        fadeIn(tween(260)) + slideInHorizontally(tween(260)) { it / 18 }
+                    } else fadeIn(tween(0))
+                    val exit = if (motion && identityChanged) {
+                        fadeOut(tween(180)) + slideOutHorizontally(tween(180)) { -it / 18 }
+                    } else fadeOut(tween(0))
+                    enter togetherWith exit
+                },
+                label = "vn-actor-slot-$slot"
+            ) { visible ->
+                Box(Modifier.fillMaxSize()) {
+                    visible?.let {
+                        VnActorImage(it, motion, onImageClick, Modifier.align(Alignment.BottomStart)
+                                .offset(x = actorStageWidth * centre - actorWidth / 2).width(actorWidth).height(height * .92f))
+                    }
+                }
+            }
+        }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color.Black.copy(alpha = .17f), .22f to Color.Transparent,
             .65f to Color.Transparent, 1f to Color.Black.copy(alpha = .35f))))
@@ -48,31 +96,13 @@ internal fun VnSceneArtwork(beat: NovelVnBeat?, ensemble: Boolean, motion: Boole
 }
 
 @Composable
-private fun VnActorImage(actor: NovelVnActor, motion: Boolean, modifier: Modifier) {
+private fun VnActorImage(actor: NovelVnActor, motion: Boolean, onImageClick: (String) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val image by produceState<ImageBitmap?>(null, actor.spritePath) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val path = SpriteCutoutCache.resolvePath(context, actor.spritePath)
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(path, bounds)
-                val options = BitmapFactory.Options().apply {
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                    inSampleSize = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > 1600) inSampleSize *= 2
-                }
-                val source = BitmapFactory.decodeFile(path, options) ?: return@runCatching null
-                val pixels = IntArray(source.width * source.height)
-                source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
-                val frame = SpriteFraming.stageFrame(pixels, source.width, source.height)
-                val framed = Bitmap.createBitmap(source, frame.x, frame.y, frame.width, frame.height)
-                if (framed !== source) source.recycle()
-                framed.asImageBitmap()
-            }.getOrNull()
-        }
+        value = VnSpriteBitmapCache.load(context, actor.spritePath)
     }
     val brightness by animateFloatAsState(if (actor.active) 1f else .68f, tween(if (motion) 240 else 0), label = "vn-speaker")
-    val breath = if (motion) {
+    val breath = if (motion && actor.active) {
         val transition = rememberInfiniteTransition(label = "vn-breath")
         transition.animateFloat(1f, 1.012f, infiniteRepeatable(tween(4_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "vn-breath-scale").value
     } else 1f
@@ -80,6 +110,7 @@ private fun VnActorImage(actor: NovelVnActor, motion: Boolean, modifier: Modifie
     Crossfade(image, modifier.graphicsLayer { scaleX = breath; scaleY = breath; transformOrigin = TransformOrigin(.5f, 1f) },
         tween(if (motion) 260 else 0), label = "vn-expression") { bitmap ->
         if (bitmap != null) Image(bitmap, actor.name, contentScale = ContentScale.Fit,
-            alignment = Alignment.BottomCenter, colorFilter = ColorFilter.colorMatrix(matrix), modifier = Modifier.fillMaxSize())
+            alignment = Alignment.BottomCenter, colorFilter = ColorFilter.colorMatrix(matrix),
+            modifier = Modifier.fillMaxSize().clickable { onImageClick(actor.spritePath) })
     }
 }

@@ -106,6 +106,9 @@ data class ReaderSettings(
     val showHeader: Boolean = true,
     val showFooter: Boolean = true,
     /** 全局页眉页脚分项布局，不随阅读主题切换。 */
+    val readerBottomBarIds: List<String> = ReaderBottomBarItems.DEFAULT,
+    val imagePickParagraph: Boolean = false,
+    val hiddenBuiltinStyleIds: Set<String> = emptySet(),
     val chromeLayout: ReaderChromeLayout = ReaderChromeLayout.DEFAULT,
     val theme: ReaderTheme = ReaderTheme.SYSTEM,
     val pageMode: PageMode = PageMode.PAGINATED,

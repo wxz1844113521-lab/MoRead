@@ -65,24 +65,20 @@ internal fun WorkbenchImageViewer(paths: List<String>, initial: Int = 0, onDismi
     var backgroundMode by remember(paths) { mutableIntStateOf(0) }
     val viewportW = with(density) { context.resources.displayMetrics.widthPixels.toFloat() * .97f }
     val viewportH = with(density) { (context.resources.displayMetrics.heightPixels - 180 * density.density).coerceAtLeast(500 * density.density) }
-    val decodeSize by produceState(1920 to 1920, paths[index], viewportW, viewportH) {
-        value = withContext(Dispatchers.IO) {
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(paths[index], options)
-            val maxW = options.outWidth.takeIf { it > 0 } ?: 1920
-            val maxH = options.outHeight.takeIf { it > 0 } ?: 1920
-            val targetLong = min(maxOf(maxW, maxH), (maxOf(viewportW, viewportH) * 3.5f).toInt().coerceAtLeast(1920).coerceAtMost(4096))
-            val ratio = targetLong.toFloat() / maxOf(maxW, maxH)
-            var w = (maxW * ratio).toInt().coerceAtLeast(1); var h = (maxH * ratio).toInt().coerceAtLeast(1)
-            val area = w.toLong() * h
-            if (area > 12_000_000) { val fit = kotlin.math.sqrt(12_000_000.0 / area).toFloat(); w = (w * fit).toInt().coerceAtLeast(1); h = (h * fit).toInt().coerceAtLeast(1) }
-            w to h
-        }
-    }
-    val request = remember(paths[index], decodeSize) { ImageRequest.Builder(context).data(File(paths[index])).size(decodeSize.first, decodeSize.second).build() }
     val sourceSize by produceState(0 to 0, paths[index]) { value = withContext(Dispatchers.IO) {
         BitmapFactory.Options().let { opts -> opts.inJustDecodeBounds = true; BitmapFactory.decodeFile(paths[index], opts); opts.outWidth.coerceAtLeast(0) to opts.outHeight.coerceAtLeast(0) }
     } }
+    val decodeSize = remember(sourceSize, viewportW, viewportH) {
+        val maxW = sourceSize.first.takeIf { it > 0 } ?: 1920
+        val maxH = sourceSize.second.takeIf { it > 0 } ?: 1920
+        val targetLong = min(maxOf(maxW, maxH), (maxOf(viewportW, viewportH) * 3.5f).toInt().coerceAtLeast(1920).coerceAtMost(4096))
+        val ratio = targetLong.toFloat() / maxOf(maxW, maxH)
+        var w = (maxW * ratio).toInt().coerceAtLeast(1); var h = (maxH * ratio).toInt().coerceAtLeast(1)
+        val area = w.toLong() * h
+        if (area > 12_000_000) { val fit = kotlin.math.sqrt(12_000_000.0 / area).toFloat(); w = (w * fit).toInt().coerceAtLeast(1); h = (h * fit).toInt().coerceAtLeast(1) }
+        w to h
+    }
+    val request = remember(paths[index], decodeSize) { ImageRequest.Builder(context).data(File(paths[index])).size(decodeSize.first, decodeSize.second).build() }
     val imageWidth = sourceSize.first.toFloat(); val imageHeight = sourceSize.second.toFloat()
     val foreground = Color.White
     val buttonColors = ButtonDefaults.textButtonColors(contentColor = foreground)

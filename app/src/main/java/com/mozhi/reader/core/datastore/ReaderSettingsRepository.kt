@@ -1,5 +1,4 @@
 package com.mozhi.reader.core.datastore
-
 import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -31,10 +30,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-
 @Singleton
 class ReaderSettingsRepository @Inject constructor(
-    private val dataStore: DataStore<Preferences>
+    internal val dataStore: DataStore<Preferences>
 ) {
     val settings: Flow<ReaderSettings> = dataStore.data.map { preferences ->
         val legacyPath = preferences[Keys.CustomFontPath]?.takeIf(String::isNotBlank)
@@ -135,6 +133,9 @@ class ReaderSettingsRepository @Inject constructor(
             volumeKeysPageTurn = preferences[Keys.VolumeKeysPageTurn] ?: false,
             physicalKeyBindings = ReaderKeyBindings.decode(preferences[Keys.PhysicalKeyBindings]),
             tapZones = ReaderTapZones.decode(preferences[Keys.TapZones]),
+            readerBottomBarIds = ReaderBottomBarItems.decode(preferences[ReaderExperienceKeys.BottomBar]),
+            imagePickParagraph = preferences[ReaderExperienceKeys.ImagePickParagraph] ?: false,
+            hiddenBuiltinStyleIds = preferences[ReaderExperienceKeys.HiddenStyles].orEmpty(),
             chromeLayout = ReaderChromeLayout.decode(preferences[Keys.ChromeLayout]),
             englishLearningEnabled = preferences[Keys.EnglishLearning] ?: false,
             englishBionicEnabled = preferences[Keys.EnglishBionic] ?: false,
@@ -188,7 +189,6 @@ class ReaderSettingsRepository @Inject constructor(
             )
         )
     }
-
     /**
      * 进程级热缓存：阅读页首帧要同步拿到真实纸色与排版，冷读 DataStore 会先用
      * 默认值画一帧再跳变（进场转场中途背景变色）。Eagerly 随单例构造预热；
@@ -200,7 +200,6 @@ class ReaderSettingsRepository @Inject constructor(
         started = SharingStarted.Eagerly,
         initialValue = ReaderSettings()
     )
-
     /** 外观偏好独立成流：MainActivity 只关心这三项，不必因字号变化重组整棵树。 */
     val appearance: Flow<AppearanceSettings> = dataStore.data.map { preferences ->
         AppearanceSettings(
@@ -219,10 +218,8 @@ class ReaderSettingsRepository @Inject constructor(
             shapeStyle = preferences[Keys.ShapeStyle].toEnumOr(ShapeStyle.Default)
         )
     }
-
     private inline fun <reified T : Enum<T>> String?.toEnumOr(fallback: T): T =
         this?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: fallback
-
     /**
      * 选配色方案：强调色置为「随方案」，并一并套用方案推荐的质感与形状。
      * 之后用户仍可在设置里单独改回；导航样式不在推荐范围内，保持用户所选。
@@ -241,27 +238,21 @@ class ReaderSettingsRepository @Inject constructor(
             }
         }
     }
-
     suspend fun setSemanticHarmony(value: SemanticHarmony) {
         dataStore.edit { it[Keys.SemanticHarmony] = value.name }
     }
-
     suspend fun setSurfaceStyle(value: SurfaceStyle) {
         dataStore.edit { it[Keys.SurfaceStyle] = value.name }
     }
-
     suspend fun setNavStyle(value: NavStyle) {
         dataStore.edit { it[Keys.NavStyle] = value.name }
     }
-
     suspend fun setShapeStyle(value: ShapeStyle) {
         dataStore.edit { it[Keys.ShapeStyle] = value.name }
     }
-
     suspend fun setThemeMode(value: ThemeMode) {
         dataStore.edit { it[Keys.ThemeMode] = value.name }
     }
-
     /** 选中预设即清掉自定义色，否则自定义会一直盖住预设。 */
     suspend fun setAccentPreset(value: AccentPreset) {
         dataStore.edit {
@@ -269,15 +260,12 @@ class ReaderSettingsRepository @Inject constructor(
             it.remove(Keys.AccentCustomArgb)
         }
     }
-
     suspend fun setCustomAccent(argb: Int) {
         dataStore.edit { it[Keys.AccentCustomArgb] = argb }
     }
-
     suspend fun setFontScale(value: Float) {
         dataStore.edit { it[Keys.FontScale] = value.coerceIn(0.75f, 2f) }
     }
-
     /** 应用字体只影响 Compose 界面，不改变阅读排版设置。 */
     suspend fun selectAppFont(id: String?) {
         dataStore.edit { preferences ->
@@ -288,11 +276,9 @@ class ReaderSettingsRepository @Inject constructor(
             }
         }
     }
-
     suspend fun setFont(value: ReaderFont) {
         dataStore.edit { it[Keys.Font] = value.name }
     }
-
     suspend fun addCustomFont(font: ReaderFontAsset, select: Boolean = true) {
         dataStore.edit { preferences ->
             val existing = fontLibraryFrom(preferences)
@@ -307,7 +293,6 @@ class ReaderSettingsRepository @Inject constructor(
             }
         }
     }
-
     suspend fun selectCustomFont(id: String) {
         dataStore.edit { preferences ->
             require(fontLibraryFrom(preferences).any { it.id == id }) { "字体不存在或已删除" }
@@ -315,7 +300,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.Font] = ReaderFont.CUSTOM.name
         }
     }
-
     suspend fun renameCustomFont(id: String, displayName: String) {
         val name = displayName.trim().take(48)
         require(name.isNotBlank()) { "字体名称不能为空" }
@@ -329,7 +313,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences.remove(Keys.CustomFontName)
         }
     }
-
     suspend fun removeCustomFont(id: String) {
         dataStore.edit { preferences ->
             if (preferences[Keys.AppFontId] == id) preferences.remove(Keys.AppFontId)
@@ -356,7 +339,6 @@ class ReaderSettingsRepository @Inject constructor(
             }
         }
     }
-
     suspend fun setCustomFont(path: String?, displayName: String? = null) {
         if (path.isNullOrBlank()) {
             setFont(ReaderFont.SYSTEM)
@@ -370,27 +352,21 @@ class ReaderSettingsRepository @Inject constructor(
             )
         )
     }
-
     /** 兼容旧调用；新导入流程应同时传入自动识别的名称。 */
     suspend fun setCustomFontPath(path: String?) = setCustomFont(path)
-
     suspend fun renameCustomFont(displayName: String) {
         val current = settings.first().selectedCustomFontId ?: return
         renameCustomFont(current, displayName)
     }
-
     suspend fun setFontWeight(value: Int) {
         dataStore.edit { it[Keys.FontWeight] = value.coerceIn(300, 700) }
     }
-
     suspend fun setLineHeight(value: Float) {
         dataStore.edit { it[Keys.LineHeight] = value.coerceIn(1f, 2.2f) }
     }
-
     suspend fun setPublisherStyleMode(value: PublisherStyleMode) {
         dataStore.edit { it[Keys.PublisherStyleMode] = value.name }
     }
-
     suspend fun setPageMargin(value: Float) {
         val safe = value.coerceIn(0f, 2f)
         dataStore.edit {
@@ -401,55 +377,42 @@ class ReaderSettingsRepository @Inject constructor(
             it[Keys.PageMarginBottom] = safe
         }
     }
-
     suspend fun setPageMarginLeft(value: Float) {
         dataStore.edit { it[Keys.PageMarginLeft] = ReaderMarginLimits.horizontal(value) }
     }
-
     suspend fun setPageMarginRight(value: Float) {
         dataStore.edit { it[Keys.PageMarginRight] = ReaderMarginLimits.horizontal(value) }
     }
-
     suspend fun setPageMarginTop(value: Float) {
         dataStore.edit { it[Keys.PageMarginTop] = ReaderMarginLimits.vertical(value) }
     }
-
     suspend fun setPageMarginBottom(value: Float) {
         dataStore.edit { it[Keys.PageMarginBottom] = ReaderMarginLimits.vertical(value) }
     }
-
     suspend fun setHeaderMarginTop(value: Float) {
         dataStore.edit { it[Keys.HeaderMarginTop] = value.coerceIn(0f, 2f) }
     }
-
     suspend fun setFooterMarginBottom(value: Float) {
         dataStore.edit { it[Keys.FooterMarginBottom] = value.coerceIn(0f, 2f) }
     }
-
     suspend fun setLetterSpacingEm(value: Float) {
         dataStore.edit { it[Keys.LetterSpacingEm] = value.coerceIn(-0.05f, 0.2f) }
     }
-
     suspend fun setParagraphSpacingEm(value: Float) {
         dataStore.edit { it[Keys.ParagraphSpacingEm] = value.coerceIn(0f, 1.5f) }
     }
-
     suspend fun setFirstLineIndentEm(value: Float) {
         dataStore.edit { it[Keys.FirstLineIndentEm] = value.coerceIn(0f, 4f) }
     }
-
     suspend fun setTitleScale(value: Float) {
         dataStore.edit { it[Keys.TitleScale] = value.coerceIn(1f, 2f) }
     }
-
     suspend fun setTitleTopSpacing(value: Float) {
         dataStore.edit { it[Keys.TitleTopSpacing] = value.coerceIn(0f, 3f) }
     }
-
     suspend fun setTitleBottomSpacing(value: Float) {
         dataStore.edit { it[Keys.TitleBottomSpacing] = value.coerceIn(0f, 3f) }
     }
-
     suspend fun setReviewFont(value: String) {
         dataStore.edit { preferences ->
             if (value.isEmpty()) preferences.remove(Keys.ReviewFont)
@@ -462,11 +425,9 @@ class ReaderSettingsRepository @Inject constructor(
             }
         }
     }
-
     suspend fun setReviewPreferences(value: ReadingReviewPreferences) {
         dataStore.edit { it[Keys.ReviewPreferences] = ReadingReviewPreferencesCodec.encode(value) }
     }
-
     suspend fun saveReviewShareTemplate(template: ReviewShareTemplate) {
         require(template.id.isNotBlank() && template.name.isNotBlank()) { "请为模板命名" }
         val errors = ReviewTemplateCss.parse(template.css).declarations.errors +
@@ -479,7 +440,6 @@ class ReaderSettingsRepository @Inject constructor(
             )
         }
     }
-
     suspend fun deleteReviewShareTemplate(id: String) {
         dataStore.edit { preferences ->
             preferences[Keys.ReviewShareTemplates] = ReviewShareTemplateCodec.encode(
@@ -487,11 +447,9 @@ class ReaderSettingsRepository @Inject constructor(
             )
         }
     }
-
     suspend fun setTitleStyle(value: ReaderTitleStyle) {
         dataStore.edit { it[Keys.TitleStyle] = ReaderTitleStyleCodec.encode(value) }
     }
-
     suspend fun saveTitleStylePreset(value: ReaderTitleStylePreset) {
         val preset = value.copy(name = value.name.trim().take(30).ifBlank { "自定义样式" }, style = value.style.copy(presetId = null))
         if (preset.id.isBlank()) return
@@ -502,7 +460,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.TitleStylePresets] = ReaderTitleStylePresetCodec.encode(updated)
         }
     }
-
     /** Detach references with their latest appearance, keeping every bound theme visually stable. */
     suspend fun deleteTitleStylePreset(id: String) {
         dataStore.edit { preferences ->
@@ -517,19 +474,15 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.TitleStylePresets] = ReaderTitleStylePresetCodec.encode(current.filterNot { it.id == id })
         }
     }
-
     suspend fun setTextJustification(value: Boolean) {
         dataStore.edit { it[Keys.TextJustification] = value }
     }
-
     suspend fun setShowHeader(value: Boolean) {
         dataStore.edit { it[Keys.ShowHeader] = value }
     }
-
     suspend fun setShowFooter(value: Boolean) {
         dataStore.edit { it[Keys.ShowFooter] = value }
     }
-
     /** 选内置主题即退出自定义主题，两者互斥（与强调色预设/自定义同款语义）。 */
     suspend fun setTheme(value: ReaderTheme, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         dataStore.edit {
@@ -537,7 +490,6 @@ class ReaderSettingsRepository @Inject constructor(
             it.remove(customThemeKey(slot))
         }
     }
-
     /**
      * 日夜自动切换。首次开启时若夜间槽还没配过，种一套内置「夜间」纸色——
      * 只补空，不动用户已经配好的日间槽。
@@ -552,7 +504,6 @@ class ReaderSettingsRepository @Inject constructor(
             }
         }
     }
-
     suspend fun setBookThemeEnabled(bookId: Long, enabled: Boolean) {
         require(bookId > 0L)
         dataStore.edit { preferences ->
@@ -571,11 +522,9 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.BookThemes] = BookReaderThemeCodec.encode(themes)
         }
     }
-
     suspend fun setBookTheme(bookId: Long, theme: ReaderTheme, slot: ReaderThemeSlot) {
         updateBookTheme(bookId) { it.withTheme(slot, theme) }
     }
-
     suspend fun setBookChineseConversionMode(bookId: Long, mode: ChineseConversionMode) {
         dataStore.edit { preferences ->
             val values = BookChineseConversionCodec
@@ -585,7 +534,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.BookChineseConversions] = BookChineseConversionCodec.encode(values)
         }
     }
-
     suspend fun selectBookCustomTheme(bookId: Long, id: Long, slot: ReaderThemeSlot) {
         dataStore.edit { preferences ->
             if (CustomReaderThemeCodec.decode(preferences[Keys.CustomThemes]).none { it.id == id }) {
@@ -597,7 +545,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.BookThemes] = BookReaderThemeCodec.encode(themes)
         }
     }
-
     private suspend fun updateBookTheme(bookId: Long, transform: (BookReaderTheme) -> BookReaderTheme) {
         require(bookId > 0L)
         dataStore.edit { preferences ->
@@ -606,7 +553,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.BookThemes] = BookReaderThemeCodec.encode(themes)
         }
     }
-
     /** 保存（新建或覆盖）自定义主题并立即应用到指定槽；返回落盘的 id。 */
     suspend fun saveCustomTheme(
         theme: CustomReaderTheme,
@@ -624,7 +570,6 @@ class ReaderSettingsRepository @Inject constructor(
         }
         return assigned
     }
-
     /** 保存本书使用的预设，但不改写其他书正在使用的全局排版。 */
     suspend fun saveBookCustomTheme(
         bookId: Long,
@@ -649,7 +594,6 @@ class ReaderSettingsRepository @Inject constructor(
         }
         return assigned
     }
-
     suspend fun deleteCustomTheme(id: Long) {
         dataStore.edit { preferences ->
             val remaining = CustomReaderThemeCodec.decode(preferences[Keys.CustomThemes])
@@ -668,7 +612,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.BookThemes] = BookReaderThemeCodec.encode(repairedBookThemes)
         }
     }
-
     suspend fun selectCustomTheme(id: Long, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         dataStore.edit { preferences ->
             val theme = CustomReaderThemeCodec.decode(preferences[Keys.CustomThemes])
@@ -676,7 +619,6 @@ class ReaderSettingsRepository @Inject constructor(
             applyCustomTheme(preferences, theme, slot)
         }
     }
-
     /**
      * 配色、背景归所选槽，排版快照写入全局作为退出预设后的基准。
      * 阅读时按当前日夜槽解析绑定快照；后续细调原子更新对应预设。
@@ -712,7 +654,6 @@ class ReaderSettingsRepository @Inject constructor(
         preferences[Keys.ShowFooter] = theme.showFooter
         preferences[backgroundOpacityKey(slot)] =
             theme.backgroundImageOpacity.coerceIn(0.05f, 1f)
-
         val fontId = theme.customFontId ?: theme.customFontPath?.let(ReaderFontLibraryCodec::legacyId)
         if (theme.font == ReaderFont.CUSTOM && fontId != null) {
             preferences[Keys.SelectedCustomFontId] = fontId
@@ -727,7 +668,6 @@ class ReaderSettingsRepository @Inject constructor(
         preferences.remove(Keys.CustomFontName)
         preferences.remove(Keys.BackgroundImagePath)
     }
-
     private fun persistThemeAssets(
         preferences: androidx.datastore.preferences.core.MutablePreferences,
         theme: CustomReaderTheme
@@ -784,15 +724,12 @@ class ReaderSettingsRepository @Inject constructor(
     suspend fun setWidePageLayout(value: WidePageLayout) {
         dataStore.edit { it[Keys.WidePageLayout] = value.name }
     }
-
     suspend fun setCompanionSidePaneEnabled(value: Boolean) {
         dataStore.edit { it[Keys.CompanionSidePaneEnabled] = value }
     }
-
     suspend fun setPageMode(value: PageMode) {
         dataStore.edit { it[Keys.PageMode] = value.name }
     }
-
     suspend fun setAutoReadSettings(value: AutoReadSettings) {
         val safe = value.normalized()
         dataStore.edit {
@@ -803,67 +740,53 @@ class ReaderSettingsRepository @Inject constructor(
             it[Keys.AutoReadGuide] = safe.showGuide
         }
     }
-
     suspend fun setPageTurnAnimation(value: PageTurnAnimation) {
         dataStore.edit { it[Keys.PageTurnAnimation] = value.name }
     }
-
     suspend fun setModernBackTextOpacity(value: Float) {
         dataStore.edit { it[Keys.ModernBackTextOpacity] = value.coerceIn(0f, 1f) }
     }
     suspend fun setModernCurlRadiusScale(value: Float) {
         dataStore.edit { it[Keys.ModernCurlRadiusScale] = value.coerceIn(.6f, 1.8f) }
     }
-
     suspend fun setShelfLayout(value: ShelfLayout) {
         dataStore.edit { it[Keys.ShelfLayout] = value.name }
     }
-
     suspend fun setShelfGridColumns(value: Int) {
         dataStore.edit { it[Keys.ShelfGridColumns] = if (value == 0) 0 else value.coerceIn(3, 6) }
     }
-
     suspend fun setShelfBookOrder(value: List<Long>, readAnchor: Long) {
         dataStore.edit {
             it[Keys.ShelfBookOrder] = value.distinct().joinToString(",")
             it[Keys.ShelfBookOrderReadAnchor] = readAnchor
         }
     }
-
     suspend fun setReadingOrderAffectsShelf(value: Boolean) {
         dataStore.edit { it[Keys.ReadingOrderAffectsShelf] = value }
     }
-
     suspend fun setKeepScreenOn(value: Boolean) {
         dataStore.edit { it[Keys.KeepScreenOn] = value }
     }
-
     suspend fun setTapSentenceToSpeak(value: Boolean) {
         dataStore.edit { it[Keys.TapSentenceToSpeak] = value }
     }
-
     suspend fun setTapDialogueOnly(value: Boolean) {
         dataStore.edit { it[Keys.TapDialogueOnly] = value }
     }
-
     suspend fun setImmersiveReading(value: Boolean) {
         dataStore.edit { it[Keys.ImmersiveReading] = value }
     }
-
     suspend fun setVolumeKeysPageTurn(value: Boolean) {
         dataStore.edit { it[Keys.VolumeKeysPageTurn] = value }
     }
-
     suspend fun setPhysicalKeyBindings(bindings: List<ReaderKeyBinding>) {
         dataStore.edit { it[Keys.PhysicalKeyBindings] = ReaderKeyBindings.encode(bindings) }
     }
-
     /** [FOLLOW_SYSTEM_BRIGHTNESS] 或 0..1；越界值一律钳回区间，避免写进一个点不亮的窗口。 */
     suspend fun setScreenBrightness(value: Float) {
         val stored = if (value < 0f) FOLLOW_SYSTEM_BRIGHTNESS else value.coerceIn(0f, 1f)
         dataStore.edit { it[Keys.ScreenBrightness] = stored }
     }
-
     suspend fun setBackgroundImagePath(path: String?, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         dataStore.edit { preferences ->
             if (path.isNullOrBlank()) {
@@ -884,7 +807,6 @@ class ReaderSettingsRepository @Inject constructor(
             }
         }
     }
-
     suspend fun addReaderImage(image: ReaderImageAsset, selectAsBackground: Boolean = false) {
         dataStore.edit { preferences ->
             val existing = imageLibraryFrom(preferences)
@@ -897,7 +819,6 @@ class ReaderSettingsRepository @Inject constructor(
             }
         }
     }
-
     suspend fun selectBackgroundImage(id: String, slot: ReaderThemeSlot = ReaderThemeSlot.DAY) {
         dataStore.edit { preferences ->
             require(imageLibraryFrom(preferences).any { it.id == id }) { "图片不存在或已删除" }
@@ -905,7 +826,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences.remove(Keys.BackgroundImagePath)
         }
     }
-
     suspend fun renameReaderImage(id: String, displayName: String) {
         val name = displayName.trim().take(48)
         require(name.isNotBlank()) { "图片名称不能为空" }
@@ -925,7 +845,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences.remove(Keys.BackgroundImagePath)
         }
     }
-
     suspend fun setReaderImagePurpose(id: String, purpose: ReaderImagePurpose) {
         dataStore.edit { preferences ->
             val images = imageLibraryFrom(preferences)
@@ -935,7 +854,6 @@ class ReaderSettingsRepository @Inject constructor(
             )
         }
     }
-
     suspend fun removeReaderImage(id: String) {
         dataStore.edit { preferences ->
             val images = imageLibraryFrom(preferences)
@@ -953,18 +871,15 @@ class ReaderSettingsRepository @Inject constructor(
             preferences.remove(Keys.BackgroundImagePath)
         }
     }
-
     suspend fun setBackgroundImageOpacity(
         value: Float,
         slot: ReaderThemeSlot = ReaderThemeSlot.DAY
     ) {
         dataStore.edit { it[backgroundOpacityKey(slot)] = value.coerceIn(0.05f, 1f) }
     }
-
     suspend fun setSyntaxHighlightEnabled(value: Boolean) {
         dataStore.edit { it[Keys.SyntaxHighlightEnabled] = value }
     }
-
     suspend fun saveSyntaxHighlightRule(rule: ReaderSyntaxRule) {
         dataStore.edit { preferences ->
             val existing = ReaderSyntaxRuleCodec.decode(preferences[Keys.SyntaxHighlightRules])
@@ -974,7 +889,6 @@ class ReaderSettingsRepository @Inject constructor(
             )
         }
     }
-
     suspend fun deleteSyntaxHighlightRule(id: Long) {
         dataStore.edit { preferences ->
             val remaining = ReaderSyntaxRuleCodec.decode(preferences[Keys.SyntaxHighlightRules])
@@ -982,34 +896,28 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.SyntaxHighlightRules] = ReaderSyntaxRuleCodec.encode(remaining)
         }
     }
-
     suspend fun setTapZones(zones: ReaderTapZones) {
         require(zones.actions.size == 13 && zones.hasMenu)
         dataStore.edit { it[Keys.TapZones] = zones.encode() }
     }
-
     suspend fun setChromeLayout(layout: ReaderChromeLayout) {
         dataStore.edit { it[Keys.ChromeLayout] = ReaderChromeLayout.encode(layout) }
     }
-
     suspend fun setEnglishLearning(enabled: Boolean) { dataStore.edit { it[Keys.EnglishLearning] = enabled } }
     suspend fun setEnglishBionic(enabled: Boolean) { dataStore.edit { it[Keys.EnglishBionic] = enabled } }
     suspend fun setBilingual(bookId: Long, visible: Boolean) { dataStore.edit { prefs ->
         val books = prefs[Keys.BilingualBooks].orEmpty()
         prefs[Keys.BilingualBooks] = if (visible) books + bookId.toString() else books - bookId.toString()
     } }
-
     val ignoredNovelOutfits: kotlinx.coroutines.flow.Flow<Set<String>> = dataStore.data
         .map { prefs -> prefs[Keys.IgnoredNovelOutfits].orEmpty() }
         .distinctUntilChanged()
-
     suspend fun ignoreNovelOutfit(bookId: Long, signature: String) {
         dataStore.edit { prefs ->
             val current = prefs[Keys.IgnoredNovelOutfits].orEmpty()
             prefs[Keys.IgnoredNovelOutfits] = current + "$bookId:$signature"
         }
     }
-
     /** 这本书的插图排进正文（true，默认）还是点开查看（false）。 */
     suspend fun setArtEmbedded(bookId: Long, embedded: Boolean) { dataStore.edit { prefs ->
         val enabledBooks = prefs[Keys.EmbeddedArtBooks].orEmpty()
@@ -1018,21 +926,17 @@ class ReaderSettingsRepository @Inject constructor(
         prefs[Keys.EmbeddedArtBooks] = if (embedded) enabledBooks + key else enabledBooks - key
         prefs[Keys.DisabledEmbeddedArtBooks] = if (embedded) disabledBooks - key else disabledBooks + key
     } }
-
     /** AUTO 删除记录，回到自动识别。 */
     suspend fun setLearningLanguage(bookId: Long, language: com.mozhi.reader.core.dictionary.LearningLanguage) { dataStore.edit { prefs ->
         val rest = prefs[Keys.LearningLanguages].orEmpty().filterNot { it.substringBefore('=') == bookId.toString() }.toSet()
         prefs[Keys.LearningLanguages] = if (language == com.mozhi.reader.core.dictionary.LearningLanguage.AUTO) rest else rest + "$bookId=${language.code}"
     } }
-
     suspend fun setSelectionToolbarFirstRow(firstRow: Set<String>) {
         dataStore.edit { it[Keys.SelectionToolbarFirstRow] = firstRow.filter { id -> id in SelectionToolbarItems.ALL }.toSet() }
     }
-
     suspend fun setTranslationTarget(target: com.mozhi.reader.core.dictionary.TranslationTarget) {
         dataStore.edit { it[Keys.TranslationTarget] = target.code }
     }
-
     suspend fun setWordAnnotationMode(mode: com.mozhi.reader.core.dictionary.WordAnnotationMode) { dataStore.edit { it[Keys.WordAnnotationMode] = mode.name } }
     suspend fun saveVocabulary(word: com.mozhi.reader.core.dictionary.VocabularyWord, remove: Boolean = false) {
         dataStore.edit { prefs ->
@@ -1043,7 +947,6 @@ class ReaderSettingsRepository @Inject constructor(
             prefs[Keys.Vocabulary] = com.mozhi.reader.core.dictionary.VocabularyCodec.encode(next)
         }
     }
-
     suspend fun saveTextReplacementRule(rule: ReaderTextReplacementRule) {
         dataStore.edit { preferences ->
             val existing = ReaderTextReplacementRuleCodec.decode(preferences[Keys.TextReplacementRules])
@@ -1055,7 +958,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.TextReplacementRules] = ReaderTextReplacementRuleCodec.encode(next)
         }
     }
-
     suspend fun deleteTextReplacementRule(id: Long) {
         dataStore.edit { preferences ->
             val existing = ReaderTextReplacementRuleCodec.decode(preferences[Keys.TextReplacementRules])
@@ -1064,39 +966,32 @@ class ReaderSettingsRepository @Inject constructor(
             )
         }
     }
-
     private fun fontLibraryFrom(preferences: Preferences): List<ReaderFontAsset> =
         ReaderFontLibraryCodec.includeLegacy(
             ReaderFontLibraryCodec.decode(preferences[Keys.FontLibrary]),
             preferences[Keys.CustomFontPath],
             preferences[Keys.CustomFontName]
         )
-
     private fun imageLibraryFrom(preferences: Preferences): List<ReaderImageAsset> =
         ReaderImageLibraryCodec.includeLegacyBackground(
             ReaderImageLibraryCodec.decode(preferences[Keys.ImageLibrary]),
             preferences[Keys.BackgroundImagePath]
         )
-
     // 日间槽沿用原有键名，夜间槽另起四个键；这样老配置就是现成的日间方案，无需迁移。
     private fun themeKey(slot: ReaderThemeSlot) =
         if (slot == ReaderThemeSlot.DAY) Keys.Theme else Keys.NightTheme
-
     private fun customThemeKey(slot: ReaderThemeSlot) =
         if (slot == ReaderThemeSlot.DAY) Keys.ActiveCustomThemeId else Keys.NightActiveCustomThemeId
-
     private fun backgroundImageKey(slot: ReaderThemeSlot) = if (slot == ReaderThemeSlot.DAY) {
         Keys.SelectedBackgroundImageId
     } else {
         Keys.NightSelectedBackgroundImageId
     }
-
     private fun backgroundOpacityKey(slot: ReaderThemeSlot) = if (slot == ReaderThemeSlot.DAY) {
         Keys.BackgroundImageOpacity
     } else {
         Keys.NightBackgroundImageOpacity
     }
-
     private fun activeBackgroundId(
         preferences: Preferences,
         images: List<ReaderImageAsset>,
@@ -1106,10 +1001,8 @@ class ReaderSettingsRepository @Inject constructor(
         ?: preferences[Keys.BackgroundImagePath]
             ?.takeIf { slot == ReaderThemeSlot.DAY }
             ?.let { path -> images.firstOrNull { it.filePath == path }?.id }
-
     /** 当前伴读角色（personas.id）；null = 未选择，界面按第一个角色处理。 */
     val activePersonaId: Flow<Long?> = dataStore.data.map { it[Keys.ActivePersonaId] }
-
     suspend fun setActivePersonaId(personaId: Long?) {
         dataStore.edit { preferences ->
             if (personaId == null) {
@@ -1119,13 +1012,11 @@ class ReaderSettingsRepository @Inject constructor(
             }
         }
     }
-
     /**
      * 上次在段评讨论串里点名的角色；弹层打开时预选它，省去每次重新挑人。
      * null = 还没点过名或上次主动取消了点名（只写想法、不叫人回复）。
      */
     val discussionPersonaId: Flow<Long?> = dataStore.data.map { it[Keys.DiscussionPersonaId] }
-
     suspend fun setDiscussionPersonaId(personaId: Long?) {
         dataStore.edit { preferences ->
             if (personaId == null) {
@@ -1135,23 +1026,18 @@ class ReaderSettingsRepository @Inject constructor(
             }
         }
     }
-
     /** 伴读输入区的 AI 建议回复；默认开启，关闭后不再发起建议生成请求。 */
     val suggestionRepliesEnabled: Flow<Boolean> =
         dataStore.data.map { it[Keys.SuggestionReplies] ?: true }
-
     suspend fun setSuggestionRepliesEnabled(value: Boolean) {
         dataStore.edit { it[Keys.SuggestionReplies] = value }
     }
-
     /** 伴读默认只读取用户已读范围；关闭后可检索整本书。 */
     val companionSpoilerProtectionEnabled: Flow<Boolean> =
         dataStore.data.map { it[Keys.CompanionSpoilerProtection] ?: true }
-
     suspend fun setCompanionSpoilerProtectionEnabled(value: Boolean) {
         dataStore.edit { it[Keys.CompanionSpoilerProtection] = value }
     }
-
     /**
      * 伴读记忆的范围开关（Memory 2.0 第 5 节）。长期记忆默认开，跨书能力默认关；
      * 用户主动开启后才允许跨书召回。
@@ -1163,94 +1049,73 @@ class ReaderSettingsRepository @Inject constructor(
             crossBookChatSearchEnabled = preferences[Keys.CompanionCrossBookChatSearch] ?: false
         )
     }
-
     suspend fun setCompanionLongTermMemory(value: Boolean) {
         dataStore.edit { it[Keys.CompanionLongTermMemory] = value }
     }
-
     suspend fun setCompanionCrossBookMemory(value: Boolean) {
         dataStore.edit { it[Keys.CompanionCrossBookMemory] = value }
     }
-
     suspend fun setCompanionCrossBookChatSearch(value: Boolean) {
         dataStore.edit { it[Keys.CompanionCrossBookChatSearch] = value }
     }
-
     /** 显示 AI 批注：关闭后角色划线与评论小点不再渲染，书籍详情仍可回顾。默认开。 */
     val showAiAnnotations: Flow<Boolean> =
         dataStore.data.map { it[Keys.ShowAiAnnotations] ?: true }
-
     suspend fun setShowAiAnnotations(value: Boolean) {
         dataStore.edit { it[Keys.ShowAiAnnotations] = value }
     }
-
     /** 阅读页伴读悬浮球：关闭后只隐藏球，阅读页菜单栏的「伴读」入口照常可用。默认开。 */
     val companionOrbVisible: Flow<Boolean> =
         dataStore.data.map { it[Keys.CompanionOrbVisible] ?: true }
-
     suspend fun setCompanionOrbVisible(value: Boolean) {
         dataStore.edit { it[Keys.CompanionOrbVisible] = value }
     }
-
     /** 即划即改：记住上次划线样式（AnnotationStyle wire 值），一击直接复用。 */
     val lastAnnotationStyle: Flow<String> =
         dataStore.data.map { it[Keys.LastAnnotationStyle] ?: "HIGHLIGHT" }
-
     /** 上次划线颜色（AnnotationColors 色名）。 */
     val lastAnnotationColor: Flow<String> =
         dataStore.data.map { it[Keys.LastAnnotationColor] ?: "amber" }
-
     suspend fun setLastAnnotationInk(style: String, colorTag: String) {
         dataStore.edit {
             it[Keys.LastAnnotationStyle] = style
             it[Keys.LastAnnotationColor] = colorTag
         }
     }
-
     /**
      * 多气泡回复：AI 的输出按行拆成独立气泡，像真人分条发消息。默认关——
      * 它会改变模型的输出风格（提示词要求短行），不该在用户不知情时生效。
      */
     val companionMultiBubbleEnabled: Flow<Boolean> =
         dataStore.data.map { it[Keys.CompanionMultiBubble] ?: false }
-
     val companionTokenUsageEnabled: Flow<Boolean> =
         dataStore.data.map { it[Keys.CompanionTokenUsage] ?: false }
-
     suspend fun setCompanionTokenUsageEnabled(value: Boolean) {
         dataStore.edit { it[Keys.CompanionTokenUsage] = value }
     }
-
     val stageSettings: Flow<StageSettings> =
         dataStore.data.map { StageSettings.decode(it[Keys.StageSettings]) }.distinctUntilChanged()
-
     suspend fun setStageSettings(value: StageSettings) {
         dataStore.edit { it[Keys.StageSettings] = StageSettings.encode(value) }
     }
-
     suspend fun updateStageSettings(transform: (StageSettings) -> StageSettings) {
         dataStore.edit { prefs ->
             val current = StageSettings.decode(prefs[Keys.StageSettings])
             prefs[Keys.StageSettings] = StageSettings.encode(transform(current))
         }
     }
-
     /** 伴读「过程」卡的显示程度；书内伴读、书库伴读与段评讨论共用。 */
     val companionProcessDisplay: Flow<CompanionProcessDisplay> =
         dataStore.data.map { CompanionProcessDisplay.decode(it[Keys.CompanionProcessDisplay]) }.distinctUntilChanged()
-
     suspend fun setCompanionProcessDisplay(value: CompanionProcessDisplay) {
         dataStore.edit { it[Keys.CompanionProcessDisplay] = CompanionProcessDisplay.encode(value) }
     }
-
     /** 伴读「互动回答」（生成式界面）；书内伴读与书库伴读共用。 */
     val companionGenUi: Flow<CompanionGenUiSettings> =
         dataStore.data.map { CompanionGenUiSettings.decode(it[Keys.CompanionGenUi]) }.distinctUntilChanged()
-
     suspend fun setCompanionGenUi(value: CompanionGenUiSettings) {
         dataStore.edit { it[Keys.CompanionGenUi] = CompanionGenUiSettings.encode(value) }
     }
-
     /** Atomically edit the selected preset, including a book-specific or night preset. */
     suspend fun updateBoundTypography(bookId: Long, slot: ReaderThemeSlot,
         transform: (CustomReaderTheme) -> CustomReaderTheme): Boolean {
@@ -1273,11 +1138,9 @@ class ReaderSettingsRepository @Inject constructor(
         }
         return updated
     }
-
     suspend fun setCompanionMultiBubbleEnabled(value: Boolean) {
         dataStore.edit { it[Keys.CompanionMultiBubble] = value }
     }
-
     /**
      * agent 主动调用的总闸，见 [CompanionAutonomySettings]。全部默认关：
      * 应用替用户花钱这件事必须他先点头。
@@ -1308,39 +1171,30 @@ class ReaderSettingsRepository @Inject constructor(
                 annotationPrompts = ProactiveAnnotationPrompts.decode(preferences[Keys.CompanionAnnotationPrompts])
             )
         }
-
     suspend fun setCompanionVoiceReplies(value: Boolean) {
         dataStore.edit { it[Keys.CompanionVoiceReplies] = value }
     }
-
     suspend fun setCompanionImageReplies(value: Boolean) {
         dataStore.edit { it[Keys.CompanionImageReplies] = value }
     }
-
     suspend fun setCompanionProactiveAnnotations(value: Boolean) {
         dataStore.edit { it[Keys.CompanionProactiveAnnotations] = value }
     }
-
     suspend fun setCompanionProactiveAnnotationVoice(value: Boolean) {
         dataStore.edit { it[Keys.CompanionProactiveAnnotationVoice] = value }
     }
-
     suspend fun setCompanionProactiveAnnotationImage(value: Boolean) {
         dataStore.edit { it[Keys.CompanionProactiveAnnotationImage] = value }
     }
-
     suspend fun setCompanionAnnotationInterplay(enabled: Boolean) {
         dataStore.edit { it[Keys.CompanionAnnotationInterplay] = enabled }
     }
-
     suspend fun setCompanionAnnotationNotice(value: ProactiveAnnotationNotice) {
         dataStore.edit { it[Keys.CompanionAnnotationNotice] = value.name }
     }
-
     suspend fun setAnnotationPersonaIds(ids: Set<Long>) {
         dataStore.edit { it[Keys.CompanionAnnotationPersonas] = ids.filter { id -> id > 0 }.map(Long::toString).toSet() }
     }
-
     suspend fun toggleAnnotationPersona(id: Long) {
         if (id <= 0) return
         dataStore.edit { preferences ->
@@ -1348,7 +1202,6 @@ class ReaderSettingsRepository @Inject constructor(
             preferences[Keys.CompanionAnnotationPersonas] = if (id.toString() in selected) selected - id.toString() else selected + id.toString()
         }
     }
-
     suspend fun saveAnnotationPrompt(preset: GlobalPromptPreset) {
         val clean = preset.copy(id = preset.id.ifBlank { java.util.UUID.randomUUID().toString() },
             name = preset.name.trim().take(80), prompt = preset.prompt.trim().take(GlobalPromptPresetStore.MAX_PROMPT_CHARS))
@@ -1358,28 +1211,22 @@ class ReaderSettingsRepository @Inject constructor(
             else existing + clean
         }
     }
-
     suspend fun setAnnotationPromptEnabled(id: String, enabled: Boolean) = editAnnotationPrompts { presets ->
         presets.map { if (it.id == id) it.copy(enabled = enabled) else it }
     }
-
     suspend fun deleteAnnotationPrompt(id: String) = editAnnotationPrompts { it.filterNot { preset -> preset.id == id } }
-
     suspend fun resetAnnotationPrompts() = editAnnotationPrompts { ProactiveAnnotationPrompts.DEFAULTS }
-
     private suspend fun editAnnotationPrompts(transform: (List<GlobalPromptPreset>) -> List<GlobalPromptPreset>) {
         dataStore.edit { preferences ->
             preferences[Keys.CompanionAnnotationPrompts] = ProactiveAnnotationPrompts.encode(
                 transform(ProactiveAnnotationPrompts.decode(preferences[Keys.CompanionAnnotationPrompts])))
         }
     }
-
     suspend fun setCompanionAnnotationLimits(limits: ProactiveAnnotationLimits) {
         dataStore.edit {
             it[Keys.CompanionAnnotationLimits] = ProactiveAnnotationLimitsCodec.encodeGlobal(limits)
         }
     }
-
     /** 传 null 表示这本书交还给全局默认。 */
     suspend fun setCompanionAnnotationLimitsForBook(
         bookId: Long,
@@ -1395,7 +1242,6 @@ class ReaderSettingsRepository @Inject constructor(
                 ProactiveAnnotationLimitsCodec.encodeBooks(current)
         }
     }
-
     /** Called only for explicit permanent deletion; retaining records retains their preferences. */
     suspend fun removeBookOverrides(bookId: Long) {
         dataStore.edit { preferences ->
@@ -1409,7 +1255,6 @@ class ReaderSettingsRepository @Inject constructor(
                 ProactiveAnnotationLimitsCodec.decodeBooks(preferences[Keys.CompanionAnnotationLimitsByBook]).filterKeys { it != bookId })
         }
     }
-
     private object Keys {
         val CompanionAnnotationPersonas = stringSetPreferencesKey("companion_annotation_personas")
         val CompanionAnnotationPrompts = stringPreferencesKey("companion_annotation_prompts")

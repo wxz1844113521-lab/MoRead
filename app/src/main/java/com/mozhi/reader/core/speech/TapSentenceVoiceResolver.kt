@@ -70,6 +70,7 @@ internal fun AudiobookRoleEntity.engineOrDefault(): AudiobookEngine =
 /** 点句换音色写回角色时用的名字规则，与选角时的“旁白”口径保持一致。 */
 object TapVoiceRoleNames {
     const val NARRATOR = "旁白"
+    private val nameSeparators = Regex("[\\s·•._—-]")
 
     /** 角色名或别名命中即可，避免同一人物因为写法不同被建成两条。 */
     fun matches(roleName: String, aliases: String, target: String): Boolean {
@@ -83,5 +84,5 @@ object TapVoiceRoleNames {
 
     private fun normalize(value: String): String = value
         .lowercase()
-        .replace(Regex("[\\s·•._—-]"), "")
+        .replace(nameSeparators, "")
 }

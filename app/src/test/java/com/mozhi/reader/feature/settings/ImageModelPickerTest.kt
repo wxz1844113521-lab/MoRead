@@ -45,7 +45,7 @@ class ImageModelPickerTest {
         compose.onNodeWithText("custom-painter").performClick()
         verify(exactly = 1) { model.setModel("custom-painter") }
         verify(exactly = 1) { model.dismissModelCatalog() }
-        verify(exactly = 0) { model.testGenerate(any()) }
+        verify(exactly = 0) { model.testGenerate() }
     }
 
     @Test fun loadingErrorRetryAndDismissDoNotSelectAModel() {
@@ -70,10 +70,11 @@ class ImageModelPickerTest {
         compose.setContent {
             MoReadTheme { ImageGenSettingsContent(ImageGenSettingsUiState(isLoaded = true), {}, model) }
         }
-        compose.onNodeWithTag("image-fetch-models").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("image-service-model").performClick()
+        compose.onNodeWithTag("image-fetch-models").assertIsDisplayed().performClick()
         compose.waitForIdle()
         verify(exactly = 1) { model.fetchModelCatalog(null, ImageApiProvider.OPENAI_IMAGES) }
-        verify(exactly = 0) { model.testGenerate(any()) }
+        verify(exactly = 0) { model.testGenerate() }
     }
 
     @Test fun editedBaseUrlIsCommittedBeforeFetchWithPresetIdentity() {
@@ -84,6 +85,7 @@ class ImageModelPickerTest {
             MoReadTheme { ImageGenSettingsContent(ImageGenSettingsUiState(isLoaded = true,
                 settings = ImageApiSettings(activePresetId = "preset-first", baseUrl = "https://old.test/v1")), {}, model) }
         }
+        compose.onNodeWithTag("image-service-advanced").performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasText("Base URL")).performScrollTo()
             .performTextReplacement("https://new.test/v1")
         compose.onNodeWithTag("image-fetch-models").performScrollTo().performClick()
@@ -92,7 +94,7 @@ class ImageModelPickerTest {
             model.setBaseUrl("https://new.test/v1")
             model.fetchModelCatalog("preset-first", ImageApiProvider.OPENAI_IMAGES)
         }
-        verify(exactly = 0) { model.testGenerate(any()) }
+        verify(exactly = 0) { model.testGenerate() }
     }
 
     @Test fun catalogErrorsResolveInTheCurrentInterfaceLanguage() {

@@ -532,7 +532,7 @@ class LibraryRepository @Inject constructor(
         return body
     }
 
-    suspend fun bookTextRevision(bookId: Long): String {
+    suspend fun bookTextRevision(bookId: Long): String = withContext(Dispatchers.IO) {
         val book = getBook(bookId) ?: throw BookTextException("SOURCE_MISSING", "书籍已不存在")
         val chapters = getChapters(bookId).sortedBy { it.chapterIndex }
         val metadata = buildString {
@@ -544,7 +544,7 @@ class LibraryRepository @Inject constructor(
             }
             append(textStore.contentRevision(bookId))
         }
-        return java.security.MessageDigest.getInstance("SHA-256")
+        return@withContext java.security.MessageDigest.getInstance("SHA-256")
             .digest(metadata.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 

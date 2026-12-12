@@ -3,6 +3,7 @@ package com.mozhi.reader.feature.bookshelf
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import com.mozhi.reader.core.database.entity.ShelfGroupEntity
 import kotlin.math.abs
 
@@ -52,17 +53,33 @@ internal fun Modifier.shelfGroupSwipe(
     searchQuery: String,
     thresholdPx: Float,
     onSelectGroup: (Long?, Boolean) -> Unit,
-    onSwipeActivity: (Boolean) -> Unit
+    onSwipeActivity: (Boolean) -> Unit,
+    motion: ShelfGroupMotionState? = null
 ): Modifier = pointerInput(groups, selectedGroupId, ungroupedOnly, selectionMode, searchQuery, thresholdPx) {
-    if (selectionMode || searchQuery.isNotBlank()) return@pointerInput
+    if (selectionMode || searchQuery.isNotBlank() || groups.isEmpty()) return@pointerInput
     var dragDistance = 0f
+    val velocity = VelocityTracker()
     detectHorizontalDragGestures(
-        onDragStart = { dragDistance = 0f; onSwipeActivity(true) },
-        onDragEnd = {
-            shelfGroupSwipeSelection(groups, selectedGroupId, ungroupedOnly, dragDistance, thresholdPx)
-                ?.let { onSelectGroup(it.groupId, it.ungroupedOnly) }
-            onSwipeActivity(false)
+        onDragStart = {
+            dragDistance = 0f
+            velocity.resetTracking()
+            val started = motion?.start(shelfGroupSelections(groups), ShelfGroupSelection(selectedGroupId, ungroupedOnly)) != false
+            if (started && motion == null) onSwipeActivity(true)
         },
-        onDragCancel = { dragDistance = 0f; onSwipeActivity(false) }
-    ) { _, delta -> dragDistance += delta }
+        onDragEnd = {
+            if (motion?.isSwipeActive() != false) {
+                if (motion != null) motion.release(velocity.calculateVelocity().x, thresholdPx, onSelectGroup)
+                else shelfGroupSwipeSelection(groups, selectedGroupId, ungroupedOnly, dragDistance, thresholdPx)
+                    ?.let { onSelectGroup(it.groupId, it.ungroupedOnly) }
+                if (motion == null) onSwipeActivity(false)
+            }
+        },
+        onDragCancel = { if (motion?.isSwipeActive() != false) { motion?.cancel(); onSwipeActivity(false) } }
+    ) { change, delta ->
+        if (motion?.isSwipeActive() != false) {
+            velocity.addPosition(change.uptimeMillis, change.position)
+            dragDistance += delta
+            motion?.drag(delta)
+        }
+    }
 }

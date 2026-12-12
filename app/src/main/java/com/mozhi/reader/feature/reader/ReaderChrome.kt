@@ -1,9 +1,9 @@
 package com.mozhi.reader.feature.reader
-
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Theaters
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Title
 import com.mozhi.reader.R
 import androidx.compose.ui.res.stringResource
@@ -103,7 +103,6 @@ import com.mozhi.reader.core.datastore.activeCustomTheme
 import com.mozhi.reader.ui.components.MoReadDropdownMenu
 import com.mozhi.reader.ui.components.MoReadMenuItem
 import com.mozhi.reader.ui.theme.onAccent
-
 data class ReaderPalette(
     val background: Color,
     val onBackground: Color,
@@ -117,11 +116,9 @@ data class ReaderPalette(
     val scrim: Color,
     val isDark: Boolean
 )
-
 /** 朱砂按纸色明暗取变体：只给眉标、当前位置、跳回原文这类极少数强调。 */
 internal val ReaderPalette.seal: Color
     get() = if (isDark) com.mozhi.reader.ui.theme.MoReadTokens.SealDark else com.mozhi.reader.ui.theme.MoReadTokens.SealLight
-
 /**
  * 七套阅读底色。背景与正文色沿用原有取值（纸黄、青简的淡青底是护眼需求，保留），
  * 但 accent 一律来自用户在「设置 › 外观」选的强调色 —— 阅读页不再自带绿色。
@@ -133,21 +130,18 @@ fun ReaderTheme.resolvesDark(systemDark: Boolean): Boolean = when (this) {
     ReaderTheme.SYSTEM -> systemDark
     else -> false
 }
-
 @Composable
 fun readerPalette(theme: ReaderTheme, systemDark: Boolean): ReaderPalette = readerPalette(
     theme = theme,
     systemDark = systemDark,
     accent = com.mozhi.reader.ui.theme.accentColorFor(theme.resolvesDark(systemDark))
 )
-
 /** 阅读页调色板统一入口：自定义主题生效时用三色派生，否则走内置七套。 */
 @Composable
 fun readerPalette(settings: ReaderSettings, systemDark: Boolean): ReaderPalette {
     val custom = settings.activeCustomTheme()
     return if (custom != null) customReaderPalette(custom) else readerPalette(settings.theme, systemDark)
 }
-
 /** 纸色与正文仍由阅读主题控制；操作界面始终跟随当前应用强调色。 */
 @Composable
 internal fun readerControlsPalette(content: ReaderPalette): ReaderPalette {
@@ -160,7 +154,6 @@ internal fun readerControlsPalette(content: ReaderPalette): ReaderPalette {
         onAccent = accent.onAccentColor()
     )
 }
-
 /**
  * 由用户三色（背景/正文/强调）派生完整调色板：明暗按背景亮度判定，
  * 玻璃层向白提亮、弱化色由正文与背景混合，保证任意配色下层次仍在。
@@ -177,8 +170,8 @@ fun customReaderPalette(theme: CustomReaderTheme): ReaderPalette {
         background = background,
         onBackground = text,
         muted = text.copy(alpha = 0.55f).compositeOver(background),
-        glass = glassBase.copy(alpha = if (dark) 0.88f else 0.90f),
-        glassStrong = glassStrongBase.copy(alpha = if (dark) 0.95f else 0.97f),
+        glass = glassBase,
+        glassStrong = glassStrongBase,
         glassBorder = text.copy(alpha = 0.13f),
         accent = accent,
         accentContainer = accent.copy(alpha = if (dark) 0.26f else 0.16f).compositeOver(background),
@@ -187,7 +180,6 @@ fun customReaderPalette(theme: CustomReaderTheme): ReaderPalette {
         isDark = dark
     )
 }
-
 /** Retain readable ink; otherwise choose the strongest neutral contrast against the paper. */
 internal fun readableReaderText(background: Color, preferred: Color): Color {
     fun contrast(ink: Color): Float {
@@ -199,7 +191,6 @@ internal fun readableReaderText(background: Color, preferred: Color): Color {
     val gentle = listOf(Color(0xFF303234), Color(0xFFE8E6E3)).maxBy(::contrast)
     return if (contrast(gentle) >= 4.5f) gentle else listOf(Color.Black, Color.White).maxBy(::contrast)
 }
-
 fun readerPalette(theme: ReaderTheme, systemDark: Boolean, accent: Color): ReaderPalette {
     val resolvedDark = theme == ReaderTheme.DARK || (theme == ReaderTheme.SYSTEM && systemDark)
     return when {
@@ -207,8 +198,8 @@ fun readerPalette(theme: ReaderTheme, systemDark: Boolean, accent: Color): Reade
             background = Color(0xFF000000),
             onBackground = Color(0xFFB8B8B8),
             muted = Color(0xFF6E6E6E),
-            glass = Color(0xE6181818),
-            glassStrong = Color(0xF2181818),
+            glass = Color(0xFF181818),
+            glassStrong = Color(0xFF181818),
             glassBorder = Color(0x1FFFFFFF),
             accent = accent,
             accentContainer = accent.copy(alpha = 0.24f).compositeOver(Color(0xFF1A1A1A)),
@@ -221,8 +212,8 @@ fun readerPalette(theme: ReaderTheme, systemDark: Boolean, accent: Color): Reade
             // 夜间正文从纯白降为浅灰，长阅读对比度更舒适。
             onBackground = Color(0xFFCCCCCC),
             muted = Color(0xFF8B8B8B),
-            glass = Color(0xDB252525),
-            glassStrong = Color(0xF2262626),
+            glass = Color(0xFF252525),
+            glassStrong = Color(0xFF262626),
             glassBorder = Color(0x24FFFFFF),
             accent = accent,
             accentContainer = accent.copy(alpha = 0.26f).compositeOver(Color(0xFF262626)),
@@ -234,7 +225,7 @@ fun readerPalette(theme: ReaderTheme, systemDark: Boolean, accent: Color): Reade
             background = Color(0xFFF1F6E9),
             onBackground = Color(0xFF2C312A),
             muted = Color(0xFF71766D),
-            glass = Color(0xD9F4F8EF),
+            glass = Color(0xFFF4F8EF),
             glassStrong = Color(0xFFF1F6EC),
             glassBorder = Color(0x22343831),
             accent = accent,
@@ -247,7 +238,7 @@ fun readerPalette(theme: ReaderTheme, systemDark: Boolean, accent: Color): Reade
             background = Color(0xFFFAF3E6),
             onBackground = Color(0xFF32302A),
             muted = Color(0xFF85806F),
-            glass = Color(0xE6F9F4E9),
+            glass = Color(0xFFF9F4E9),
             glassStrong = Color(0xFFF8F1E5),
             glassBorder = Color(0x1F4B4135),
             accent = accent,
@@ -260,7 +251,7 @@ fun readerPalette(theme: ReaderTheme, systemDark: Boolean, accent: Color): Reade
             background = Color(0xFFEAF0EC),
             onBackground = Color(0xFF2A302E),
             muted = Color(0xFF6B7370),
-            glass = Color(0xE6ECF2EE),
+            glass = Color(0xFFECF2EE),
             glassStrong = Color(0xFFECF2EE),
             glassBorder = Color(0x1F323937),
             accent = accent,
@@ -273,7 +264,7 @@ fun readerPalette(theme: ReaderTheme, systemDark: Boolean, accent: Color): Reade
             background = Color(0xFFFCFCFA),
             onBackground = Color(0xFF2A2A2A),
             muted = Color(0xFF787878),
-            glass = Color(0xE5FBFBF9),
+            glass = Color(0xFFFBFBF9),
             glassStrong = Color(0xFFF8F8F6),
             glassBorder = Color(0x1F343434),
             accent = accent,
@@ -284,12 +275,10 @@ fun readerPalette(theme: ReaderTheme, systemDark: Boolean, accent: Color): Reade
         )
     }
 }
-
 /** 强调色上的文字：按亮度取黑或白，保证任意自定义色都可读。 */
 private fun Color.onAccentColor(): Color = onAccent()
-
 @Composable
-fun ReaderChrome(
+internal fun ReaderChrome(
     visible: Boolean,
     bookTitle: String,
     chapterTitle: String,
@@ -321,7 +310,12 @@ fun ReaderChrome(
     onTitleStyle: () -> Unit = {},
     /** 本书的插图是否排进正文；菜单里是一项带勾的开关。 */
     artEmbedded: Boolean = false,
-    onToggleArtEmbedded: () -> Unit = {}
+    onToggleArtEmbedded: () -> Unit = {},
+    imagePick: ReaderImagePickState = ReaderImagePickState(),
+    onImagePickClick: () -> Unit = {},
+    bottomBarIds: List<String> = com.mozhi.reader.core.datastore.ReaderBottomBarItems.DEFAULT,
+    onSaveBottomBar: (List<String>) -> Unit = {},
+    onImagePickModeChange: (Boolean) -> Unit = {}
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val tablet = com.mozhi.reader.ui.rememberMoReadWindowWidth() != com.mozhi.reader.ui.MoReadWindowWidth.COMPACT && maxWidth >= 600.dp
@@ -364,7 +358,6 @@ fun ReaderChrome(
                 onToggleArtEmbedded = onToggleArtEmbedded
             )
         }
-
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn() + slideInVertically { it / 2 },
@@ -375,8 +368,10 @@ fun ReaderChrome(
         ) {
             if (tablet) {
                 Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 24.dp, start = 32.dp, end = 32.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
-                        ChapterHelm(chapterProgress, pageLabel, palette, onPrevChapter, onNextChapter, onSeekChapter)
+                    Row(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { ChapterHelm(chapterProgress, pageLabel, palette, onPrevChapter, onNextChapter, onSeekChapter) }
+                        ReaderImageDockButton(palette, imagePick.active, onImagePickClick, onImagePickModeChange,
+                            Modifier.width(64.dp), paragraph = imagePick.paragraph)
                     }
                 }
             } else ReaderBottomBar(
@@ -390,12 +385,15 @@ fun ReaderChrome(
                 onBookmarks = onBookmarks,
                 onSettings = onSettings,
                 onTts = onTts,
-                onCompanion = onCompanion
+                onCompanion = onCompanion,
+                imagePick = imagePick,
+                onImagePickClick = onImagePickClick,
+                onImagePickModeChange = onImagePickModeChange,
+                ids = bottomBarIds, onSaveIds = onSaveBottomBar, onSearch = onSearch
             )
         }
     }
 }
-
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun ReaderTopBar(
@@ -519,7 +517,7 @@ private fun ReaderTopBar(
                             onClick = { menuExpanded = false; onTapZones() })
                         // 开关项：点了不关菜单，勾立刻变，读者看得到它生效了。
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_embed_art), icon = Icons.Outlined.Image,
-                            selected = artEmbedded, onClick = onToggleArtEmbedded)
+                            selected = artEmbedded, accentColor = palette.accent, onClick = onToggleArtEmbedded)
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_text_rules), icon = Icons.Outlined.AutoAwesome,
                             onClick = { menuExpanded = false; onTextReplacementRules() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_reidentify), icon = Icons.AutoMirrored.Outlined.MenuBook,
@@ -546,7 +544,6 @@ private fun ReaderTopBar(
         }
     }
 }
-
 @Composable
 private fun TabletReaderAction(icon: ImageVector, label: String, palette: ReaderPalette, onClick: () -> Unit) {
     Surface(shape = CircleShape, color = palette.glass, border = BorderStroke(1.dp, palette.glassBorder),
@@ -554,7 +551,6 @@ private fun TabletReaderAction(icon: ImageVector, label: String, palette: Reader
         IconButton(onClick = onClick) { Icon(icon, label, tint = palette.onBackground, modifier = Modifier.size(21.dp)) }
     }
 }
-
 @Composable
 private fun GlassIconButton(
     icon: ImageVector,
@@ -572,275 +568,5 @@ private fun GlassIconButton(
         IconButton(onClick = onClick) {
             Icon(icon, contentDescription = contentDescription, tint = palette.onBackground)
         }
-    }
-}
-
-@Composable
-private fun ReaderBottomBar(
-    chapterProgress: Float,
-    pageLabel: String?,
-    palette: ReaderPalette,
-    onPrevChapter: () -> Unit,
-    onNextChapter: () -> Unit,
-    onSeekChapter: (Float) -> Unit,
-    onContents: () -> Unit,
-    onBookmarks: () -> Unit,
-    onSettings: () -> Unit,
-    onTts: () -> Unit,
-    onCompanion: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        ChapterHelm(
-            chapterProgress = chapterProgress,
-            pageLabel = pageLabel,
-            palette = palette,
-            onPrevChapter = onPrevChapter,
-            onNextChapter = onNextChapter,
-            onSeekChapter = onSeekChapter
-        )
-
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = palette.glass,
-            border = BorderStroke(1.dp, palette.glassBorder),
-            shadowElevation = 0.dp
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(5.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                ReaderDockButton(Icons.AutoMirrored.Outlined.MenuBook, "目录", palette, onContents)
-                ReaderDockButton(Icons.Outlined.Bookmarks, "书签", palette, onBookmarks)
-                ReaderDockButton(Icons.Outlined.FormatSize, "排版", palette, onSettings)
-                ReaderDockButton(Icons.Outlined.Headphones, "听书", palette, onTts)
-                ReaderDockButton(Icons.Outlined.AutoAwesome, "伴读", palette, onCompanion)
-            }
-        }
-    }
-}
-
-/**
- * 章节导航条（demo `.helm`）：左右 36dp 玻璃圆球切章 + 中间本章进度细滑条胶囊。
- * 滑条语义为「本章进度」，拖动 = 章内跳页；全书百分比只保留在页脚。
- */
-@Composable
-private fun ChapterHelm(
-    chapterProgress: Float,
-    pageLabel: String?,
-    palette: ReaderPalette,
-    onPrevChapter: () -> Unit,
-    onNextChapter: () -> Unit,
-    onSeekChapter: (Float) -> Unit
-) {
-    // 拖动时以本地值为准；松手提交后回落到外部状态。
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(chapterProgress) }
-    val shown = if (dragging) dragValue else chapterProgress.coerceIn(0f, 1f)
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        HelmOrbButton(
-            icon = Icons.Outlined.ChevronLeft,
-            contentDescription = "上一章",
-            palette = palette,
-            onClick = onPrevChapter
-        )
-        Surface(
-            modifier = Modifier
-                .weight(1f),
-            shape = RoundedCornerShape(15.dp),
-            color = palette.glass,
-            border = BorderStroke(1.dp, palette.glassBorder)
-        ) {
-            Row(
-                modifier = Modifier
-                    .height(30.dp)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ChapterSliderTrack(
-                    value = shown,
-                    palette = palette,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("reader-chapter-progress")
-                        .height(30.dp),
-                    onDrag = { fraction ->
-                        dragging = true
-                        dragValue = fraction
-                    },
-                    onCommit = { fraction ->
-                        dragging = false
-                        onSeekChapter(fraction)
-                    }
-                )
-                Text(
-                    text = pageLabel?.takeUnless { dragging } ?: "${(shown * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.muted,
-                    modifier = Modifier.padding(start = 10.dp)
-                )
-            }
-        }
-        HelmOrbButton(
-            icon = Icons.Outlined.ChevronRight,
-            contentDescription = "下一章",
-            palette = palette,
-            onClick = onNextChapter
-        )
-    }
-}
-
-@Composable
-private fun HelmOrbButton(
-    icon: ImageVector,
-    contentDescription: String,
-    palette: ReaderPalette,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
-        label = "helm-orb-scale"
-    )
-    Surface(
-        modifier = Modifier
-            .size(36.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
-        shape = CircleShape,
-        color = palette.glassStrong,
-        border = BorderStroke(1.dp, palette.glassBorder)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = palette.onBackground,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
-}
-
-/** 3dp 轨道 + moss 填充 + 12dp 描边圆点 thumb 的自绘细滑条。 */
-@Composable
-private fun ChapterSliderTrack(
-    value: Float,
-    palette: ReaderPalette,
-    modifier: Modifier = Modifier,
-    onDrag: (Float) -> Unit,
-    onCommit: (Float) -> Unit
-) {
-    var lastFraction by remember { mutableFloatStateOf(value) }
-    Canvas(
-        modifier = modifier
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val fraction = (offset.x / size.width).coerceIn(0f, 1f)
-                    onCommit(fraction)
-                }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        lastFraction = (offset.x / size.width).coerceIn(0f, 1f)
-                        onDrag(lastFraction)
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        lastFraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                        onDrag(lastFraction)
-                    },
-                    onDragEnd = { onCommit(lastFraction) },
-                    onDragCancel = { onCommit(lastFraction) }
-                )
-            }
-    ) {
-        val trackHeight = 3.dp.toPx()
-        val centerY = size.height / 2
-        val radius = trackHeight / 2
-        drawRoundRect(
-            color = palette.muted.copy(alpha = 0.22f),
-            topLeft = Offset(0f, centerY - radius),
-            size = Size(size.width, trackHeight),
-            cornerRadius = CornerRadius(radius)
-        )
-        val filled = size.width * value.coerceIn(0f, 1f)
-        if (filled > 0f) {
-            drawRoundRect(
-                color = palette.accent,
-                topLeft = Offset(0f, centerY - radius),
-                size = Size(filled, trackHeight),
-                cornerRadius = CornerRadius(radius)
-            )
-        }
-        val thumbRadius = 6.dp.toPx()
-        val thumbX = filled.coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius))
-        drawCircle(
-            color = palette.glassStrong,
-            radius = thumbRadius,
-            center = Offset(thumbX, centerY)
-        )
-        drawCircle(
-            color = palette.accent,
-            radius = thumbRadius,
-            center = Offset(thumbX, centerY),
-            style = Stroke(2.dp.toPx())
-        )
-    }
-}
-
-@Composable
-private fun ReaderDockButton(
-    icon: ImageVector,
-    label: String,
-    palette: ReaderPalette,
-    onClick: () -> Unit,
-    selected: Boolean = false
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Column(
-        modifier = Modifier
-            .width(62.dp)
-            .background(
-                color = if (selected) palette.accentContainer.copy(alpha = 0.72f) else Color.Transparent,
-                shape = RoundedCornerShape(16.dp)
-            )
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(vertical = 7.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) palette.accent else palette.onBackground,
-            modifier = Modifier.size(19.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) palette.accent else palette.muted
-        )
     }
 }

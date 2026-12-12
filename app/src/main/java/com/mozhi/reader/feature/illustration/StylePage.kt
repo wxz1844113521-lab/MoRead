@@ -33,19 +33,29 @@ import com.mozhi.reader.ui.theme.moReadMetrics
 internal fun LazyListScope.stylePage(state: StudioState, actions: StudioActions) {
     val draft = state.styleDraft
     item("presets-label") { StudioSectionLabel(stringResource(R.string.image_studio_presets)) }
-    items(IMAGE_STYLE_PRESETS.chunked(2), key = { "preset-${it.first().id}" }) { row ->
+    val visibleBuiltins = IMAGE_STYLE_PRESETS.filterNot { it.id in state.hiddenBuiltinStyleIds }
+    items(visibleBuiltins.chunked(2), key = { "preset-${it.first().id}" }) { row ->
         GridRow {
             row.forEach { preset ->
-                val spec = StyleSpec(presetId = preset.id, natural = preset.natural, tags = preset.tags)
-                StyleCard(styleName(preset.id), styleHint(preset.id), selected = draft.isPreset(preset.id), inUse = state.style.isPreset(preset.id),
-                    onClick = { actions.style(spec) }, modifier = Modifier.weight(1f)) { StyleSample(preset.id, it) }
+                val override = state.styleTemplates.firstOrNull { it.id == "builtin:${preset.id}" }
+                if (override != null) TemplateCard(override, ImageRecipeCodec.json.decodeFromString<StyleSpec>(override.specJson), state, actions, Modifier.weight(1f))
+                else BuiltinStyleCard(preset.id, state, actions, Modifier.weight(1f))
             }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
         }
+    }
+    item { var restore by remember { mutableStateOf(false) }
+        TextButton({ restore = true }) { Text(stringResource(R.string.ex_restore_presets)) }
+        if (restore) AlertDialog(onDismissRequest = { restore = false }, title = { Text(stringResource(R.string.ex_restore_presets)) },
+            text = { Column { IMAGE_STYLE_PRESETS.forEach { p ->
+                TextButton({ actions.restoreBuiltin(p.id); restore = false }) { Text(styleName(p.id)) }
+            } } },
+            confirmButton = { TextButton({ restore = false }) { Text(stringResource(R.string.common_cancel)) } })
     }
     item("mine-label") { StudioSectionLabel(stringResource(R.string.image_studio_templates), Modifier.padding(top = MoReadSpacing.s)) {
         Hint(stringResource(R.string.image_studio_my_styles_hint))
     } }
-    val templates = state.styleTemplates.mapNotNull { template ->
+    val templates = state.styleTemplates.filterNot { it.id.startsWith("builtin:") }.mapNotNull { template ->
         runCatching { template to ImageRecipeCodec.json.decodeFromString<StyleSpec>(template.specJson) }.getOrNull()
     }
     val cells: List<Pair<ImageStyleTemplateEntity, StyleSpec>?> = templates + listOf(null)
@@ -112,6 +122,7 @@ private fun TemplateCard(template: ImageStyleTemplateEntity, style: StyleSpec, s
                 }
                 MoReadDropdownMenu(menu, { menu = false }) {
                     MoReadMenuItem(stringResource(R.string.image_studio_edit_template), { menu = false; actions.editStyle(template) }, icon = Icons.Outlined.Edit)
+                    if (template.id.startsWith("builtin:")) MoReadMenuItem(stringResource(R.string.ex_restore), { menu = false; actions.restoreBuiltin(template.id.removePrefix("builtin:")) }, icon = Icons.Outlined.Restore)
                     MoReadMenuItem(stringResource(R.string.image_studio_delete_template_action), { menu = false; deleting = true },
                         icon = Icons.Outlined.Delete, destructive = true)
                 }
@@ -120,7 +131,7 @@ private fun TemplateCard(template: ImageStyleTemplateEntity, style: StyleSpec, s
     if (deleting) AlertDialog(onDismissRequest = { deleting = false },
         title = { Text(stringResource(R.string.image_studio_template_delete_title, template.name)) },
         text = { Text(stringResource(R.string.image_studio_template_delete_hint)) },
-        confirmButton = { TextButton(onClick = { actions.deleteTemplate(template.id); deleting = false }, enabled = !state.busy) {
+        confirmButton = { TextButton(onClick = { if (template.id.startsWith("builtin:")) actions.hideBuiltin(template.id.removePrefix("builtin:")) else actions.deleteTemplate(template.id); deleting = false }, enabled = !state.busy) {
             Text(stringResource(R.string.image_studio_delete), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.image_studio_close)) } })
 }
@@ -151,4 +162,25 @@ internal fun StyleBottomBar(state: StudioState, actions: StudioActions, modifier
         MoReadButton(stringResource(if (changed) R.string.image_studio_use_style else R.string.image_studio_current_style), actions.saveStyle,
             Modifier.weight(1f), enabled = changed && !state.busy && !state.loading)
     }
+}
+
+internal fun builtinStyleSpec(preset: com.mozhi.reader.ai.media.StylePreset) = StyleSpec(presetId = preset.id, natural = preset.natural, tags = preset.tags)
+
+@Composable
+private fun BuiltinStyleCard(id: String, state: StudioState, actions: StudioActions, modifier: Modifier) {
+    val preset = IMAGE_STYLE_PRESETS.first { it.id == id }
+    var menu by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val name = styleName(id)
+    StyleCard(name, styleHint(id), state.styleDraft.isPreset(id), state.style.isPreset(id), { actions.style(builtinStyleSpec(preset)) },
+        modifier.testTag("style-builtin-$id"), trailing = { Box {
+            IconButton({ menu = true }, enabled = !state.busy) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.image_studio_more)) }
+            MoReadDropdownMenu(menu, { menu = false }) {
+                MoReadMenuItem(stringResource(R.string.image_studio_edit_template), { menu = false; actions.builtinStyle(id, name) }, icon = Icons.Outlined.Edit)
+                MoReadMenuItem(stringResource(R.string.image_studio_delete_template_action), { menu = false; deleting = true }, icon = Icons.Outlined.Delete)
+            }
+        } }) { StyleSample(id, it) }
+    if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text(stringResource(R.string.image_studio_template_delete_title, name)) },
+        text = { Text(stringResource(R.string.ex_delete_builtin_hint)) }, confirmButton = { TextButton({ actions.hideBuiltin(id); deleting = false }) { Text(stringResource(R.string.image_studio_delete)) } },
+        dismissButton = { TextButton({ deleting = false }) { Text(stringResource(R.string.common_cancel)) } })
 }

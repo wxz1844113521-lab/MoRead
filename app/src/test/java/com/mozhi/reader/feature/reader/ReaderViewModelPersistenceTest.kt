@@ -346,7 +346,7 @@ class ReaderViewModelPersistenceTest {
                 summary = "test free tier"
             )
             val media = mockk<AiMediaGenerationService> {
-                coEvery { billingDecision(any()) } returns billing
+                coEvery { readerImageCapabilities() } returns com.mozhi.reader.ai.media.ImageCapabilities()
                 coEvery { authorizeImageRequest(any(), any(), any()) } returns billing
                 coEvery { generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), allowPaidRequest = any()) } coAnswers {
                     IllustrationEntity(
@@ -368,7 +368,7 @@ class ReaderViewModelPersistenceTest {
                     charOffset = selection.start, textAnchorJson = selection.textAnchorJson,
                     selection = selection.text, contextText = ""
                 )
-                val illustration = generated.receive()
+                val illustration = kotlinx.coroutines.withTimeout(5_000) { generated.receive() }
                 val originalStart = original.indexOf(' ')
                 assertEquals(originalStart, illustration.charOffset)
                 assertEquals(original.substring(originalStart), illustration.sourceText)
@@ -536,7 +536,7 @@ class ReaderViewModelPersistenceTest {
                 coEvery { readChapter(1, 0, any()) } answers { if (arg<Int>(2) == 0 && body.isNotEmpty()) "" else body }
             }
             val mediaStore = mockk<BookMediaStore> {
-                coEvery { read(1) } returns emptyList()
+                coEvery { read(1, any()) } returns emptyList()
             }
             val layoutStore = mockk<BookLayoutStore> {
                 coEvery { readChapter(1, 0, any()) } returns layout

@@ -34,13 +34,13 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -126,16 +126,16 @@ class NovelVnViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             runCatching {
-                val book = library.getBook(bookId) ?: error("书籍不存在")
-                val chapters = library.getChapters(bookId)
-                if (chapters.isEmpty()) error("书籍没有章节")
-                val settings = settingsRepository.settings.first()
-                conversionMode = settings.chineseConversionModeFor(bookId)
+                val bookAsync = async { library.getBook(bookId) }
+                val chaptersAsync = async { library.getChapters(bookId) }
+                val settingsAsync = async { settingsRepository.settings.first() }
+                val book = bookAsync.await() ?: error("书籍不存在")
+                val chapters = chaptersAsync.await().ifEmpty { error("书籍没有章节") }
+                conversionMode = settingsAsync.await().chineseConversionModeFor(bookId)
                 ordinaryStart = book.lastReadChapterIndex to book.lastReadCharOffset
                 val saved = if (isPreview) null else progress.vn(bookId)
                 restoring = saved
-                val initialChapter = (if (isPreview) startChapter else saved?.chapterIndex ?: book.lastReadChapterIndex)
-                    .coerceIn(0, chapters.lastIndex)
+                val initialChapter = (if (isPreview) startChapter else saved?.chapterIndex ?: book.lastReadChapterIndex).coerceIn(0, chapters.lastIndex)
                 val initialOffset = if (isPreview) startOffset else saved?.charOffset ?: book.lastReadCharOffset
                 previewChapter = initialChapter
                 mutableState.update {

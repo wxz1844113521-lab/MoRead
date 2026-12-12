@@ -15,6 +15,7 @@ import com.mozhi.reader.feature.reader.engine.ReaderContentController
 import com.mozhi.reader.feature.reader.engine.RenderPage
 import com.mozhi.reader.feature.reader.engine.dragSelectionHandle
 import com.mozhi.reader.feature.reader.engine.hitTextPos
+import com.mozhi.reader.feature.reader.engine.charOffsetOf
 import com.mozhi.reader.feature.reader.engine.selectionBodyRange
 import com.mozhi.reader.feature.reader.engine.selectionRects
 import com.mozhi.reader.feature.reader.engine.frameToPhysical
@@ -76,6 +77,22 @@ internal class ReaderSelectionController(
         magnifierCenter = position
         onSelectionStarted()
         return true
+    }
+
+    /** Resolves only this tap; image-pick state owns the selection across visible pages. */
+    fun imagePickAt(position: Offset, paragraph: Boolean): Pair<Int, IntRange>? {
+        val pageHit = holder.hitAt(position) ?: return null
+        val laid = pageHit.page
+        val hit = laid.page.hitTextPos(pageHit.local.x, pageHit.local.y, exact = true) ?: return null
+        val body = controller.chapterBody(laid.chapterIndex) ?: return null
+        val range = if (paragraph) {
+            imagePickParagraphRange(body, laid.page.charOffsetOf(hit)) ?: return null
+        } else {
+            val word = laid.page.wordSelectionAt(hit)
+            laid.page.selectionBodyRange(word.first, word.second)
+        }
+        onSelectionStarted()
+        return laid.chapterIndex to range
     }
 
     override fun grabHandle(position: Offset, radiusPx: Float): Boolean {

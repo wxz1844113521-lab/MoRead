@@ -61,7 +61,7 @@ class ImageConsistencyStorageTest {
             assertTrue(dao.referenceDocuments().any { "asset" in it })
             val repository = ImageConsistencyRepository(db, mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), context)
             val style = StyleSpec(presetId = "custom", natural = "Muted ink on paper", tags = "ink, muted colors",
-                negative = "text", seed = 42, referenceIds = listOf("template-reference"), referenceStrength = .45f)
+                negative = "text", seed = 42, referenceIds = listOf("template-reference"), referenceStrength = .45f, schemaVersion = 2)
             repository.saveTemplate("My ink style", style)
             val template = dao.observeTemplates().first().single()
             db.bookDao().deleteBook(1)

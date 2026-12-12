@@ -37,7 +37,7 @@ internal fun ShelfTagIndex(
     onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (tags.isEmpty()) return
+    if (tags.isEmpty() && selectedTagIds.isEmpty()) return
     val ink = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     LazyRow(

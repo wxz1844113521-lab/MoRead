@@ -11,6 +11,7 @@ import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.di.ApplicationScope
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.media.ImageBillingDecision
+import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.ImageGenerationParameters
 import com.mozhi.reader.core.media.ImageMetadataWriter
@@ -20,7 +21,6 @@ import com.mozhi.reader.core.media.isSfwOnly
 import com.mozhi.reader.core.speech.SpeechCacheStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
-import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -28,68 +28,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-
-@Serializable
-data class AgentMediaResult(
-    val status: String = "ok",
-    @SerialName("media_kind") val mediaKind: String,
-    @SerialName("media_id") val mediaId: Long? = null,
-    val path: String,
-    @SerialName("media_type") val mediaType: String? = null,
-    val message: String
-) {
-    fun encode(): String = codec.encodeToString(serializer(), this)
-
-    companion object {
-        private val codec = Json { ignoreUnknownKeys = true }
-        fun decode(value: String): AgentMediaResult? = runCatching {
-            codec.decodeFromString(serializer(), value)
-        }.getOrNull()?.takeIf { it.status == "ok" && it.path.isNotBlank() }
-    }
-}
-
-data class CachedSpeech(val path: String, val mediaType: String?, val cacheHit: Boolean)
-
-internal object SpeechCacheKey {
-    fun build(
-        providerId: Long,
-        providerBaseUrl: String,
-        providerExtraJson: String,
-        modelId: Long,
-        modelName: String,
-        modelExtraJson: String,
-        text: String,
-        voiceId: String?,
-        speed: Float?,
-        volume: Float?,
-        pitch: Int?,
-        format: String?,
-        emotion: String?,
-        instruction: String?
-    ): String = MessageDigest.getInstance("SHA-256")
-        .digest(
-            listOf(
-                providerId,
-                providerBaseUrl,
-                providerExtraJson,
-                modelId,
-                modelName,
-                modelExtraJson,
-                text,
-                voiceId.orEmpty(),
-                speed,
-                volume,
-                pitch,
-                format.orEmpty(),
-                emotion.orEmpty(),
-                instruction.orEmpty()
-            ).joinToString("\u0000").toByteArray()
-        )
-        .joinToString("") { "%02x".format(it) }
-}
 
 /** Agent 与划线菜单共用的媒体落盘服务。 */
 @Singleton
@@ -118,6 +56,16 @@ class AiMediaGenerationService @Inject constructor(
         false
     }
 
+    /** Whether the currently selected image model accepts an input image for editing. */
+    suspend fun readerImageCapabilities(): ImageCapabilities = try {
+        val model = imageApiSettings.categoryPresetId(com.mozhi.reader.core.media.ImagePurpose.INLINE)
+        (model?.let { clientFactory.imageGeneration(it) } ?: clientFactory.imageGeneration()).client.capabilities
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        ImageCapabilities()
+    }
+
     /** The explicit Keep action is the only path from the hidden preview directory into Room. */
     suspend fun keepSelectionIllustration(candidate: IllustrationEntity): IllustrationEntity =
         illustrations.keepStudioCandidate(candidate)
@@ -134,13 +82,21 @@ class AiMediaGenerationService @Inject constructor(
     ): ImageBillingDecision =
         (resolved.settings ?: imageApiSettings.current()).billingDecision(requestedSize)
 
+    suspend fun revisePrompt(currentPrompt: String, advice: String, style: StyleSpec? = null): String =
+        imagePromptComposer.revise(currentPrompt, advice, style?.let { preset ->
+            imageApiSettings.current().copy(promptAssistant = preset.conversionInstruction, systemPrompt = preset.legacySystemInstruction) })
+
+    internal suspend fun freezeEditPrompt(prompt: String, advice: String, tags: Boolean, api: ImageApiSettings, style: StyleSpec): String =
+        resolveImageEditPrompt(prompt, advice, tags) { current, changes -> imagePromptComposer.revise(current, changes,
+            api.copy(promptAssistant = style.conversionInstruction, systemPrompt = style.legacySystemInstruction)) }
+
     /**
-     * 统一付费边界。手工生图在确认后放行；后台任务遇到已知或未知付费档时暂停。
+     * 统一生图费用边界。后台任务遇到已知或未知付费档时暂停。
      * 返回的 effectiveSize 必须传回生成服务，保证中转站和官方端点都先经过本地钳位。
      */
     suspend fun authorizeImageRequest(
         requestedSize: String? = null,
-        allowPaidRequest: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") allowPaidRequest: Boolean = false,
         automation: Boolean = false,
         resolved: com.mozhi.reader.ai.client.ResolvedImageGeneration? = null
     ): ImageBillingDecision {
@@ -148,9 +104,6 @@ class AiMediaGenerationService @Inject constructor(
             ?: billingDecision(requestedSize)
         if (decision.pausesAutomation && automation) {
             throw IllegalStateException(context.getString(R.string.image_billing_automation_paused, decision.summary))
-        }
-        if (decision.requiresManualConfirmation && !allowPaidRequest) {
-            throw IllegalStateException(context.getString(R.string.image_billing_confirmation_required, decision.summary))
         }
         return decision
     }
@@ -177,19 +130,28 @@ class AiMediaGenerationService @Inject constructor(
         authorizedScope: com.mozhi.reader.core.retrieval.ReadingScope? = null,
         /** Background automation must authorize the final resolved lane, including fixed single-lane jobs. */
         automation: Boolean = false,
-        /** Explicit confirmation for this manual request; automatic routing is not background automation. */
-        allowPaidRequest: Boolean = false
+        /** Kept for decoding/compatibility with older callers; manual generation no longer requires confirmation. */
+        @Suppress("UNUSED_PARAMETER") allowPaidRequest: Boolean = false,
+        /** One-shot source image for providers with native image-to-image support. Never added to the image library. */
+        inputImagePath: String? = null,
+        imageEditAdvice: String = "", redrawStrength: Float? = null
     ): IllustrationEntity {
+        observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Preparing))
         val cleanPrompt = prompt.trim().take(MAX_PROMPT_CHARS)
         require(cleanPrompt.isNotEmpty()) { "生图提示词不能为空" }
+        val editInstruction = imageEditAdvice.trim().take(2_000)
         check(beforePaidRequest()) { "生成条件已改变" }
-        val initialApi = resolvedClient?.settings ?: imageApiSettings.current()
+        val categoryId = if (recipe == null && resolvedClient == null && !automation)
+            imageApiSettings.categoryPresetId(com.mozhi.reader.core.media.ImagePurpose.INLINE) else null
+        val initialClient = resolvedClient ?: categoryId?.let { clientFactory.imageGeneration(it) }
+        val initialApi = initialClient?.settings ?: imageApiSettings.current()
         val plannedRecipe = recipe ?: imageConsistency.plan(
             bookId,
             chapterIndex,
             cleanPrompt,
             castKeys = castKeys,
-            size = initialApi.effectiveSizeFor(size)
+            size = initialApi.effectiveSizeFor(size),
+            generationPresetId = categoryId
         )
         val dispatch = imageApiSettings.currentGenerationDispatchSettings()
         val automaticDispatch = plannedRecipe.automaticRouting && dispatch.enabled
@@ -197,29 +159,37 @@ class AiMediaGenerationService @Inject constructor(
             context.getString(R.string.image_routing_blocked)
         }
         val resolved = if (automaticDispatch && resolvedClient == null && !plannedRecipe.generationChannelBound) {
-            val candidates = ImageGenerationChannelResolver(clientFactory, imageApiSettings).resolve(dispatch, plannedRecipe.generationChannelRequirements())
+            val candidates = ImageGenerationChannelResolver(clientFactory, imageApiSettings).resolve(dispatch,
+                plannedRecipe.generationChannelRequirements().copy(imageToImage = inputImagePath != null))
             check(candidates.isNotEmpty()) { context.getString(R.string.image_dispatch_no_compatible_channel) }
             automaticRotation.next(candidates).resolved
-        } else resolvedClient ?: plannedRecipe.generationChannelPresetId?.let { clientFactory.imageGeneration(it) }
+        } else initialClient ?: plannedRecipe.generationChannelPresetId?.let { clientFactory.imageGeneration(it) }
             ?: clientFactory.imageGeneration()
         check(plannedRecipe.generationChannelConfigHash.isBlank() ||
             resolved.matchesSavedConfigurationHash(plannedRecipe.generationChannelConfigHash)) {
             context.getString(R.string.image_routing_blocked)
         }
-        val api = resolved.settings ?: initialApi
+        val serviceApi = resolved.settings ?: initialApi
+        val frozen = plannedRecipe.generation
+        val api = serviceApi.copy(steps = frozen?.steps ?: serviceApi.steps, sampler = frozen?.sampler ?: serviceApi.sampler,
+            scale = frozen?.scale ?: serviceApi.scale, aspectRatio = frozen?.aspectRatio ?: serviceApi.aspectRatio,
+            resolution = frozen?.resolution ?: serviceApi.resolution)
+        observeImageGeneration(ImageGenerationEvent.Channel(resolved.label, api.model))
         check(!plannedRecipe.nsfw || !api.isSfwOnly) { context.getString(R.string.image_routing_sfw_blocked) }
         val requestedSize = if (plannedRecipe.automaticRouting) api.workbenchSize(size ?: plannedRecipe.size.orEmpty()).ifBlank {
-            api.workbenchSize(api.provider.workbenchAssetSize(plannedRecipe.purpose.name))
+            api.workbenchSize(api.provider.workbenchAssetSize(plannedRecipe.purpose.name).orEmpty())
         } else size ?: plannedRecipe.size
         val effectiveSize = api.effectiveSizeFor(requestedSize)
         val authorizedSize = authorizeImageRequest(effectiveSize, automation = automation,
-            allowPaidRequest = allowPaidRequest, resolved = resolved).effectiveSize
+            resolved = resolved.copy(settings = api)).effectiveSize
             .takeIf(String::isNotBlank) ?: effectiveSize
         val sampling = api.provider in setOf(com.mozhi.reader.core.media.ImageApiProvider.NOVELAI,
             com.mozhi.reader.core.media.ImageApiProvider.SD_WEBUI) || com.mozhi.reader.core.media.isNovelAiDialectModel(api.model)
         val actualRecipe = plannedRecipe.copy(
+            editStrength = redrawStrength?.coerceIn(0f, 1f) ?: plannedRecipe.editStrength,
             generation = RecipeGenerationParameters(api.effectiveSteps().takeIf { sampling },
-                api.sampler.takeIf { sampling && it.isNotBlank() }, api.scale.takeIf { sampling },
+                (frozen?.sampler ?: api.sampler).takeIf { sampling && it.isNotBlank() },
+                (frozen?.scale ?: api.scale).takeIf { sampling },
                 api.aspectRatio.takeIf(String::isNotBlank), api.resolution.takeIf(String::isNotBlank)),
             size = authorizedSize.takeIf(String::isNotBlank) ?: plannedRecipe.size,
             generationChannelPresetId = if (plannedRecipe.automaticRouting) resolved.presetId
@@ -238,7 +208,31 @@ class AiMediaGenerationService @Inject constructor(
             "生图服务已更换，请重新调整配方"
         }
         check(beforePaidRequest()) { "生成条件已改变" }
-        val request = imageConsistency.request(actualRecipe, resolved.client, bookId, planSettings = api)
+        val requestRecipe = if (inputImagePath == null) actualRecipe else {
+            require(resolved.client.capabilities.imageToImage) { "当前生图模型不支持图生图" }
+            actualRecipe.copy(cast = emptyList(), references = emptyList())
+        }
+        var request = imageConsistency.request(requestRecipe, resolved.client, bookId, planSettings = api).copy(generation = actualRecipe.generation, redrawStrength = actualRecipe.editStrength ?: 0.6f)
+        if (inputImagePath != null) request = request.withEditImage(inputImagePath, editInstruction,
+            resolved.client.capabilities.tags, actualRecipe.editSourceVersion) { current, advice -> imagePromptComposer.revise(current, advice, api.copy(promptAssistant = actualRecipe.style.conversionInstruction,
+                systemPrompt = actualRecipe.style.legacySystemInstruction)) }
+        val audit = ImageRequestAudit(
+            prompt = request.prompt,
+            negative = request.negative,
+            characterPrompts = request.characterPrompts,
+            size = authorizedSize,
+            seed = actualRecipe.seed,
+            references = request.references.map { ref -> ImageReferenceAudit(
+                ref.spec.assetId, ref.spec.kind, ref.spec.strength) },
+            imageToImageInput = request.imageToImage,
+            evidence = request.evidence
+        )
+        val frozenRecipe = actualRecipe.copy(promptOverride = request.prompt, savedAudit = null,
+            editSourceVersion = if (request.imageToImage) actualRecipe.editSourceVersion ?: editFingerprint(request.references.single().bytes) else null,
+            style = actualRecipe.style.copy(negative = request.negative),
+            frozenCharacterPrompts = request.characterPrompts, exactRequest = true)
+        observeImageGeneration(ImageGenerationEvent.Request(audit, frozenRecipe, resolved.copy(settings = api)))
+        var sent = audit
         val generatedPrompt = request.prompt
         check(beforePaidRequest()) { "生成条件已改变" }
         val bytes = ImageGenerationLanes.withLane(resolved) {
@@ -258,12 +252,15 @@ class AiMediaGenerationService @Inject constructor(
                 check(!api.isSfwOnly && !latestApi.isSfwOnly) { context.getString(R.string.image_routing_sfw_blocked) }
             }
             ImageRequestTrace.request(resolved) {
-                val generated = resolved.client.generateImages(request).first()
+                observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Requesting))
+                val generated = captureImageWire({ wire -> sent = audit.copy(serializedByProvider = true,
+                    wireProvider = wire.provider, wireFields = wire.fields) }) { resolved.client.generateImages(request).first() }
                 resolved.client.materializeImage(generated)
             }
         }
         require(bytes.size <= MAX_MEDIA_BYTES) { "生成图片超过 30 MB，已取消保存" }
         val storage = storageSettings.current()
+        observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Persisting))
         beforePersist()
         return withContext(Dispatchers.IO) {
             val directory = File(context.filesDir, if (persist) "illustrations/$bookId" else "illustrations/$bookId/annotations").apply { mkdirs() }
@@ -304,11 +301,11 @@ class AiMediaGenerationService @Inject constructor(
                     pixelWidth = bounds.outWidth.coerceAtLeast(0),
                     pixelHeight = bounds.outHeight.coerceAtLeast(0),
                     createdByPersonaId = personaId,
-                    recipeJson = actualRecipe.encode(),
+                    recipeJson = frozenRecipe.copy(savedAudit = sent).encode(),
                     castKeys = kotlinx.serialization.json.JsonArray(actualRecipe.cast.map { kotlinx.serialization.json.JsonPrimitive(it.characterKey) }).toString(),
                     createdAt = System.currentTimeMillis()
                 )
-                if (!persist) File("${output.absolutePath}.recipe.json").writeText(actualRecipe.encode())
+                if (!persist) File("${output.absolutePath}.recipe.json").writeText(asset.recipeJson)
                 if (persist) illustrations.insert(asset) else asset
             } catch (error: Throwable) {
                 output.delete()

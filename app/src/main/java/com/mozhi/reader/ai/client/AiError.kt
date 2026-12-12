@@ -13,7 +13,19 @@ sealed class AiClientException(message: String, cause: Throwable? = null) :
     class MissingKey(providerName: String) :
         AiClientException("Provider「$providerName」还没有保存 API Key")
 
-    class InvalidKey : AiClientException("API Key 无效或没有权限（401）")
+    class InvalidKey(val code: Int = 401, val detail: String? = null) :
+        AiClientException(
+            "当前接口拒绝认证或授权（HTTP $code），请核对渠道地址、API Key 和模型权限" +
+                detail?.takeIf(String::isNotBlank)?.let { "：$it" }.orEmpty()
+        )
+
+    class PromptPreparation(providerName: String, modelName: String, cause: Throwable) :
+        AiClientException(
+            "提示词整理的对话请求失败（服务「$providerName」，模型「$modelName」）：${cause.message.orEmpty()}；" +
+                "请检查「设置 → AI 服务」中对应的服务与模型分配。此处报错来自对话模型，不代表生图 API Key 已失效；" +
+                "也可以手动填写英文提示词，避免自动转换。",
+            cause
+        )
 
     class RateLimited : AiClientException("请求过于频繁或额度不足（429），请稍后再试")
 
@@ -89,7 +101,7 @@ internal fun mapTransportError(error: Throwable): AiClientException = when (erro
 }
 
 internal fun httpError(code: Int, detail: String?): AiClientException = when (code) {
-    401, 403 -> AiClientException.InvalidKey()
+    401, 403 -> AiClientException.InvalidKey(code, detail)
     429 -> AiClientException.RateLimited()
     else -> AiClientException.Http(code, detail)
 }

@@ -38,9 +38,8 @@ internal suspend fun automaticGenerationPlan(
             ?: cfg.provider.workbenchAssetRatio(task.kind)
         val resolution = draft.resolution.takeIf { it in cfg.provider.resolutionOptions() } ?: cfg.resolution
         val decision = cfg.copy(aspectRatio = ratio, resolution = resolution).billingDecision(size)
-        require(!decision.requiresManualConfirmation || billingConfirmed) { text(com.mozhi.reader.R.string.wb_confirm_cost) }
         val recipe = (historical ?: ImageRecipe()).copy(
-            cast = emptyList(), style = (historical?.style ?: StyleSpec()).copy(negative = draft.negative),
+            cast = emptyList(), style = (draft.creativeStyle ?: historical?.style ?: StyleSpec()).copy(negative = draft.negative),
             promptOverride = draft.positive.trim(),
             seed = if (lane.resolved.client.capabilities.seed) draft.seed?.let { (it + seedOffset) and 0xFFFFFFFFL }
                 ?: kotlin.random.Random.nextLong(0x1_0000_0000L) else null,

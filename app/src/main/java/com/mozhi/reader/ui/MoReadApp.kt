@@ -350,7 +350,7 @@ fun MoReadApp(
                 }
                 pushComposable("workbench-tasks") { entry ->
                     val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
-                    WorkbenchTasksScreen(viewModel = hiltViewModel(owner), onBack = { navController.popBackStack() })
+                    WorkbenchTasksScreen(viewModel = hiltViewModel(owner), onBack = { navController.popBackStack() }, onOpenChapter = { chapter -> navController.navigate("workbench-chapter/$chapter") { launchSingleTop = true } }, onOpenLibrary = { key -> navController.navigate("workbench-character-library/${Uri.encode(key)}") { launchSingleTop = true } })
                 }
                 pushComposable("workbench-materials") {
                     DrawingWorkshopScreen(
@@ -559,7 +559,7 @@ fun MoReadApp(
                     arguments = listOf(
                         navArgument("tab") {
                             type = NavType.StringType
-                            defaultValue = DrawingWorkshopTab.MATERIALS.routeArg
+                            defaultValue = DrawingWorkshopTab.HOME.routeArg
                         }
                     )
                 ) { entry ->

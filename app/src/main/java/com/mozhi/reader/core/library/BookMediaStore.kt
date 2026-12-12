@@ -118,20 +118,25 @@ class BookMediaStore @Inject constructor(
                 staging.copyRecursively(root, overwrite = true)
                 staging.deleteRecursively()
             }
+            invalidateManifest(bookId)
         } catch (error: Throwable) {
             staging.deleteRecursively()
             throw error
         } finally { archivePool.close() }
     }
 
-    suspend fun read(bookId: Long): List<BookInlineImage> = withContext(Dispatchers.IO) {
+    suspend fun read(bookId: Long): List<BookInlineImage> = read(bookId, null)
+
+    suspend fun read(bookId: Long, chapters: Set<Int>?): List<BookInlineImage> = withContext(Dispatchers.IO) {
         val root = directory(bookId)
-        val manifest = File(root, MANIFEST_NAME).takeIf(File::isFile) ?: return@withContext emptyList()
-        val stored = runCatching {
-            json.decodeFromString<List<StoredImage>>(manifest.readText())
-        }.getOrElse { return@withContext emptyList() }
-        val archive = readArchive(root)
-        stored.mapNotNull { image ->
+        val snapshot = manifestSnapshot(bookId, root)
+        val archive = snapshot.archive?.takeIf(File::isFile)
+        val canonicalRoot = runCatching { root.canonicalFile.toPath() }.getOrNull()
+            ?: return@withContext emptyList()
+        val stored = if (chapters == null) snapshot.stored
+            else chapters.sorted().flatMap { snapshot.byChapter[it].orEmpty() }
+        stored.asSequence()
+            .mapNotNull { image ->
             if (image.archivePath != null) {
                 val source = archive ?: return@mapNotNull null
                 return@mapNotNull BookInlineImage(image.chapterIndex, image.charOffset,
@@ -140,7 +145,7 @@ class BookMediaStore @Inject constructor(
             if (image.fileName.isBlank()) return@mapNotNull null
             val file = File(root, image.fileName)
             val safe = runCatching {
-                file.canonicalFile.toPath().startsWith(root.canonicalFile.toPath())
+                file.canonicalFile.toPath().startsWith(canonicalRoot)
             }.getOrDefault(false)
             if (!safe || !file.isFile) return@mapNotNull null
             BookInlineImage(
@@ -151,7 +156,7 @@ class BookMediaStore @Inject constructor(
                 pixelHeight = image.pixelHeight,
                 altText = image.altText
             )
-        }
+        }.toList()
     }
 
     /** Match old copies by bytes before removing them; converted/edited exceptions stay on disk. */
@@ -203,6 +208,7 @@ class BookMediaStore @Inject constructor(
             matches[image.fileName]?.let { image.copy(fileName = "", archivePath = it) } ?: image
         }
         writeAtomic(manifest, json.encodeToString(updated))
+        invalidateManifest(bookId)
         val referencedFiles = updated.mapTo(hashSetOf()) { it.fileName }
         var complete = true
         val freed = root.listFiles().orEmpty().filter { it.isFile && it.name !in referencedFiles &&
@@ -232,7 +238,29 @@ class BookMediaStore @Inject constructor(
     }
 
     fun delete(bookId: Long) {
+        invalidateManifest(bookId)
         directory(bookId).deleteRecursively()
+    }
+
+    private fun invalidateManifest(bookId: Long) {
+        synchronized(manifestCache) { manifestCache.remove(bookId) }
+    }
+
+    private fun manifestSnapshot(bookId: Long, root: File): ManifestSnapshot = synchronized(manifestCache) {
+        val manifest = File(root, MANIFEST_NAME).takeIf(File::isFile)
+        if (manifest == null) {
+            manifestCache.remove(bookId)
+            return ManifestSnapshot(0L, 0L, emptyList(), null)
+        }
+        val cached = manifestCache[bookId]
+        if (cached != null && cached.modified == manifest.lastModified() && cached.length == manifest.length()) {
+            return cached
+        }
+        val stored = runCatching { json.decodeFromString<List<StoredImage>>(manifest.readText()) }
+            .getOrDefault(emptyList())
+        ManifestSnapshot(manifest.lastModified(), manifest.length(), stored, readArchive(root)).also {
+            manifestCache[bookId] = it
+        }
     }
 
     private fun directory(bookId: Long): File =
@@ -321,6 +349,20 @@ class BookMediaStore @Inject constructor(
     )
 
     @Serializable private data class StoredArchive(val path: String)
+
+    private data class ManifestSnapshot(
+        val modified: Long,
+        val length: Long,
+        val stored: List<StoredImage>,
+        val archive: File?
+    ) {
+        val byChapter = stored.groupBy { it.chapterIndex }
+    }
+
+    private val manifestCache = object : java.util.LinkedHashMap<Long, ManifestSnapshot>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ManifestSnapshot>?): Boolean =
+            size > 8
+    }
 
     private companion object {
         const val ROOT_DIRECTORY = "book-media"

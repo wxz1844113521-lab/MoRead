@@ -24,6 +24,7 @@ internal fun LibraryToolbar(
     onOpenShelfGroups: () -> Unit,
     transientGroupBarVisible: Boolean = false,
     onTransientGroupBarSelected: () -> Unit = {},
+    groupMotion: ShelfGroupMotionState? = null,
 ) {
     var groupMenuExpanded by remember { mutableStateOf(false) }
     val filter = state.filter
@@ -44,6 +45,7 @@ internal fun LibraryToolbar(
                 Column {
                     ShelfGroupHeading(
                         state = state,
+                        motion = groupMotion,
                         expanded = transientGroupBarVisible && !searching,
                         onOpenMenu = { groupMenuExpanded = true },
                         onSelectGroup = { groupId, ungrouped ->
@@ -80,7 +82,7 @@ internal fun LibraryToolbar(
             }
         }
         ShelfTagIndex(
-            tags = state.tags,
+            tags = state.tags.filter { it.id in filter.tagIds },
             selectedTagIds = filter.tagIds,
             onToggle = onToggleTagFilter,
             onClear = { filter.tagIds.forEach(onToggleTagFilter) },

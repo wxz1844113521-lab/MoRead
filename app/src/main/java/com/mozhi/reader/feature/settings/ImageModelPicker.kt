@@ -38,6 +38,7 @@ import com.mozhi.reader.core.media.requiresModel
 import com.mozhi.reader.ui.components.CommittedTextFieldState
 import com.mozhi.reader.ui.components.committedDraft
 import com.mozhi.reader.ui.components.asString
+import com.mozhi.reader.ui.components.MoReadBottomSheet
 
 @Composable
 internal fun ImageModelField(settings: ImageApiSettings, draft: CommittedTextFieldState, loading: Boolean, onFetch: () -> Unit) {
@@ -60,15 +61,15 @@ internal fun ImageModelField(settings: ImageApiSettings, draft: CommittedTextFie
     )
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun ImageModelCatalogDialog(state: ImageModelCatalogState, currentModel: String,
     onSelect: (String) -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val candidates = remember(state.models, query) { state.models.filter { it.contains(query.trim(), ignoreCase = true) } }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.image_model_choose)) },
-        text = {
+    MoReadBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.image_model_choose), style = MaterialTheme.typography.titleLarge)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
                     state.loading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -96,8 +97,8 @@ internal fun ImageModelCatalogDialog(state: ImageModelCatalogState, currentModel
                     }
                 }
             }
-        },
-        confirmButton = { if (!state.loading) TextButton(onClick = onRetry) { Text(stringResource(R.string.image_model_retry)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.image_model_close)) } }
-    )
+            if (!state.loading) TextButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.image_model_retry)) }
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.image_model_close)) }
+        }
+    }
 }

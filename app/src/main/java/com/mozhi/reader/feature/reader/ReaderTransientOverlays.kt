@@ -38,7 +38,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import coil3.compose.AsyncImage
 import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.AnnotationColors
 import com.mozhi.reader.core.database.entity.AnnotationEntity
@@ -178,118 +177,6 @@ internal fun ReaderSpeechConfirmDialog(
             TextButton(onClick = { onConfirm(text) }) { Text("开始朗读") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
-}
-
-@Composable
-internal fun ReaderGeneratedImageDialog(
-    state: SelectionMediaUiState,
-    palette: ReaderPalette,
-    onDismiss: () -> Unit,
-    onReroll: (String, String) -> Unit,
-    onKeep: () -> Unit
-) {
-    val imagePath = state.imagePath ?: return
-    var editablePrompt by remember(imagePath) { mutableStateOf(state.imagePrompt.orEmpty()) }
-    var improvement by remember(imagePath) { mutableStateOf("") }
-    val imageGeneration = state.imageGeneration
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("选段插图") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                AsyncImage(
-                    model = imagePath,
-                    contentDescription = "根据选段生成的插图",
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)
-                )
-                if (imageGeneration != null) {
-                    OutlinedTextField(
-                        value = editablePrompt,
-                        onValueChange = { editablePrompt = it.take(8_000) },
-                        label = { Text("生图提示词（可编辑）") },
-                        minLines = 3,
-                        maxLines = 6,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = improvement,
-                        onValueChange = { improvement = it.take(2_000) },
-                        label = { Text("告诉 AI 如何改进（可选）") },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    state.status?.let { status ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (state.isWorking) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    color = palette.accent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            Text(
-                                status.asString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = if (state.isWorking) 8.dp else 0.dp)
-                            )
-                        }
-                    }
-                } else {
-                    state.imagePrompt?.let { prompt ->
-                        Text(
-                            prompt,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                Text(
-                    stringResource(
-                        if (state.imageCandidate != null) {
-                            R.string.reader_image_candidate_hidden
-                        } else {
-                            R.string.reader_image_saved_local
-                        }
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                com.mozhi.reader.ui.components.ImageExportActions(imagePath)
-            }
-        },
-        confirmButton = {
-            if (imageGeneration != null) {
-                Row {
-                    TextButton(
-                        enabled = !state.isWorking && state.imageCandidate != null,
-                        onClick = onKeep
-                    ) { Text(stringResource(R.string.reader_image_keep)) }
-                    TextButton(
-                        enabled = !state.isWorking,
-                        onClick = { onReroll(imageGeneration.basePrompt, "") }
-                    ) { Text("直接重绘") }
-                    TextButton(
-                        enabled = !state.isWorking && editablePrompt.isNotBlank(),
-                        onClick = {
-                            onReroll(editablePrompt, improvement)
-                            improvement = ""
-                        }
-                    ) { Text("按提示词重绘") }
-                }
-            } else {
-                TextButton(onClick = onDismiss) { Text("完成") }
-            }
-        },
-        dismissButton = {
-            if (imageGeneration != null) {
-                TextButton(onClick = onDismiss) { Text("完成") }
-            }
-        }
     )
 }
 

@@ -47,12 +47,14 @@ class NovelWorkbenchRepository @Inject constructor(
     private fun text(id: Int) = context.getString(id)
 
     suspend fun drafts(tasks: List<NovelWorkbenchTaskEntity>): List<GenerationPlanItem> = tasks.map { task ->
+        val purpose = ImagePurpose.fromTask(task.kind)
+        val creative = consistency.resolveStyle(task.bookId, purpose)
         val preferenceDao = database.workbenchRefinementDao()
         var bookDefault = preferenceDao.preference(task.bookId, "BOOK")
         if (bookDefault == null) {
             val config = imageSettings.current()
-            val draft = GenerationDraft("", "", config.negativePrompt, config.activePresetId, size = config.effectiveSize, aspectRatio = config.aspectRatio, resolution = config.resolution, assetOrientedSize = true,
-                automaticRouting = imageSettings.currentGenerationDispatchSettings().enabled)
+            val draft = GenerationDraft("", "", creative.negative, config.activePresetId, size = config.effectiveSize, aspectRatio = config.aspectRatio, resolution = config.resolution, assetOrientedSize = true,
+                automaticRouting = false)
             bookDefault = GenerationPreferenceEntity(task.bookId, "BOOK", ImageRecipeCodec.json.encodeToString(GenerationDraft.serializer(), draft))
             preferenceDao.savePreference(bookDefault)
         }
@@ -60,10 +62,13 @@ class NovelWorkbenchRepository @Inject constructor(
         val saved = typeDefault ?: bookDefault
         val defaults = runCatching { ImageRecipeCodec.json.decodeFromString<GenerationDraft>(saved.draftJson) }.getOrNull()
         val recipe = ImageRecipeCodec.decode(task.recipeJson)
-        val selected = channels.resolveOne(recipe?.generationChannelPresetId ?: defaults?.presetId)
+        val categoryModel = if (recipe == null && typeDefault == null && defaults?.assetOrientedSize == true)
+            imageSettings.categoryPresetId(com.mozhi.reader.core.media.ImagePurpose.fromTask(task.kind)) else null
+        val modelId = recipe?.generationChannelPresetId ?: categoryModel ?: defaults?.presetId
+        val selected = channels.resolveOne(modelId)
         val cfg = selected?.resolved?.settings
         val positive = recipe?.let { RecipeAssembler.assemble(it, selected?.resolved?.client?.capabilities ?: ImageCapabilities()).prompt }
-            ?: listOf(consistency.style(task.bookId).natural, cfg?.positivePrompt.orEmpty(), task.prompt).filter(String::isNotBlank).joinToString(", ")
+            ?: listOf(creative.natural, creative.fixedPositive, task.prompt).filter(String::isNotBlank).joinToString(", ")
         val assetOriented = defaults?.assetOrientedSize == true && typeDefault == null
         val defaultSize = if (assetOriented && cfg != null) {
             (if (com.mozhi.reader.core.media.isNovelAiDialectModel(cfg.model)) com.mozhi.reader.core.media.ImageApiProvider.NOVELAI else cfg.provider).workbenchAssetSize(task.kind)
@@ -72,25 +77,28 @@ class NovelWorkbenchRepository @Inject constructor(
         val initialSize = if (cfg != null && cfg.provider in setOf(com.mozhi.reader.core.media.ImageApiProvider.OPENAI_IMAGES, com.mozhi.reader.core.media.ImageApiProvider.OPENAI_CHAT) && !com.mozhi.reader.core.media.isNovelAiDialectModel(cfg.model) && cfg.workbenchSize(configuredSize).isBlank()) {
             if (task.kind.startsWith("SPRITE")) "1024x1536" else "1536x1024"
         } else null
+        val sourceImage = task.sourceTaskId.removePrefix("image:").toLongOrNull()?.let { database.illustrationDao().get(it) }
         GenerationPlanItem(task, GenerationDraft(task.id, positive,
-            recipe?.style?.negative ?: defaults?.negative.orEmpty(), recipe?.generationChannelPresetId ?: defaults?.presetId,
+            recipe?.style?.negative ?: typeDefault?.let { defaults?.negative } ?: creative.negative, modelId,
             size = initialSize ?: configuredSize.takeIf(String::isNotBlank)
                 ?: if (task.kind.startsWith("SPRITE")) "832x1216" else "1216x832",
             seed = recipe?.seed, aspectRatio = recipe?.generation?.aspectRatio
                 ?: if (assetOriented && cfg != null) cfg.provider.workbenchAssetRatio(task.kind) else defaults?.aspectRatio.orEmpty(), resolution = recipe?.generation?.resolution ?: defaults?.resolution.orEmpty(), knownHistory = task.sourceTaskId.isBlank() || recipe != null,
-            original = task.sourceTaskId.removePrefix("image:").toLongOrNull()?.let { id ->
-                val image = database.illustrationDao().get(id)
-                image?.let { HistoricalImageParameters.read(it.imagePath) }
-                    ?: HistoricalImageParameters.fromRecipe(recipe)
-            }, automaticRouting = recipe == null && (defaults?.automaticRouting ?: imageSettings.currentGenerationDispatchSettings().enabled),
-            nsfw = recipe?.nsfw ?: defaults?.nsfw ?: false))
+            original = sourceImage?.let { HistoricalImageParameters.read(it.imagePath) }
+                ?: HistoricalImageParameters.fromRecipe(recipe),
+            automaticRouting = recipe == null && (defaults?.automaticRouting ?: imageSettings.currentGenerationDispatchSettings().enabled),
+            nsfw = recipe?.nsfw ?: defaults?.nsfw ?: false,
+            sourceImagePath = sourceImage?.imagePath, creativeStyle = recipe?.style ?: creative, editStrength = recipe?.editStrength ?: 0.6f))
     }
+
+    suspend fun saveCreativeDefault(bookId: Long?, purpose: ImagePurpose, style: StyleSpec) = consistency.saveStyleDefault(bookId, purpose, style)
 
     suspend fun generationChannel(presetId: String?) = channels.resolveOne(presetId)
 
     suspend fun saveDefault(bookId: Long, type: String, draft: GenerationDraft) {
         database.workbenchRefinementDao().savePreference(GenerationPreferenceEntity(bookId, type,
-            ImageRecipeCodec.json.encodeToString(GenerationDraft.serializer(), draft.copy(taskId = "", positive = "", count = 1, original = null, assetOrientedSize = false))))
+            ImageRecipeCodec.json.encodeToString(GenerationDraft.serializer(), draft.copy(taskId = "", positive = "", count = 1,
+                original = null, assetOrientedSize = false, sourceImagePath = null, imageToImage = false, revisionAdvice = ""))))
     }
 
     suspend fun submit(items: List<GenerationPlanItem>, billingConfirmed: Boolean) = edits.withLock {
@@ -100,6 +108,7 @@ class NovelWorkbenchRepository @Inject constructor(
         for ((task, draft) in items.filterNot { it.draft.skipped }) {
             if (dao.task(task.id) != null) continue // duplicate tap cannot submit a second time
             require(draft.positive.isNotBlank() && draft.positive.length <= 12_000 && draft.negative.length <= 12_000)
+            require(!draft.imageToImage || draft.automaticRouting != true) { text(R.string.image_edit_unavailable) }
             require(library.bookTextRevision(task.bookId) == task.sourceRevision) { text(R.string.wb_source_changed) }
             // The selected SFW preset can still identify the prompt dialect even when it is
             // not authorized to execute an NSFW request. Candidate authorization is separate.
@@ -130,24 +139,40 @@ class NovelWorkbenchRepository @Inject constructor(
             val caps = selected.resolved.client.capabilities
             require(caps.multilingual || (draft.positive + draft.negative).none { it in '\u3400'..'\u9FFF' }) { text(R.string.wb_english_required) }
             require('$' !in draft.positive && '$' !in draft.negative) { text(R.string.wb_expand_macros) }
-            val cfg = (selected.resolved.settings ?: imageSettings.current()).let { it.copy(aspectRatio = draft.aspectRatio.ifBlank { it.aspectRatio }, resolution = draft.resolution.ifBlank { it.resolution }) }
+            val cfg = (selected.resolved.settings ?: imageSettings.current()).let { config ->
+                val generation = draft.creativeStyle?.generation
+                config.copy(steps = generation?.steps ?: config.steps, sampler = generation?.sampler ?: config.sampler,
+                    scale = generation?.scale ?: config.scale) }.let { it.copy(aspectRatio = draft.aspectRatio.ifBlank { it.aspectRatio }, resolution = draft.resolution.ifBlank { it.resolution }) }
             val effectiveSize = cfg.workbenchSize(draft.size)
             require(cfg.provider in setOf(com.mozhi.reader.core.media.ImageApiProvider.GEMINI, com.mozhi.reader.core.media.ImageApiProvider.GROK) || effectiveSize.isNotBlank()) { text(R.string.wb_size_invalid) }
             require(cfg.aspectRatio.isBlank() || cfg.aspectRatio in cfg.provider.aspectRatioOptions()) { text(R.string.wb_size_invalid) }
             require(cfg.resolution.isBlank() || cfg.resolution in cfg.provider.resolutionOptions()) { text(R.string.wb_size_invalid) }
+            if (draft.imageToImage) require(draft.sourceImagePath != null && java.io.File(draft.sourceImagePath).isFile &&
+                caps.imageToImage) { text(R.string.image_edit_unavailable) }
             val decision = cfg.billingDecision(effectiveSize)
-            require(!decision.requiresManualConfirmation || billingConfirmed) { text(R.string.wb_confirm_cost) }
             val historical = ImageRecipeCodec.decode(task.recipeJson)
+            val style = (draft.creativeStyle ?: historical?.style ?: StyleSpec()).copy(negative = draft.negative)
+            val positive = if (draft.imageToImage && draft.revisionAdvice.isNotBlank()) media.freezeEditPrompt(
+                draft.positive.trim(), draft.revisionAdvice, caps.tags, cfg, style) else draft.positive.trim()
+            val references = when {
+                draft.imageToImage -> emptyList()
+                historical != null && style.referenceIds == historical.style.referenceIds &&
+                    style.referenceStrength == historical.style.referenceStrength &&
+                    style.informationExtracted == historical.style.informationExtracted -> historical.references
+                else -> planReferences(caps, historical?.cast.orEmpty(), style).references
+            }
+            val baseRecipe = (historical ?: ImageRecipe()).copy(references = references, style = style,
+                editSourceVersion = if (draft.imageToImage) editSourceVersion(requireNotNull(draft.sourceImagePath)) else null)
+            val versions = if (references.isEmpty()) emptyMap() else consistency.referenceVersions(baseRecipe)
             for (slot in 0 until draft.count.coerceIn(1, 8)) {
-                val recipe = (historical ?: ImageRecipe()).copy(cast = emptyList(),
-                    style = (historical?.style ?: StyleSpec()).copy(negative = draft.negative),
-                    promptOverride = draft.positive.trim(), seed = if (caps.seed) ((draft.seed ?: kotlin.random.Random.nextLong(0x1_0000_0000L)) + slot) and 0xFFFFFFFFL else null,
+                val recipe = baseRecipe.copy(cast = emptyList(),
+                    promptOverride = positive, seed = if (caps.seed) ((draft.seed ?: kotlin.random.Random.nextLong(0x1_0000_0000L)) + slot) and 0xFFFFFFFFL else null,
                     size = decision.effectiveSize, backend = selected.resolved.label,
                     generationChannelPresetId = selected.presetId, exactRequest = true, generationChannelBound = true,
-                    generationChannelConfigHash = "",
+                    generationChannelConfigHash = "", editStrength = draft.editStrength.takeIf { draft.imageToImage && caps.supportsRedrawStrength },
                     generation = RecipeGenerationParameters(decision.effectiveSteps, cfg.sampler, cfg.scale,
                         cfg.aspectRatio.takeIf(String::isNotBlank), cfg.resolution.takeIf(String::isNotBlank)),
-                    referenceVersions = historical?.takeIf { it.references.isNotEmpty() }?.let { consistency.referenceVersions(it) }.orEmpty(),
+                    referenceVersions = versions,
                     purpose = com.mozhi.reader.core.media.ImagePurpose.fromTask(task.kind), nsfw = draft.nsfw,
                     automaticRouting = false)
                 require(allowed.all { lane -> lane.resolved.client.capabilities.let {
@@ -159,7 +184,10 @@ class NovelWorkbenchRepository @Inject constructor(
                 val request = GenerationRequestSnapshot(recipe,
                     allowed.map { GenerationChannelSnapshot(it.presetId, it.name, it.resolved.label, it.configurationHash()) },
                     decision.effectiveSteps, cfg.sampler, cfg.scale, cfg.aspectRatio, cfg.resolution, billingConfirmed,
-                    referenceVersions = if (recipe.references.isEmpty()) emptyMap() else consistency.referenceVersions(recipe), channelSlot = rotation.nextSlot(allowed))
+                    referenceVersions = versions,
+                    channelSlot = rotation.nextSlot(allowed),
+                    inputImagePath = draft.sourceImagePath.takeIf { draft.imageToImage }, editPromptResolved = draft.imageToImage,
+                    imageEditAdvice = draft.revisionAdvice.takeIf { draft.imageToImage }.orEmpty())
                 submissions += task.copy(id = if (slot == 0) task.id else "${task.id}:$slot", prompt = draft.positive,
                     status = if (database.workbenchRefinementDao().paused(task.bookId) == true) "PAUSED" else "PENDING",
                     recipeJson = recipe.encode(), requestSnapshotJson = request.encode(), batchId = batch,
@@ -249,6 +277,10 @@ class NovelWorkbenchRepository @Inject constructor(
         }
     }
 
+    suspend fun linkImageAt(imageId: Long, chapter: Int?, offset: Int, purpose: String) = edits.withLock {
+        linkWorkbenchImageAt(database, library, imageId, chapter, offset, purpose)
+    }
+
     suspend fun backfillUses(bookId: Long) {
         val existing = database.workbenchRefinementDao().uses(bookId)
         val cgMarks = database.novelStageDao().observeMarks(bookId).first().filter { it.cgIllustrationId != null }
@@ -304,8 +336,12 @@ class NovelWorkbenchRepository @Inject constructor(
 
     suspend fun planChapterBatch(bookId: Long, start: Int, end: Int, readBounded: Boolean,
         prepareArt: Boolean = false, force: Boolean = false): ChapterPlanResult = edits.withLock {
-        planChapterTasks(database, library, bookId, start, end, readBounded, prepareArt, force,
+        val result = planChapterTasks(database, library, bookId, start, end, readBounded, prepareArt, force,
             text(R.string.wb_book_missing), text(R.string.wb_range_invalid))
+        if (result.runnable > 0 && database.workbenchRefinementDao().paused(bookId) != true) {
+            NovelWorkbenchWorker.enqueue(context, bookId)
+        }
+        result
     }
 
     suspend fun renameImage(bookId: Long, imageId: Long, name: String) = edits.withLock {
@@ -474,14 +510,13 @@ class NovelWorkbenchRepository @Inject constructor(
         database.workbenchRefinementDao().saveExecution(WorkbenchExecutionEntity(bookId, true))
         dao.changeStatus(bookId, "PENDING", "PAUSED", now())
     }
-    suspend fun resume(bookId: Long) {
+    suspend fun resume(bookId: Long) = edits.withLock {
         database.workbenchRefinementDao().saveExecution(WorkbenchExecutionEntity(bookId, false))
         dao.changeStatus(bookId, "PAUSED", "PENDING", now())
         NovelWorkbenchWorker.enqueue(context, bookId)
     }
 
-    suspend fun isPaused(bookId: Long): Boolean =
-        database.workbenchRefinementDao().paused(bookId) == true
+    suspend fun isPaused(bookId: Long): Boolean = database.workbenchRefinementDao().paused(bookId) == true
     suspend fun retry(bookId: Long, taskId: String? = null) = edits.withLock {
         val paused = database.workbenchRefinementDao().paused(bookId) == true
         for (task in dao.tasks(bookId).filter { it.canRetry(taskId) }) {
@@ -494,7 +529,7 @@ class NovelWorkbenchRepository @Inject constructor(
     suspend fun run(bookId: Long, onProgress: suspend (WorkbenchCounts) -> Unit = {}) {
         if (!activeGuard.withLock { activeBooks.add(bookId) }) return
         try {
-            dao.changeStatus(bookId, "RUNNING", "UNKNOWN", now())
+            edits.withLock { recoverInterruptedWorkbenchTasks(database, bookId, now(), text(R.string.wb_unknown_hint)) }
             while (currentCoroutineContext().isActive) {
                 if (database.workbenchRefinementDao().paused(bookId) == true) break
                 val pending = dao.tasks(bookId).filter { it.status == "PENDING" }
@@ -509,10 +544,10 @@ class NovelWorkbenchRepository @Inject constructor(
                         if (snapshot != null) {
                             task to WorkbenchLaneRoute(snapshot.recipe.automaticRouting,
                                 channels.resolveSnapshot(snapshot, snapshot.channelSlot))
-                        } else if (task.requestSnapshotJson.isNotBlank()) {
+                        } else if (task.hasFrozenGenerationRequest()) {
                             // A present but unreadable frozen request cannot safely fall back to
                             // the current channel pool; block it so a changed request is never sent.
-                            dao.saveTask(task.copy(status = "BLOCKED", error = text(R.string.wb_config_changed), updatedAt = now()))
+                            edits.withLock { blockUnreadableWorkbenchRequest(dao, task, now(), text(R.string.wb_config_changed)) }
                             task to WorkbenchLaneRoute(false, null)
                         } else {
                             val stored = ImageRecipeCodec.decode(task.recipeJson)
@@ -551,74 +586,31 @@ class NovelWorkbenchRepository @Inject constructor(
             if (database.workbenchRefinementDao().paused(queuedTask.bookId) == true || dao.claim(queuedTask.id, now()) == 0) return
             dao.task(queuedTask.id) ?: return
         }
-        var snapshot = task
-        var imageRequestStarted = false
+        if (task.kind != "MARK") {
+            WorkbenchImageExecution(dao, library, media, consistency, channels, edits, ::now, ::text)
+                .execute(task, channel, automaticRouting)
+            return
+        }
         try {
             val book = library.getBook(task.bookId)?.takeIf { it.removedAt == 0L } ?: error(text(R.string.wb_book_missing))
             require(library.bookTextRevision(book.id) == task.sourceRevision) { text(R.string.wb_source_changed) }
-            if (task.kind == "MARK") {
-                val outcome = director.analyzeChapter(task.bookId, task.chapterIndex, task.scopeEnd)
-                val marks = (outcome as? NovelMarkOutcome.Success)?.marks
-                    ?: error((outcome as? NovelMarkOutcome.Failed)?.message ?: text(R.string.wb_mark_failed))
-                withContext(NonCancellable) {
-                    edits.withLock {
-                        database.withTransaction {
-                            require(library.bookTextRevision(book.id) == task.sourceRevision) { text(R.string.wb_source_changed) }
-                            val latest = dao.task(task.id) ?: return@withTransaction
-                            dao.saveTask(latest.copy(status = "REVIEW", candidateJson = NovelMarksCodec.encode(marks), updatedAt = now()))
-                        }
+            val outcome = director.analyzeChapter(task.bookId, task.chapterIndex, task.scopeEnd)
+            val marks = (outcome as? NovelMarkOutcome.Success)?.marks
+                ?: error((outcome as? NovelMarkOutcome.Failed)?.message ?: text(R.string.wb_mark_failed))
+            withContext(NonCancellable) {
+                edits.withLock {
+                    database.withTransaction {
+                        require(library.bookTextRevision(book.id) == task.sourceRevision) { text(R.string.wb_source_changed) }
+                        val latest = dao.task(task.id) ?: return@withTransaction
+                        dao.saveTask(latest.copy(status = "REVIEW", candidateJson = NovelMarksCodec.encode(marks), updatedAt = now()))
                     }
                 }
-            } else {
-                val requestSnapshot = GenerationRequestSnapshot.decode(task.requestSnapshotJson)
-                val stored = requestSnapshot?.channels?.let { it.getOrNull(requestSnapshot.channelSlot % it.size.coerceAtLeast(1)) }?.recipe
-                    ?: ImageRecipeCodec.decode(task.recipeJson)
-                val selected = if (requestSnapshot != null) {
-                    channels.resolveSnapshot(requestSnapshot, requestSnapshot.channelSlot)
-                        ?: throw WorkbenchConfigurationChanged()
-                } else channel ?: error(text(R.string.wb_channel_missing))
-                if (requestSnapshot != null && requestSnapshot.referenceVersions.isNotEmpty() &&
-                    runCatching { consistency.referenceVersions(requestSnapshot.recipe) }.getOrNull() != requestSnapshot.referenceVersions) throw WorkbenchConfigurationChanged()
-                val purpose = ImagePurpose.fromTask(task.kind)
-                val useAutomaticRouting = automaticRouting ?: stored?.automaticRouting ?: false
-                val look = dao.characters(task.bookId).firstOrNull { it.characterKey == task.assetKey && it.confirmed }
-                val recipe = stored?.copy(
-                    backend = if (useAutomaticRouting) selected.resolved.label else stored.backend,
-                    generationChannelPresetId = if (useAutomaticRouting) selected.presetId
-                        else stored.generationChannelPresetId ?: selected.presetId,
-                    purpose = purpose,
-                    automaticRouting = useAutomaticRouting
-                ) ?: ImageRecipe(style = consistency.style(task.bookId),
-                    cast = if (task.kind == "SPRITE" && look != null) listOf(consistency.translateLook(
-                        LookSpec(look.characterKey, look.characterKey, look.name, look.sinceChapter, look.appearance))) else emptyList(),
-                    shot = ShotSpec(action = task.prompt), seed = kotlin.random.Random.nextLong(0x1_0000_0000L),
-                    size = if (task.kind == "SPRITE") "832x1216" else "1216x832",
-                    backend = selected.resolved.label, generationChannelPresetId = selected.presetId,
-                    purpose = purpose, automaticRouting = useAutomaticRouting)
-                val decision = media.authorizeImageRequest(recipe.size, automation = requestSnapshot == null,
-                    allowPaidRequest = requestSnapshot?.billingConfirmed == true, resolved = selected.resolved)
-                snapshot = snapshot.copy(recipeJson = recipe.copy(size = decision.effectiveSize).encode(), channelName = selected.name)
-                dao.saveTask(snapshot.copy(updatedAt = now()))
-                imageRequestStarted = true
-                val generated = media.generateIllustration(task.bookId,
-                    task.chapterIndex.takeIf { task.kind in setOf("CG", "INLINE") }, task.charOffset.takeIf { task.kind in setOf("CG", "INLINE") },
-                    task.sourceText, task.prompt, null, persist = false, recipe = recipe.copy(size = decision.effectiveSize),
-                    resolvedClient = selected.resolved, authorizedScope = ReadingScope.upto(task.chapterIndex, task.scopeEnd),
-                    automation = requestSnapshot == null, allowPaidRequest = requestSnapshot?.billingConfirmed == true,
-                    beforePaidRequest = { library.getBook(book.id)?.removedAt == 0L && library.bookTextRevision(book.id) == task.sourceRevision })
-                withContext(NonCancellable) {
-                    dao.saveTask(snapshot.copy(status = "REVIEW", candidateJson = WorkbenchCandidate.from(generated).encode(), updatedAt = now()))
-                }
             }
-        } catch (_: WorkbenchConfigurationChanged) {
-            saveExecutionFailure(snapshot, "BLOCKED", text(R.string.wb_config_changed))
         } catch (cancelled: CancellationException) {
-            saveExecutionFailure(snapshot, "UNKNOWN", text(R.string.wb_unknown_hint))
+            saveExecutionFailure(task, "UNKNOWN", text(R.string.wb_unknown_hint))
             throw cancelled
         } catch (error: Exception) {
-            val unknown = imageRequestStarted && isWorkbenchRequestOutcomeUnknown(error)
-            saveExecutionFailure(snapshot, if (unknown) "UNKNOWN" else "FAILED",
-                if (unknown) text(R.string.wb_unknown_hint) else error.message.orEmpty().take(500))
+            saveExecutionFailure(task, "FAILED", error.message.orEmpty().take(500))
         }
     }
 
@@ -654,4 +646,4 @@ class NovelWorkbenchRepository @Inject constructor(
     }
 }
 
-private class WorkbenchConfigurationChanged : IllegalStateException()
+internal class WorkbenchConfigurationChanged : IllegalStateException()

@@ -258,9 +258,7 @@ private fun BookHero(
 
 @Composable
 private fun DetailBookCover(book: BookEntity?, palette: ReaderPalette, modifier: Modifier = Modifier) {
-    val coverFile = remember(book?.coverPath) {
-        book?.coverPath?.let(::File)?.takeIf(File::isFile)
-    }
+    val coverFile = com.mozhi.reader.ui.components.rememberLocalImageFile(book?.coverPath)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp, 13.dp, 13.dp, 6.dp))

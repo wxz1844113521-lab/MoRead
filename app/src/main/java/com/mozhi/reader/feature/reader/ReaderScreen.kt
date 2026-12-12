@@ -1,5 +1,4 @@
 package com.mozhi.reader.feature.reader
-
 import com.mozhi.reader.core.i18n.resolve
 import com.mozhi.reader.ui.components.MoReadBottomSheet
 import com.mozhi.reader.ui.components.VoiceChoice
@@ -9,49 +8,30 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.view.WindowManager
-import java.util.Locale
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,35 +45,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import coil3.compose.AsyncImage
 import com.mozhi.reader.R
 import com.mozhi.reader.MainActivity
-import com.mozhi.reader.ui.components.blockSheetDrag
-import com.mozhi.reader.core.database.entity.AnnotationEntity
-import com.mozhi.reader.core.database.entity.AnnotationStyle
-import com.mozhi.reader.core.database.entity.BookmarkEntity
-import com.mozhi.reader.core.database.entity.ChapterEntity
 import com.mozhi.reader.core.datastore.ChineseConversionMode
-import com.mozhi.reader.core.datastore.ReaderFont
-import com.mozhi.reader.core.datastore.PendingReaderFont
-import com.mozhi.reader.core.datastore.ReaderSettings
 import com.mozhi.reader.core.datastore.ReaderTextReplacementRule
-import com.mozhi.reader.core.datastore.ReaderTapAction
-import com.mozhi.reader.core.datastore.ReaderTheme
 import com.mozhi.reader.core.datastore.activeThemeSlot
 import com.mozhi.reader.core.datastore.chineseConversionModeFor
 import com.mozhi.reader.core.datastore.isArtEmbedded
@@ -113,7 +78,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
 private data class PresentedListenRange(
     val chapterIndex: Int,
     val sourceStart: Int,
@@ -121,17 +85,14 @@ private data class PresentedListenRange(
     val contentRevision: Int,
     val range: ResolvedTextAnchor
 )
-
 internal data class PendingReaderListenFollow(
     val chapterIndex: Int,
     val displayOffset: Int
 )
-
 internal data class ReaderListenPositionOwnership(
     val pending: PendingReaderListenFollow?,
     val isManualSeek: Boolean
 )
-
 internal fun readerListenPositionOwnership(
     pending: PendingReaderListenFollow?,
     chapterIndex: Int,
@@ -142,18 +103,15 @@ internal fun readerListenPositionOwnership(
         ReaderListenPositionOwnership(null, isManualSeek = false)
     else -> ReaderListenPositionOwnership(pending, isManualSeek = false)
 }
-
 internal fun acknowledgeReaderListenFollow(
     pending: PendingReaderListenFollow,
     targetIsShowing: Boolean
 ): PendingReaderListenFollow? = pending.takeUnless { targetIsShowing }
-
 internal data class TextEditDraft(
     val chapterIndex: Int,
     val range: IntRange,
     val originalText: String
 )
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderScreen(
@@ -286,7 +244,6 @@ fun ReaderScreen(
     val customFontLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri -> uri?.let(viewModel::importCustomFont) }
-
     // A cancelled automatic turn must not undo a newer manual navigation. Once its source is
     // ready, sync listening to that newer anchor instead of retrying the obsolete sentence.
     var pendingManualListenSync by remember { mutableStateOf<Int?>(null) }
@@ -302,7 +259,6 @@ fun ReaderScreen(
             pendingManualListenSync = null
         }
     }
-
     // 听书自动翻页：朗读句越过当前页边界时，直接跳到句首所在页（无翻页动画）。
     LaunchedEffect(
         listeningThisBook,
@@ -422,7 +378,6 @@ fun ReaderScreen(
         .orEmpty()
     val contextQuote = chapterTitle.ifBlank { state.book?.title.orEmpty() }
     val readerReady = !state.isLoading && state.errorMessage == null
-
     ReaderLocateEffects(
         request = pendingLocate, readerReady = readerReady, contentReady = state.isContentReady,
         contentRevision = state.contentRevision, conversionMode = conversionMode, screenState = screenState,
@@ -436,7 +391,7 @@ fun ReaderScreen(
     var contentsInitialTab by remember(bookId) { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(screenState.activeSheet) { if (screenState.activeSheet != ReaderSheet.CONTENTS) contentsInitialTab = 0 }
     val speechActive = listenState?.isPlaying == true || selectionMediaState.isPlaying || selectionMediaState.isWorking
-    val generatedImageVisible = selectionMediaState.imagePath != null
+    val generatedImageVisible = selectionMediaState.imagePath != null || selectionMediaState.imageGeneration != null || selectionMediaState.isImageWorking
     val autoReadBlockedByUi = screenState.blocksAutoRead(companionPaneVisible, generatedImageVisible)
     val pageInputAllowed = screenState.allowsPageInput(contentVisible, generatedImageVisible)
     LaunchedEffect(autoRead.phase, autoReadBlockedByUi, speechActive, readerStarted, contentVisible, state.settings.pageMode, state.errorMessage) {
@@ -552,12 +507,9 @@ fun ReaderScreen(
     val threadAnnotations = screenState.annotationThread?.let { key ->
         visibleAnnotations.filter { it.id in key.annotationIds }
     }.orEmpty()
-
     LaunchedEffect(bookId) { companionViewModel.bind(bookId) }
-
     // 翻页/跳章即收起样式浮条
     LaunchedEffect(state.currentChapterIndex, state.pageIndex) { screenState.inkFloater = null }
-
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -611,22 +563,9 @@ fun ReaderScreen(
         }
     }
     val hideStatusBar = state.settings.immersiveReading && !screenState.chromeVisible
-    DisposableEffect(activity, hideStatusBar) {
-        val statusBars = WindowInsetsCompat.Type.statusBars()
-        val controller = activity?.window?.let { window ->
-            WindowCompat.getInsetsController(window, window.decorView)
-        }
-        if (hideStatusBar) {
-            controller?.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller?.hide(statusBars)
-        } else {
-            controller?.show(statusBars)
-        }
-        onDispose {
-            controller?.show(statusBars)
-        }
-    }
+    com.mozhi.reader.feature.reader.novelvn.ResumedSystemBars(
+        activity?.window, hideStatusBar, WindowInsetsCompat.Type.statusBars()
+    )
     DisposableEffect(lifecycleOwner, viewModel) {
         viewModel.setReaderVisible(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         val observer = LifecycleEventObserver { _, event ->
@@ -669,15 +608,11 @@ fun ReaderScreen(
             viewModel.onReaderPaused()
         }
     }
-
     BackHandler(enabled = screenState.detailsVisible && screenState.activeSheet == null) {
         screenState.closeBookDetails()
     }
-
     BackHandler(enabled = screenState.typographyCardVisible) { screenState.typographyCardVisible = false }
-
     BackHandler(enabled = autoRead.engaged) { autoRead.pause(AutoReadPauseReason.TOUCH) }
-
     // 半屏弹层与悬浮排版卡片共用同一份回调，所以提到两者之上装配一次。
     val typographyActions = ReaderTypographyActions(
         font = ReaderFontActions(
@@ -772,7 +707,6 @@ fun ReaderScreen(
             onOpenTapZones = { screenState.activeSheet = ReaderSheet.TAP_ZONES }
         )
     )
-
     BackHandler(enabled = companionPaneVisible && screenState.activeSheet == null && !screenState.detailsVisible && !screenState.typographyCardVisible) {
         viewModel.setCompanionSidePaneEnabled(false)
     }
@@ -943,10 +877,7 @@ fun ReaderScreen(
                 }
                 val paneIllustrationClick: (List<Long>) -> Unit = { ids ->
                     visibleIllustrations.firstOrNull { it.id in ids }?.let { illustration ->
-                        selectionMediaViewModel.showSavedImage(
-                            illustration.imagePath,
-                            illustration.prompt
-                        )
+                        selectionMediaViewModel.showSavedImage(illustration)
                     }
                 }
                 val paneLinkAction: (com.mozhi.reader.feature.reader.engine.ReaderPageLink) -> Unit = { link ->
@@ -1025,6 +956,7 @@ fun ReaderScreen(
                         onEpubImageLongPress = { screenState.epubImage = it },
                         onTtsAction = paneTtsAction,
                         onImageAction = paneImageAction,
+                        imagePick = screenState.imagePick,
                         onEditText = paneEditText,
                         onSentenceTap = paneSentenceTap,
                         pageTurnRequest = hardwarePageTurnRequest,
@@ -1058,6 +990,7 @@ fun ReaderScreen(
                         onEpubImageLongPress = { screenState.epubImage = it },
                         onTtsAction = paneTtsAction,
                         onImageAction = paneImageAction,
+                        imagePick = screenState.imagePick,
                         onEditText = paneEditText,
                         onSentenceTap = paneSentenceTap,
                         pageTurnRequest = hardwarePageTurnRequest,
@@ -1080,7 +1013,6 @@ fun ReaderScreen(
             }
             else -> Unit // 书籍数据还没到：只画纸色底，转圈交给下面的慢路径提示
         }
-
         // 慢路径才转圈：秒开时 contentVisible 早在这 450ms 之前就为真了。
         if (!contentVisible && (showLoadingHint || state.isPreparingText)) {
             Column(
@@ -1098,12 +1030,15 @@ fun ReaderScreen(
                 }
             }
         }
-
+        LaunchedEffect(readerSettings.imagePickParagraph) { screenState.imagePick.mode(readerSettings.imagePickParagraph) }
+        ReaderImagePickOverlay(screenState.imagePick, palette) {
+            coroutineScope.launch { screenState.imagePick.complete(viewModel)?.let { imageStudioEntry = it } }
+        }
         if (!screenState.detailsVisible) {
             if (autoRead.running && scrollMode && autoRead.settings.showGuide) AutoReadGuide(palette)
             ReaderChrome(
                 // 排版悬浮卡片浮出时收起上下工具栏：这一类设置就是要看正文，栏子占着两头没意义。
-                visible = screenState.chromeVisible && !screenState.typographyCardVisible,
+                visible = screenState.chromeVisible && !screenState.typographyCardVisible && !screenState.imagePick.active,
                 bookTitle = state.book?.title ?: stringResource(R.string.app_name),
                 chapterTitle = chapterTitle.ifBlank { "正在载入" },
                 chapterProgress = state.chapterProgress,
@@ -1147,6 +1082,10 @@ fun ReaderScreen(
                     }
                 },
                 onCompanion = openCompanion,
+                imagePick = screenState.imagePick,
+                onImagePickClick = { screenState.imagePick.start(); screenState.chromeVisible = false },
+                onImagePickModeChange = { screenState.imagePick.mode(it); viewModel.setImagePickParagraph(it) },
+                bottomBarIds = readerSettings.readerBottomBarIds, onSaveBottomBar = viewModel::setReaderBottomBar,
                 onSearch = { screenState.activeSheet = ReaderSheet.SEARCH },
                 onAutoRead = { screenState.activeSheet = ReaderSheet.AUTO_READ },
                 onStageMode = {
@@ -1178,7 +1117,6 @@ fun ReaderScreen(
                 onTextReplacementRules = { screenState.activeSheet = ReaderSheet.TEXT_REPLACEMENT_RULES }
             )
         }
-
         if (autoRead.phase != AutoReadPhase.OFF && !screenState.chromeVisible && !screenState.detailsVisible && screenState.activeSheet == null) {
             AutoReadControls(
                 session = autoRead,
@@ -1190,7 +1128,6 @@ fun ReaderScreen(
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp)
             )
         }
-
         // 听书悬浮球独立于 chrome：沉浸阅读时正在播的东西也必须一直够得着。
         listenState?.takeIf { it.bookId == bookId && contentVisible && !screenState.detailsVisible }
             ?.let { current ->
@@ -1208,7 +1145,6 @@ fun ReaderScreen(
                     onExit = listenViewModel::stop
                 )
             }
-
         if (screenState.listenTimerVisible) {
             com.mozhi.reader.ui.components.SleepTimerSheet(
                 current = sleepTimer,
@@ -1216,7 +1152,6 @@ fun ReaderScreen(
                 onSelect = listenViewModel::setSleepTimer
             )
         }
-
         state.annotationNotice?.takeIf { contentVisible && !screenState.detailsVisible && screenState.activeSheet == null }?.let { notice ->
             ReaderAnnotationNoticeCapsule(
                 result = notice.result,
@@ -1242,7 +1177,6 @@ fun ReaderScreen(
             onClick = openCompanion,
             interactionSignal = state.currentChapterIndex * 10_000 + state.pageIndex
         )
-
         // 人物整理在后台跑时的进度球；点开直接落到目录弹层的「人物」页。
         val knowledgeTasks: ReaderKnowledgeViewModel = hiltViewModel()
         val characterTask by remember(bookId) { knowledgeTasks.characterTask(bookId) }.collectAsStateWithLifecycle(null)
@@ -1255,7 +1189,6 @@ fun ReaderScreen(
                 screenState.activeSheet = ReaderSheet.CONTENTS
             }
         )
-
         ReaderBookDetailOverlay(
             visible = screenState.detailsVisible,
             book = state.book,
@@ -1271,7 +1204,6 @@ fun ReaderScreen(
                 screenState.closeBookDetails()
             }
         )
-
         imageStudioEntry?.let { entry ->
             com.mozhi.reader.feature.illustration.ImageStudio(
                 bookId,
@@ -1323,7 +1255,6 @@ fun ReaderScreen(
                 )
             }
         }
-
         val activeInkFloater = screenState.inkFloater
         ReaderAnnotationInkOverlay(
             annotation = activeInkFloater?.let { floater ->
@@ -1338,7 +1269,6 @@ fun ReaderScreen(
                 }
             }
         )
-
         ReaderTypographyCard(
             visible = screenState.typographyCardVisible,
             settings = readerSettings,
@@ -1349,7 +1279,6 @@ fun ReaderScreen(
             },
             onClose = { screenState.typographyCardVisible = false }
         )
-
         screenState.paragraphTranslation?.let { target ->
             ParagraphTranslationActionsDialog(
                 translation = target.translation,
@@ -1372,7 +1301,6 @@ fun ReaderScreen(
                 onDismiss = { screenState.paragraphTranslation = null }
             )
         }
-
         screenState.linkPreview?.let { preview ->
             Surface(
                 modifier = Modifier
@@ -1433,7 +1361,6 @@ fun ReaderScreen(
                 }
             }
         }
-
         screenState.returnPosition?.let { origin ->
             Surface(
                 modifier = Modifier
@@ -1460,7 +1387,6 @@ fun ReaderScreen(
                 }
             }
         }
-
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
@@ -1468,7 +1394,6 @@ fun ReaderScreen(
                 .padding(bottom = if (screenState.chromeVisible && !screenState.detailsVisible) 152.dp else 24.dp)
         )
     }
-
     when (screenState.activeSheet) {
         ReaderSheet.AUTO_READ -> ReaderAutoReadSheet(
             initial = if (autoRead.phase == AutoReadPhase.OFF) state.settings.autoRead else autoRead.settings,
@@ -1684,7 +1609,6 @@ fun ReaderScreen(
         }
         null -> Unit
     }
-
     state.cleanupPreview?.let { preview ->
         TextCleanupPreviewDialog(preview, viewModel::dismissCleanupPreview, viewModel::applyTextReplacementRules)
     }
@@ -1698,7 +1622,6 @@ fun ReaderScreen(
             }
         )
     }
-
     if (screenState.aiTextRuleDialogVisible) {
         AiTextReplacementRuleDialog(
             onDismiss = { screenState.aiTextRuleDialogVisible = false },
@@ -1708,7 +1631,6 @@ fun ReaderScreen(
             }
         )
     }
-
     ReaderSpeechConfirmDialog(
         text = screenState.ttsDraft,
         onDismiss = { screenState.ttsDraft = null },
@@ -1717,7 +1639,6 @@ fun ReaderScreen(
             screenState.ttsDraft = null
         }
     )
-
     if (screenState.annotationThread != null) {
         val discussionViewModel: AnnotationDiscussionViewModel = hiltViewModel()
         val discussionState by discussionViewModel.uiState.collectAsStateWithLifecycle()
@@ -1760,7 +1681,6 @@ fun ReaderScreen(
             )
         }
     }
-
     screenState.epubImage?.let { image ->
         ReaderEpubImageDialog(
             image = image,
@@ -1777,17 +1697,16 @@ fun ReaderScreen(
             }
         )
     }
-
-    selectionMediaState.imagePath?.let { path ->
-        if (selectionMediaState.imageGeneration != null) {
+    if (generatedImageVisible) {
+        if (selectionMediaState.imageGeneration != null || selectionMediaState.isImageWorking) {
             ReaderGeneratedImageDialog(
-                state = selectionMediaState,
-                palette = palette,
+                state = selectionMediaState, palette = palette,
                 onDismiss = selectionMediaViewModel::dismissImage,
-                onReroll = selectionMediaViewModel::rerollImage,
+                onReroll = selectionMediaViewModel::rerollImage, onRewrite = selectionMediaViewModel::previewImagePrompt,
+                onRetry = selectionMediaViewModel::retryImage, onRegenerate = selectionMediaViewModel::regenerateImage, onCancel = selectionMediaViewModel::cancelOperation,
                 onKeep = selectionMediaViewModel::keepCurrentImage
             )
-        } else {
+        } else selectionMediaState.imagePath?.let { path ->
             com.mozhi.reader.feature.illustration.ImageStudio(
                 bookId,
                 com.mozhi.reader.feature.illustration.StudioEntry(page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE, imagePath = path),
@@ -1799,7 +1718,6 @@ fun ReaderScreen(
             )
         }
     }
-
     ReaderTextEditDialog(
         draft = screenState.textEditDraft,
         onDismiss = { screenState.textEditDraft = null },
@@ -1808,7 +1726,6 @@ fun ReaderScreen(
             screenState.textEditDraft = null
         }
     )
-
     screenState.aiRequest?.let { request ->
         LaunchedEffect(request) { aiViewModel.start(request) }
         MoReadBottomSheet(
@@ -1839,7 +1756,6 @@ fun ReaderScreen(
             )
         }
     }
-
     ReaderFontImportDialog(
         font = screenState.pendingFont,
         name = screenState.pendingFontName,
@@ -1854,7 +1770,6 @@ fun ReaderScreen(
         }
     )
 }
-
 private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (this) {
     is ComponentActivity -> this
     is ContextWrapper -> baseContext.findComponentActivity()

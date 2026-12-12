@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -113,6 +114,7 @@ internal fun BookGrid(
     onGroupSwipeActivity: (Boolean) -> Unit = {},
     transientGroupBarVisible: Boolean = false,
     groupContentMotion: ShelfGroupMotionState? = null,
+    groupSwipeEnabled: Boolean = true,
     onTransientGroupBarSelected: () -> Unit = {}
 ) {
     val gridState = rememberLazyGridState()
@@ -129,15 +131,17 @@ internal fun BookGrid(
             gridState.firstVisibleItemScrollOffset
         )
     }
+    val motion = groupContentMotion ?: rememberShelfGroupMotion(state.groups, state.filter.groupId, state.filter.ungroupedOnly)
+    val predictiveLanding = motion.pendingSelection == ShelfGroupSelection(state.filter.groupId, state.filter.ungroupedOnly) ||
+        motion.landedSelection == ShelfGroupSelection(state.filter.groupId, state.filter.ungroupedOnly)
     val groupSwipeThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
-    LaunchedEffect(state.filter.groupId, state.filter.ungroupedOnly) {
-        gridState.scrollToItem(0)
-    }
+
     LazyVerticalGrid(
         columns = if (tablet) TabletShelfGridCells(state.gridColumns) else ShelfGridCells(state.gridColumns),
         state = gridState,
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { motion.viewportWidth = it.width.toFloat().coerceAtLeast(1f) }
             .background(if (tablet) MaterialTheme.colorScheme.background else Color.Transparent)
             .onGloballyPositioned { collectionDragState.setViewport(it.boundsInRoot()) }
             .testTag("shelf-scroll")
@@ -145,11 +149,12 @@ internal fun BookGrid(
                 groups = state.groups,
                 selectedGroupId = state.filter.groupId,
                 ungroupedOnly = state.filter.ungroupedOnly,
-                selectionMode = state.isSelectionMode,
+                selectionMode = state.isSelectionMode || !groupSwipeEnabled,
                 searchQuery = searchQuery,
                 thresholdPx = groupSwipeThreshold,
                 onSelectGroup = onSelectGroup,
-                onSwipeActivity = onGroupSwipeActivity
+                onSwipeActivity = { active -> if (groupContentMotion == null) onGroupSwipeActivity(active) },
+                motion = motion
             ),
         contentPadding = PaddingValues(
             start = horizontalPadding, top = if (tablet) 30.dp else 18.dp, end = horizontalPadding,
@@ -194,38 +199,30 @@ internal fun BookGrid(
                 onSelectGroup = onSelectGroup,
                 onToggleTagFilter = onToggleTagFilter,
                 onOpenShelfGroups = onOpenShelfGroups,
-                transientGroupBarVisible = transientGroupBarVisible,
-                onTransientGroupBarSelected = onTransientGroupBarSelected,
+                transientGroupBarVisible = transientGroupBarVisible || motion.barVisible && !searchQuery.isNotBlank(),
+                groupMotion = motion,
+                onTransientGroupBarSelected = { motion.onGroupSelected(); onTransientGroupBarSelected() },
             )
         }
         }
         if (entries.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().shelfGroupContentMotion(groupContentMotion)) {
+            item(key = "shelf-empty", span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth().shelfGroupContentMotion(motion, ShelfGroupSelection(state.filter.groupId, state.filter.ungroupedOnly))) {
                 if (state.totalBooks == 0) EmptyBookshelf(onImport) else NoShelfResults(query = searchQuery, filter = state.filter)
                 }
             }
         }
         gridItems(entries, key = ShelfEntry::key) { entry ->
-            Box(Modifier.fillMaxWidth().shelfGroupContentMotion(groupContentMotion)) {
+            Box(Modifier.fillMaxWidth().shelfGroupContentMotion(motion, ShelfGroupSelection(state.filter.groupId, state.filter.ungroupedOnly))) {
             when (entry) {
                 is ShelfEntry.Book -> GridBookItem(
-                    entry = entry,
-                    readSpan = state.readSpans[entry.book.id],
-                    selected = entry.book.id in state.selectedBookIds,
-                    selectionMode = state.isSelectionMode,
-                    onOpen = { onBookEntryClick(entry) },
-                    onLongPress = { bounds -> onLongPress(entry.book, bounds) },
-                    collectionDragState = collectionDragState,
-                    onShelfDrop = onShelfDrop,
-                    reorderActions = shelfReorderActions(entries, entry.book, onShelfDrop)
+                    entry, state.readSpans[entry.book.id], entry.book.id in state.selectedBookIds,
+                    state.isSelectionMode, { onBookEntryClick(entry) }, { bounds -> onLongPress(entry.book, bounds) },
+                    collectionDragState, onShelfDrop, shelfReorderActions(entries, entry.book, onShelfDrop)
                 )
                 is ShelfEntry.Collection -> GridCollectionItem(
-                    entry = entry,
-                    selected = entry.visibleBookIds.all(state.selectedBookIds::contains),
-                    selectionMode = state.isSelectionMode,
-                    onOpen = { onCollectionEntryClick(entry) },
-                    collectionDragState = collectionDragState
+                    entry, entry.visibleBookIds.all(state.selectedBookIds::contains), state.isSelectionMode,
+                    { onCollectionEntryClick(entry) }, collectionDragState
                 )
             }
             }
@@ -261,6 +258,7 @@ internal fun BookList(
     onGroupSwipeActivity: (Boolean) -> Unit = {},
     transientGroupBarVisible: Boolean = false,
     groupContentMotion: ShelfGroupMotionState? = null,
+    groupSwipeEnabled: Boolean = true,
     onTransientGroupBarSelected: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
@@ -275,14 +273,16 @@ internal fun BookList(
             listState.firstVisibleItemScrollOffset
         )
     }
+    val motion = groupContentMotion ?: rememberShelfGroupMotion(state.groups, state.filter.groupId, state.filter.ungroupedOnly)
+    val predictiveLanding = motion.pendingSelection == ShelfGroupSelection(state.filter.groupId, state.filter.ungroupedOnly) ||
+        motion.landedSelection == ShelfGroupSelection(state.filter.groupId, state.filter.ungroupedOnly)
     val groupSwipeThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
-    LaunchedEffect(state.filter.groupId, state.filter.ungroupedOnly) {
-        listState.scrollToItem(0)
-    }
+
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { motion.viewportWidth = it.width.toFloat().coerceAtLeast(1f) }
             .background(if (tablet) MaterialTheme.colorScheme.background else Color.Transparent)
             .onGloballyPositioned { collectionDragState.setViewport(it.boundsInRoot()) }
             .testTag("shelf-scroll")
@@ -290,11 +290,12 @@ internal fun BookList(
                 groups = state.groups,
                 selectedGroupId = state.filter.groupId,
                 ungroupedOnly = state.filter.ungroupedOnly,
-                selectionMode = state.isSelectionMode,
+                selectionMode = state.isSelectionMode || !groupSwipeEnabled,
                 searchQuery = searchQuery,
                 thresholdPx = groupSwipeThreshold,
                 onSelectGroup = onSelectGroup,
-                onSwipeActivity = onGroupSwipeActivity
+                onSwipeActivity = { active -> if (groupContentMotion == null) onGroupSwipeActivity(active) },
+                motion = motion
             ),
         contentPadding = PaddingValues(
             start = if (tablet) 48.dp else 20.dp, top = if (tablet) 30.dp else 18.dp, end = if (tablet) 48.dp else 20.dp,
@@ -335,38 +336,30 @@ internal fun BookList(
                 onSelectGroup = onSelectGroup,
                 onToggleTagFilter = onToggleTagFilter,
                 onOpenShelfGroups = onOpenShelfGroups,
-                transientGroupBarVisible = transientGroupBarVisible,
-                onTransientGroupBarSelected = onTransientGroupBarSelected,
+                transientGroupBarVisible = transientGroupBarVisible || motion.barVisible && !searchQuery.isNotBlank(),
+                groupMotion = motion,
+                onTransientGroupBarSelected = { motion.onGroupSelected(); onTransientGroupBarSelected() },
             )
         }
         }
         if (entries.isEmpty()) {
-            item {
-                Box(Modifier.fillMaxWidth().shelfGroupContentMotion(groupContentMotion)) {
+            item(key = "shelf-empty") {
+                Box(Modifier.fillMaxWidth().shelfGroupContentMotion(motion, ShelfGroupSelection(state.filter.groupId, state.filter.ungroupedOnly))) {
                     if (state.totalBooks == 0) EmptyBookshelf(onImport) else NoShelfResults(query = searchQuery, filter = state.filter)
                 }
             }
         }
         listItems(entries, key = ShelfEntry::key) { entry ->
-            Box(Modifier.fillMaxWidth().shelfGroupContentMotion(groupContentMotion)) {
+            Box(Modifier.fillMaxWidth().shelfGroupContentMotion(motion, ShelfGroupSelection(state.filter.groupId, state.filter.ungroupedOnly))) {
             when (entry) {
                 is ShelfEntry.Book -> ListBookItem(
-                    entry = entry,
-                    readSpan = state.readSpans[entry.book.id],
-                    selected = entry.book.id in state.selectedBookIds,
-                    selectionMode = state.isSelectionMode,
-                    onOpen = { onBookEntryClick(entry) },
-                    onLongPress = { bounds -> onLongPress(entry.book, bounds) },
-                    collectionDragState = collectionDragState,
-                    onShelfDrop = onShelfDrop,
-                    reorderActions = shelfReorderActions(entries, entry.book, onShelfDrop)
+                    entry, state.readSpans[entry.book.id], entry.book.id in state.selectedBookIds,
+                    state.isSelectionMode, { onBookEntryClick(entry) }, { bounds -> onLongPress(entry.book, bounds) },
+                    collectionDragState, onShelfDrop, shelfReorderActions(entries, entry.book, onShelfDrop)
                 )
                 is ShelfEntry.Collection -> ListCollectionItem(
-                    entry = entry,
-                    selected = entry.visibleBookIds.all(state.selectedBookIds::contains),
-                    selectionMode = state.isSelectionMode,
-                    onOpen = { onCollectionEntryClick(entry) },
-                    collectionDragState = collectionDragState
+                    entry, entry.visibleBookIds.all(state.selectedBookIds::contains), state.isSelectionMode,
+                    { onCollectionEntryClick(entry) }, collectionDragState
                 )
             }
             }
@@ -375,7 +368,7 @@ internal fun BookList(
 }
 
 @Composable
-private fun GridBookItem(
+internal fun GridBookItem(
     entry: ShelfEntry.Book,
     readSpan: BookReadSpan?,
     selected: Boolean,
@@ -472,7 +465,7 @@ private fun GridBookItem(
 }
 
 @Composable
-private fun ListBookItem(
+internal fun ListBookItem(
     entry: ShelfEntry.Book,
     readSpan: BookReadSpan?,
     selected: Boolean,
@@ -744,9 +737,7 @@ private fun EmptyBookshelf(onImport: () -> Unit) {
     }
 }
 
-private fun progressText(book: BookEntity, span: BookReadSpan?): String = if (book.lastReadAt == 0L) {
-    "未开始 · ${book.totalChapters} 章"
-} else {
-    val percent = readPercent(readFraction(book, span))
-    "$percent% · 第 ${book.lastReadChapterIndex + 1}/${book.totalChapters} 章"
+private fun progressText(book: BookEntity, span: BookReadSpan?): String = if (book.lastReadAt == 0L)
+    "未开始 · ${book.totalChapters} 章" else {
+    "${readPercent(readFraction(book, span))}% · 第 ${book.lastReadChapterIndex + 1}/${book.totalChapters} 章"
 }

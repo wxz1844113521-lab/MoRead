@@ -197,9 +197,9 @@ class OpenAiCompatClient(
         extraHeaders: Map<String, String>
     ): Request = Request.Builder()
         .url(url)
-        .header("Authorization", "Bearer $apiKey")
         .header("Accept", "application/json")
         .apply { extraHeaders.forEach { (key, value) -> header(key, value) } }
+        .header("Authorization", "Bearer $apiKey")
         .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
         .build()
 

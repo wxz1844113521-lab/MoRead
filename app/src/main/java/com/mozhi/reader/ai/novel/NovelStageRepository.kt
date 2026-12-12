@@ -1,5 +1,4 @@
 package com.mozhi.reader.ai.novel
-
 import com.mozhi.reader.ai.knowledge.BookCharacter
 import com.mozhi.reader.ai.knowledge.BookCharactersRepository
 import com.mozhi.reader.ai.media.AiMediaGenerationService
@@ -38,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
@@ -588,9 +588,8 @@ class NovelStageRepository @Inject constructor(
                     activeTaskLabel = runtime.activeTaskLabel
                 )
             }
-            .distinctUntilChanged()
+            .distinctUntilChanged().flowOn(Dispatchers.Default)
     }
-
     private data class StatusSnapshot(
         val marks: List<ChapterStageMarkEntity>,
         val assets: List<StageArtAssetEntity>,
@@ -675,7 +674,7 @@ class NovelStageRepository @Inject constructor(
             spritePaths = spritePaths,
             cgPath = cgPath
         )
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     /** 整理结果变化时通知舞台重编译；只发数据库行，不读正文、不发起请求。 */
     fun observeMarks(bookId: Long): Flow<List<ChapterStageMarkEntity>> =
@@ -1440,9 +1439,10 @@ class NovelStageRepository @Inject constructor(
             )
         }
         return try {
-            val recipe = imageConsistencyRepository.plan(bookId, chapterIndex, prompt, castKeys = castKeys, size = size).copy(
-                purpose = com.mozhi.reader.core.media.ImagePurpose.fromTask(artKey.kind),
-                automaticRouting = imageApiSettings.currentGenerationDispatchSettings().enabled)
+            val purpose = com.mozhi.reader.core.media.ImagePurpose.fromTask(artKey.kind); val dispatch = imageApiSettings.currentGenerationDispatchSettings()
+            val modelId = if (dispatch.enabled) null else imageApiSettings.categoryPresetId(purpose)
+            val recipe = imageConsistencyRepository.plan(bookId, chapterIndex, prompt, castKeys = castKeys,
+                size = size, generationPresetId = modelId, purpose = purpose).copy(automaticRouting = dispatch.enabled)
             val entity = mediaGeneration.get().generateIllustration(
                 bookId = bookId,
                 chapterIndex = chapterIndex,
@@ -1656,7 +1656,7 @@ class NovelStageRepository @Inject constructor(
         bookId: Long,
         markEntities: List<ChapterStageMarkEntity>,
         profiles: List<ProfileIndex>
-    ): CanonicalCastDirectory {
+    ): CanonicalCastDirectory = withContext(Dispatchers.Default) {
         val merged = mutableListOf<CanonicalCharacter>()
         fun upsert(key: String, name: String, aliasesRaw: String, looks: String, outfit: String) {
             val aliasSet = (aliasesRaw.split(',', '，', ';', '；') + listOf(name))
@@ -1691,7 +1691,7 @@ class NovelStageRepository @Inject constructor(
                 upsert(entry.name, entry.name, entry.aliases, entry.looks, entry.outfit)
             }
         }
-        return CanonicalCastDirectory(merged)
+        CanonicalCastDirectory(merged)
     }
 
     private fun findBaseSpriteAsset(assets: List<StageArtAssetEntity>, canonical: CanonicalCharacter): StageArtAssetEntity? =

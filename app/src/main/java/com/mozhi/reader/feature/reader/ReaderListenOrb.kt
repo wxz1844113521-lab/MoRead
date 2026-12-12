@@ -355,13 +355,14 @@ private fun ListenOrbCore(
                 )
             }
         }
+        val cover = com.mozhi.reader.ui.components.rememberLocalImageFile(coverPath)
         Box(
             modifier = Modifier.size(32.dp).clip(CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            if (!coverPath.isNullOrBlank() && File(coverPath).isFile) {
+            if (cover != null) {
                 AsyncImage(
-                    model = File(coverPath),
+                    model = cover,
                     contentDescription = "听书控制",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(32.dp)

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.feature.illustration.GenerationProgress
 import com.mozhi.reader.R
 import com.mozhi.reader.core.i18n.UiText
 import com.mozhi.reader.core.database.entity.AudiobookRoleEntity
@@ -46,12 +47,13 @@ data class SelectionMediaUiState(
     val isPlaying: Boolean = false,
     val imagePath: String? = null,
     val imagePrompt: String? = null,
-    /** Non-null only for an image created from the current text selection, enabling re-roll. */
+    val imageRevisionAdvice: String = "",
+    /** Generation context for a selected or saved image, enabling revisions. */
     val imageGeneration: SelectionImageGeneration? = null,
     /** A generated preview remains hidden until the reader explicitly keeps it. */
     val imageCandidate: IllustrationEntity? = null,
-    /** 第一次触发命中付费风险时置位；用户再次点击同一生图动作即确认本次请求。 */
-    val billingConfirmationRequired: Boolean = false,
+    val supportsImageToImage: Boolean = false, val supportsRedrawStrength: Boolean = false,
+    val imageProgress: GenerationProgress = GenerationProgress(),
     /** 点句朗读时的说话人与音色，仅用于浮条展示；普通选区朗读保持为空。 */
     val tapSpeak: TapSpeakState? = null,
     /** 连续朗读当前句；阅读页据此高亮并自动翻页。 */
@@ -88,17 +90,6 @@ data class TapVoiceCatalog(
     val ai: List<TtsVoiceEntity> = emptyList()
 )
 
-data class SelectionImageGeneration(
-    val bookId: Long,
-    val chapterIndex: Int,
-    val charOffset: Int?,
-    val textAnchorJson: String,
-    val sourceText: String,
-    val basePrompt: String,
-    val billingConfirmed: Boolean = false,
-    val effectiveSize: String? = null
-)
-
 sealed interface SelectionMediaEvent {
     data class Message(val text: UiText) : SelectionMediaEvent
 }
@@ -121,7 +112,9 @@ class ReaderSelectionMediaViewModel @Inject constructor(
 
     private var operationJob: Job? = null
     /** 生图单独一条任务线，避免与点句朗读互相取消。 */
-    private var imageJob: Job? = null
+    private val images by lazy { ReaderImageGenerationController(mediaService, mutableState, viewModelScope, ::stopAudio) {
+        eventChannel.send(SelectionMediaEvent.Message(it))
+    } }
     private var player: MediaPlayer? = null
     /** 点句朗读的当前句，换音色后就地重播，不必让读者再点一次。 */
     private var lastTapSentence: TapSpeakState? = null
@@ -577,116 +570,15 @@ class ReaderSelectionMediaViewModel @Inject constructor(
                 sourceText = selection,
                 basePrompt = fallbackPrompt
             )
-        val pending = mutableState.value.imageGeneration
-        val confirming = mutableState.value.billingConfirmationRequired && pending != null &&
-            pending.bookId == requested.bookId &&
-            pending.chapterIndex == requested.chapterIndex &&
-            pending.charOffset == requested.charOffset &&
-            pending.textAnchorJson == requested.textAnchorJson &&
-            pending.sourceText == requested.sourceText
-        generateImage(
-            if (confirming) requested.copy(billingConfirmed = true, effectiveSize = pending?.effectiveSize) else requested,
-            prompt = fallbackPrompt,
-            keepPreview = false
-        )
+        images.generate(requested, fallbackPrompt)
     }
 
-    /** Reuses the original selection/anchor while letting the user re-roll or revise the prompt. */
-    fun rerollImage(prompt: String, improvement: String = "") {
-        val generation = mutableState.value.imageGeneration ?: return
-        val revised = buildString {
-            append(prompt.trim().ifBlank { generation.basePrompt })
-            improvement.trim().takeIf(String::isNotBlank)?.let {
-                append("\n\n改进要求：").append(it)
-            }
-        }
-        generateImage(generation.copy(basePrompt = revised, billingConfirmed = false, effectiveSize = null), revised, keepPreview = true)
-    }
+    suspend fun previewImagePrompt(prompt: String, advice: String) = mediaService.revisePrompt(prompt, advice, mutableState.value.imageGeneration?.frozenRecipe?.style)
+    fun rerollImage(prompt: String, improvement: String = "", imageToImage: Boolean = false, strength: Float? = null) =
+        images.reroll(prompt, improvement, imageToImage, strength)
 
-    private fun generateImage(
-        generation: SelectionImageGeneration,
-        prompt: String,
-        keepPreview: Boolean
-    ) {
-        imageJob?.cancel()
-        stopAudio()
-        imageJob = viewModelScope.launch {
-            val previousCandidate = mutableState.value.imageCandidate
-            mutableState.value = mutableState.value.copy(
-                status = UiText.of(R.string.reader_image_preparing),
-                isWorking = true,
-                isImageWorking = true,
-                imagePath = if (keepPreview) mutableState.value.imagePath else null,
-                imagePrompt = if (keepPreview) mutableState.value.imagePrompt else null,
-                imageGeneration = generation,
-                billingConfirmationRequired = false
-            )
-            try {
-                val billing = mediaService.billingDecision(generation.effectiveSize)
-                if (billing.requiresManualConfirmation && !generation.billingConfirmed) {
-                    val warning = UiText.of(R.string.image_billing_confirmation_required, billing.summary)
-                    mutableState.value = mutableState.value.copy(
-                        status = warning,
-                        isWorking = false,
-                        isImageWorking = false,
-                        imageGeneration = generation.copy(effectiveSize = billing.effectiveSize),
-                        billingConfirmationRequired = true
-                    )
-                    eventChannel.send(SelectionMediaEvent.Message(warning))
-                    return@launch
-                }
-                mediaService.authorizeImageRequest(
-                    requestedSize = generation.effectiveSize,
-                    allowPaidRequest = generation.billingConfirmed,
-                    automation = false
-                )
-                mutableState.value = mutableState.value.copy(status = UiText.of(R.string.reader_image_generating))
-                val illustration = withTimeout(IMAGE_GENERATION_TIMEOUT_MS) {
-                    mediaService.generateIllustration(
-                        bookId = generation.bookId,
-                        chapterIndex = generation.chapterIndex,
-                        charOffset = generation.charOffset,
-                        sourceText = generation.sourceText,
-                        prompt = prompt,
-                        personaId = null,
-                        textAnchorJson = generation.textAnchorJson,
-                        size = billing.effectiveSize,
-                        allowPaidRequest = generation.billingConfirmed
-                    )
-                }
-                if (previousCandidate != null && previousCandidate.imagePath != illustration.imagePath) {
-                    mediaService.discardSelectionCandidate(previousCandidate.bookId, previousCandidate.imagePath)
-                }
-                mutableState.value = mutableState.value.copy(
-                    status = null,
-                    isWorking = false,
-                    isImageWorking = false,
-                    imagePath = illustration.imagePath,
-                    imagePrompt = illustration.prompt,
-                    imageCandidate = illustration,
-                    imageGeneration = generation.copy(basePrompt = prompt, effectiveSize = billing.effectiveSize),
-                    billingConfirmationRequired = false
-                )
-            } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
-                // 保留一条失败说明，弹层里不至于只剩一个空白框。
-                mutableState.value = mutableState.value.copy(
-                    status = UiText.of(R.string.reader_image_timeout), isWorking = false, isImageWorking = false,
-                    billingConfirmationRequired = false)
-                eventChannel.send(SelectionMediaEvent.Message(
-                    UiText.of(R.string.reader_image_timeout)))
-            } catch (error: Throwable) {
-                if (error is CancellationException) throw error
-                val message = error.userMessage(R.string.reader_image_generate_failed)
-                mutableState.value = mutableState.value.copy(
-                    status = message,
-                    isWorking = false,
-                    isImageWorking = false,
-                    billingConfirmationRequired = false
-                )
-                eventChannel.send(SelectionMediaEvent.Message(message))
-            }
-        }
-    }
+    fun retryImage() = images.retry()
+    fun regenerateImage() = images.regenerate()
 
     fun playCachedSpeech(path: String) {
         val file = File(path)
@@ -701,84 +593,18 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         play(file)
     }
 
-    fun showSavedImage(path: String, prompt: String? = null) {
-        if (!File(path).isFile) {
-            viewModelScope.launch { eventChannel.send(SelectionMediaEvent.Message(
-                UiText.of(R.string.reader_image_missing))) }
-            return
-        }
-        discardCurrentCandidate()
-        mutableState.value = mutableState.value.copy(
-            imagePath = path,
-            imagePrompt = prompt,
-            imageGeneration = null,
-            imageCandidate = null,
-            billingConfirmationRequired = false
-        )
-    }
+    fun showSavedImage(image: IllustrationEntity) = images.showSaved(image)
 
-    /** Promote the hidden preview into the illustration library and enable正文 embedding. */
-    fun keepCurrentImage() {
-        val candidate = mutableState.value.imageCandidate ?: return
-        if (operationJob?.isActive == true) return
-        operationJob = viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(
-                status = UiText.of(R.string.reader_image_keeping),
-                isWorking = true
-            )
-            try {
-                val saved = mediaService.keepSelectionIllustration(candidate)
-                mutableState.value = mutableState.value.copy(
-                    status = null,
-                    isWorking = false,
-                    imagePath = saved.imagePath,
-                    imagePrompt = saved.prompt,
-                    imageGeneration = null,
-                    imageCandidate = null
-                )
-                eventChannel.send(SelectionMediaEvent.Message(UiText.of(R.string.reader_image_kept)))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Throwable) {
-                val warning = error.userMessage(R.string.reader_image_keep_failed)
-                mutableState.value = mutableState.value.copy(status = warning, isWorking = false)
-                eventChannel.send(SelectionMediaEvent.Message(warning))
-            } finally {
-                operationJob = null
-            }
-        }
-    }
+    /** Promote the hidden preview into the illustration library and enable reader embedding. */
+    fun keepCurrentImage() = images.keep()
 
-    fun dismissImage() {
-        discardCurrentCandidate()
-        mutableState.value = mutableState.value.copy(
-            imagePath = null,
-            imagePrompt = null,
-            imageGeneration = null,
-            imageCandidate = null,
-            billingConfirmationRequired = false
-        )
-    }
-
-    private fun discardCurrentCandidate() {
-        val candidate = mutableState.value.imageCandidate ?: return
-        viewModelScope.launch {
-            mediaService.discardSelectionCandidate(candidate.bookId, candidate.imagePath)
-        }
-    }
+    fun dismissImage() = images.dismiss()
 
     /** 生图出口是否可用：只查配置，不发请求；舞台按钮据此给明确提示。 */
     suspend fun imageBackendReady(): Boolean = mediaService.illustrationBackendReady()
 
     fun cancelOperation() {
-        if (imageJob?.isActive == true) {
-            imageJob?.cancel()
-            imageJob = null
-            mutableState.value = mutableState.value.copy(
-                status = null, isImageWorking = false, isWorking = false,
-                billingConfirmationRequired = false)
-            return
-        }
+        if (images.cancel()) return
         operationJob?.cancel()
         operationJob = null
         mutableState.value = mutableState.value.copy(status = null, isWorking = false)
@@ -891,7 +717,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
 
     override fun onCleared() {
         operationJob?.cancel()
-        imageJob?.cancel()
+        images.close()
         player?.release()
         player = null
     }
@@ -905,8 +731,6 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         const val MAX_TTS_CHARS = 5_000
         const val MAX_IMAGE_SOURCE_CHARS = 2_000
         const val MAX_IMAGE_CONTEXT_CHARS = 1_200
-        /** 规划 + 出图整体上限；超时后给出可重试提示，避免一直转圈。 */
-        const val IMAGE_GENERATION_TIMEOUT_MS = 180_000L
         /** 云端音频偶尔会返回容器可识别但 MediaPlayer 无法准备的损坏文件。 */
         const val MEDIA_PLAYER_PREPARE_TIMEOUT_MS = 15_000L
     }

@@ -107,7 +107,7 @@ internal fun CollectionArtwork(
                         .background(coverColor(book.title))
                 ) {
                     AsyncImage(
-                        model = book.coverPath?.let(::File)?.takeIf(File::isFile),
+                        model = com.mozhi.reader.ui.components.rememberLocalImageFile(book.coverPath),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

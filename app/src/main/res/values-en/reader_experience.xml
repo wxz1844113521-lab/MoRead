@@ -1,0 +1,19 @@
+<resources>
+    <string name="ex_selected_characters">%1$d characters</string>
+    <string name="ex_selected_paragraphs">%1$d paragraphs</string>
+    <string name="ex_word_hint">Select an exact text range</string>
+    <string name="ex_paragraph_hint">Select separate paragraphs</string>
+    <string name="ex_more">More</string>
+    <string name="ex_edit_bottom_bar">Edit toolbar</string>
+    <string name="ex_dock_hint">Hold to reorder. Up to five shortcuts; other actions stay in More.</string>
+    <string name="ex_drag">Reorder</string>
+    <string name="ex_replace">Replace</string>
+    <string name="ex_move_more">Move to More</string>
+    <string name="ex_restore">Restore defaults</string>
+    <string name="ex_restore_presets">Restore built-in presets</string>
+    <string name="ex_delete_builtin_hint">Deleted presets stay hidden. The current style falls back to a blank preset; saved images and tasks remain. Restore it explicitly at any time.</string>
+    <string name="ex_chapter_summary">%1$d / %2$d organized</string>
+    <string name="ex_character_summary">%1$d characters · %2$d illustrated</string>
+    <string name="ex_art_summary">%1$d images · %2$d to review</string>
+    <string name="ex_task_summary">%1$d running · %2$d review · %3$d failed</string>
+</resources>

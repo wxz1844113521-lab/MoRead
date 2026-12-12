@@ -59,7 +59,8 @@ fun MoReadTextField(
     leadingIcon: ImageVector? = null,
     trailing: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    maxLines: Int = Int.MAX_VALUE
 ) {
     var focused by remember { mutableStateOf(false) }
     val fieldShape = moReadMetrics().fieldShape
@@ -117,6 +118,7 @@ fun MoReadTextField(
                     readOnly = readOnly,
                     singleLine = singleLine,
                     minLines = minLines,
+                    maxLines = maxLines,
                     keyboardOptions = keyboardOptions,
                     visualTransformation = visualTransformation,
                     textStyle = LocalTextStyle.current.merge(

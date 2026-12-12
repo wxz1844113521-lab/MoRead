@@ -59,7 +59,6 @@ class BookDetailVisualTest {
         every { vm.coverSearchAgentEnhanced } returns MutableStateFlow(false)
         every { vm.pendingCover } returns MutableStateFlow(null)
         every { vm.coverGenerationProgress } returns MutableStateFlow(null)
-        every { vm.coverBillingConfirm } returns MutableStateFlow(null)
         every { vm.events } returns emptyFlow()
         compose.setContent {
             val view = LocalView.current
@@ -98,12 +97,21 @@ class BookDetailVisualTest {
         capture("book-detail-no-cover.png")
     }
 
+    @Test fun missingCoverFallsBackWithoutSynchronousFileInspection() {
+        show(book("build/tmp/book-detail/nonexistent-cover.png"), dark = false)
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("雨\n夜\n里\n的\n灯\n塔").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("雨\n夜\n里\n的\n灯\n塔").assertIsDisplayed()
+        compose.onNodeWithText("继续阅读").assertIsDisplayed()
+    }
+
     private fun capture(name: String) {
         compose.waitForIdle()
         compose.runOnIdle {
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             root.draw(Canvas(bitmap))
-            val file = File("build/reports/book-detail/$name").apply { parentFile.mkdirs() }
+            val file = File("build/reports/book-detail/$name").apply { parentFile?.mkdirs() }
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
             assertTrue(file.length() > 0)

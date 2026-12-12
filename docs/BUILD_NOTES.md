@@ -1,5 +1,59 @@
 # 构建说明（Windows）
 
+## 1.29.0 八项体验改造（2026-12-13）
+
+- 书架紧凑筛选与真实跟手分页、52dp 选区条、阅读深浅浮层、自定义底栏、居中生图模式菜单、内置预设编辑/删除/恢复及工作台 2×2 首页完成。八项实际 Compose 渲染、数据兼容和边界见[验收报告](releases/v1.29.0-painpoints-redesign.md)。
+- 最终 `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PmoreadTestForks=1 --max-workers=2 --continue --console=plain` 成功（3m34s）：578套3213项，3195通过、18跳过、0失败/错误。首轮菜单测试文字定位歧义已修正后全量重跑。治理1561文件、diff检查通过。
+- Debug APK：`dist/verification/1.29.0/painpoints-redesign-debug-20261213.apk`，67,824,074字节，SHA-256 `159C7134B3CD353929D765371F8987ED3E77D4F303404BD4367934B7EA98C6C4`，Android Debug v2签名通过；Release未签名。已上传[Debug预发布](https://github.com/wxz1844113521-lab/MoRead/releases/tag/debug-latest)，远端大小和digest一致。未安装/操作设备，未调用真实收费服务；源码未提交。
+
+## 1.29.0 立绘与整理操作改进（2026-12-12）
+
+- 立绘库显示当前角色原地任务进度；生成清单改为紧凑共用底部弹层，提示词和高级参数默认折叠；整理候选可在采用前查看对白/角色/场景/变更；高级工具子页返回来源页签。旧任务、候选、图片及配置保持兼容。使用与实际界面见[验收报告](releases/v1.29.0-workbench-flow-polish.md)。
+- 定向7套34项通过；补充窄屏及英文短窗口后，最终 `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PmoreadTestForks=1 --max-workers=2 --continue --console=plain` 成功（6m54s）：572套3188项，3170通过、18跳过、0失败/错误。首轮全量发现绕过共用弹层，已修复并全量重跑。治理1551文件与diff门禁通过。
+- Debug APK：`dist/verification/1.29.0/workbench-flow-debug-20261212.apk`，69,482,286字节，SHA-256 `D987FC49717446BD50EA40A82BAC89249C9CC3AD64EAA9863A4199325A8BC3E0`，APK v2 Android Debug签名通过；Release未签名。ADB可见设备，但未安装/操作设备，未调用真实生图服务。
+
+## 1.29.0 多页面进入卡顿优化（2026-12-12）
+
+- 工作台按角色、插图和用途预建索引并在后台准备展示数据；任务摘要只读活动批次及当前详情批次，历史仍分页读取；本地 TTS 音色改为打开选择器时加载。正文和舞台首屏按当前章及邻章读取插图，跳远章按需补读；正文邻页位图拆开延迟准备。视觉小说复用有容量限制的立绘缓存，合并并发解码；字体和封面文件检查移到后台。
+- 定向8套59项通过；最终 `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PmoreadTestForks=1 --max-workers=2 --continue --console=plain` 成功（6m41s）：571套3181项，3163通过、18跳过、0失败/错误。治理（1547文件）与 diff 门禁通过。
+- Debug APK：`dist/verification/1.29.0/navigation-performance-debug-20261212.apk`，69,481,370字节；SHA-256 `3EF7B9F1F58D403F142E952092DAA009564806C6A4395B443951EBA1810D1BD6`；Android Debug APK v2签名通过，Release未签名。
+- ADB无连接设备，未测实体手机帧耗时，不能以自动化功能回归代替真机流畅度验收。未调用真实生图/对话API。完整说明见[多页面进入优化](releases/v1.29.0-navigation-performance.md)。
+
+## 1.29.0 生图服务页面改版（2026-12-12）
+
+- 按确认稿替换旧生图设置布局：服务商、模型与密钥使用当前页底部弹层；省钱锁直接切换、图生图能力只读；高级参数和存储画质进入独立子页。移除旧三页签/分流普通入口，保留旧数据、旧任务和路由兼容。实际 Compose 截图与交互见[验收报告](releases/v1.29.0-image-service-settings.md)。
+- 最终 `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PmoreadTestForks=1 --max-workers=2 --continue --console=plain`：569套3175项，3157通过、18跳过、0失败/错误，BUILD SUCCESSFUL（8m9s）。治理（构建时1543、收尾1544文件）和diff门禁通过；并行任务后续改动不代表已进入本次APK和测试。
+- Debug APK：`dist/verification/1.29.0/image-service-ui-debug-20261212.apk`，69,481,370字节；SHA-256 `F9296BC037BCD266CE29F0EB1974A41A0EDB25515309B8E0670795C8F54EA3CA`，APK v2 Android Debug签名通过；Release未签名。未安装设备，未调用真实生图服务。
+- [全量计数](../dist/verification/1.29.0/image-service-full-summary-20261212.json) · [完整日志](../dist/verification/1.29.0/image-service-full-final-20261212.log)。
+- 已上传到[个人fork的Debug预发布](https://github.com/wxz1844113521-lab/MoRead/releases/tag/debug-latest)，远端APK大小和SHA-256 digest与本地一致；未提交源码。固定Debug链接会随后续包更新。
+
+## 1.29.0 提示词整理 401 诊断与详情页首帧卡顿修复（2026-12-12）
+
+- 任务生成失败定位在“提示词整理”的对话模型请求，不是生图 Key：401/403 错误现在保留实际 HTTP 状态码，并显示对话服务与模型；仅在认证被拒时回退到另一个已显式分配的对话模型，超时/429 等不会跨服务重复提交。详情页封面元数据检查与解码移出主线程，移除全屏重复模糊，缺失封面改为异步 fallback。
+- AI 与详情页定向回归通过；完整 `:app:testDebugUnitTest -PmoreadTestForks=1 --max-workers=2`：568 套 3162 项，18 项可选材料跳过，0 失败/错误。`:app:assembleDebug` 成功；`py -3 scripts/check_governance.py`（1534 文件）与 `git -c core.safecrlf=false diff --check` 通过。
+- Debug APK：`app/build/outputs/apk/debug/app-debug.apk`，67,898,367 字节，SHA-256 `C253868B2CD69F6BD1BFA5945646921DE133E48B84F72253816B6B14687B7EBA`。未连接设备，未调用真实生图/对话服务。
+
+## 1.29.0 小说生图工作流最终集成（2026-12-12）
+
+- 完成方案层级与分类模型、旧配置恢复、正文选区/方案、统一任务详情/请求追踪及改图入口；固定样例覆盖当前服装与姿态、炼丹场景隔离、九/六/五枚数量、移除 photo (medium) 后不回流。详细边界见[最终验收报告](releases/v1.29.0-image-workflow-and-presets.md)。
+- 最终 `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PmoreadTestForks=1 --max-workers=2 --continue --console=plain`：565 套、3150 项，3132 通过、18 跳过、0 失败/错误；Debug/Release 均构建成功，耗时5m28s。`py -3 scripts/check_governance.py` 与 `git -c core.safecrlf=false diff --check` 通过。
+- Debug APK：`dist/verification/1.29.0/image-workflow-contract-debug-20261212.apk`，67,898,367字节，SHA-256 `7466B83154678F58487BCF8599A7AD012ECB93C5C835C641EFB6CEDC1D3B6271`，APK v2 Android Debug签名通过；Release产物未签名。未连接/安装设备，未调用真实生图服务。
+- [全量计数](../dist/verification/1.29.0/image-workflow-contract-full-summary-20261212.json) · [完整日志](../dist/verification/1.29.0/image-workflow-contract-final-20261212.log) · [565套JUnit XML](../dist/verification/1.29.0/image-workflow-final-junit-20261212/)。
+
+## 1.29.0 小说生图工作流与统一预设（2026-12-11）
+
+- 全局入口分为生图、生图预设、高级工具；背景/立绘/CG 独立默认模型，正文当前方案就地弹窗，临时选择可取消且默认保留手写提示词。旧画风模板和高级规则数据沿用，配置包明确不含 API 配置/凭据与原图；选文编辑紧凑化，移除多余 NSFW 说明 UI。
+- 定向9套62项通过，补充视觉定向31项通过；最终完整`:app:testDebugUnitTest :app:assembleRelease :app:assembleDebug -PmoreadTestForks=1 --max-workers=2 --console=plain`成功（3m38s）：562套3135项，3117通过、18跳过、0失败/错误。治理及diff门禁通过。
+- Debug APK：`dist/verification/1.29.0/image-workflow-presets-debug-20261211.apk`，67,476,015字节，SHA-256 `AB117A92DC718864C3F5D8BDE7588B97E8CEBC6EC80668D40882D8C6EA056B06`，APK v2 Android Debug签名通过；Release未签名。未安装设备、未调用真实生图服务。
+- [功能与兼容报告](releases/v1.29.0-image-workflow-and-presets.md) · [全量计数](../dist/verification/1.29.0/image-workflow-full-summary-20261211.json) · [日志](../dist/verification/1.29.0/image-workflow-full-final-20261211.log)。
+
+## 1.29.0 图片修改与正文选区生图（2026-12-11）
+
+- 正文段落支持不连续多选与重复点击取消，同章跨页保留而不包含中间未选段落；翻页/滚动仍可继续。所有生图入口复用横向阶段摘要和独立详情，按真实任务记录展示批量完成数、阶段耗时与错误历史，不新增自动重试。原有放大、AI提示词修改、图生图与NovelAI手动免重复费用确认保持覆盖。
+- 定向9套81项通过；临时旧算法红测11项中7项真实断言失败，确认离散选择修复有效。最终完整单测559套3124项：3106通过、18项可选本地材料跳过、0失败/错误。Debug/Release构建成功；治理及diff门禁通过。
+- Debug APK：`dist/verification/1.29.0/image-selection-progress-debug-20261211.apk`，69,008,210字节，SHA-256 `EB2F8304265014695BF469A7C183709CCCACF257257BF04264420FAD11141DA7`，APK v2 Android Debug签名通过。Release APK未签名。未连接设备、未安装最终包、未调用真实生图服务。
+- [功能、边界与验收记录](releases/v1.29.0-image-revision-and-selection.md) · [全量测试计数](../dist/verification/1.29.0/image-selection-progress-full-summary-20261211.json) · [完整测试日志](../dist/verification/1.29.0/image-selection-full-tests-20261211.log)。
+
 ## 1.29.0 生图模型目录拉取修订（2026-12-10）
 
 - 拉取/重试提交 Base URL 草稿；等待写入前绑定请求意图，关闭、切换方案/服务商及改 Key 时令旧意图失效。目录请求取消时中断 OkHttp I/O 并关闭响应；错误支持中英界面。

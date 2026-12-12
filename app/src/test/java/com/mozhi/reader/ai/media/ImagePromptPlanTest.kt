@@ -81,7 +81,7 @@ class ImagePromptPlanTest {
         val recipe = ImageRecipe(
             promptOverride = "雨中的少女",
             cast = listOf(LookSpec("look", "girl", "Girl", tags = "黑色长发")),
-            style = StyleSpec(negative = "文字和水印")
+            style = StyleSpec(negative = "文字和水印", conversionInstruction = "SELECTED_ASSISTANT", legacySystemInstruction = "SELECTED_SYSTEM")
         )
 
         val request = repository.request(recipe, client, planSettings = selectedPlan)

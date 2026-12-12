@@ -31,19 +31,26 @@ import com.mozhi.reader.ai.novel.WorkbenchCounts
 import com.mozhi.reader.ai.novel.activeWorkbenchBatches
 import com.mozhi.reader.core.database.dao.WorkbenchTaskCount
 import com.mozhi.reader.core.database.entity.*
+import com.mozhi.reader.feature.illustration.ImageGenerationTaskSummary
+import com.mozhi.reader.feature.illustration.ImageGenerationTaskDetails
 import com.mozhi.reader.feature.listen.PlayGeneratedPreview
 import com.mozhi.reader.ui.components.MoReadSecondaryPage
 import java.io.File
 
 @Composable
-fun WorkbenchTasksScreen(viewModel: NovelWorkbenchViewModel, onBack: () -> Unit) {
+fun WorkbenchTasksScreen(
+    viewModel: NovelWorkbenchViewModel, onBack: () -> Unit,
+    onOpenChapter: (Int) -> Unit = {}, onOpenLibrary: (String) -> Unit = {}
+) {
     val books by viewModel.books.collectAsStateWithLifecycle()
     val selected by viewModel.selectedBook.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val counts by viewModel.taskCounts.collectAsStateWithLifecycle()
+    val allTasks by viewModel.allTasks.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val paused by viewModel.paused.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val range by viewModel.chapterRange.collectAsStateWithLifecycle()
     val book = books.firstOrNull { it.id == selected }
     val activeCounts = remember(counts) { WorkbenchCounts.fromBatches(activeWorkbenchBatches(counts).values.flatten()) }
     val doneCount = remember(counts) { counts.filter { it.status in setOf("DONE", "DISMISSED") }.sumOf { it.count } }
@@ -51,6 +58,13 @@ fun WorkbenchTasksScreen(viewModel: NovelWorkbenchViewModel, onBack: () -> Unit)
     var section by remember(selected) { mutableIntStateOf(0) }
     var clearingHistory by remember { mutableStateOf(false) }
     var unknownTask by remember { mutableStateOf<NovelWorkbenchTaskEntity?>(null) }
+    var taskDetails by remember(selected) { mutableStateOf<String?>(null) }
+    LaunchedEffect(selected, taskDetails) { viewModel.retainTaskDetails(taskDetails) }
+    DisposableEffect(viewModel) { onDispose { viewModel.retainTaskDetails(null) } }
+    val imageTasks = remember(allTasks, counts) {
+        val batches = activeWorkbenchBatches(counts).keys
+        workbenchImageTasks(allTasks, batches)
+    }
     fun selectSection(next: Int) {
         if (next == 3 && section != 3) viewModel.loadHistory()
         if (section == 3 && next != 3) viewModel.hideHistory()
@@ -63,6 +77,7 @@ fun WorkbenchTasksScreen(viewModel: NovelWorkbenchViewModel, onBack: () -> Unit)
             title = stringResource(R.string.wb_tasks), onBack = onBack, subtitle = book?.title,
             modifier = Modifier.testTag("workbench-tasks-page")
         ) {
+            item { Text(stringResource(R.string.wb_range_badge, range.first + 1, range.second + 1), style = MaterialTheme.typography.bodySmall) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -76,15 +91,13 @@ fun WorkbenchTasksScreen(viewModel: NovelWorkbenchViewModel, onBack: () -> Unit)
                 }
             }
             item {
-                WorkbenchSectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ImageGenerationTaskSummary(imageTasks, onDetails = { taskDetails = it })
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SummaryChip(stringResource(R.string.wb_waiting_count, activeCounts.waiting))
                         Text(stringResource(if (paused) R.string.wb_queue_paused else R.string.wb_queue_ready),
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
-                    if (activeCounts.total > 0) LinearProgressIndicator(
-                        progress = { activeCounts.fraction }, modifier = Modifier.fillMaxWidth()
-                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { if (paused) viewModel.resume() else viewModel.pause() }, enabled = !busy, modifier = Modifier.weight(1f)) {
                             Text(stringResource(if (paused) R.string.wb_resume else R.string.wb_pause))
@@ -93,7 +106,6 @@ fun WorkbenchTasksScreen(viewModel: NovelWorkbenchViewModel, onBack: () -> Unit)
                             Text(stringResource(R.string.wb_retry_all))
                         }
                     }
-                    Text(stringResource(R.string.wb_pause_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             val titles = listOf(R.string.wb_current_tasks, R.string.wb_review_tasks, R.string.wb_problem_tasks, R.string.wb_task_history)
@@ -113,10 +125,17 @@ fun WorkbenchTasksScreen(viewModel: NovelWorkbenchViewModel, onBack: () -> Unit)
             }
             if (visible.isEmpty()) item { WorkbenchSectionCard { Text(stringResource(R.string.wb_no_tasks)) } }
             items(visible, key = { it.id }) { task ->
+                if (task.chapterIndex !in range.first..range.second) Text(stringResource(R.string.wb_outside_range), style = MaterialTheme.typography.labelMedium)
                 TaskWorkbenchRow(
-                    task, { viewModel.adopt(task.id) }, { viewModel.discard(task.id) },
+                    task, {
+                        if (task.kind == "MARK") onOpenChapter(task.chapterIndex) else viewModel.adopt(task.id)
+                    }, { viewModel.discard(task.id) },
                     { if (task.status == "UNKNOWN") unknownTask = task else viewModel.retry(task.id) },
-                    { viewModel.editTask(task) }
+                    { if (task.kind == "MARK") onOpenChapter(task.chapterIndex) else viewModel.editTask(task) },
+                    onSource = {
+                        if (task.kind.startsWith("SPRITE")) onOpenLibrary(task.assetKey)
+                        else onOpenChapter(task.chapterIndex)
+                    }, onDetails = { taskDetails = task.id }
                 )
             }
             if (section == 3 && history.size >= 30) item {
@@ -126,6 +145,16 @@ fun WorkbenchTasksScreen(viewModel: NovelWorkbenchViewModel, onBack: () -> Unit)
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 16.dp, end = 16.dp))
+    }
+    taskDetails?.let { id ->
+        ImageGenerationTaskDetails(workbenchImageTasks(allTasks, activeWorkbenchBatches(counts).keys, id), id,
+            onDismiss = { taskDetails = null }, onRetry = { selected ->
+                allTasks.firstOrNull { it.id == selected }?.let { task ->
+                    if (task.status == "UNKNOWN") unknownTask = task else viewModel.retry(task.id)
+                }
+            }, onRegenerate = { selected ->
+                allTasks.firstOrNull { it.id == selected }?.let { viewModel.editTask(it); taskDetails = null }
+            })
     }
     WorkbenchGenerationPanel(viewModel)
     unknownTask?.let { task -> UnknownTaskDialog(onDismiss = { unknownTask = null }, onRetry = {

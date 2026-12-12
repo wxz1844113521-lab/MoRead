@@ -1,0 +1,19 @@
+<resources>
+    <string name="ex_selected_characters">已选 %1$d 字</string>
+    <string name="ex_selected_paragraphs">已选 %1$d 段</string>
+    <string name="ex_word_hint">按字精确选择</string>
+    <string name="ex_paragraph_hint">按整段选择，可离散多选</string>
+    <string name="ex_more">更多</string>
+    <string name="ex_edit_bottom_bar">编辑底栏</string>
+    <string name="ex_dock_hint">长按拖动排序；最多五个常用功能，其余保留在“更多”中。</string>
+    <string name="ex_drag">拖动排序</string>
+    <string name="ex_replace">替换</string>
+    <string name="ex_move_more">移入更多</string>
+    <string name="ex_restore">恢复默认</string>
+    <string name="ex_restore_presets">恢复内置预设</string>
+    <string name="ex_delete_builtin_hint">删除后不会自动恢复。正在使用时切换为空白预设，历史图片与任务保留；可从“恢复内置预设”找回。</string>
+    <string name="ex_chapter_summary">已整理 %1$d / %2$d 章</string>
+    <string name="ex_character_summary">%1$d 位角色 · 已绘 %2$d 位</string>
+    <string name="ex_art_summary">%1$d 张画面 · 待审核 %2$d</string>
+    <string name="ex_task_summary">运行 %1$d · 待确认 %2$d · 失败 %3$d</string>
+</resources>

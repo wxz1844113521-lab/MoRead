@@ -2,6 +2,8 @@ package com.mozhi.reader.feature.workbench
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -11,6 +13,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.novel.ChapterCharacterChange
+import com.mozhi.reader.ai.novel.chapterCharacterProposals
 import com.mozhi.reader.core.database.entity.*
 import com.mozhi.reader.core.novel.*
 import com.mozhi.reader.ui.components.MoReadSecondaryPage
@@ -24,12 +28,14 @@ fun WorkbenchChapterDetailScreen(
     val selected by viewModel.selectedBook.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val books by viewModel.books.collectAsStateWithLifecycle()
-    val chapter = state.chapters.firstOrNull { it.chapterIndex == chapterIndex }
+    val chapter = state.chapterFor(chapterIndex)
     val mark = state.marks.firstOrNull { it.chapterIndex == chapterIndex && it.status == "DONE" }
     val result = remember(mark) { mark?.let { NovelMarksCodec.decode(it.marksJson) } }
     val tasks = state.tasks.filter { it.chapterIndex == chapterIndex }
+    val pendingMarkReview = tasks.any { it.kind == "MARK" && it.status == "REVIEW" }
     val uses = state.uses.filter { it.current && it.chapterIndex == chapterIndex }.sortedBy { it.charOffset }
-    val images = uses.mapNotNull { use -> state.images.firstOrNull { it.id == use.illustrationId } }.distinctBy { it.id }
+    val images = uses.mapNotNull { use -> state.imageFor(use.illustrationId) }.distinctBy { it.id }
+    val imagePaths = remember(images) { images.map { it.imagePath } }
     val paragraphs by produceState<List<NovelChapterParagraph>>(emptyList(), selected, chapterIndex, mark?.sourceRevision) {
         value = try { selected?.let { viewModel.chapterParagraphs(it, chapterIndex) }.orEmpty() }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -38,6 +44,7 @@ fun WorkbenchChapterDetailScreen(
     var confirm by remember(selected, chapterIndex) { mutableStateOf(false) }
     var editing by remember(selected, chapterIndex) { mutableStateOf<ChapterStageMarkEntity?>(null) }
     var editingTask by remember(selected, chapterIndex) { mutableStateOf<NovelWorkbenchTaskEntity?>(null) }
+    var reviewingTask by remember(selected, chapterIndex) { mutableStateOf<NovelWorkbenchTaskEntity?>(null) }
     var deleting by remember { mutableStateOf<IllustrationEntity?>(null) }
     val snackbar = remember { SnackbarHostState() }
     WorkbenchSnackbarEffect(viewModel, snackbar)
@@ -48,18 +55,23 @@ fun WorkbenchChapterDetailScreen(
                 WorkbenchSectionCard {
                     Text(stringResource(if (mark == null) R.string.wb_not_organized else R.string.wb_confirmed), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.wb_chapter_counts, images.size, tasks.count { it.status == "REVIEW" }))
-                    Button(onClick = { confirm = true }, enabled = chapter != null && !busy && tasks.none { it.kind == "MARK" && it.status in setOf("PENDING", "PAUSED", "RUNNING", "REVIEW", "UNKNOWN") },
+                    Button(onClick = { confirm = true }, enabled = chapter != null && !busy && !pendingMarkReview && tasks.none { it.kind == "MARK" && it.status in setOf("PENDING", "PAUSED", "RUNNING", "UNKNOWN") },
                         modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (mark == null) R.string.wb_organize_chapter else R.string.wb_reorganize_chapter)) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { selected?.let { onPreview(it, chapterIndex) } }, enabled = chapter != null) { Text(stringResource(R.string.wb_preview)) }
                         OutlinedButton(onClick = { viewModel.art(chapterIndex, chapterIndex) }, enabled = result != null && !busy) { Text(stringResource(R.string.wb_create_chapter_art)) }
+                    }
+                    if (pendingMarkReview) Button(onClick = { reviewingTask = tasks.first { it.kind == "MARK" && it.status == "REVIEW" } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.wb_flow_preview))
                     }
                 }
             }
             if (tasks.isNotEmpty()) {
                 item { Text(stringResource(R.string.wb_chapter_waiting), style = MaterialTheme.typography.titleMedium) }
                 items(tasks, key = { "task-${it.id}" }) { task ->
-                    ChapterTaskBlock(task, viewModel, onEdit = { editingTask = task })
+                    ChapterTaskBlock(task, viewModel, onEdit = { editingTask = task }, onAdopt = {
+                        if (task.kind == "MARK") reviewingTask = task else viewModel.adopt(task.id)
+                    })
                 }
             }
             item {
@@ -93,7 +105,7 @@ fun WorkbenchChapterDetailScreen(
             if (images.isEmpty()) item { WorkbenchSectionCard { Text(stringResource(R.string.wb_no_art)) } }
             items(images, key = { "image-${it.id}" }) { image ->
                 val title = workbenchImageName(image, state)
-                WorkbenchImageCard(image.imagePath, title, null, null, null, galleryPaths = images.map { it.imagePath }, extraContent = {
+                WorkbenchImageCard(image.imagePath, title, null, null, null, galleryPaths = imagePaths, extraContent = {
                     SavedImageActions(image, title, viewModel)
                     TextButton(onClick = { deleting = image }) { Text(stringResource(R.string.wb_delete_image)) }
                 })
@@ -101,7 +113,7 @@ fun WorkbenchChapterDetailScreen(
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
-    WorkbenchGenerationPanel(viewModel, onSubmitted = onOpenTasks)
+    WorkbenchGenerationPanel(viewModel)
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text(stringResource(if (mark == null) R.string.wb_organize_chapter else R.string.wb_reorganize_chapter)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -111,6 +123,17 @@ fun WorkbenchChapterDetailScreen(
         } },
         confirmButton = { TextButton(onClick = { confirm = false; viewModel.organizeChapter(chapterIndex, mark != null) }) { Text(stringResource(R.string.wb_organize_chapter)) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.common_cancel)) } })
+    reviewingTask?.let { selectedTask ->
+        val task = tasks.firstOrNull { it.id == selectedTask.id } ?: selectedTask
+        NovelMarksCodec.decode(task.candidateJson)?.let { candidate ->
+            ChapterCandidatePreview(task, candidate, state.characters, previous = result, paragraphs = paragraphs,
+                onEdit = { editingTask = task },
+                hasPortrait = { key -> state.portraitLibrary(key).current != null }, busy = busy,
+                onDismiss = { reviewingTask = null }, onConfirm = { changes ->
+                    viewModel.reviewAndAdopt(task, changes) { reviewingTask = null }
+                }, onOpenLibrary = { key -> reviewingTask = null; onOpenLibrary(key) })
+        }
+    }
     editing?.let { expected -> NovelMarksCodec.decode(expected.marksJson)?.let { original ->
         ChapterResultEditor(original, busy, paragraphs, onDismiss = { editing = null }) { updated -> viewModel.saveChapterResult(expected, updated) { editing = null } }
     } }
@@ -118,16 +141,14 @@ fun WorkbenchChapterDetailScreen(
         ChapterResultEditor(original, busy, paragraphs, onDismiss = { editingTask = null }) { updated -> viewModel.saveChapterCandidate(expected, updated) { editingTask = null } }
     } }
     deleting?.let { image -> DeleteImageDialog(image, state, { deleting = null }) { viewModel.deleteImage(image); deleting = null } }
+
 }
 
 @Composable
-private fun ChapterTaskBlock(task: NovelWorkbenchTaskEntity, viewModel: NovelWorkbenchViewModel, onEdit: () -> Unit) {
+private fun ChapterTaskBlock(task: NovelWorkbenchTaskEntity, viewModel: NovelWorkbenchViewModel, onEdit: () -> Unit, onAdopt: () -> Unit) {
     var unknown by remember { mutableStateOf(false) }
-    TaskWorkbenchRow(task, { viewModel.adopt(task.id) }, { viewModel.discard(task.id) }, {
+    TaskWorkbenchRow(task, onAdopt, { viewModel.discard(task.id) }, {
         if (task.status == "UNKNOWN") unknown = true else viewModel.retry(task.id)
-    }, onEdit = { viewModel.editTask(task) })
-    if (task.kind == "MARK" && task.status == "REVIEW") {
-        TextButton(onClick = onEdit) { Text(stringResource(R.string.wb_edit_result)) }
-    }
+    }, onEdit = { if (task.kind == "MARK") onEdit() else viewModel.editTask(task) })
     if (unknown) UnknownTaskDialog(onDismiss = { unknown = false }) { viewModel.retry(task.id); unknown = false }
 }

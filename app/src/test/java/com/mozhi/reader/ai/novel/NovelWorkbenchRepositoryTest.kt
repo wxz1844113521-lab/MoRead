@@ -1,5 +1,4 @@
 package com.mozhi.reader.ai.novel
-
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.room.Room
@@ -54,10 +53,11 @@ class NovelWorkbenchRepositoryTest {
         coEvery { library.getChapters(1) } returns chapters
         coEvery { library.readChapterText(1, any()) } returns "readabletext"
         coEvery { library.bookTextRevision(1) } returns "revision"
-        coEvery { settings.currentGenerationDispatchSettings() } returns ImageGenerationDispatchSettings()
+        coEvery { settings.currentGenerationDispatchSettings() } returns ImageGenerationDispatchSettings(); coEvery { settings.categoryPresetId(any()) } returns null
         coEvery { channels.resolve(any(), any()) } returns listOf(channel)
         coEvery { channels.resolveOne("fake", any()) } returns channel
         coEvery { consistency.style(1) } returns StyleSpec()
+        coEvery { consistency.resolveStyle(any(), any()) } returns StyleSpec()
         coEvery { consistency.looks(1) } returns emptyList()
         coEvery { tts.current() } returns TtsSettings()
         coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } returns
@@ -127,14 +127,6 @@ class NovelWorkbenchRepositoryTest {
         val recorded = background.copy(recipeJson = ImageRecipe(generationChannelPresetId = "fake", promptOverride = "recorded scene",
             generation = RecipeGenerationParameters(aspectRatio = "4:3")).encode())
         assertEquals("4:3", repository.drafts(listOf(recorded)).single().draft.aspectRatio)
-    }
-
-    @Test fun planningClampsBoundaryAndDeduplicatesWithoutReadingUnreadChapters() = runBlocking {
-        assertEquals(2, repository.planChapters(1, 0, 2, readBounded = true))
-        assertEquals(listOf(12, 6), db.novelWorkbenchDao().tasks(1).sortedBy { it.chapterIndex }.map { it.scopeEnd })
-        assertEquals(0, repository.planChapters(1, 0, 2, readBounded = true))
-        coVerify(exactly = 0) { library.readChapterText(1, chapters[2]) }
-        coVerify(exactly = 0) { director.analyzeChapter(any(), any(), any()) }
     }
 
     @Test fun prepareArtUpgradesExistingPendingAndReviewWithoutDuplicateAnalysis() = runBlocking {

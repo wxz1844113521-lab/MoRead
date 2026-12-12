@@ -78,9 +78,9 @@ class NovelStageRepositoryTest {
         dispatchEnabled: Boolean = false,
         scope: CoroutineScope
     ): NovelStageRepository {
-        coEvery { imageConsistency.plan(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { imageConsistency.plan(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             com.mozhi.reader.ai.media.ImageRecipe(
-                shot = com.mozhi.reader.ai.media.ShotSpec(action = arg(2)), size = arg(5))
+                shot = com.mozhi.reader.ai.media.ShotSpec(action = arg(2)), size = arg(5), purpose = arg(8))
         }
         coEvery { imageApiSettings.currentGenerationDispatchSettings() } returns
             com.mozhi.reader.core.media.ImageGenerationDispatchSettings(enabled = dispatchEnabled)

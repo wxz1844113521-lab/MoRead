@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.feature.reader.engine.dragSelectionHandle
 import com.mozhi.reader.feature.reader.engine.hitTextPos
+import com.mozhi.reader.feature.reader.engine.charOffsetOf
 import com.mozhi.reader.feature.reader.engine.selectionBodyRange
 import com.mozhi.reader.feature.reader.engine.selectionRects
 import com.mozhi.reader.feature.reader.engine.frameToPhysical
@@ -62,6 +63,21 @@ internal class ScrollSelectionController(
         onSelectionStarted()
         onSelectionChanged()
         return true
+    }
+
+    /** Resolves only this tap; image-pick state owns the selection across scroll pages. */
+    fun imagePickAt(position: Offset, paragraph: Boolean): Pair<Int, IntRange>? {
+        val hit = holder.resolve(position) ?: return null
+        val pos = hit.page.hitTextPos(hit.local.x, hit.local.y, exact = true) ?: return null
+        val body = holder.chapterBody(hit.chapterIndex) ?: return null
+        val range = if (paragraph) {
+            imagePickParagraphRange(body, hit.page.charOffsetOf(pos)) ?: return null
+        } else {
+            val word = hit.page.wordSelectionAt(pos)
+            hit.page.selectionBodyRange(word.first, word.second)
+        }
+        onSelectionStarted()
+        return hit.chapterIndex to range
     }
 
     fun grabHandle(position: Offset, radiusPx: Float): Boolean {

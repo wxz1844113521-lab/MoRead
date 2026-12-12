@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,6 +36,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
 import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.ShelfGroupEntity
 
@@ -46,6 +52,7 @@ internal fun TransientShelfGroupBar(
     ungroupedOnly: Boolean,
     onSelect: (Long?, Boolean) -> Unit,
     onOpenMenu: (() -> Unit)? = null,
+    motion: ShelfGroupMotionState? = null,
     decorated: Boolean = true
 ) {
     val selections = shelfGroupSelections(groups)
@@ -60,7 +67,7 @@ internal fun TransientShelfGroupBar(
             end > scroll.value + viewportWidth -> end - viewportWidth
             else -> scroll.value
         }.coerceIn(0, scroll.maxValue)
-        scroll.scrollTo(target)
+        if (motion?.isSwipeActive() != true) scroll.animateScrollTo(target)
     }
     Surface(
         modifier = modifier
@@ -98,8 +105,22 @@ internal fun TransientShelfGroupBar(
                         .testTag("transient-shelf-group-${selection.groupId ?: if (selection.ungroupedOnly) "ungrouped" else "all"}"),
                     contentAlignment = Alignment.Center
                 ) {
+                    val motionPair = motion?.previewSelection?.let { origin ->
+                        val current = selections.indexOfFirst { it.groupId == selectedGroupId && it.ungroupedOnly == ungroupedOnly }
+                        val next = selections.indexOf(origin)
+                        if (next < 0 || current < 0 || kotlin.math.abs(next - current) != 1) null
+                        else next to current
+                    }
+                    val selectedIndex = selections.indexOfFirst { it.groupId == selectedGroupId && it.ungroupedOnly == ungroupedOnly }
+                    val p = motion?.previewProgress ?: 0f
+                    val active = when {
+                        motionPair == null -> if (selected) 1f else 0f
+                        selectedIndex == motionPair.second -> 1f - p
+                        selectedIndex == motionPair.first -> p
+                        else -> 0f
+                    }
                     Surface(shape = RoundedCornerShape(18.dp),
-                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = active)) {
                         Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))

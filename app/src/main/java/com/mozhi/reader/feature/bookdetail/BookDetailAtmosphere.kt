@@ -25,8 +25,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -53,17 +51,22 @@ internal class CoverArt(val thumbnail: ImageBitmap, val palette: CoverPalette?)
 private val coverArtCache = LruCache<String, CoverArt>(32)
 private const val THUMBNAIL_WIDTH = 36
 
+internal suspend fun loadCoverArt(file: File): CoverArt? = withContext(Dispatchers.IO) {
+    runCatching {
+        if (!file.isFile) return@withContext null
+        val key = "${file.absolutePath}:${file.lastModified()}:${file.length()}"
+        coverArtCache.get(key) ?: decodeCoverArt(file)?.also { coverArtCache.put(key, it) }
+    }.getOrNull()
+}
+
 /** Loads the cover's colours off the main thread; cached per file version so returning to a book is instant. */
 @Composable
 internal fun rememberCoverArt(coverPath: String?): CoverArt? {
-    val key = remember(coverPath) {
-        coverPath?.takeIf(String::isNotBlank)?.let(::File)?.takeIf(File::isFile)?.let { "${it.absolutePath}:${it.lastModified()}:${it.length()}" }
-    }
-    val art by produceState(key?.let(coverArtCache::get), key) {
-        value = key?.let(coverArtCache::get)
-        if (key == null || value != null) return@produceState
-        value = withContext(Dispatchers.IO) { runCatching { decodeCoverArt(File(requireNotNull(coverPath))) }.getOrNull() }
-            ?.also { coverArtCache.put(key, it) }
+    val art by produceState<CoverArt?>(null, coverPath) {
+        value = null
+        value = coverPath?.takeIf(String::isNotBlank)?.let { path ->
+            loadCoverArt(File(path))
+        }
     }
     return art
 }
@@ -123,12 +126,9 @@ internal fun BoxScope.BookDetailAtmosphere(art: CoverArt?, atmosphere: CoverAtmo
             Brush.verticalGradient(0f to atmosphere.top, .5f to atmosphere.middle, 1f to atmosphere.middle.copy(alpha = 0f))))
         if (art != null) Image(
             bitmap = art.thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
-            // Upscaling a 36 px thumbnail with bilinear filtering is already a blur on every API level;
-            // Android 12+ smooths the remaining banding with a real blur.
             filterQuality = FilterQuality.Low,
             modifier = Modifier.fillMaxWidth().fillMaxHeight(.62f)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .blur(36.dp, BlurredEdgeTreatment.Rectangle)
                 .drawWithContent {
                     drawContent()
                     // Wash the cover in the book's tone so text above it always sits on a calm, readable field.

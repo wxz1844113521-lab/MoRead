@@ -14,8 +14,53 @@ data class StyleSpec(
     val seed: Long? = null,
     val referenceIds: List<String> = emptyList(),
     val referenceStrength: Float = 0.6f,
-    val informationExtracted: Float = 1f
+    val informationExtracted: Float = 1f,
+    /** Optional scene-planning rules stored with this creative preset, separate from API settings. */
+    val planningInstruction: String = "",
+    val fixedPositive: String = "",
+    /** Retained legacy rules keep their original conversion/revision scope until explicitly copied. */
+    val conversionInstruction: String = "",
+    val legacySystemInstruction: String = "",
+    val generation: RecipeGenerationParameters? = null,
+    val size: String? = null,
+    val schemaVersion: Int = 1,
+    val sourceTemplateId: String? = null
 )
+
+internal data class PromptWord(val index: Int, val value: String)
+
+/** Split comma tags without breaking the comma-delimited content of weighted `::...::` groups. */
+internal fun promptWords(prompt: String): List<PromptWord> {
+    val parts = mutableListOf<String>()
+    var start = 0
+    var weighted = false
+    var index = 0
+    while (index < prompt.length) {
+        if (prompt.startsWith("::", index)) {
+            weighted = !weighted
+            index += 2
+        } else {
+            if (prompt[index] == ',' && !weighted) {
+                parts += prompt.substring(start, index)
+                start = index + 1
+            }
+            index++
+        }
+    }
+    parts += prompt.substring(start)
+    return parts.map(String::trim).filter(String::isNotEmpty).mapIndexed(::PromptWord)
+}
+
+internal fun removePromptWord(prompt: String, wordIndex: Int): String =
+    promptWords(prompt).filterNot { it.index == wordIndex }.joinToString(", ") { it.value }
+
+/** Literal source hints only; the user decides which conflicting fixed words to remove. */
+internal fun StyleSpec.photographicTermsWithWatercolor(): List<PromptWord> {
+    if (listOf(tags, natural).none { it.contains("watercolor", true) || it.contains("水彩") }) return emptyList()
+    return promptWords(fixedPositive).filter {
+        it.value.equals("realistic", true) || it.value.contains("photo", true) || it.value.contains("摄影")
+    }
+}
 
 @Serializable
 data class LookAttribute(val label: String, val value: String, val chapterIndex: Int? = null,
@@ -38,8 +83,10 @@ data class LookSpec(
 
 @Serializable
 data class ShotSpec(val cast: List<String> = emptyList(), val action: String = "",
-    val setting: String = "", val composition: String = "", val lighting: String = "", val mood: String = "") {
-    fun text() = listOf(action, setting, composition, lighting, mood).filter(String::isNotBlank).joinToString(", ")
+    val setting: String = "", val composition: String = "", val lighting: String = "", val mood: String = "",
+    val wardrobe: String = "") {
+    fun text() = listOf(action, wardrobe, setting, composition, lighting, mood)
+        .filter(String::isNotBlank).joinToString(", ")
 }
 
 @Serializable
@@ -80,7 +127,13 @@ data class ImageRecipe(
     /** True after a request has been assigned, so retry cannot silently pick another lane. */
     val generationChannelBound: Boolean = false,
     /** Non-credential configuration fingerprint captured by the durable queue before HTTP. */
-    val generationChannelConfigHash: String = ""
+    val generationChannelConfigHash: String = "",
+    val evidence: List<ImageGenerationEvidence> = emptyList(),
+    val editStrength: Float? = null,
+    val taskInstruction: String = "",
+    val frozenCharacterPrompts: List<String>? = null,
+    val savedAudit: ImageRequestAudit? = null,
+    val editSourceVersion: String? = null
 ) {
     fun encode(): String = ImageRecipeCodec.json.encodeToString(serializer(), this)
 }
@@ -107,7 +160,9 @@ data class ImageCapabilities(
     val exclusiveCharacterAndStyle: Boolean = false,
     val characterReferenceCost: Int = 0,
     val tags: Boolean = false,
-    val multilingual: Boolean = false
+    val multilingual: Boolean = false,
+    val imageToImage: Boolean = false,
+    val supportsRedrawStrength: Boolean = false
 )
 
 enum class ReferenceNotice { TEXT_ONLY, PRIMARY_CHARACTER_ONLY, REFERENCE_LIMIT, VIBE_WITHOUT_CHARACTER, SEED_UNSUPPORTED }
@@ -151,10 +206,11 @@ data class AssembledPrompt(val prompt: String, val base: String, val characterPr
 object RecipeAssembler {
     fun assemble(recipe: ImageRecipe, capabilities: ImageCapabilities): AssembledPrompt {
         val style = if (capabilities.tags) recipe.style.tags.ifBlank { recipe.style.natural } else recipe.style.natural.ifBlank { recipe.style.tags }
-        val characters = recipe.cast.map { if (capabilities.tags) it.tags.ifBlank { it.natural } else it.natural }
-        val base = listOf(style, recipe.shot.text()).filter(String::isNotBlank).joinToString(", ")
+        val characters = recipe.frozenCharacterPrompts ?: recipe.cast.map { if (capabilities.tags) it.tags.ifBlank { it.natural } else it.natural }
+        val base = listOf(style, recipe.style.fixedPositive, recipe.shot.text()).filter(String::isNotBlank).joinToString(", ")
         val natural = buildString {
             append("Style: ").append(style)
+            if (recipe.style.fixedPositive.isNotBlank()) append("\nFixed positive: ").append(recipe.style.fixedPositive)
             recipe.cast.zip(characters).forEach { (look, description) ->
                 append("\nCharacter ").append(look.name).append(": ").append(description)
             }
@@ -187,6 +243,8 @@ object ShotParser {
 
 data class StylePreset(val id: String, val natural: String, val tags: String = natural)
 val IMAGE_STYLE_PRESETS = listOf(
+    StylePreset("novel-scene", "novel illustration, readable composition, one clear story moment, no text",
+        "novel illustration, readable composition, one clear story moment, no text"),
     StylePreset("watercolor", "soft watercolor illustration, muted palette, paper texture, gentle light"),
     StylePreset("painting", "painterly illustration, rich brush strokes, dramatic light"),
     StylePreset("cel", "cel shading, anime illustration, clean linework, flat colors"),

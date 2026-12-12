@@ -30,6 +30,7 @@
 - `ui/BookNavigation` 为所有含 `{bookId}` 的二级路由声明 Long 参数，并统一读取导航与 SavedStateHandle；旧版本恢复的字符串或整数编号在这一边界兼容。
 - `ui/components/` 与 `ui/theme/`：共用页面、控件、间距和主题；新增设置页优先复用这里的组件。
 - 生图模型目录：`feature/settings/ImageModelPicker` 提供拉取与搜索选择，`ImageModelCatalogState` 绑定方案来源及请求意图，`ImageGenSettingsViewModel` 等待草稿写入后读取当前配置；`ai/provider/ImageModelCatalogFetcher` 复用 `ModelCatalogFetcher` 并支持 SD WebUI checkpoint，`CatalogHttp` 关联请求取消与响应关闭。模型选择进入原设置写入队列，目录请求不触发生图。验证见[生图模型拉取](releases/v1.29.0-image-model-fetch.md)。
+- 生图服务：`feature/settings/ImageGenSettingsScreen` 组织首页、连接与高级参数、存储与画质；`ImageServiceHome` 提供服务商/模型/密钥底部弹层及省钱锁、只读能力状态；`ImageServiceAdvancedPage` 和 `ImageServicePresetDialogs` 复用连接配置、模型目录与写入队列。旧 `routing` 链接映射首页，旧 `storage` 链接保留存储目的地；普通页面不再渲染多用途分流。导航、草稿取消、窄屏/大字体和英文短窗口验证见 `ImageServiceNavigationTest` 与[生图服务验收](releases/v1.29.0-image-service-settings.md)。
 - 设置页复用共用控件的信息层级、间距与主题。`ui/components/MoReadPageDialog` 统一独立整页窗口的背景；它与平板 `NavigationSheet` 共用透明系统栏和主题配置。`ReaderToolPage` 为阅读工具提供固定标题与独立滚动内容。
 - `ui/theme/AppTheme` 的 `AppearanceSettings` 将配色方案、色彩搭配、质感、导航与形状密度分别保存。`ColorSchemes` 提供默认的「纸墨」（暖白纸底、墨色文字、朱砂点睛）、三套莫兰迪日夜色板、原版灰阶及 Android 12+ 壁纸取色；纸墨与原版同属 `isClassic` 外观（玻璃质感、标准形状、悬浮舱）；`MoReadTheme` 统一装配，`Metrics` 提供随密度变化的尺寸。选择方案会套用推荐质感/形状并恢复方案主色；选择「原版」还恢复悬浮舱与默认色彩搭配，明暗和字体保留。
 - `ui/RootDock` / `ui/FloatingRootDock`：手机悬浮导航舱。舱固定靠左、右侧一枚上下文圆钮（`DockAction`：书架是可展开的搜索，伴读页是「新的书库伴读」，统计与设置没有钮），页签宽度由 `dockTabWidth` 按屏宽算出，舱与圆钮不会重叠；没有钮的页面舱舒展拉满整行（`dockFullTabWidth`），切页时页签宽度弹性过渡、圆钮晚一拍出现。四个根页都随滚动收成一粒（`RootDockState` 只观察根页 NavHost 内已被消费的纵向滚动，`RootDockStateTest`）；选中底是一块弹簧滑动的墨底，页签不各自收手势，由舱统一处理点按与拖拽：按下即拿起一枚玻璃透镜（不等长按），极硬弹簧贴手指滑动、逐格轻震、快滑拉伸，松手切页，收起态点一下先展开（命中与橡皮筋几何在 `DockTabGeometry`；墨底在页签序号空间动画，绘制时由 `DockTrack` 按当前宽度换算，切页伸缩不打断滑动；均见 `DockTabGeometryTest`）；搜索词存在 `BookshelfViewModel.searchQuery`，切到其他根页时清空。投影 `floatingGlassShadow` 只画在形状外沿。通栏导航与平板仍在书架内吸顶搜索胶囊。
@@ -37,13 +38,15 @@
 - `ui/components/MoReadSurfaces` 统一处理原有玻璃、磨砂与不透明表面及页面背景，浮层不绘制阴影，`MoReadControls` 提供分段、滑条、数字输入（`MoReadNumberRow`，支持「不限」）与胶囊按钮；`SemanticPalettes` 是内置标签与角色配色的公共入口。手机导航支持悬浮舱与通栏，平板保持侧栏；阅读目的地通过 `ReaderAppearanceScope` 保留纸色及原有浮层尺寸。
 - [平板与窗口适配](TABLET_UI.md)：根导航在底部导航、紧凑导航栏与完整侧栏之间切换。`TabletSettingsNavigation` 组织设置分类与详情，`CompanionWorkspace` 为书库和单书聊天复用常驻会话列表，`MoReadDetailLayout` 为书籍详情和听书提供摘要／内容分栏。`NavigationSheet` 统一宽屏侧面板与窄屏底部弹层，避免各功能复制窗口判断。
 - `feature/workbench/` 与 `ai/novel/NovelWorkbenchRepository.kt`：小说制作工作台入口位于底部「工作台」根页，项目概览进入章节、角色、画面和任务独立页面；从 `ui/MoReadApp.kt` 装配导航，数据与生成协调由工作台 ViewModel、Repository 提供。专题页面与角色立绘库说明见 [工作台页面与立绘库](WORKBENCH_PAGES_AND_PORTRAIT_LIBRARY.md)。
+- 工作台操作：`PortraitGenerationProgress` 在立绘库复用任务摘要与详情；`WorkbenchGenerationPanel` 和 `GenerationDisclosure` 将提示词、高级参数折叠；`ChapterCandidatePreview` 在采用前显示对白/角色/场景/变更及来源，保持外貌锁与显式采用。`DrawingWorkshopScreen` 保存高级工具来源页签和各页签列表位置。验证入口为 `WorkbenchFlowTest`、`NovelWorkbenchViewModelTest` 和 `DrawingWorkshopScreenTest`，见[本轮验收](releases/v1.29.0-workbench-flow-polish.md)。
 - `core/di/`：应用协程、网络、数据库和向量存储等依赖注入。
+- 八项体验入口：`feature/bookshelf/ShelfGroupPager` 用真实 Pager 与分组稳定键恢复列表位置；`ReaderBottomBarEditor` 编辑独立草稿，`core/datastore/ReaderExperienceSettings` 保存底栏、选择模式与内置预设隐藏标记；`StylePage` / `ImageStudioViewModel` 复用模板持久化内置覆盖；`WorkbenchHomeSections` 提供紧凑项目头和 2×2 工作区。回归和实际 Compose 渲染见[八项验收](releases/v1.29.0-painpoints-redesign.md)。
 
 ## 3. 数据与设置
 
 | 入口 | 职责与修改注意事项 |
 | --- | --- |
-| [`core/database/MoReadDatabase.kt`](../app/src/main/java/com/mozhi/reader/core/database/MoReadDatabase.kt) | Room 实体/DAO 集合与版本常量；当前 schema 为 **42** |
+| [`core/database/MoReadDatabase.kt`](../app/src/main/java/com/mozhi/reader/core/database/MoReadDatabase.kt) | Room 实体/DAO 集合与版本常量；当前 schema 为 **43** |
 | [`core/database/DatabaseMigrations.kt`](../app/src/main/java/com/mozhi/reader/core/database/DatabaseMigrations.kt) | 数据库迁移；新增迁移后在 `core/di/StorageModule.kt` 注册，并提交导出的 schema |
 | `core/database/entity/`、`core/database/dao/` | 书籍、章节、合集、标签、批注、对话、角色与有声书的数据定义和查询 |
 | [`core/datastore/ReaderSettingsRepository.kt`](../app/src/main/java/com/mozhi/reader/core/datastore/ReaderSettingsRepository.kt) | 阅读排版、主题、书架顺序及按书保存的设置 |
@@ -102,6 +105,7 @@ Room 结构、迁移、备份版本校验和实际数据文件要保持一致。
 `ReaderScreen` / `ReaderViewModel` → `engine/ReaderContentController` → `ChapterTypesetter` → 页面模型 → `render/PageBitmapRenderer` → `ReaderPane` / `ReaderScrollPane`。
 
 - `ReaderPane` 的分页状态与位图窗口在 `ReaderPaneHolder`，长按选区在 `ReaderSelectionController`，选词工具栏在 `ReaderSelectionToolbar`；滚动模式对应 `ScrollPaneHolder` / `ScrollSelectionController`。
+- `ReaderBottomBar` / `ReaderImageDockButton` 提供正文生图入口，长按切换选字/选段；`ReaderImagePickState` 按同章字符范围累计跨页选区，点到新章节重置。`ReaderPageTouch` 在此模式保留选区且继续处理滑动翻页；滚动模式复用 `ScrollSelectionController` 命中正文。
 - [`feature/reader/engine/`](../app/src/main/java/com/mozhi/reader/feature/reader/engine)：文本测量、分页、选区、批注几何与正文控制。
 - [`core/epub/`](../app/src/main/java/com/mozhi/reader/core/epub)：EPUB 包检查、正文与布局解析、单章降级，以及 CSS 解析、级联、DOM 适配与样式解析。
 - `engine/EpubBoxLayoutBackend` 与 `engine/epub/`：EPUB 盒树、行内/块布局、分页和排版后端。`EpubLayoutCapability` 记录不支持的布局能力并选择回退（目前只有 vertical-lr）；`EpubDomFragmentLocator` 用 DOM fragment id 定位目录锚点。级联从 `<html>` 开始（`EpubDomChapter.htmlNode`），`html { writing-mode }`、根字号与 `rem` 与浏览器一致。
@@ -400,11 +404,19 @@ Compose 使用 `stringResource` / `pluralStringResource`。资源命名、占位
 
 ### 插图一致性与章节队列
 
+- 全局生图入口：`DrawingWorkshopScreen` / `WorkshopHome` / `WorkshopNavigation` 将普通生图、统一生图预设、高级工具分层；高级工具保留宏、通道、补全词库和配置包备份迁移。入门配置模板只安装配置，不是运行中的 Bot。配置包保留参考图 ID，不包含 API 配置、凭据或图片二进制；完整应用备份的图片能力保持独立。
+- `core/media/ImageCategoryModels` 在 DataStore 增量保存背景/立绘/CG 的模型预设 ID；旧配置缺省回退当前 API，删除 API 预设清理分类引用，不改凭据或活动配置。`ImageConsistencyRepository.plan` 接收模型 ID 与用途以匹配提示词方言；宏在规划时展开，精确请求路径跳过，通道仅辅助提示词规划，词库只辅助输入。
+- `ImageSchemePicker` 持有临时选择，关闭不保存；`StudioGenerationScheme` 先解析模型再应用，仅明确勾选时更新当前分类默认模型，默认保留手写提示词，切换模型清旧 recipe 重新规划。生图预设复用 `image_style_templates` / `StyleSpec`，无需 Room 迁移；`StyleEditorPage` 集中风格/正负向词/参考图，种子等折叠于高级区。正文当前方案就地弹窗，选文编辑默认两行摘要、展开最多五行。
+- 工作台新普通任务按分类模型默认关闭轮询；已有分类偏好、任务和请求快照继续沿用。舞台在未显式启用自动调度时按分类模型规划，自动任务调度与安全边界保持原有语义。验证入口：`ImageCategoryModelsTest`、`StudioGenerationSchemeTest`、`ImageWorkflowUiTest`、`NovelStageRepositoryTest`、`NovelWorkbenchRepositoryTest`。
+
 - `ai/media/ImageRecipe` 定义本书画风、按章节生效的人物形象、镜头及配方快照。`RecipeAssembler` 固定拼入外貌；`planReferences` 按主角、画风、其他人物安排参考图，并返回降级与额外费用信息。
 - `core/library/ImageConsistencyRepository` 只读取已读范围内的人物与原文依据，编排镜头、导入参考图并缓存 NovelAI Vibe。图片沿用图片库 ID，人物形象使用稳定 identity；重新提取人物不会覆盖手动定妆。Room 32 保存画风、形象版本、插图配方及队列检查点；完整备份携带图片和 Vibe 编码。
-- `feature/illustration/ImageStudio` 从选段、伴读、人物页及书籍插图廊进入；页面复用 `MoReadSecondaryPage`，生成面板是叠在当前页之上的 `MoReadBottomSheet`（`StudioState.basePage` / `panelReturn`），从画廊、画风或形象页打开时关闭后回到原页，而不是退出工作室。候选区只放「同配方重来 / 调整」，导出与「设为定妆、画风参考、封面、伴读头像、删除」在面板顶栏；画廊为两列缩略图，长按删除。
+- `feature/illustration/ImageStudio` 从选段、伴读、人物页及书籍插图廊进入；页面复用 `MoReadSecondaryPage`，生成面板是叠在当前页之上的 `MoReadBottomSheet`（`StudioState.basePage` / `panelReturn`），从画廊、画风或形象页打开时关闭后回到原页，而不是退出工作室。候选区支持放大、修改意见、AI 改写提示词和图生图，「同配方重来 / 调整」继续保留；导出与「设为定妆、画风参考、封面、伴读头像、删除」在面板顶栏；画廊为两列缩略图，长按删除。
+- `ImageRevisionEditor` 提供工作室两种修改模式，`ImageZoomDialog` 共享放大查看；正文 `ReaderTransientOverlays`、剧场 `stage/StageImageSheet` 与工作台 `WorkbenchGenerationPanel` 接入对应修改流程。`ai/media/ImageEditRequest` 临时读取原图，不导入永久参考库；`ImageCapabilities.imageToImage` 约束渠道能力，NovelAI 仅官方端点声明支持。手动费用确认已移除，省钱锁继续在请求授权层约束尺寸和步数，后台自动费用暂停策略保留。
 - 画风页（`StylePage.kt`）把内置预设与「我的画风」放在同一种卡片网格里，最后一张虚线卡「新建画风」提供「从空白开始 / 以当前画风为基础」；自定义画风的编辑、删除在卡片的更多菜单。底栏在草稿未改动时显示「正在使用」且不可点。编辑页（`StyleEditorPage.kt`）填写名称、描述、参考图与折叠高级参数；试生成使用草稿快照，返回保留草稿，不提前写入本书画风。`image_style_templates` 跨书保存描述、标签、负面词、seed 与参考图快照，模板更改不会改变已应用的书籍。删书和图片库清理保留模板引用的图片，模板与参考图一起纳入备份。
 - `ai/media/IllustrationQueue` 在用户确认每章镜头与张数后顺序生成，逐张保存结果；暂停完成当前请求，重启后只继续待处理项。中断且结果未知的请求由用户手动重试；生成前重新验证原文及已读范围。
 - `NovelAiImageClient` 使用多角色 caption、seed、Precise Reference 与编码后的 Vibe。V4.5 的人物参考与 Vibe 互斥，多人场景只给主角一张人物参考；V5 不承诺未经文档确认的 Precise Reference。`OpenAiMediaClient` 在有参考图时调用 multipart `/images/edits`，对话生图发送多模态 image parts；gpt-image-2 / 2.5 不发送 `input_fidelity`。
 - 接口依据：[NovelAI OpenAPI](https://image.novelai.net/docs/index.html)、[Precise Reference](https://docs.novelai.net/en/image/precisereference/)、[Vibe Transfer](https://docs.novelai.net/en/image/vibetransfer/)、[OpenAI 图像生成](https://developers.openai.com/api/docs/guides/image-generation)。参考图提高一致性，但不保证每次输出完全相同。
 - 回归入口：`ImageRecipeTest`、`ImageReferenceProtocolTest`、`ImageConsistencyStorageTest`、`IllustrationQueueTest` 与 `ImageStudioVisualTest`；覆盖版本选择、配方快照、HTTP 请求、迁移、队列续跑和真实父弹层的滚动边界。
+- 本轮新增回归：`ReaderImagePickStateTest`、`ReaderSavedImageStateTest`、`ImageEditRequestTest`、`NovelAiImg2ImgPayloadTest` 与 `ImageBillingPolicyTest`；结合 `ReaderPageTouchTest` 验证选区、过期能力响应、临时原图、图生图请求和手动免确认。
+- 请求规划由 `ImageConsistencyRepository.plan/request` 与 `ImagePromptComposer.compose/revise` 协作；宏只在规划器实际调用解析且模板引用了可用素材时展开，精确请求沿用已冻结词串。`ImageRecipe` / `RecipeAssembler` 保存创作配置与参考图版本；`NovelAiImageClient`、其他客户端仅序列化各自能力支持的字段。`ImageGenerationObserver` 把实际阶段和序列化后的脱敏请求写入 `ImageGenerationTrace`；工作台在 `WorkbenchImageExecution` 冻结 recipe、参考图版本与改图原图指纹，重试原请求使用已保存快照，新方案生成重新规划。历史缺失字段标记为未记录，不能从旧 recipe 推断最终发送值。回归入口：`ImageWorkflowRequestContractTest`、`ImageGenerationTraceTest`、`WorkbenchGenerationIntegrationTest`、`WorkbenchTaskRecoveryTest`、`WorkbenchTaskTraceTest`、`ImagePresetMigrationRecoveryTest` 与 `ImageGenerationTaskUiTest`。

@@ -78,7 +78,6 @@ class BookDetailNavigationTest {
         every { vm.coverSearchAgentEnhanced } returns MutableStateFlow(false)
         every { vm.pendingCover } returns MutableStateFlow(null)
         every { vm.coverGenerationProgress } returns MutableStateFlow(null)
-        every { vm.coverBillingConfirm } returns MutableStateFlow(null)
         every { vm.events } returns emptyFlow()
 
         compose.setContent {

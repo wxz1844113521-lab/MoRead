@@ -1,5 +1,4 @@
 package com.mozhi.reader.feature.illustration
-
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -48,109 +47,6 @@ import com.mozhi.reader.ui.theme.moReadMetrics
 import com.mozhi.reader.ui.theme.sectionCardColor
 import com.mozhi.reader.ui.theme.sectionHairline
 import java.io.File
-
-internal data class StudioActions(
-    val imagePurpose: (com.mozhi.reader.core.media.ImagePurpose) -> Unit = {}, val nsfw: (Boolean) -> Unit = {},
-    val page: (StudioPage) -> Unit = {}, val back: () -> Unit = {}, val close: () -> Unit = {},
-    val style: (StyleSpec) -> Unit = {}, val openStyle: () -> Unit = {}, val saveStyle: () -> Unit = {},
-    val openLook: (String) -> Unit = {}, val look: (LookSpec) -> Unit = {}, val saveLook: () -> Unit = {}, val newVersion: (Int) -> Unit = {},
-    val upload: (Boolean) -> Unit = {}, val portrait: () -> Unit = {},
-    val source: (String) -> Unit = {}, val cast: (String) -> Unit = {}, val count: (Int) -> Unit = {},
-    val size: (Int) -> Unit = {}, val references: (Boolean) -> Unit = {}, val prompt: (String) -> Unit = {},
-    val prepare: () -> Unit = {}, val generate: (Boolean) -> Unit = {}, val keep: () -> Unit = {},
-    val retryGenerationSlot: (Int) -> Unit = {},
-    val confirmBillingAndGenerate: () -> Unit = {}, val dismissBillingConfirm: () -> Unit = {},
-    val select: (Int) -> Unit = {}, val adjust: () -> Unit = {}, val openResult: (IllustrationEntity) -> Unit = {},
-    val newGeneration: () -> Unit = {}, val cancel: () -> Unit = {}, val settings: () -> Unit = {},
-    val asStyle: () -> Unit = {}, val asLook: (String) -> Unit = {}, val asCover: (String) -> Unit = {},
-    val asAvatar: (String, Long) -> Unit = { _, _ -> }, val delete: (IllustrationEntity) -> Unit = {},
-    val planQueue: (Int, Int) -> Unit = { _, _ -> }, val startQueue: () -> Unit = {}, val pauseQueue: () -> Unit = {},
-    val retry: (IllustrationQueueEntity) -> Unit = {}, val retryFailedQueue: () -> Unit = {},
-    val removeQueuePreview: (String) -> Unit = {}, val removeQueue: (IllustrationQueueEntity) -> Unit = {},
-    val queueRecipe: (String, ImageRecipe) -> Unit = { _, _ -> },
-    val evidence: (LookAttribute) -> Unit = {}, val sample: () -> Unit = {},
-    val extractAppearance: () -> Unit = {}, val translateAppearance: () -> Unit = {},
-    val newStyle: () -> Unit = {}, val copyStyle: () -> Unit = {}, val editStyle: (ImageStyleTemplateEntity) -> Unit = {},
-    val styleEditor: (StyleSpec) -> Unit = {}, val styleEditorName: (String) -> Unit = {}, val saveStyleEditor: () -> Unit = {},
-    val applyTemplate: (ImageStyleTemplateEntity) -> Unit = {}, val deleteTemplate: (String) -> Unit = {},
-    val negative: (String) -> Unit = {}, val selectMode: (StudioSelectMode) -> Unit = {},
-    val toggleParagraph: (Int) -> Unit = {}, val clearParagraphs: () -> Unit = {},
-    val regeneratePrompt: () -> Unit = {}, val confirmRegenerate: (Boolean) -> Unit = {},
-    val dismissRegenerateConfirm: () -> Unit = {}, val savePrompt: (Boolean) -> Unit = {},
-    val usePrompt: (ImagePromptEntity) -> Unit = {}, val deletePrompt: (ImagePromptEntity) -> Unit = {},
-    val promptQuery: (String) -> Unit = {}, val promptFilter: (String) -> Unit = {},
-    val newPrompt: () -> Unit = {}, val editPrompt: (ImagePromptEntity) -> Unit = {},
-    val promptDraft: (ImagePromptEntity) -> Unit = {}, val savePromptDraft: () -> Unit = {},
-    val closePromptEditor: () -> Unit = {},
-    val materialQuery: (String) -> Unit = {}, val materialCategory: (String) -> Unit = {},
-    val clearMaterialNotice: () -> Unit = {}, val newMaterial: () -> Unit = {},
-    val editMaterial: (com.mozhi.reader.core.database.entity.StudioMaterialEntity) -> Unit = {},
-    val materialDraft: (com.mozhi.reader.core.database.entity.StudioMaterialEntity) -> Unit = {},
-    val saveMaterialDraft: () -> Unit = {},
-    val deleteMaterial: (com.mozhi.reader.core.database.entity.StudioMaterialEntity) -> Unit = {},
-    val toggleMaterialFavorite: (com.mozhi.reader.core.database.entity.StudioMaterialEntity) -> Unit = {},
-    val applyMaterial: (com.mozhi.reader.core.database.entity.StudioMaterialEntity) -> Unit = {},
-    val importMaterialImage: (android.net.Uri) -> Unit = {},
-    val removeMaterialImage: (String) -> Unit = {},
-    val extractArchives: () -> Unit = {},
-    val clearArchiveCandidates: () -> Unit = {},
-    val mergeArchive: (com.mozhi.reader.core.media.MaterialArchiveExtractor.Archive,
-        com.mozhi.reader.core.media.ArchiveMergeStrategy) -> Unit = { _, _ -> },
-    val openLexicon: () -> Unit = {}, val lexiconQuery: (String) -> Unit = {},
-    val clearLexiconNotice: () -> Unit = {}, val importLexicons: (List<android.net.Uri>) -> Unit = {},
-    val toggleLexiconPack: (com.mozhi.reader.core.database.entity.StudioLexiconPackEntity) -> Unit = {},
-    val deleteLexiconPack: (com.mozhi.reader.core.database.entity.StudioLexiconPackEntity) -> Unit = {},
-    val insertTag: (String) -> Unit = {},
-    val installBuiltinLexicons: () -> Unit = {},
-    val openMacroRules: () -> Unit = {}, val macroQuery: (String) -> Unit = {},
-    val editMacroRule: (com.mozhi.reader.core.database.entity.StudioMacroRuleEntity?) -> Unit = {},
-    val macroDraft: (com.mozhi.reader.core.database.entity.StudioMacroRuleEntity) -> Unit = {},
-    val toggleMacroDraftPart: (String) -> Unit = {}, val saveMacroDraft: () -> Unit = {},
-    val deleteMacroRule: (com.mozhi.reader.core.database.entity.StudioMacroRuleEntity) -> Unit = {},
-    val restoreDefaultMacros: () -> Unit = {},
-    val openPromptChannels: () -> Unit = {}, val channelQuery: (String) -> Unit = {},
-    val editPromptChannel: (com.mozhi.reader.core.database.entity.StudioPromptChannelEntity?) -> Unit = {},
-    val channelDraft: (com.mozhi.reader.core.database.entity.StudioPromptChannelEntity) -> Unit = {},
-    val saveChannelDraft: () -> Unit = {},
-    val togglePromptChannel: (com.mozhi.reader.core.database.entity.StudioPromptChannelEntity) -> Unit = {},
-    val deletePromptChannel: (com.mozhi.reader.core.database.entity.StudioPromptChannelEntity) -> Unit = {},
-    val restoreDefaultChannels: () -> Unit = {},
-    val openCustomLexicon: () -> Unit = {}, val customEntryQuery: (String) -> Unit = {},
-    val editCustomEntry: (com.mozhi.reader.core.database.entity.StudioLexiconEntryEntity?) -> Unit = {},
-    val customEntryDraft: (CustomLexiconDraft) -> Unit = {},
-    val saveCustomEntry: () -> Unit = {},
-    val deleteCustomEntry: (com.mozhi.reader.core.database.entity.StudioLexiconEntryEntity) -> Unit = {},
-    val clearLibraryNotice: () -> Unit = {},
-    val storageQuality: (com.mozhi.reader.core.media.ImageStorageQuality) -> Unit = {},
-    val storageWriteParameters: (Boolean) -> Unit = {},
-    val clearStorageNotice: () -> Unit = {},
-    val openPrompts: () -> Unit = {},
-    val workbenchTab: (WorkbenchTab) -> Unit = {}, val galleryQuery: (String) -> Unit = {},
-    val galleryFilter: (WorkbenchFilter) -> Unit = {}, val gallerySort: (WorkbenchSort) -> Unit = {},
-    val galleryChapter: (Int?) -> Unit = {}, val galleryBackend: (String?) -> Unit = {},
-    val toggleBatch: () -> Unit = {},
-    val toggleIllustration: (Long) -> Unit = {}, val selectAllIllustrations: () -> Unit = {},
-    val clearIllustrationSelection: () -> Unit = {}, val favoriteIllustration: (IllustrationEntity) -> Unit = {},
-    val deleteIllustrations: () -> Unit = {},
-    val openDetail: (IllustrationEntity) -> Unit = {},
-    val closeDetail: () -> Unit = {},
-    val deleteDetail: (IllustrationEntity) -> Unit = {},
-    val openLightbox: (IllustrationEntity) -> Unit = {},
-    val closeLightbox: () -> Unit = {},
-    val lightboxSelect: (IllustrationEntity) -> Unit = {},
-    val cleanupIllustrations: (Boolean) -> Unit = {},
-    val clearWorkbenchNotice: () -> Unit = {},
-    val importPresetBundle: (android.net.Uri) -> Unit = {},
-    val exportPresetBundle: suspend () -> String = { "" },
-    val exportPresetDone: () -> Unit = {},
-    val exportPresetFailed: (String) -> Unit = {},
-    val clearPresetNotice: () -> Unit = {},
-    val installBuiltinPreset: (String) -> Unit = {},
-    val openWorkshop: () -> Unit = {},
-    val openWorkbench: (() -> Unit)? = null,
-    val dismissStudio: () -> Unit = close
-)
-
 private enum class StudioOverlay { MATERIALS, API }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -271,6 +167,8 @@ internal fun rememberStudioActions(
     return StudioActions(
         openWorkbench = onOpenWorkbench,
         imagePurpose = viewModel::imagePurpose, nsfw = viewModel::nsfw,
+        setCategoryModel = viewModel::setCategoryModel,
+        applyScheme = viewModel::applyScheme,
         page = viewModel::page, back = viewModel::back, close = close,
         style = viewModel::style, openStyle = viewModel::openStyle,
         saveStyle = viewModel::saveStyle, openLook = viewModel::openLook, look = viewModel::look,
@@ -279,9 +177,11 @@ internal fun rememberStudioActions(
         portrait = viewModel::portrait, source = viewModel::source, cast = viewModel::cast, count = viewModel::count,
         size = viewModel::size, references = viewModel::references, prompt = viewModel::prompt, prepare = viewModel::preparePrompt,
         generate = viewModel::generate, keep = viewModel::saveResult, select = viewModel::select, adjust = viewModel::adjust,
+        editStrength = viewModel::editStrength, taskInstruction = viewModel::taskInstruction, revisionAdvice = viewModel::revisionAdvice, revisePrompt = viewModel::revisePrompt,
+        editFromImage = viewModel::editFromImage, editMode = viewModel::editMode,
+        openZoom = viewModel::openZoom, closeZoom = viewModel::closeZoom,
         retryGenerationSlot = viewModel::retryGenerationSlot,
-        confirmBillingAndGenerate = viewModel::confirmBillingAndGenerate,
-        dismissBillingConfirm = viewModel::dismissBillingConfirm,
+        generateCurrentScheme = viewModel::generateCurrentScheme,
         openResult = viewModel::openResult, newGeneration = viewModel::newGeneration, cancel = viewModel::cancel,
         settings = onOpenSettings, asStyle = viewModel::useResultAsStyle, asLook = viewModel::useResultAsLook,
         asCover = viewModel::useAsCover, asAvatar = viewModel::useAsAvatar, delete = viewModel::delete,
@@ -291,8 +191,10 @@ internal fun rememberStudioActions(
         removeQueue = viewModel::removeQueue, queueRecipe = viewModel::updateQueueRecipe,
         evidence = onEvidence, sample = viewModel::sample,
         extractAppearance = viewModel::extractAppearance, translateAppearance = viewModel::translateAppearance,
-        newStyle = viewModel::newStyle, copyStyle = viewModel::copyStyle, editStyle = viewModel::editStyle,
-        styleEditor = viewModel::styleEditor, styleEditorName = viewModel::styleEditorName, saveStyleEditor = viewModel::saveStyleEditor,
+        newStyle = viewModel::newStyle, copyStyle = viewModel::copyStyle, editStyle = viewModel::editStyle, builtinStyle = viewModel::editBuiltinStyle,
+        hideBuiltin = viewModel::hideBuiltin, restoreBuiltin = viewModel::restoreBuiltin,
+        styleEditor = viewModel::styleEditor, styleEditorName = viewModel::styleEditorName,
+        importLegacyPlannerRules = viewModel::importLegacyPlannerRules, saveStyleEditor = viewModel::saveStyleEditor,
         applyTemplate = viewModel::applyTemplate, deleteTemplate = viewModel::deleteTemplate,
         negative = viewModel::negative, selectMode = viewModel::selectMode,
         toggleParagraph = viewModel::toggleParagraph, clearParagraphs = viewModel::clearParagraphs,
@@ -542,7 +444,6 @@ internal fun ImageStudioPage(state: StudioState, actions: StudioActions,
         }
     }
 }
-
 /* ============================== 画廊 ============================== */
 
 @Composable
@@ -585,8 +486,6 @@ internal fun LazyListScope.peoplePage(state: StudioState, actions: StudioActions
         }
     } }
 }
-
-/* ============================== 形象 ============================== */
 
 private fun LazyListScope.lookPage(state: StudioState, actions: StudioActions) {
     val look = state.lookDraft ?: return

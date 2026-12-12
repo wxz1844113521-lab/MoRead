@@ -171,7 +171,6 @@ fun BookDetailScreen(
     val coverSearchAgentEnhanced by viewModel.coverSearchAgentEnhanced.collectAsStateWithLifecycle()
     val pendingCover by viewModel.pendingCover.collectAsStateWithLifecycle()
     val coverGenerationProgress by viewModel.coverGenerationProgress.collectAsStateWithLifecycle()
-    val coverBillingConfirm by viewModel.coverBillingConfirm.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showBookmarks by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
@@ -526,24 +525,6 @@ fun BookDetailScreen(
                     viewModel.generateCover(prompt)
                 },
                 onDismiss = { showCoverGenerator = false }
-            )
-        }
-
-        coverBillingConfirm?.let { summary ->
-            AlertDialog(
-                onDismissRequest = viewModel::dismissCoverBillingConfirm,
-                title = { Text(stringResource(R.string.image_billing_confirm_title)) },
-                text = { Text(stringResource(R.string.image_billing_confirm_message, summary)) },
-                confirmButton = {
-                    TextButton(onClick = viewModel::confirmCoverBillingAndGenerate) {
-                        Text(stringResource(R.string.image_billing_confirm_continue))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = viewModel::dismissCoverBillingConfirm) {
-                        Text(stringResource(R.string.image_billing_confirm_cancel))
-                    }
-                }
             )
         }
 

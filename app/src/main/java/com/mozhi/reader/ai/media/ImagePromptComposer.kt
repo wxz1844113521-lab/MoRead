@@ -4,7 +4,6 @@ import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
-import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.client.ImageClientSupport
 import com.mozhi.reader.core.database.entity.ModelRole
@@ -26,6 +25,33 @@ class ImagePromptComposer @Inject constructor(
     private val clientFactory: AiClientFactory,
     private val imageSettings: ImageApiSettingsStore
 ) {
+    suspend fun revise(
+        currentPrompt: String,
+        advice: String,
+        planSettings: ImageApiSettings? = null
+    ): String {
+        val prompt = currentPrompt.trim()
+        val changes = advice.trim()
+        require(prompt.isNotEmpty()) { "生图提示词不能为空" }
+        require(changes.isNotEmpty()) { "请先填写修改意见" }
+        val settings = planSettings ?: imageSettings.current()
+        val target = formatFor(settings)
+        val system = systemInstruction(target, custom = settings.promptAssistant,
+            backendSystemPrompt = settings.systemPrompt.takeIf {
+                target == ImagePromptFormat.NOVELAI_DANBOORU
+            }.orEmpty()) + "\n\nRevise the current prompt according to the user's change request. Preserve all unchanged characters, scene facts and visual style. Do not add events beyond the source scene. Output only the complete replacement prompt in the required format."
+        val result = requestPrompt(listOf(
+            ChatMessage(ChatRole.SYSTEM, system),
+            ChatMessage(ChatRole.USER, "Current prompt:\n$prompt\n\nRequested changes:\n$changes")
+        )).trim()
+        return when (target) {
+            ImagePromptFormat.NATURAL_LANGUAGE -> result.takeIf(String::isNotBlank)?.also {
+                require(!it.containsHan()) { "对话模型没有返回英文提示词" }
+            } ?: throw AiClientException.Empty()
+            ImagePromptFormat.NOVELAI_DANBOORU -> validatedDanbooruTags(result)
+        }
+    }
+
     suspend fun compose(
         source: String,
         format: ImagePromptFormat? = null,
@@ -42,41 +68,30 @@ class ImagePromptComposer @Inject constructor(
                 .takeIf(::isDanbooruTagList)
                 ?.let { return it }
         }
-        val chat = resolvePromptChat()
-        return try {
-            val result = chat.client.chat(
-                messages = listOf(
-                    ChatMessage(
-                        ChatRole.SYSTEM,
-                        systemInstruction(
-                            format = target,
-                            custom = settings.promptAssistant,
-                            negative = negative,
-                            backendSystemPrompt = settings.systemPrompt.takeIf {
-                                target == ImagePromptFormat.NOVELAI_DANBOORU
-                            }.orEmpty()
-                        )
-                    ),
-                    ChatMessage(ChatRole.USER, clean)
+        val result = requestPrompt(
+            listOf(
+                ChatMessage(
+                    ChatRole.SYSTEM,
+                    systemInstruction(
+                        format = target,
+                        custom = settings.promptAssistant,
+                        negative = negative,
+                        backendSystemPrompt = settings.systemPrompt.takeIf {
+                            target == ImagePromptFormat.NOVELAI_DANBOORU
+                        }.orEmpty()
+                    )
                 ),
-                options = chat.options.copy(reasoning = null)
-            ).trim()
-            when (target) {
-                ImagePromptFormat.NATURAL_LANGUAGE ->
-                    result.takeIf(String::isNotBlank)?.also {
-                        require(!it.containsHan()) {
-                            "对话模型没有把提示词转换成英文，请检查自定义提示词助手的要求"
-                        }
-                    } ?: throw AiClientException.Empty()
-                ImagePromptFormat.NOVELAI_DANBOORU -> validatedDanbooruTags(result)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
-            if (error is AiClientException || error is IllegalArgumentException) throw error
-            throw AiClientException.Unsupported(
-                "自动转换英文生图提示词失败：${error.message ?: error.javaClass.simpleName}；请检查对话模型是否可用"
+                ChatMessage(ChatRole.USER, clean)
             )
+        ).trim()
+        return when (target) {
+            ImagePromptFormat.NATURAL_LANGUAGE ->
+                result.takeIf(String::isNotBlank)?.also {
+                    require(!it.containsHan()) {
+                        "对话模型没有把提示词转换成英文，请检查自定义提示词助手的要求"
+                    }
+                } ?: throw AiClientException.Empty()
+            ImagePromptFormat.NOVELAI_DANBOORU -> validatedDanbooruTags(result)
         }
     }
 
@@ -91,15 +106,32 @@ class ImagePromptComposer @Inject constructor(
     }
 
     /** 优先主对话，其次阅读翻译与批量任务；它们都是 chat 模型，能胜任英文改写。 */
-    private suspend fun resolvePromptChat(): ResolvedChatClient {
+    private suspend fun requestPrompt(messages: List<ChatMessage>): String {
+        val attempted = mutableSetOf<Pair<Long, String>>()
+        var rejected: AiClientException.PromptPreparation? = null
         for (role in listOf(ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP)) {
-            try {
-                return clientFactory.forRole(role)
+            val chat = try {
+                clientFactory.forRole(role)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
+                continue
+            }
+            if (!attempted.add(chat.provider.id to chat.modelName)) continue
+            try {
+                return chat.client.chat(messages, chat.options.copy(reasoning = null))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (error is IllegalArgumentException) throw error
+                val failure = AiClientException.PromptPreparation(chat.provider.name, chat.modelName, error)
+                val authenticationRejected = error is AiClientException.InvalidKey ||
+                    (error is AiClientException.Http && error.code in setOf(401, 403))
+                if (!authenticationRejected) throw failure
+                if (rejected == null) rejected = failure
             }
         }
+        rejected?.let { throw it }
         throw AiClientException.Unsupported(
             "需要先分配对话模型才能把中文转换成英文生图提示词。请到「设置 → AI 服务 → 模型分配 → 主对话」选择一个可用模型；" +
                 "也可以直接在生图面板手动填写英文 tags"

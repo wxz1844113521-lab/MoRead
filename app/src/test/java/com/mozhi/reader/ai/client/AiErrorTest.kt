@@ -7,6 +7,16 @@ import org.junit.Test
 
 class AiErrorTest {
     @Test
+    fun authorizationErrorsKeepTheActualStatusWithoutDeclaringTheKeyInvalid() {
+        for (status in listOf(401, 403)) {
+            val error = httpError(status, "access denied")
+            assertTrue(error is AiClientException.InvalidKey)
+            assertTrue(error.message.orEmpty().contains(status.toString()))
+            assertFalse(error.message.orEmpty().contains("Key 无效"))
+        }
+    }
+
+    @Test
     fun channelWordIsNotMistakenForChinesePromptRejection() {
         assertFalse(isHanRejectionDetail("No available channel"))
         assertFalse(isHanRejectionDetail("channel temporarily unavailable"))

@@ -53,9 +53,7 @@ internal fun BookCover(
     modifier: Modifier
 ) {
     val tablet = rememberMoReadWindowWidth() != MoReadWindowWidth.COMPACT
-    val coverFile = remember(book.coverPath) {
-        book.coverPath?.let(::File)?.takeIf(File::isFile)
-    }
+    val coverFile = com.mozhi.reader.ui.components.rememberLocalImageFile(book.coverPath)
     val progress = readFraction(book, readSpan)
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
@@ -122,9 +120,8 @@ internal fun BookCover(
 }
 
 @Composable
-internal fun CompactBookArtwork(book: BookEntity, modifier: Modifier) {    val coverFile = remember(book.coverPath) {
-        book.coverPath?.let(::File)?.takeIf(File::isFile)
-    }
+internal fun CompactBookArtwork(book: BookEntity, modifier: Modifier) {
+    val coverFile = com.mozhi.reader.ui.components.rememberLocalImageFile(book.coverPath)
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(moReadMetrics().radiusFor(12)),

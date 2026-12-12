@@ -24,92 +24,49 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN-w393dp-h851dp-mdpi")
+@Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN-w353dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ShelfGroupHeadingTest {
     @get:Rule val compose = createComposeRule()
-    private val groups = listOf(
-        ShelfGroupEntity(id = 1, name = "科幻", createdAt = 1),
-        ShelfGroupEntity(id = 2, name = "历史", createdAt = 1),
-        ShelfGroupEntity(id = 3, name = "这是一个很长的分组名称，用于检查标题与胶囊边界", createdAt = 1)
-    )
-    private var expanded by mutableStateOf(false)
     private var selected by mutableStateOf<Long?>(1)
+    private var transient by mutableStateOf(false)
     private lateinit var root: View
+    private val groups = listOf(ShelfGroupEntity(id = 1, name = "科幻", createdAt = 1),
+        ShelfGroupEntity(id = 2, name = "一个很长的分组名称用于检查窄屏标题边界", createdAt = 1))
 
-    private fun render() {
-        expanded = false
-        selected = 1
-        compose.mainClock.autoAdvance = false
-        compose.setContent { MoReadTheme {
-            root = LocalView.current.rootView
-            Box(Modifier.width(353.dp)) {
-                LibraryToolbar(0, false,
-                    BookshelfUiState(groups = groups, filter = ShelfFilter(groupId = selected)),
-                    { id, _ -> selected = id }, {}, {}, expanded)
-            }
-        } }
-        frame()
-    }
-    private fun frame(ms: Long = 16) {
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(ms)
-        compose.waitForIdle()
-    }
-    private fun width() = compose.onNodeWithTag("shelf-group-heading-surface").fetchSemanticsNode().boundsInRoot.width
-    private fun countBounds() = compose.onNodeWithText("0 本").fetchSemanticsNode().boundsInRoot
+    private fun render() = compose.setContent { MoReadTheme {
+        root = LocalView.current.rootView
+        Box(Modifier.width(320.dp)) {
+            LibraryToolbar(6, false, BookshelfUiState(groups = groups, filter = ShelfFilter(groupId = selected)),
+                { id, _ -> selected = id }, {}, {}, transient)
+        }
+    } }
 
-    @Test fun capsuleActuallyGrowsAndShrinksWithoutMovingCountsOrOverlappingTheTitle() {
+    @Test fun headingRemainsCompactWhenPagerIsSwiped() {
         render()
-        val initial = width()
-        val counts = countBounds()
-        capture("heading-closed")
-        compose.runOnIdle { expanded = true }; frame()
-        frame(100)
-        val early = width()
-        capture("heading-opening-100ms")
-        frame(140)
-        val middle = width()
-        capture("heading-opening-240ms")
-        frame(300)
-        val opened = width()
-        assertTrue("The container must change width over several frames", initial < early && early < middle && middle < opened)
-        assertEquals(counts, countBounds())
-        compose.onNodeWithTag("shelf-group-heading").assertDoesNotExist()
-        compose.onNodeWithTag("transient-shelf-group-bar").assertIsDisplayed()
-        capture("heading-open")
-        compose.runOnIdle { expanded = false }; frame(); frame(220)
-        assertTrue(width() in (initial + 1)..(opened - 1))
-        assertEquals(counts, countBounds())
-        capture("heading-closing-220ms")
-        frame(350)
-        assertEquals(initial, width(), 1f)
-        compose.onNodeWithTag("transient-shelf-group-bar").assertDoesNotExist()
+        val initial = compose.onNodeWithTag("shelf-group-heading").fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle { transient = true }
         compose.onNodeWithTag("shelf-group-heading").assertIsDisplayed()
-        capture("heading-restored")
+        assertEquals(initial, compose.onNodeWithTag("shelf-group-heading").fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithTag("shelf-group-heading-surface").assertDoesNotExist()
+        compose.onNodeWithTag("transient-shelf-group-bar").assertDoesNotExist()
+        capture("shelf-heading")
     }
 
-    @Test fun quickReversalAndLongSelectionKeepTheContainerInsideItsSlot() {
+    @Test fun longTitleFitsNarrowScreenAndGroupMenuRemainsReachable() {
         render()
-        compose.runOnIdle { expanded = true }; frame(); frame(240)
-        val prior = width()
-        compose.runOnIdle { expanded = false }; frame()
-        assertTrue("Reversal must resume the current shape", kotlin.math.abs(width() - prior) < 40f)
-        frame(80)
-        compose.runOnIdle { expanded = true; selected = 3 }; frame(); frame(600)
-        compose.onNodeWithTag("transient-shelf-group-3").assertIsSelected().assertIsDisplayed()
-        compose.runOnIdle { expanded = false }; frame(); frame(600)
-        val slot = compose.onNodeWithTag("shelf-group-slot").fetchSemanticsNode().boundsInRoot
-        val heading = compose.onNodeWithTag("shelf-group-heading").fetchSemanticsNode().boundsInRoot
-        assertTrue(heading.left >= slot.left && heading.right <= slot.right)
-        assertEquals(slot.height, heading.height, 1f)
-        capture("heading-long-name")
+        compose.runOnIdle { selected = 2 }
+        val bounds = compose.onNodeWithTag("shelf-group-heading").fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds.width <= 280f)
+        compose.onNodeWithTag("shelf-group-heading").performClick()
+        compose.onAllNodesWithText("科幻").onFirst().assertIsDisplayed()
+        capture("shelf-group-menu")
     }
 
     private fun capture(name: String) = compose.runOnIdle {
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
-        File("build/reports/shelf-heading/$name.png").apply { parentFile.mkdirs() }
+        File("build/outputs/painpoints-redesign/$name.png").apply { parentFile.mkdirs() }
             .outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }

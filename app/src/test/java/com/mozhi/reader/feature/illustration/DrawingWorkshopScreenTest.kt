@@ -7,11 +7,14 @@ import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import com.mozhi.reader.core.media.ImageApiPreset
 import com.mozhi.reader.core.database.entity.StudioMaterialEntity
 import com.mozhi.reader.core.media.ImageApiProvider
@@ -41,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 class DrawingWorkshopScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun workshopSwitchesAllFourTabsAndEmbedsApiWithStorage() {
+    @Test fun workshopSeparatesGenerationPresetsAndAdvancedToolsAndEmbedsApi() {
         val sampleMaterial = StudioMaterialEntity(
             id = "m1",
             bookId = null,
@@ -70,6 +73,7 @@ class DrawingWorkshopScreenTest {
             StudioState(
                 bookId = 0L,
                 loading = false,
+                books = listOf(StudioBookChoice(1, "雪夜行")),
                 materials = listOf(sampleMaterial, secondMaterial)
             )
         )
@@ -121,30 +125,35 @@ class DrawingWorkshopScreenTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("全局素材与词库").assertIsDisplayed()
+        compose.onNodeWithText("生图工作台").assertIsDisplayed()
+        compose.onNodeWithText("分类默认模型").assertIsDisplayed()
+        screenshot("workshop-home-light")
+        compose.onNodeWithTag("workshop-tab-styles").performClick()
+        compose.onNodeWithTag("workshop-list").performScrollToNode(hasText("我的生图预设"))
+        compose.onNodeWithText("我的生图预设").assertIsDisplayed()
+        screenshot("workshop-presets-light")
+        compose.onNodeWithTag("workshop-tab-advanced").performClick()
+        compose.onNodeWithText("素材管理").performClick()
         compose.onNodeWithTag("material-card-m1").assertIsDisplayed()
         compose.onNodeWithTag("material-card-m2").assertIsDisplayed()
         compose.onNodeWithTag("workshop-status-bar").assertIsDisplayed()
         screenshot("workshop-materials-light")
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("备份与迁移").assertIsDisplayed()
+        compose.onNodeWithText("素材管理").performClick()
 
         compose.onNodeWithText("宏规则").performClick()
         compose.onNodeWithText("提示词通道").performClick()
-        compose.onNodeWithTag("workshop-tab-lexicon").performClick()
-        compose.onNodeWithText("画风模板").performClick()
-        compose.onNodeWithTag("workshop-tab-presets").performClick()
+        compose.onNodeWithTag("workshop-tab-advanced").performClick()
+        compose.onNodeWithText("备份与迁移").performClick()
         compose.onNodeWithTag("workshop-status-bar").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("image-settings-form").assertIsDisplayed()
-        compose.onNodeWithTag("image-settings-save-bar").assertIsDisplayed()
-        compose.onNodeWithTag("image-api-tab-routing").performClick()
-        compose.onNodeWithTag("image-settings-form")
-            .performScrollToNode(hasTestTag("image-dispatch-settings"))
-        compose.onNodeWithTag("image-dispatch-settings").assertIsDisplayed()
-        compose.onNodeWithTag("image-dispatch-enabled").assertIsOff().performClick()
-        verify { apiVm.setDispatchEnabled(true) }
-        compose.onNodeWithTag("image-settings-form")
-            .performScrollToNode(hasTestTag("image-api-tab-storage"))
-        compose.onNodeWithTag("image-api-tab-storage").performClick()
+        compose.onNodeWithTag("image-service-home").assertIsDisplayed()
+        compose.onNodeWithTag("image-settings-save-bar").assertDoesNotExist()
+        compose.onNodeWithTag("image-api-tabs").assertDoesNotExist()
+        compose.onNodeWithTag("image-dispatch-settings").assertDoesNotExist()
+        compose.onNodeWithTag("image-service-storage").performScrollTo().performClick()
         compose.onNodeWithTag("image-settings-form")
             .performScrollToNode(hasTestTag("storage-quality-original"))
         compose.onNodeWithTag("storage-quality-original").assertIsDisplayed()

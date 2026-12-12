@@ -4,7 +4,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.TextStyle
@@ -15,6 +19,8 @@ import com.mozhi.reader.core.database.entity.ChatBubbleShape
 import com.mozhi.reader.core.database.entity.PersonaChatAppearance
 import com.mozhi.reader.core.datastore.ReaderFontAsset
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 角色外观派生出的气泡样式。放在 ui/components 是因为两处都要用：
@@ -89,11 +95,15 @@ fun rememberChatBubbleStyle(
 @Composable
 fun rememberChatFontFamily(fontId: String?, fonts: List<ReaderFontAsset>): FontFamily? {
     val path = fonts.firstOrNull { it.id == fontId }?.filePath ?: return null
-    return remember(path) {
-        File(path).takeIf(File::isFile)?.let { file ->
-            runCatching { FontFamily(Font(file)) }.getOrNull()
+    var family by remember(path) { mutableStateOf<FontFamily?>(null) }
+    LaunchedEffect(path) {
+        family = withContext(Dispatchers.IO) {
+            File(path).takeIf(File::isFile)?.let { file ->
+                runCatching { FontFamily(Font(file)) }.getOrNull()
+            }
         }
     }
+    return family
 }
 
 /**

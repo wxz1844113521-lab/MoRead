@@ -121,8 +121,8 @@ class WorkbenchVisualTest {
         compose.onNodeWithText("完成 160").assertIsDisplayed()
         compose.onNodeWithText("清理终态历史").assertDoesNotExist()
         compose.onNodeWithTag("workbench-status-failed").performClick()
-        list.performScrollToNode(hasText("重试"))
-        compose.onNodeWithText("重试").performClick()
+        list.performScrollToNode(hasText("按原请求重试"))
+        compose.onNodeWithText("按原请求重试").performClick()
         verify(exactly = 0) { vm.retry(any()) }
         screenshot("unknown-confirmation")
         compose.onNode(hasText("重试") and hasAnyAncestor(isDialog())).performClick()
@@ -167,6 +167,7 @@ class WorkbenchVisualTest {
         var submitted = false
         compose.setContent { MoReadTheme { WorkbenchGenerationPanel(vm) { submitted = true } } }
         compose.onNodeWithText("我已了解实际费用未知或可能扣费，同意提交本次请求").assertDoesNotExist()
+        compose.onNodeWithTag("generation-prompts").performClick()
         compose.onNode(hasText("本次正向提示词") and hasSetTextAction()).performTextReplacement("edited full body portrait")
         assertEquals("edited full body portrait", plan.value.single().draft.positive)
         verify(exactly = 0) { vm.submitGeneration(any()) }
@@ -225,7 +226,7 @@ class WorkbenchVisualTest {
         compose.onNodeWithTag("workbench-image-preview").assertExists()
         screenshot("chapter-art")
         list.performScrollToNode(hasText("第12章"))
-        compose.onNode(hasContentDescription("视觉小说预览")).performClick()
+        compose.onNode(hasContentDescription("预览 第12章")).performClick()
         assertEquals(11, previewChapter)
     }
 
@@ -300,14 +301,14 @@ class WorkbenchVisualTest {
         verify(exactly = 0) { vm.loadHistory() }
         screenshot("task-status-grid")
         compose.onNodeWithTag("workbench-status-failed").performClick()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("重试"))
-        compose.onNodeWithText("重试").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("按原请求重试"))
+        compose.onNodeWithText("用当前方案重新生成").assertExists()
+        compose.onNodeWithText("按原请求重试").performClick()
         verify(exactly = 1) { vm.retry("failure") }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("workbench-status-done"))
         compose.onNodeWithTag("workbench-status-done").performClick()
         verify(exactly = 1) { vm.loadHistory() }
     }
-
     private fun task(id: String, status: String) = NovelWorkbenchTaskEntity(id, 7, 11, "INLINE", "scene", "雪夜城门",
         sourceRevision = "v1", status = status, createdAt = 1, updatedAt = 1)
 
@@ -334,6 +335,7 @@ class WorkbenchVisualTest {
     private fun model(tab: Int, state: WorkbenchBookState = WorkbenchBookState(), counts: List<WorkbenchTaskCount> = emptyList()): NovelWorkbenchViewModel {
         val vm = mockk<NovelWorkbenchViewModel>(relaxed = true)
         every { vm.books } returns MutableStateFlow(listOf(book))
+        every { vm.allTasks } returns MutableStateFlow(state.tasks)
         every { vm.selectedBook } returns MutableStateFlow(7L)
         every { vm.tab } returns MutableStateFlow(tab)
         every { vm.state } returns MutableStateFlow(state.copy(chapters = (0..29).map { ChapterEntity(id = it + 1L, bookId = 7, chapterIndex = it,

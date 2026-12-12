@@ -31,6 +31,7 @@ internal class ReaderScreenState(chromeVisible: Boolean = true, detailsVisible: 
     var chromeVisible by mutableStateOf(chromeVisible)
     var detailsVisible by mutableStateOf(detailsVisible)
         private set
+    val imagePick = ReaderImagePickState()
     private var panel by mutableStateOf<ReaderPanel?>(null)
 
     var activeSheet: ReaderSheet?

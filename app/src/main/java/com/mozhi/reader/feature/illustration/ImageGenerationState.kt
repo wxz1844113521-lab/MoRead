@@ -1,8 +1,12 @@
 package com.mozhi.reader.feature.illustration
 
 import com.mozhi.reader.ai.media.ImageRecipe
+import com.mozhi.reader.ai.media.ImageGenerationPhase
+import com.mozhi.reader.ai.media.ImageGenerationEvent
+import com.mozhi.reader.ai.media.ImageGenerationFailure
+import com.mozhi.reader.ai.media.ImageGenerationTrace
+import com.mozhi.reader.ai.media.record
 import com.mozhi.reader.core.database.entity.IllustrationEntity
-import com.mozhi.reader.core.media.ImageBillingDecision
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -29,13 +33,23 @@ data class GenerationSlot(
     /** 本槽位绑定的命名方案；null 表示当前渠道或旧配方。 */
     val presetId: String? = null,
     val channelName: String = "",
-    val backend: String = ""
+    val backend: String = "",
+    val trace: ImageGenerationTrace = ImageGenerationTrace(),
+    val execution: StudioSlotExecution? = null
+)
+
+/** Runtime context on the existing slot. Credentials and image bytes are never persisted here. */
+data class StudioSlotExecution(
+    val bookId: Long, val chapterIndex: Int, val charOffset: Int?, val source: String, val anchor: String,
+    val inputImagePath: String?, val advice: String,
+    val resolved: com.mozhi.reader.ai.client.ResolvedImageGeneration
 )
 
 data class GenerationProgress(
     val stage: GenerationStage = GenerationStage.Preparing,
     val slots: List<GenerationSlot> = emptyList(),
-    val currentSlot: Int? = null
+    val currentSlot: Int? = null,
+    val preparationTrace: ImageGenerationTrace = ImageGenerationTrace()
 ) {
     val total: Int get() = slots.size
     val succeeded: Int get() = slots.count { it.status == GenerationSlotStatus.Succeeded }
@@ -58,6 +72,29 @@ object ImageGenerationStateMachine {
             slots = recipes.mapIndexed { index, recipe -> GenerationSlot(index, recipe) }
         )
 
+    fun phase(progress: GenerationProgress, index: Int?, phase: ImageGenerationPhase): GenerationProgress {
+        val now = System.currentTimeMillis()
+        return if (index == null) progress.copy(preparationTrace = progress.preparationTrace
+            .let { if (it.current == null) it.start(now) else it }.phase(phase, now))
+        else progress.copy(slots = progress.slots.map { slot ->
+            if (slot.index == index) slot.copy(trace = slot.trace
+                .let { if (it.current == null) it.start(now) else it }.phase(phase, now)) else slot
+        })
+    }
+
+    fun finishTrace(progress: GenerationProgress, index: Int?, error: String = "", cancelled: Boolean = false,
+        failure: ImageGenerationFailure? = null): GenerationProgress =
+        if (index == null) progress.copy(preparationTrace = progress.preparationTrace.finish(error, cancelled, failure = failure))
+        else progress.copy(slots = progress.slots.map { slot ->
+            if (slot.index == index) slot.copy(trace = slot.trace.finish(error, cancelled, failure = failure)) else slot
+        })
+
+    fun record(progress: GenerationProgress, index: Int?, event: ImageGenerationEvent): GenerationProgress =
+        if (index == null) progress.copy(preparationTrace = progress.preparationTrace.record(event))
+        else progress.copy(slots = progress.slots.map { slot ->
+            if (slot.index == index) slot.copy(trace = slot.trace.record(event)) else slot
+        })
+
     fun requesting(progress: GenerationProgress, index: Int, stage: GenerationStage): GenerationProgress =
         progress.copy(
             // 并发槽位共用同一张阶段卡；最后一次持久化回调不能把“请求中”倒退成“写入中”。
@@ -66,7 +103,10 @@ object ImageGenerationStateMachine {
             slots = progress.slots.map { slot ->
                 if (slot.index == index) slot.copy(
                     status = GenerationSlotStatus.Running,
-                    error = ""
+                    error = "",
+                    trace = slot.trace.let { trace ->
+                        if (trace.current == null || trace.current?.endedAt != null) trace.start() else trace
+                    }.phase(ImageGenerationPhase.Preparing)
                 ) else slot
             }
         )
@@ -89,7 +129,8 @@ object ImageGenerationStateMachine {
     )
 
     fun persisted(progress: GenerationProgress, index: Int): GenerationProgress =
-        progress.copy(stage = GenerationStage.Persisting, currentSlot = index)
+        phase(progress, index, ImageGenerationPhase.Persisting)
+            .copy(stage = GenerationStage.Persisting, currentSlot = index)
 
     fun succeeded(
         progress: GenerationProgress,
@@ -100,7 +141,8 @@ object ImageGenerationStateMachine {
             if (slot.index == index) slot.copy(
                 status = GenerationSlotStatus.Succeeded,
                 candidate = candidate,
-                error = ""
+                error = "",
+                trace = slot.trace.finish()
             ) else slot
         }
     )
@@ -108,13 +150,15 @@ object ImageGenerationStateMachine {
     fun failed(
         progress: GenerationProgress,
         index: Int,
-        message: String
+        message: String,
+        failure: ImageGenerationFailure? = null
     ): GenerationProgress = progress.copy(
         slots = progress.slots.map { slot ->
             if (slot.index == index) slot.copy(
                 status = GenerationSlotStatus.Failed,
                 candidate = null,
-                error = message
+                error = message,
+                trace = slot.trace.finish(error = message, failure = failure)
             ) else slot
         }
     )
@@ -125,9 +169,12 @@ object ImageGenerationStateMachine {
     fun cancelUnfinished(progress: GenerationProgress): GenerationProgress = progress.copy(
         stage = GenerationStage.Finished,
         currentSlot = null,
+        preparationTrace = progress.preparationTrace.let {
+            if (it.current?.endedAt == null) it.finish(cancelled = true) else it
+        },
         slots = progress.slots.map { slot ->
             if (slot.status == GenerationSlotStatus.Pending || slot.status == GenerationSlotStatus.Running) {
-                slot.copy(status = GenerationSlotStatus.Cancelled)
+                slot.copy(status = GenerationSlotStatus.Cancelled, trace = slot.trace.finish(cancelled = true))
             } else {
                 slot
             }
@@ -181,14 +228,3 @@ internal fun <I, C> distributeAcrossChannels(items: List<I>, channels: List<C>):
     if (items.isEmpty() || channels.isEmpty()) return emptyList()
     return items.mapIndexed { index, _ -> channels[index % channels.size] }
 }
-
-/** Aggregates one confirmation for every paid-risk lane used by a multi-image request. */
-internal fun generationBillingConfirmation(
-    decisions: List<Pair<String?, ImageBillingDecision>>
-): String = decisions
-    .filter { (_, decision) -> decision.requiresManualConfirmation }
-    .map { (channelName, decision) ->
-        channelName?.let { "$it：${decision.summary}" } ?: decision.summary
-    }
-    .distinct()
-    .joinToString("\n")

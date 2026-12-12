@@ -153,9 +153,12 @@ internal class ReaderPaneHolder(private val controller: ReaderContentController)
 
     var spread: SpreadGeometry? = null
         private set
-    /** 邻页渲染已排到下一帧、尚未执行。 */
-    private var pendingNeighbors = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val neighbors = NeighborRenderScheduler(
+        handler = mainHandler,
+        renderNext = { renderer?.let { nextBitmap = renderPage(it, nextBitmap, RelativePage.NEXT) } },
+        renderPrevious = { renderer?.let { prevBitmap = renderPage(it, prevBitmap, RelativePage.PREV) } }
+    )
 
     var curBitmap: Bitmap? = null
         private set
@@ -394,7 +397,7 @@ internal class ReaderPaneHolder(private val controller: ReaderContentController)
     fun ensureFresh() {
         if (dirty) refresh(0)
         // 翻页真要用到邻页了，把推迟的那两张立刻补上。
-        if (pendingNeighbors) renderNeighborsNow()
+        if (neighbors.pending) neighbors.renderNow()
     }
 
     fun startTurn() {
@@ -435,26 +438,12 @@ internal class ReaderPaneHolder(private val controller: ReaderContentController)
             1 -> nextBitmap = renderPage(renderer, nextBitmap, RelativePage.NEXT)
             else -> {
                 curBitmap = renderPage(renderer, curBitmap, RelativePage.CUR)
-                // 邻页推到下一帧：一张全屏 ARGB_8888 就是十来兆，进书时三张连着画
-                // 必然顶掉首帧。邻页在翻页前不上屏，晚一帧毫无代价。
-                scheduleNeighbors()
+                // 一张全屏 ARGB_8888 就是十来兆，进书时三张连着画必然顶掉首帧。
+                neighbors.schedule()
             }
         }
         // A neighbor-only load must not consume a pending repaint of the current page.
         if (relativePosition == 0) dirty = false
-    }
-
-    private fun scheduleNeighbors() {
-        if (pendingNeighbors) return
-        pendingNeighbors = true
-        mainHandler.post { if (pendingNeighbors) renderNeighborsNow() }
-    }
-
-    private fun renderNeighborsNow() {
-        pendingNeighbors = false
-        val renderer = renderer ?: return
-        nextBitmap = renderPage(renderer, nextBitmap, RelativePage.NEXT)
-        prevBitmap = renderPage(renderer, prevBitmap, RelativePage.PREV)
     }
 
     private fun rotateAndRenderNeighbor(
@@ -557,7 +546,7 @@ internal class ReaderPaneHolder(private val controller: ReaderContentController)
         backwardTurn = null
         backgroundReadyCallback = null
         pendingDrawnSnapshot = null
-        pendingNeighbors = false
+        neighbors.cancel()
         mainHandler.removeCallbacksAndMessages(null)
     }
 

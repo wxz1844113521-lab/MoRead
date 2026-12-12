@@ -30,7 +30,7 @@ fun PersonaAvatarImage(
     modifier: Modifier = Modifier,
     fallbackTextStyle: TextStyle? = null
 ) {
-    val file = avatarPath?.takeIf(String::isNotBlank)?.let(::File)
+    val file = rememberLocalImageFile(avatarPath)
     run {
         // 渐变底来自当前配色方案：中性方案仍是历史的四组灰，莫兰迪方案下按语义色上色。
         val appearance = LocalMoReadColors.current
@@ -50,7 +50,7 @@ fun PersonaAvatarImage(
                 color = end.onAccent()
             )
             // Keep an avatar visible while a local image loads, or when the image cannot decode.
-            if (file != null && file.exists()) AsyncImage(
+            if (file != null) AsyncImage(
                 model = file, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize().clip(CircleShape)
             )

@@ -24,15 +24,14 @@ fun imagePurposeLabel(purpose: ImagePurpose): String = stringResource(when (purp
 fun ImageContentControls(purpose: ImagePurpose, nsfw: Boolean, onPurpose: (ImagePurpose) -> Unit,
     onNsfw: (Boolean) -> Unit, enabled: Boolean = true) {
     Column {
-        Text(stringResource(R.string.image_routing_purpose), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ImagePurpose.entries.forEach { value -> FilterChip(selected = purpose == value,
+            listOf(ImagePurpose.BACKGROUND, ImagePurpose.SPRITE, ImagePurpose.CG).forEach { value -> FilterChip(selected =
+                (if (purpose in listOf(ImagePurpose.GENERAL, ImagePurpose.INLINE)) ImagePurpose.CG else purpose) == value,
                 onClick = { onPurpose(value) }, enabled = enabled, label = { Text(imagePurposeLabel(value)) }) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(nsfw, onNsfw, enabled = enabled)
             Text(stringResource(R.string.image_routing_nsfw_mark))
         }
-        Text(stringResource(R.string.image_routing_nsfw_hint), style = MaterialTheme.typography.bodySmall)
     }
 }

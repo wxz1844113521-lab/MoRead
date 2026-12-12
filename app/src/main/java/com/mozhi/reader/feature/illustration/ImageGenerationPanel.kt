@@ -41,16 +41,22 @@ import java.io.File
 internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()) {
     var castPicker by rememberSaveable { mutableStateOf(false) }
-    var advanced by rememberSaveable { mutableStateOf(false) }
     var editingSource by rememberSaveable { mutableStateOf(false) }
     var lookPicker by remember { mutableStateOf(false) }
+    var schemePicker by remember { mutableStateOf(false) }
     val result = state.result
     val progress = state.generationProgress
     val showResults = result != null || state.busy || progress.slots.isNotEmpty()
-    val activeChannels = remember(progress.slots) {
-        progress.slots.map { it.channelName }.filter(String::isNotBlank).distinct()
+    var taskDetails by remember { mutableStateOf(false) }
+    var detailId by remember { mutableStateOf<String?>(null) }
+    val tasks = progress.imageGenerationTasks(state.busy, state.promptOverride, state.revisionAdvice,
+        state.inputImagePath, state.result?.imagePath, state.error?.asString().orEmpty(), state.backend).let { tasks ->
+        if (result == null || progress.slots.isNotEmpty()) tasks else {
+            val audit = remember(result.recipeJson) { ImageRecipeCodec.decode(result.recipeJson)?.savedAudit }
+            tasks.map { it.copy(savedAudit = audit) }
+        }
     }
-    val parallelNow = progress.running.coerceAtLeast(if (state.busy) 1 else 0)
+    val openTask: (String?) -> Unit = { detailId = it; taskDetails = true }
     Column(modifier.testTag("image-generation-panel")) {
         Row(Modifier.fillMaxWidth().padding(start = MoReadSpacing.xl, end = MoReadSpacing.s).height(56.dp).testTag("image-panel-header"),
             verticalAlignment = Alignment.CenterVertically) {
@@ -60,85 +66,29 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
             if (result != null && !state.busy) ResultMenus(state, result, actions) { lookPicker = true }
             IconButton(onClick = actions.close) { Icon(Icons.Outlined.Close, stringResource(R.string.image_studio_close)) }
         }
-        // 固定高度的阶段卡片：准备配方、请求槽位、写入候选时正文列表不跳动。
-        if (showResults) Column(
-            Modifier.fillMaxWidth().padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.s)
-                .testTag("image-panel-progress"),
-            verticalArrangement = Arrangement.spacedBy(MoReadSpacing.xs)
-        ) {
-            val stageText = when (progress.stage) {
-                GenerationStage.Preparing -> stringResource(R.string.image_studio_generation_preparing)
-                GenerationStage.Requesting -> progress.currentSlot?.let { slot ->
-                    stringResource(R.string.image_studio_generation_requesting, slot + 1, progress.total)
-                } ?: stringResource(R.string.image_studio_generation_preparing)
-                GenerationStage.Persisting -> progress.currentSlot?.let { slot ->
-                    stringResource(R.string.image_studio_generation_persisting, slot + 1, progress.total)
-                } ?: stringResource(R.string.image_studio_generation_preparing)
-                GenerationStage.Finished -> stringResource(R.string.image_studio_generation_finished)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
-                if (state.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(stageText, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                if (progress.total > 0) Text(
-                    if (progress.running > 1) {
-                        stringResource(
-                            R.string.image_studio_generation_concurrent_summary,
-                            progress.succeeded,
-                            progress.running,
-                            progress.waiting,
-                            progress.failed
-                        )
-                    } else {
-                        stringResource(
-                            R.string.image_studio_generation_slot_summary,
-                            progress.succeeded,
-                            progress.failed,
-                            progress.waiting
-                        )
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            LinearProgressIndicator(progress = { progress.fraction }, Modifier.fillMaxWidth().height(3.dp))
-            if (activeChannels.size > 1) Hint(
-                stringResource(
-                    R.string.image_studio_generation_channels_summary,
-                    activeChannels.size,
-                    parallelNow
-                ),
-                Modifier.testTag("image-generation-channel-summary")
-            )
-            if (progress.currentSlot != null && progress.total > 0) Hint(
-                stringResource(
-                    R.string.image_studio_generation_current,
-                    progress.currentSlot + 1,
-                    progress.total
-                )
-            )
-        }
+        if (showResults || tasks.isNotEmpty()) ImageGenerationTaskSummary(tasks, openTask,
+            Modifier.padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.s)
+                .testTag("image-panel-progress"))
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("image-panel-list"), state = listState,
             contentPadding = PaddingValues(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.s),
             verticalArrangement = Arrangement.spacedBy(MoReadSpacing.l)) {
-            state.error?.let { error -> item("error") { MoReadSection(footer = stringResource(R.string.image_studio_error_hint)) {
-                Row(Modifier.padding(MoReadSpacing.l), horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.m)) {
-                    Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
-                    Text(error.asString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                }
-            } } }
-            if (!state.configured && !state.loading) item("service") { MoReadSection {
+            if (!showResults && !state.configured && !state.loading) item("service") { MoReadSection {
                 MoReadNavRow(stringResource(R.string.image_studio_no_service), actions.settings, subtitle = stringResource(R.string.image_studio_settings), icon = Icons.Outlined.Settings)
-            } } else if (state.configured) item("service-active") { MoReadSection {
+            } } else if (!showResults && state.configured) item("service-active") { MoReadSection {
                 MoReadNavRow(
                     title = stringResource(R.string.image_studio_current_backend, state.backend),
-                    onClick = actions.settings,
-                    subtitle = state.billingSummary.ifBlank { stringResource(R.string.image_studio_billing_hint) },
+                    onClick = { schemePicker = true },
+                    subtitle = stringResource(R.string.image_scheme_summary,
+                        selectedStyleName(state, state.sessionStyle ?: state.recipe?.style ?: state.style)),
                     icon = Icons.Outlined.Tune
                 )
             } }
-            if (showResults) resultItems(state, actions)
+            if (showResults) { if (!state.busy) resultItems(state, actions, openTask) }
             else {
                 item("source") { SceneCard(state, editingSource, { editingSource = !editingSource }, actions) }
+                if (state.readerSelection) item("task-instruction") { OutlinedTextField(state.taskInstruction, actions.taskInstruction,
+                    label = { Text(stringResource(R.string.image_task_instruction)) }, modifier = Modifier.fillMaxWidth(), maxLines = 3) }
+                if (!state.readerSelection) {
                 item("routing") { ImageContentControls(
                     if (state.portrait) com.mozhi.reader.core.media.ImagePurpose.SPRITE else state.imagePurpose,
                     state.nsfw || state.recipe?.nsfw == true, actions.imagePurpose, actions.nsfw, !state.busy) }
@@ -158,8 +108,8 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
                         if (state.selectedCast.isEmpty()) Hint(stringResource(R.string.image_studio_cast_empty), Modifier.padding(top = MoReadSpacing.xs))
                     }
                     MoReadRowDivider(inset = MoReadSpacing.l)
-                    val style = state.recipe?.style ?: state.style
-                    PanelRow(stringResource(R.string.image_studio_style_short), onClick = actions.openStyle) {
+                    PanelRow(stringResource(R.string.image_studio_style_short), onClick = { schemePicker = true }) {
+                        val style = state.recipe?.style ?: state.sessionStyle ?: state.style
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.m)) {
                             StyleThumbnail(style, state, Modifier.size(36.dp).clip(moReadMetrics().fieldShape))
                             Text(selectedStyleName(state, style), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
@@ -173,65 +123,11 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
                             stringResource(R.string.image_studio_landscape_size))
                         MoReadSegmented(listOf(0, 1, 2), state.sizeIndex, actions.size) { labels[it] }
                     }
-                    MoReadRowDivider(inset = MoReadSpacing.l)
-                    val notices = referenceNoticeTexts(state.referencePlan, state.capabilities, state.count) +
-                        listOfNotNull(stringResource(R.string.image_studio_no_look).takeIf { state.currentLooks.any { it.referenceIds.isEmpty() } })
-                    MoReadSwitchRow(stringResource(R.string.image_studio_use_references), state.useReferences, actions.references,
-                        subtitle = notices.joinToString("\n").ifBlank { null })
                 } }
-                item("advanced") { MoReadSection {
-                    MoReadDisclosureRow(stringResource(R.string.image_studio_advanced),
-                        stringResource(R.string.image_studio_panel_advanced_summary, state.count), advanced, { advanced = !advanced }) {
-                        Text(stringResource(R.string.image_studio_count), style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        MoReadSegmented(listOf(1, 2, 4), state.count, actions.count) { it.toString() }
-                        // 正向提示词直接绑定草稿：若回填自动结果，用户清空输入会被立刻还原，脏标记也会失真。
-                        MoReadTextField(state.promptOverride, actions.prompt, Modifier.testTag("prompt-positive"),
-                            label = stringResource(R.string.image_studio_prompt), singleLine = false, minLines = 4)
-                        if (state.tagSuggestions.isNotEmpty()) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.s),
-                                verticalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
-                                state.tagSuggestions.forEach { entry ->
-                                    Column(Modifier.clip(CircleShape).background(fieldContainerColor())
-                                        .clickable { actions.insertTag(entry.tag) }
-                                        .padding(horizontal = MoReadSpacing.m, vertical = MoReadSpacing.s)
-                                        .testTag("tag-suggestion-${entry.tag}")) {
-                                        Text(entry.label.ifBlank { entry.tag },
-                                            style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis)
-                                        if (entry.label.isNotBlank()) {
-                                            Text(entry.tag, style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        TextButton(onClick = actions.openLexicon,
-                            modifier = Modifier.testTag("prompt-manage-lexicon")) {
-                            Icon(Icons.Outlined.Bookmarks, null, Modifier.size(16.dp))
-                            Text(stringResource(R.string.image_studio_lexicon_manage),
-                                Modifier.padding(start = MoReadSpacing.xs))
-                        }
-                        MoReadTextField(state.negativeOverride, actions.negative, Modifier.testTag("prompt-negative"),
-                            label = stringResource(R.string.image_studio_negative), singleLine = false, minLines = 2)
-                        if (state.hasManualPrompt) Hint(stringResource(R.string.image_studio_prompt_edited))
-                        Row(horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
-                            MoReadButton(stringResource(R.string.image_studio_regenerate), actions.regeneratePrompt, Modifier.weight(1f),
-                                style = MoReadButtonStyle.Tonal, icon = Icons.Outlined.Refresh,
-                                enabled = !state.busy && state.source.isNotBlank() && state.configured)
-                            MoReadButton(stringResource(R.string.image_studio_open_prompts), actions.openPrompts, Modifier.weight(1f),
-                                style = MoReadButtonStyle.Tonal, icon = Icons.Outlined.Bookmarks)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
-                            MoReadButton(stringResource(R.string.image_studio_save_prompt), { actions.savePrompt(false) }, Modifier.weight(1f),
-                                style = MoReadButtonStyle.Tonal, enabled = !state.busy && state.promptOverride.isNotBlank())
-                            MoReadButton(stringResource(R.string.image_studio_favorite_prompt), { actions.savePrompt(true) }, Modifier.weight(1f),
-                                style = MoReadButtonStyle.Tonal, enabled = !state.busy && state.promptOverride.isNotBlank())
-                        }
-                    }
-                } }
+                item("advanced") { ImageGenerationAdvanced(state, actions) }
+                }
+                if (state.inputImagePath != null) item("edit") { ImageRevisionEditor(state, actions) }
+
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.m).testTag("image-panel-footer"),
@@ -246,6 +142,12 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
             }
         }
     }
+    if (schemePicker) ImageSchemePicker(state, { schemePicker = false }, actions.applyScheme)
+    if (taskDetails) ImageGenerationTaskDetails(tasks, detailId, { taskDetails = false },
+        onCancel = if (state.busy) actions.cancel else null,
+        onRetry = { id -> id.toIntOrNull()?.let(actions.retryGenerationSlot) },
+        onRegenerate = { taskDetails = false; actions.generateCurrentScheme() })
+    state.zoomPath?.let { ImageZoomDialog(it, actions.closeZoom) }
     if (castPicker || lookPicker) AlertDialog(onDismissRequest = { castPicker = false; lookPicker = false },
         title = { Text(stringResource(if (lookPicker) R.string.image_studio_set_look else R.string.image_studio_add_cast)) },
         text = { LazyColumn(Modifier.heightIn(max = 440.dp)) {
@@ -270,23 +172,6 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
         dismissButton = { TextButton(onClick = { actions.confirmRegenerate(false) }) {
             Text(stringResource(R.string.image_studio_regenerate_keep))
         } })
-    if (state.billingConfirm) AlertDialog(
-        onDismissRequest = actions.dismissBillingConfirm,
-        title = { Text(stringResource(R.string.image_billing_confirm_title)) },
-        text = {
-            Text(stringResource(R.string.image_billing_confirm_message, state.billingConfirmMessage))
-        },
-        confirmButton = {
-            TextButton(onClick = actions.confirmBillingAndGenerate) {
-                Text(stringResource(R.string.image_billing_confirm_continue))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = actions.dismissBillingConfirm) {
-                Text(stringResource(R.string.image_billing_confirm_cancel))
-            }
-        }
-    )
 }
 
 /** 左侧窄标签 + 右侧内容的设置行；同一张卡里上下对齐成一条标签轴。 */
@@ -315,6 +200,7 @@ private fun CastChip(name: String, reference: String?, state: StudioState, remov
 private fun SceneCard(state: StudioState, editing: Boolean, toggle: () -> Unit, actions: StudioActions) {
     MoReadSection {
         Column(Modifier.padding(start = MoReadSpacing.l, end = MoReadSpacing.xs, top = MoReadSpacing.l, bottom = MoReadSpacing.xs)) {
+            if (state.charOffset == null) {
             Column(Modifier.padding(end = MoReadSpacing.m), verticalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
                 Text(stringResource(R.string.image_studio_select_mode), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -332,13 +218,14 @@ private fun SceneCard(state: StudioState, editing: Boolean, toggle: () -> Unit, 
                     TextButton(onClick = actions.clearParagraphs) { Text(stringResource(R.string.image_studio_clear_selection)) }
                 }
             }
+            }
             Box(Modifier.padding(end = MoReadSpacing.m)) {
                 if (state.selectMode == StudioSelectMode.SEGMENT) {
                     if (state.source.isBlank()) Hint(stringResource(R.string.image_studio_segment_source_hint))
-                    else Text(state.source, style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    else Text(state.source, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 } else if (editing || state.source.isBlank()) MoReadTextField(state.source, actions.source,
-                    placeholder = stringResource(R.string.image_studio_scene), singleLine = false, minLines = 3)
-                else Text(state.source, style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                    placeholder = stringResource(R.string.image_studio_scene), singleLine = false, minLines = 2, maxLines = 5)
+                else Text(state.source, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Hint(stringResource(R.string.image_studio_chapter, state.chapterIndex + 1), Modifier.weight(1f))
@@ -395,7 +282,7 @@ private fun SegmentPicker(state: StudioState, actions: StudioActions) {
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-private fun LazyListScope.resultItems(state: StudioState, actions: StudioActions) {
+private fun LazyListScope.resultItems(state: StudioState, actions: StudioActions, onDetails: (String?) -> Unit) {
     item("candidates") {
         LazyRow(Modifier.fillParentMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.m)) {
             val slots = state.generationProgress.slots
@@ -418,9 +305,13 @@ private fun LazyListScope.resultItems(state: StudioState, actions: StudioActions
                     .border(studioCardBorder(selected), moReadMetrics().cardShape)
                     .clickable(enabled = candidate != null) {
                         if (candidateIndex >= 0) actions.select(candidateIndex)
+                        candidate?.let { actions.openZoom(it.imagePath) }
                     }
                     .testTag("generation-slot-${slot.index}")) {
-                    if (candidate != null) AsyncImage(File(candidate.imagePath), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    if (candidate != null) {
+                        AsyncImage(File(candidate.imagePath), null, contentScale = ContentScale.Fit, modifier = Modifier
+                            .fillMaxSize())
+                    }
                     else if (slot.status == GenerationSlotStatus.Failed) Column(
                         Modifier.fillMaxSize().padding(MoReadSpacing.m),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -428,14 +319,14 @@ private fun LazyListScope.resultItems(state: StudioState, actions: StudioActions
                     ) {
                         Icon(Icons.Outlined.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
                         Text(
-                            slot.error.ifBlank { stringResource(R.string.image_studio_generation_slot_failed) },
+                            stringResource(R.string.image_studio_generation_slot_failed),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
-                        TextButton(onClick = { actions.retryGenerationSlot(slot.index) }, enabled = !state.busy) {
-                            Text(stringResource(R.string.image_studio_retry_slot))
+                        TextButton(onClick = { onDetails(slot.index.toString()) }) {
+                            Text(stringResource(R.string.image_task_view_reason))
                         }
                     } else if (slot.status == GenerationSlotStatus.Cancelled) Column(
                         Modifier.fillMaxSize().padding(MoReadSpacing.m),
@@ -457,6 +348,10 @@ private fun LazyListScope.resultItems(state: StudioState, actions: StudioActions
                     if (selected) Box(Modifier.align(Alignment.TopEnd).padding(MoReadSpacing.s).size(24.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    }
+                    if (candidate != null) IconButton(onClick = { actions.openZoom(candidate.imagePath) },
+                        modifier = Modifier.align(Alignment.TopStart).padding(MoReadSpacing.xs).size(32.dp)) {
+                        Icon(Icons.Outlined.ZoomIn, stringResource(R.string.image_view_fullscreen), tint = MaterialTheme.colorScheme.onSurface)
                     }
                     if (slot.channelName.isNotBlank()) {
                         Surface(
@@ -481,6 +376,7 @@ private fun LazyListScope.resultItems(state: StudioState, actions: StudioActions
     }
     val result = state.result ?: return
     item("recipe") {
+        ImageRevisionEditor(state, actions)
         val recipe = state.recipe ?: ImageRecipeCodec.decode(result.recipeJson)
         val cast = recipe?.cast?.joinToString(" · ") { it.name }.orEmpty()
         val style = recipe?.style?.let { selectedStyleName(state, it) }.orEmpty()
@@ -494,6 +390,7 @@ private fun LazyListScope.resultItems(state: StudioState, actions: StudioActions
                 style = MoReadButtonStyle.Tonal, icon = Icons.Outlined.Tune, enabled = !state.busy)
         }
     }
+
 }
 
 @Composable

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_style_word_conflict">画风中有水彩；固定正向词中有「%1$s」。如不希望混用，可在上方固定正向词中移除。</string>
+    <string name="image_style_word_source">来源：%1$s · 固定正向词</string>
+    <string name="image_style_remove_word">移除「%1$s」</string>
+    <string name="image_rules_to_copy">保留要用于镜头规划的文字</string>
+    <string name="image_scheme_save_book">设为本书此分类的默认生图预设</string>
+    <string name="image_scheme_save_global">设为全局此分类的默认生图预设</string>
+    <string name="image_preset_fixed_positive">固定正向词</string>
+    <string name="image_preset_legacy_rules">原配置的转词与改写规则</string>
+    <string name="image_service_creative_moved">固定词与画风已归入生图预设；原配置保留为“我的原配置”。转词规则保留原作用范围。</string>
+    <string name="image_scheme_title">选择本次生图方案</string>
+    <string name="image_category_model">分类默认模型</string>
+    <string name="image_model_fallback">使用当前 API 配置</string>
+    <string name="image_model_empty">暂无已保存模型，可在 API 管理中添加。</string>
+    <string name="image_model_save_default">同时保存为此分类的默认模型</string>
+    <string name="image_generation_preset">生图预设</string>
+    <string name="image_scheme_keep_style">保留本次预设</string>
+    <string name="image_scheme_manual_hint">已编辑的提示词会保留；切换预设不会自动覆盖。</string>
+    <string name="image_scheme_replace_prompt">清除手写提示词，按新预设重新整理</string>
+    <string name="image_scheme_apply">应用到本次</string>
+    <string name="image_scheme_summary">生图预设：%1$s</string>
+    <string name="image_workflow_home">生图</string>
+    <string name="image_workflow_advanced">高级工具</string>
+    <string name="image_workflow_back">返回生图工作台</string>
+    <string name="image_workflow_category_hint">背景、人物立绘和 CG 独立选择默认模型；不会切换其他分类。</string>
+    <string name="image_workflow_books">选择小说并生图</string>
+    <string name="image_workflow_books_empty">书架暂无小说，请先导入小说。</string>
+    <string name="image_workflow_advanced_hint">宏与通道辅助提示词规划；词库只用于手写补全。无需配置即可生图。</string>
+    <string name="image_workflow_backup">备份与迁移</string>
+    <string name="image_workflow_presets_hint">旧画风模板已沿用为生图预设；风格、标签、负向词、种子与参考图均保留。</string>
+    <string name="image_preset_conversion">转词与 AI 改词规则（不自动用于镜头规划）</string>
+    <string name="image_preset_steps">生成步数（留空继承服务）</string>
+    <string name="image_preset_sampler">采样器（留空继承服务）</string>
+    <string name="image_preset_scale">提示词引导强度</string>
+    <string name="image_task_evidence">画面依据与配置来源</string>
+    <string name="image_task_instruction">本次要求（可选）</string>
+    <string name="image_redraw_strength">重绘强度 %1$d%%</string>
+</resources>

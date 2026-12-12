@@ -1,5 +1,4 @@
 package com.mozhi.reader.ai.client
-
 import com.mozhi.reader.ai.provider.AiProviderRepository
 import com.mozhi.reader.ai.provider.ModelProtocolRoute
 import com.mozhi.reader.ai.provider.ProviderProtocolPolicy
@@ -27,7 +26,6 @@ import javax.inject.Singleton
 import okhttp3.OkHttpClient
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-
 /** A resolved client plus the provider's default request options. */
 data class ResolvedChatClient(
     val client: ChatApiClient,
@@ -35,13 +33,11 @@ data class ResolvedChatClient(
     val provider: AiProviderEntity,
     val modelName: String
 )
-
 data class ResolvedMediaClient(
     val client: OpenAiMediaClient,
     val provider: AiProviderEntity,
     val model: AiModelEntity
 )
-
 /** 生图统一出口：独立配置（OpenAI 兼容/NovelAI）或模型分配二者其一。 */
 data class ResolvedImageGeneration(
     val client: ImageGenerationClient,
@@ -52,7 +48,6 @@ data class ResolvedImageGeneration(
     /** Runtime-only, non-credential identity for assigned provider/model configuration. */
     val configurationIdentity: String = ""
 )
-
 @Singleton
 class AiClientFactory @Inject constructor(
     private val providerDao: AiProviderDao,
@@ -70,7 +65,6 @@ class AiClientFactory @Inject constructor(
             .writeTimeout(180, TimeUnit.SECONDS)
             .build()
     }
-
     /** Resolves the model assigned to [role] or throws a guided [AiClientException]. */
     suspend fun forRole(role: ModelRole): ResolvedChatClient {
         val (provider, model) = resolve(role)
@@ -81,7 +75,6 @@ class AiClientFactory @Inject constructor(
             client = GlobalPresetChatApiClient(resolved.client, presets)
         )
     }
-
     fun forModel(provider: AiProviderEntity, model: AiModelEntity): ResolvedChatClient {
         val apiKey = providerRepository.apiKeyFor(provider)
             ?.takeIf(String::isNotBlank)
@@ -136,7 +129,6 @@ class AiClientFactory @Inject constructor(
             modelName = model.modelName
         )
     }
-
     /** OpenAI-compatible TTS / image client；独立 TTS 配置存在时优先于模型分配。 */
     suspend fun mediaForRole(role: ModelRole): ResolvedMediaClient {
         require(role == ModelRole.TTS || role == ModelRole.IMAGE) { "仅支持 TTS 或 IMAGE 角色" }
@@ -163,7 +155,6 @@ class AiClientFactory @Inject constructor(
             model = model
         )
     }
-
     /** No fallback to a chat model: reranking is enabled only by an explicit assignment. */
     suspend fun rerankerOrNull(): RerankApiClient? {
         if (providerDao.getAssignment(ModelRole.RERANK)?.modelId == null) return null
@@ -178,7 +169,6 @@ class AiClientFactory @Inject constructor(
         return RerankApiClient(provider.baseUrl, key, model.modelName, httpClient,
             model.endpointPath, mergeExtraJson(provider.extraJson, model.extraJson))
     }
-
     /** 生图出口：独立生图配置优先（含 NovelAI），否则回落到「模型分配」的生图模型。 */
     suspend fun imageGeneration(): ResolvedImageGeneration {
         imageApiSettingsStore.migrateCredentials(apiKeyStore)
@@ -198,7 +188,7 @@ class AiClientFactory @Inject constructor(
     suspend fun imageGenerationForRequest(presetId: String?, request: com.mozhi.reader.ai.novel.GenerationRequestSnapshot): ResolvedImageGeneration {
         val original = if (presetId == null) imageApiSettingsStore.current() else
             imageApiSettingsStore.settingsForPreset(presetId) ?: throw AiClientException.NotConfigured("Image preset")
-        val config = original.copy(positivePrompt = "", negativePrompt = request.recipe.style.negative,
+        val config = original.copy(positivePrompt = "", negativePrompt = "", userMessagePrefix = "", systemPrompt = "",
             size = request.recipe.size.orEmpty(), steps = request.steps, sampler = request.sampler, scale = request.scale,
             aspectRatio = request.aspectRatio, resolution = request.resolution)
         if (!config.configured) return imageGenerationFromAssignedModel(config, exactPrompts = true)
@@ -207,7 +197,7 @@ class AiClientFactory @Inject constructor(
         return standaloneImageGeneration(config, key, exactPrompts = true)
     }
 
-    private suspend fun imageGeneration(config: ImageApiSettings): ResolvedImageGeneration {
+    private suspend fun imageGeneration(config: ImageApiSettings, includeLegacyFixedPrompts: Boolean = false): ResolvedImageGeneration {
         if (config.configured) {
             if (config.provider == ImageApiProvider.COMFYUI) {
                 throw AiClientException.Unsupported(
@@ -221,15 +211,16 @@ class AiClientFactory @Inject constructor(
             } else {
                 savedKey.orEmpty()
             }
-            return standaloneImageGeneration(config, apiKey)
+            return standaloneImageGeneration(config, apiKey, includeLegacyFixedPrompts = includeLegacyFixedPrompts)
         }
         if (config.activePresetId != null) {
             throw AiClientException.NotConfigured("生图方案")
         }
-        return imageGenerationFromAssignedModel(config)
+        return imageGenerationFromAssignedModel(config, includeLegacyFixedPrompts = includeLegacyFixedPrompts)
     }
 
-    private suspend fun imageGenerationFromAssignedModel(config: ImageApiSettings, exactPrompts: Boolean = false): ResolvedImageGeneration {
+    private suspend fun imageGenerationFromAssignedModel(config: ImageApiSettings, exactPrompts: Boolean = false,
+        includeLegacyFixedPrompts: Boolean = false): ResolvedImageGeneration {
         val resolved = mediaForRole(ModelRole.IMAGE)
         val identity = listOf(resolved.provider.id, resolved.provider.baseUrl, resolved.provider.adapter,
             resolved.provider.apiFormat, resolved.provider.extraJson, resolved.model.id,
@@ -240,12 +231,13 @@ class AiClientFactory @Inject constructor(
         if (isNovelAiDialectModel(resolved.model.modelName)) {
             val key = providerRepository.apiKeyFor(resolved.provider)?.takeIf(String::isNotBlank)
                 ?: throw AiClientException.MissingKey(resolved.provider.name)
-            return standaloneImageGeneration(effective, key, exactPrompts).copy(configurationIdentity = identity)
+            return standaloneImageGeneration(effective, key, exactPrompts, includeLegacyFixedPrompts).copy(configurationIdentity = identity)
         }
         val apiKey = providerRepository.apiKeyFor(resolved.provider)?.takeIf(String::isNotBlank)
             ?: throw AiClientException.MissingKey(resolved.provider.name)
         val client = OpenAiMediaClient(resolved.provider, resolved.model, apiKey, imageHttpClient,
-            systemPrompt = effective.systemPrompt, userMessagePrefix = effective.userMessagePrefix)
+            systemPrompt = effective.systemPrompt.takeIf { includeLegacyFixedPrompts && !exactPrompts }.orEmpty(),
+            userMessagePrefix = effective.userMessagePrefix.takeIf { includeLegacyFixedPrompts }.orEmpty())
         return ResolvedImageGeneration(client = client, label = resolved.model.modelName,
             settings = effective, configurationIdentity = identity)
     }
@@ -253,7 +245,8 @@ class AiClientFactory @Inject constructor(
     private fun standaloneImageGeneration(
         config: com.mozhi.reader.core.media.ImageApiSettings,
         apiKey: String,
-        exactPrompts: Boolean = false
+        exactPrompts: Boolean = false,
+        includeLegacyFixedPrompts: Boolean = false
     ): ResolvedImageGeneration {
         if (config.provider == ImageApiProvider.NOVELAI ||
             isNovelAiDialectModel(config.model)) {
@@ -263,10 +256,10 @@ class AiClientFactory @Inject constructor(
                     apiKey = apiKey,
                     model = config.model,
                     defaultSize = config.effectiveSizeFor(config.effectiveSize).ifBlank { "832x1216" },
-                    positivePrompt = config.positivePrompt,
-                    userMessagePrefix = config.userMessagePrefix,
-                    exactPrompts = exactPrompts,
-                    negativePrompt = config.negativePrompt,
+                    positivePrompt = config.positivePrompt.takeIf { includeLegacyFixedPrompts && !exactPrompts }.orEmpty(),
+                    userMessagePrefix = config.userMessagePrefix.takeIf { includeLegacyFixedPrompts && !exactPrompts }.orEmpty(),
+                    exactPrompts = exactPrompts || !includeLegacyFixedPrompts,
+                    negativePrompt = config.negativePrompt.takeIf { includeLegacyFixedPrompts && !exactPrompts }.orEmpty(),
                     sampler = config.sampler,
                     steps = config.effectiveSteps(),
                     scale = config.scale,
@@ -290,7 +283,7 @@ class AiClientFactory @Inject constructor(
                     apiKey = apiKey,
                     model = config.model,
                     defaultSize = config.effectiveSize.ifBlank { "832x1216" },
-                    negativePrompt = if (exactPrompts) "" else config.negativePrompt,
+                    negativePrompt = if (exactPrompts || !includeLegacyFixedPrompts) "" else config.negativePrompt,
                     sampler = config.sampler,
                     steps = config.steps,
                     scale = config.scale,
@@ -363,7 +356,8 @@ class AiClientFactory @Inject constructor(
         )
         return ResolvedImageGeneration(
             client = OpenAiMediaClient(provider, model, apiKey, imageHttpClient,
-                systemPrompt = config.systemPrompt, userMessagePrefix = config.userMessagePrefix),
+                systemPrompt = config.systemPrompt.takeIf { includeLegacyFixedPrompts && !exactPrompts }.orEmpty(),
+                userMessagePrefix = config.userMessagePrefix.takeIf { includeLegacyFixedPrompts && !exactPrompts }.orEmpty()),
             label = config.model,
             billingSummary = config.billingSummary(),
             presetId = config.activePresetId,

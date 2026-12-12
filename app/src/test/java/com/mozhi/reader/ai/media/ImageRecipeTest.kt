@@ -61,6 +61,26 @@ class ImageRecipeTest {
         assertEquals(listOf("shen"), shot.cast)
         assertEquals("opens window", shot.text())
     }
+
+    @Test fun shotParserRetainsExplicitSceneWardrobeSeparatelyFromFixedAppearance() {
+        val shot = ShotParser.parse(
+            """{"cast":["shen"],"action":"sitting in a wheelchair","wardrobe":"white coat, silver sash","setting":"interrogation room"}""",
+            setOf("shen"))
+        assertEquals("white coat, silver sash", shot.wardrobe)
+        assertTrue(shot.text().contains("white coat, silver sash"))
+    }
+    @Test fun photographicConflictWordsCanBeRemovedWithoutSplittingWeightedTerms() {
+        val fixed = "1.2::artist:sample, soft linework::, realistic, photo (medium), 0.8::soft, diffuse light::"
+        val style = StyleSpec(tags = "watercolor", fixedPositive = fixed)
+        val words = style.photographicTermsWithWatercolor()
+        assertEquals(listOf("realistic", "photo (medium)"), words.map { it.value })
+        val withoutPhoto = removePromptWord(fixed, words.last().index)
+        assertEquals("1.2::artist:sample, soft linework::, realistic, 0.8::soft, diffuse light::", withoutPhoto)
+        assertEquals(listOf("realistic"), style.copy(fixedPositive = withoutPhoto)
+            .photographicTermsWithWatercolor().map { it.value })
+        assertEquals("1.2::artist:sample, soft linework::, 0.8::soft, diffuse light::",
+            removePromptWord(fixed, words.first().index).let { removePromptWord(it, 1) })
+    }
     @Test fun recipeRoundTripRetainsSnapshotsAndRerollOnlyChangesSeed() {
         val recipe = ImageRecipe(cast = listOf(first), seed = 123, backend = "model", shot = ShotSpec(action = "reading"))
         val loaded = ImageRecipeCodec.decode(recipe.encode())!!

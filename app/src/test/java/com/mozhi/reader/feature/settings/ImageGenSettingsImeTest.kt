@@ -15,6 +15,7 @@ import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.ui.theme.MoReadTheme
 import io.mockk.mockk
+import io.mockk.coEvery
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -30,58 +31,25 @@ import org.robolectric.annotation.GraphicsMode
 class ImageGenSettingsImeTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun advancedPromptFieldsStayCollapsedUntilSelected() {
+    @Test fun serviceSettingsPointToCreativePresetsWithoutDuplicatePromptEditors() {
         val model = mockk<ImageGenSettingsViewModel>(relaxed = true)
+        coEvery { model.flushPendingWrites(any()) } returns true
         compose.setContent {
             MoReadTheme {
-                ImageGenSettingsContent(
-                    ImageGenSettingsUiState(
-                        isLoaded = true,
-                        settings = ImageApiSettings(provider = ImageApiProvider.OPENAI_CHAT)
-                    ),
-                    {},
-                    model
-                )
+                ImageGenSettingsContent(ImageGenSettingsUiState(isLoaded = true,
+                    settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI)), {}, model)
             }
         }
-
-        compose.onNodeWithText(localized(R.string.image_gen_system_prompt_title)).assertDoesNotExist()
-        compose.onNodeWithText(localized(R.string.image_gen_prompt_settings_title))
-            .performScrollTo().performClick()
-        compose.onNode(hasSetTextAction() and hasText(localized(R.string.image_gen_system_prompt_label))).assertDoesNotExist()
-        compose.onNodeWithText(localized(R.string.image_gen_system_prompt_title))
-            .performScrollTo().performClick()
-        compose.onNode(hasSetTextAction() and hasText(localized(R.string.image_gen_system_prompt_label))).assertExists()
+        compose.onNodeWithTag("image-settings-save-bar").assertDoesNotExist()
+        compose.onNodeWithTag("image-service-advanced").performScrollTo().performClick()
+        compose.onNodeWithText(localized(R.string.image_service_creative_moved)).performScrollTo().assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText(localized(R.string.image_gen_user_prefix_label))).assertDoesNotExist()
+        compose.onNode(hasSetTextAction() and hasText(localized(R.string.image_gen_system_prompt_label))).assertDoesNotExist()
     }
-
-    @Test fun novelAiOffersOptionalPromptsWithoutOpeningAllEditors() {
-        val model = mockk<ImageGenSettingsViewModel>(relaxed = true)
-        compose.setContent {
-            MoReadTheme {
-                ImageGenSettingsContent(
-                    ImageGenSettingsUiState(
-                        isLoaded = true,
-                        settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI)
-                    ), {}, model
-                )
-            }
-        }
-
-        compose.onNodeWithText(localized(R.string.image_gen_prompt_settings_title))
-            .performScrollTo().performClick()
-        compose.onNodeWithText(localized(R.string.image_gen_system_prompt_title)).assertExists()
-        compose.onNodeWithText(localized(R.string.image_gen_user_prefix_title))
-            .performScrollTo().performClick()
-        compose.onNode(hasSetTextAction() and hasText(localized(R.string.image_gen_user_prefix_label)))
-            .assertExists()
-        compose.onNode(hasSetTextAction() and hasText(localized(R.string.image_gen_system_prompt_label)))
-            .assertDoesNotExist()
-    }
-
     @Test fun keyboardResizesTheFormOnceAndAllParametersRemainReachable() {
         lateinit var view: View
         val model = mockk<ImageGenSettingsViewModel>(relaxed = true)
+        coEvery { model.flushPendingWrites(any()) } returns true
         compose.setContent {
             val current = LocalView.current
             SideEffect { view = current }
@@ -102,6 +70,7 @@ class ImageGenSettingsImeTest {
             }
             compose.waitForIdle()
         }
+        compose.onNodeWithTag("image-service-advanced").performScrollTo().performClick()
         insets(0)
         val formBefore = compose.onNodeWithTag("image-settings-form").getUnclippedBoundsInRoot()
         compose.onNode(hasSetTextAction() and hasText("Base URL")).performScrollTo().performClick()
@@ -112,10 +81,9 @@ class ImageGenSettingsImeTest {
             ((formBefore.bottom - formBefore.top) - (formAfter.bottom - formAfter.top)).value, 2f)
         assertTrue("form lost too much space: $formBefore / $formAfter", (formAfter.bottom - formAfter.top).value > 350f)
         assertTrue("save bar behind keyboard: $footer", footer.bottom.value <= view.rootView.height - 360f + 1f)
-        compose.onNode(hasSetTextAction() and hasText("当前方案 API Key")).performScrollTo().assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText(localized(R.string.image_model_label))).performScrollTo().assertIsDisplayed()
-        compose.onNode(hasSetTextAction() and hasText("图片尺寸")).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("保存当前方案").assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText(localized(R.string.image_service_size))).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(localized(R.string.image_service_save_current)).assertIsDisplayed()
     }
     private fun localized(resourceId: Int) = RuntimeEnvironment.getApplication().getString(resourceId)
 }

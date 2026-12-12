@@ -100,6 +100,7 @@ internal fun ReaderPane(
     onEpubImageLongPress: (ReaderPageImage) -> Unit = {},
     onTtsAction: (selection: String) -> Unit,
     onImageAction: (selection: String, context: String, range: IntRange) -> Unit,
+    imagePick: ReaderImagePickState = ReaderImagePickState(),
     onEditText: ((selection: String, range: IntRange) -> Unit)?,
     pageTurnRequest: ReaderPageTurnRequest? = null,
     autoRead: AutoReadSession? = null,
@@ -119,6 +120,8 @@ internal fun ReaderPane(
     val addBookmark by androidx.compose.runtime.rememberUpdatedState(onAddBookmark)
     // Gesture handlers outlive recomposition; read the latest interaction switches at tap time.
     val latestSettings by androidx.compose.runtime.rememberUpdatedState(settings)
+    val latestImagePick by androidx.compose.runtime.rememberUpdatedState(imagePick.active)
+    val latestImageParagraph by androidx.compose.runtime.rememberUpdatedState(imagePick.paragraph)
     val clipboard = LocalClipboardManager.current
     val safeInsets = readerSafeInsets()
     val statusBarPx = safeInsets.topPx
@@ -148,6 +151,8 @@ internal fun ReaderPane(
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
+    LaunchedEffect(imagePick.active, imagePick.paragraph, imagePick.session) { selection.clear() }
+
 
     val refreshQueue = remember(controller, holder) { PageWindowRefreshQueue() }
     // 竖排（vertical-rl）页从右往左翻：点左侧、向右滑是下一页，动画整体镜像。
@@ -361,7 +366,7 @@ internal fun ReaderPane(
 
     DisposableEffect(controller) {
         registerContentHook { relativePosition ->
-            if (relativePosition == 0 && !selection.consumePreservedPageChange()) selection.clear()
+            if (relativePosition == 0 && !latestImagePick && !selection.consumePreservedPageChange()) selection.clear()
             refreshSafely(relativePosition)
         }
         onDispose {
@@ -432,6 +437,7 @@ internal fun ReaderPane(
                     enabled = enabled,
                     driver = driver,
                     selection = selection,
+                    preserveSelectionOnTap = imagePick.active,
                     onImageLongPress = { position ->
                         holder.hitAt(position)?.let { hit ->
                             hit.page.page.translationAt(hit.local.x, hit.local.y, hit.page.chapterIndex)
@@ -455,6 +461,9 @@ internal fun ReaderPane(
                     },
                     onAddBookmark = { addBookmark() }
                 ) { position, fromAbort ->
+                    if (latestImagePick && selection.selectForImagePick(position, latestImageParagraph, imagePick)) {
+                        return@readerPageTouch
+                    }
                     val illustrationIds = holder.illustrationIdsAt(position)
                     if (illustrationIds.isNotEmpty()) {
                         selection.clear()
@@ -565,7 +574,7 @@ internal fun ReaderPane(
                                 )
                             }
                         }
-                        selection.drawHighlight(this, controlsPalette)
+                        if (imagePick.active) imagePick.drawHighlight(this, controlsPalette, holder) else selection.drawHighlight(this, controlsPalette)
                     }
                 }
         )
@@ -578,7 +587,7 @@ internal fun ReaderPane(
             )
         )
 
-        selection.active?.takeIf { !it.dragging }?.let { active ->
+        selection.active?.takeIf { !it.dragging && !imagePick.active }?.let { active ->
             val toolbarTopPx = selection.toolbarTop(active, density)
             SelectionToolbar(
                 palette = controlsPalette,
@@ -651,113 +660,4 @@ internal const val PREV_TAP_ZONE = 0.28f
 internal const val NEXT_TAP_ZONE = 0.72f
 
 /** 单调序号确保连续按同一枚音量键也会触发 Compose effect。 */
-data class ReaderPageTurnRequest(
-    val sequence: Int,
-    val direction: PageTurnDirection,
-    val focusTarget: Pair<Int, Int>? = null,
-    val navigationGeneration: Int? = null,
-    val sourceGeneration: Int? = null,
-    val onFinished: ((ReaderTurnResult) -> Unit)? = null,
-    val automatic: Boolean = false,
-    val isValid: (() -> Boolean)? = null
-)
-
-/** Only inputs that affect typography/ink participate in the retained render cache. */
-internal fun readerRenderStyleKey(
-    settings: ReaderSettings,
-    palette: ReaderPalette,
-    density: Density,
-    viewport: IntSize,
-    statusBarPx: Float,
-    navigationBarPx: Float,
-    spread: SpreadGeometry? = null,
-    bookTitle: String = ""
-): ReaderRenderStyleKey {
-    val environment = ReaderEnvironmentKey(
-        fontScale = settings.fontScale,
-        font = settings.font,
-        customFontPath = settings.customFontPath,
-        lineHeight = settings.lineHeight,
-        publisherStyleMode = settings.publisherStyleMode,
-        pageMarginsHash = listOf(
-            settings.pageMarginLeft,
-            settings.pageMarginRight,
-            settings.pageMarginTop,
-            settings.pageMarginBottom
-        ).hashCode(),
-        advancedTypographyHash = listOf(
-            settings.fontWeight,
-            settings.letterSpacingEm,
-            settings.paragraphSpacingEm,
-            settings.firstLineIndentEm,
-            settings.titleScale,
-            settings.titleTopSpacing,
-            settings.titleBottomSpacing,
-            settings.titleStyle,
-            settings.imageLibrary,
-            settings.textJustification,
-            settings.showHeader,
-            settings.showFooter,
-            settings.headerMarginTop,
-            settings.footerMarginBottom,
-            // 页眉页脚的内容会改变页眉页脚是否占高度；书名只在用到时参与。
-            settings.chromeLayout,
-            settings.chromeLayout.hideClockWithStatusBar && !settings.immersiveReading,
-            bookTitle.takeIf { settings.chromeLayout.slots.values.any { com.mozhi.reader.core.datastore.ReaderChromeItem.BOOK_TITLE in it } }
-        ).hashCode(),
-        syntaxHighlightEnabled = settings.syntaxHighlightEnabled,
-        syntaxRulesHash = listOf(settings.syntaxHighlightRules, settings.englishBionicEnabled, settings.englishLearningEnabled,
-            settings.wordAnnotationMode, settings.vocabulary.map { listOf(it.word, it.learned, it.gloss, it.phonetic) }).hashCode(),
-        fontLibraryHash = settings.fontLibrary.hashCode(),
-        width = viewport.width,
-        height = viewport.height,
-        spread = spread != null,
-        leafWidth = spread?.leafWidth?.toInt() ?: viewport.width,
-        columnWidth = spread?.leafWidth ?:
-            with(density) { SpreadLayoutPolicy.singleColumnWidthDp(viewport.width / density.density).dp.toPx() },
-        density = density.density,
-        systemFontScale = density.fontScale,
-        statusBarPx = statusBarPx,
-        navigationBarPx = navigationBarPx
-    )
-    return ReaderRenderStyleKey(
-        environment, palette, settings.backgroundImagePath, settings.backgroundImageOpacity,
-        paperGrain = settings.activeCustomThemeId == null &&
-            settings.theme == com.mozhi.reader.core.datastore.ReaderTheme.PAPER,
-        preferReaderBackground = settings.backgroundImagePath != null || settings.activeCustomThemeId != null
-    )
-}
-
-internal data class ReaderEnvironmentKey(
-    val fontScale: Float,
-    val font: ReaderFont,
-    val customFontPath: String?,
-    val lineHeight: Float,
-    val publisherStyleMode: com.mozhi.reader.core.datastore.PublisherStyleMode,
-    val pageMarginsHash: Int,
-    val advancedTypographyHash: Int,
-    val syntaxHighlightEnabled: Boolean,
-    val syntaxRulesHash: Int,
-    val fontLibraryHash: Int,
-    val width: Int,
-    val height: Int,
-    val spread: Boolean,
-    val leafWidth: Int,
-    val columnWidth: Float,
-    val density: Float,
-    val systemFontScale: Float,
-    val statusBarPx: Float,
-    val navigationBarPx: Float
-)
-
-internal data class ReaderRenderStyleKey(
-    val environment: ReaderEnvironmentKey,
-    val palette: ReaderPalette,
-    val backgroundImagePath: String?,
-    val backgroundImageOpacity: Float,
-    val paperGrain: Boolean,
-    val preferReaderBackground: Boolean
-)
-
-/** Owns the page bitmaps and the render pipeline; all mutation happens on the main thread. */
 private const val BACKGROUND_SWAP_POLL_MS = 16L

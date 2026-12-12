@@ -90,4 +90,19 @@ class TapSentenceVoiceResolverTest {
         assertFalse(TapVoiceRoleNames.matches("张三", "小张", "李四"))
         assertFalse(TapVoiceRoleNames.matches("张三", "小张", "  "))
     }
+
+    @Test
+    fun `重复名字匹配保留大小写分隔符与完整别名边界`() {
+        val separators = listOf(" ", "\t", "\n", "\r", "\u000B", "\u000C", "·", "•", ".", "_", "—", "-")
+        repeat(100) {
+            for (separator in separators) {
+                assertTrue(TapVoiceRoleNames.matches("Lin${separator}Wan", "", "LINWAN"))
+                assertFalse(TapVoiceRoleNames.matches("林晚", "小林", separator))
+            }
+            assertTrue(TapVoiceRoleNames.matches("林晚", "小林,晚晚，Lin Wan;林姑娘；阿晚", "LIN-WAN"))
+            assertTrue(TapVoiceRoleNames.matches("林晚", "小林,晚晚，Lin Wan;林姑娘；阿晚", "阿晚"))
+            assertFalse(TapVoiceRoleNames.matches("林晚", "小林,晚晚", "林"))
+            assertFalse(TapVoiceRoleNames.matches("林晚", "小林,晚晚", "小林晚晚"))
+        }
+    }
 }

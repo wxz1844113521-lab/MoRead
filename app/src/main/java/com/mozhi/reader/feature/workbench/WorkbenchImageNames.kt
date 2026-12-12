@@ -18,13 +18,13 @@ import com.mozhi.reader.core.database.entity.IllustrationEntity
 @Composable
 internal fun workbenchImageName(image: IllustrationEntity, state: WorkbenchBookState): String {
     if (image.displayName.isNotBlank()) return image.displayName
-    val uses = state.uses.filter { it.illustrationId == image.id }
+    val uses = state.usesFor(image.id)
     val use = uses.firstOrNull { it.current } ?: uses.firstOrNull()
-    val asset = state.stageAssets.firstOrNull { it.illustrationId == image.id }
-    val person = state.characters.firstOrNull { it.characterKey == (use?.characterKey?.takeIf(String::isNotBlank) ?: asset?.name) }
+    val asset = state.assetFor(image.id)
+    val person = state.characterFor(use?.characterKey?.takeIf(String::isNotBlank) ?: asset?.name)
     val kind = use?.purpose ?: asset?.kind
-    val chapter = use?.chapterIndex ?: image.chapterIndex
-    val label = listOfNotNull(person?.name ?: asset?.takeIf { it.kind == "BACKGROUND" }?.name ?: chapter?.let { n -> state.chapters.firstOrNull { it.chapterIndex == n }?.title },
+    val chapter = state.chapterFor(use?.chapterIndex ?: image.chapterIndex)
+    val label = listOfNotNull(person?.name ?: asset?.takeIf { it.kind == "BACKGROUND" }?.name ?: chapter?.title,
         kind?.let { workbenchKindName(it) }).joinToString(" · ")
     return label.ifBlank { stringResource(R.string.wb_image_fallback, image.id) }
 }

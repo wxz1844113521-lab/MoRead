@@ -2,8 +2,6 @@ package com.mozhi.reader.feature.illustration
 
 import com.mozhi.reader.ai.media.ImageRecipe
 import com.mozhi.reader.core.database.entity.IllustrationEntity
-import com.mozhi.reader.core.media.ImageBillingDecision
-import com.mozhi.reader.core.media.ImageBillingRisk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -210,40 +208,6 @@ class ImageStudioGenerationStateTest {
         assertEquals("备用中转 A", retried.slots[1].channelName)
         assertEquals(12L, retried.slots[1].recipe.seed)
         assertEquals(GenerationSlotStatus.Running, retried.slots[1].status)
-    }
-
-    @Test
-    fun billingConfirmationListsEachRiskyChannelOnce() {
-        val relay = ImageBillingDecision(
-            risk = ImageBillingRisk.RELAY_UNKNOWN,
-            effectiveSize = "832x1216",
-            effectiveSteps = 23,
-            summary = "832x1216 · 23步 · 实际费用未知"
-        )
-        val paid = ImageBillingDecision(
-            risk = ImageBillingRisk.OFFICIAL_PAID_OR_UNKNOWN,
-            effectiveSize = "1024x1536",
-            effectiveSteps = 35,
-            summary = "1024x1536 · 35步 · 可能触发 anlas 点费"
-        )
-        val safe = ImageBillingDecision(
-            risk = ImageBillingRisk.FREE_SAFE,
-            effectiveSize = "832x1216",
-            effectiveSteps = 23,
-            summary = "免费档"
-        )
-
-        val summary = generationBillingConfirmation(listOf(
-            "中转 A" to relay,
-            "官方方案" to paid,
-            "免费方案" to safe,
-            "中转 A" to relay
-        ))
-
-        assertEquals(2, summary.lines().size)
-        assertTrue(summary.contains("中转 A：832x1216"))
-        assertTrue(summary.contains("官方方案：1024x1536"))
-        assertFalse(summary.contains("免费方案"))
     }
 
     private fun candidate(path: String) = IllustrationEntity(

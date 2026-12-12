@@ -542,9 +542,8 @@ internal fun HeroCover(
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(moReadMetrics().radiusFor(14)),
     shadow: Boolean = true
 ) {
-    val coverFile = remember(book.coverPath) {
-        book.coverPath?.let(::File)?.takeIf(File::isFile)
-    }
+    val coverFile = remember(book.coverPath) { book.coverPath?.takeIf(String::isNotBlank)?.let(::File) }
+    var coverFailed by remember(book.coverPath) { mutableStateOf(false) }
     Surface(
         modifier = modifier,
         shape = shape,
@@ -552,11 +551,12 @@ internal fun HeroCover(
         color = com.mozhi.reader.feature.bookshelf.coverColor(book.title)
     ) {
         Box(Modifier.fillMaxSize()) {
-            if (coverFile != null) {
+            if (coverFile != null && !coverFailed) {
                 AsyncImage(
                     model = coverFile,
                     contentDescription = book.title,
                     contentScale = ContentScale.Crop,
+                    onError = { coverFailed = true },
                     modifier = Modifier.fillMaxSize()
                 )
             } else {

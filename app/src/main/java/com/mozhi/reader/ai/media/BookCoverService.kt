@@ -275,7 +275,6 @@ class BookCoverService @Inject constructor(
     suspend fun generate(
         bookId: Long,
         customPrompt: String,
-        allowPaidRequest: Boolean = false,
         onProgress: (BookCoverGenerationProgress) -> Unit = {}
     ): File {
         onProgress(BookCoverGenerationProgress(0.06f, "正在读取书籍信息"))
@@ -286,8 +285,7 @@ class BookCoverService @Inject constructor(
                 ?: fallbackPrompt(bookId)
         }
         onProgress(BookCoverGenerationProgress(0.34f, "正在整理封面构图提示词"))
-        // 计费边界与工作台/选区保持一致：默认不静默放行付费档，由调用方确认后显式放行。
-        val billing = mediaGeneration.authorizeImageRequest(allowPaidRequest = allowPaidRequest)
+        val billing = mediaGeneration.authorizeImageRequest()
         val recipe = imageConsistency.plan(bookId, book.maxReachedChapterIndex,
             """
             为小说《${book.title}》创作竖版 2:3 书籍封面主视觉。

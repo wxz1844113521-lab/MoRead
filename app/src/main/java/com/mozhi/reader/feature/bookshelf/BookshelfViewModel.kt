@@ -20,11 +20,13 @@ import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.library.ShelfOrganizationRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
@@ -187,7 +189,7 @@ class BookshelfViewModel @Inject constructor(
             selectionActive = isSelectionActive,
             selectedBookIds = selected.intersect(base.books.map(BookEntity::id).toSet())
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.Lazily,
         initialValue = BookshelfUiState(isLoaded = false)

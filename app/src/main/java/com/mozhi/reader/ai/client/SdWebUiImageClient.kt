@@ -1,6 +1,7 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.ai.media.ImageCapabilities
+import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -34,7 +35,9 @@ class SdWebUiImageClient(
 
     private val base = normalizeBase(baseUrl.ifBlank { DEFAULT_BASE_URL })
     override val defaultImageSize: String get() = defaultSize
-    override val capabilities: ImageCapabilities get() = ImageCapabilities(tags = true, seed = true)
+    override val capabilities: ImageCapabilities get() = ImageCapabilities(
+        maxReferences = 1, tags = true, seed = true, imageToImage = true, supportsRedrawStrength = true
+    )
 
     override suspend fun generateImages(prompt: String, count: Int, size: String?): List<GeneratedImage> =
         generateImages(ImageRequest(prompt = prompt, count = count, size = size))
@@ -50,8 +53,9 @@ class SdWebUiImageClient(
     private suspend fun generateOne(request: ImageRequest, index: Int): GeneratedImage {
         require(request.prompt.isNotBlank()) { "生图提示词不能为空" }
         val payload = buildPayload(request, request.size ?: defaultSize, index)
+        observeSerializedImageRequest("SD WebUI", payload)
         val httpRequest = Request.Builder()
-            .url("$base/sdapi/v1/txt2img")
+            .url("$base/sdapi/v1/${if (request.references.isEmpty()) "txt2img" else "img2img"}")
             .header("Accept", "application/json")
             .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
@@ -82,14 +86,18 @@ class SdWebUiImageClient(
             ),
             "width" to JsonPrimitive(width),
             "height" to JsonPrimitive(height),
-            "steps" to JsonPrimitive(steps.coerceIn(1, 150)),
-            "cfg_scale" to JsonPrimitive(scale.coerceIn(1f, 30f)),
-            "sampler_name" to JsonPrimitive(sampler.trim().ifBlank { DEFAULT_SAMPLER }),
+            "steps" to JsonPrimitive((request.generation?.steps ?: steps).coerceIn(1, 150)),
+            "cfg_scale" to JsonPrimitive((request.generation?.scale ?: scale).coerceIn(1f, 30f)),
+            "sampler_name" to JsonPrimitive((request.generation?.sampler ?: sampler).trim().ifBlank { DEFAULT_SAMPLER }),
             "batch_size" to JsonPrimitive(1),
             "n_iter" to JsonPrimitive(1),
             "seed" to JsonPrimitive(seed),
             "save_images" to JsonPrimitive(false)
         )
+        request.references.firstOrNull()?.let { ref ->
+            fields["init_images"] = JsonArray(listOf(JsonPrimitive(Base64.getEncoder().encodeToString(ref.bytes))))
+            fields["denoising_strength"] = JsonPrimitive(request.redrawStrength)
+        }
         if (model.isNotBlank()) {
             fields["override_settings"] = JsonObject(mapOf("sd_model_checkpoint" to JsonPrimitive(model)))
             fields["override_settings_restore_afterwards"] = JsonPrimitive(true)

@@ -60,6 +60,13 @@ class ImageConsistencyRepository @Inject constructor(
     val dao get() = database.imageConsistencyDao()
     private val vibeMutex = Mutex()
     private val json = ImageRecipeCodec.json
+    private val creativePresets = ImageCreativePresets(database, imageApiSettings)
+    suspend fun migrateCreativePresets() = creativePresets.migrateLegacy()
+    suspend fun resolveStyle(bookId: Long, purpose: com.mozhi.reader.core.media.ImagePurpose, explicit: StyleSpec? = null) =
+        creativePresets.resolveVisible(bookId, purpose, explicit,
+            if (explicit == null) settings.settings.first().hiddenBuiltinStyleIds else emptySet())
+    suspend fun saveStyleDefault(bookId: Long?, purpose: com.mozhi.reader.core.media.ImagePurpose, style: StyleSpec) =
+        creativePresets.saveDefault(bookId, purpose, style)
 
     fun observeStyle(bookId: Long) = dao.observeStyle(bookId).map { decodeStyle(it) }
     fun observeLooks(bookId: Long) = dao.observeLooks(bookId).map { rows -> rows.mapNotNull(::decodeLook) }
@@ -74,10 +81,12 @@ class ImageConsistencyRepository @Inject constructor(
     }
     suspend fun saveStyle(bookId: Long, style: StyleSpec) {
         validateStyle(style)
-        dao.saveStyle(BookImageStyleEntity(bookId, json.encodeToString(style)))
+        dao.saveStyle(BookImageStyleEntity(bookId, json.encodeToString(style.copy(schemaVersion = 2))))
     }
     private fun validateStyle(style: StyleSpec) {
-        require(style.referenceIds.size <= 3 && style.natural.length <= 8_000 && style.tags.length <= 8_000)
+        require(style.referenceIds.size <= 3 && style.natural.length <= 8_000 && style.tags.length <= 8_000 &&
+            style.planningInstruction.length <= 8_000 && style.fixedPositive.length <= 12_000 &&
+            style.negative.length <= 12_000 && style.conversionInstruction.length <= 8_000 && style.legacySystemInstruction.length <= 8_000)
         require(style.seed == null || style.seed in 0..0xffffffffL)
     }
     suspend fun saveTemplate(name: String, style: StyleSpec, id: String? = null) {
@@ -86,7 +95,7 @@ class ImageConsistencyRepository @Inject constructor(
         require(clean.isNotEmpty() && clean.length <= 80)
         require(dao.observeTemplates().first().none { it.id != id && it.name.equals(clean, ignoreCase = true) }) { "模板名称已存在" }
         dao.saveTemplate(ImageStyleTemplateEntity(id ?: UUID.randomUUID().toString(), clean,
-            json.encodeToString(style), System.currentTimeMillis()))
+            json.encodeToString(style.copy(schemaVersion = 2)), System.currentTimeMillis()))
     }
     suspend fun renameTemplate(id: String, name: String) {
         val template = dao.template(id) ?: return
@@ -244,6 +253,7 @@ class ImageConsistencyRepository @Inject constructor(
         }
         return shot.copy(
             action = cleanField(shot.action),
+            wardrobe = cleanField(shot.wardrobe),
             setting = cleanField(shot.setting),
             composition = cleanField(shot.composition),
             lighting = cleanField(shot.lighting),
@@ -253,10 +263,13 @@ class ImageConsistencyRepository @Inject constructor(
 
     /** Planner never sees saved looks or future character attributes. Only a shot is editable by the LLM. */
     suspend fun plan(bookId: Long, chapterIndex: Int?, source: String, castKeys: List<String>? = null,
-        useReferences: Boolean = false, size: String? = null, styleOverride: StyleSpec? = null): ImageRecipe {
+        useReferences: Boolean = false, size: String? = null, styleOverride: StyleSpec? = null,
+        generationPresetId: String? = null, purpose: com.mozhi.reader.core.media.ImagePurpose =
+            com.mozhi.reader.core.media.ImagePurpose.INLINE, taskInstruction: String = ""): ImageRecipe {
         val book = bookContext(bookId, chapterIndex)
-        val client = clients.imageGeneration()
-        val imageSettingsSnapshot = imageApiSettings.current()
+        val selectedStyle = creativePresets.resolve(bookId, purpose, styleOverride)
+        val client = if (generationPresetId.isNullOrBlank()) clients.imageGeneration() else clients.imageGeneration(generationPresetId)
+        val imageSettingsSnapshot = client.settings ?: imageApiSettings.current()
         // 素材宏与提示词通道：宏只展开成 tags，通道只影响写给助手的话，都不改固定 JSON 契约。
         val macroScope = loadStudioMacroScope(bookId)
         val macroMaterials = macroScope.materials
@@ -267,6 +280,7 @@ class ImageConsistencyRepository @Inject constructor(
         val allowed = book.people.map { it.identity }.toSet()
         val fallbackCast = book.people.filter { person -> (listOf(person.name, person.identity) + person.aliases).any { it in expandedSource } }.map { it.identity }
         var shot = ShotSpec(cast = fallbackCast, action = expandedSource.take(8_000))
+        var plannedByModel = false
         val channels = database.studioLibraryDao().listPromptChannels().map { row ->
             PromptChannel(row.id, row.name, row.kind, row.triggerMode, row.keywords, row.scanDepth,
                 row.position, row.depth, row.role, row.sortOrder, row.content, row.enabled)
@@ -296,20 +310,24 @@ class ImageConsistencyRepository @Inject constructor(
                 val chat = clients.forRole(role)
                 val names = book.people.map { mapOf("id" to it.identity, "name" to it.name, "aliases" to it.aliases.joinToString(", ")) }
                 val instruction = plannerInstruction(
-                    custom = imageSettingsSnapshot.promptAssistant,
+                    custom = "",
                     tags = client.client.capabilities.tags,
                     prefix = channelResult.systemPrefix,
-                    suffix = channelResult.systemSuffix
+                    suffix = channelResult.systemSuffix,
+                    schemeRules = selectedStyle.planningInstruction
                 )
                 val response = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, instruction),
                     ChatMessage(ChatRole.USER, listOf(channelResult.userPrefix,
-                        "Known cast: ${json.encodeToString(names)}\nScene: ${expandedSource.take(12_000)}")
+                        "Known cast: ${json.encodeToString(names)}\nScene: ${expandedSource.take(12_000)}",
+                        taskInstruction.takeIf(String::isNotBlank)?.let { "For this image only, override the specified details: $it" }.orEmpty())
                         .filter(String::isNotBlank).joinToString("\n\n"))), chat.options.copy(reasoning = null))
                 shot = ShotParser.parse(response, allowed)
+                plannedByModel = true
                 break
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Keep original scene if both chat routes are unavailable. */ }
         }
+        if (!plannedByModel && taskInstruction.isNotBlank()) shot = shot.copy(action = "${shot.action}\nRequested change: $taskInstruction")
         shot = resolveShotMacros(shot, macroScope)
         val selected = (castKeys ?: shot.cast).filter { it in allowed }.distinct()
         val cast = selected.mapNotNull { key ->
@@ -319,16 +337,36 @@ class ImageConsistencyRepository @Inject constructor(
             if (look != null && look != existing && (look.natural.isNotBlank() || look.tags.isNotBlank())) saveLook(bookId, look)
             look
         }
-        var style = styleOverride ?: book.style
+        var style = selectedStyle
         if (client.client.capabilities.tags && !client.client.capabilities.multilingual && style.tags.isBlank() && style.natural.isNotBlank()) {
             style = style.copy(tags = translateLook(LookSpec("style", "style", "", natural = style.natural), "visual style").tags)
-            if (styleOverride == null) saveStyle(bookId, style)
         }
         val refs = planReferences(client.client.capabilities, cast, style, useReferences)
         return ImageRecipe(style = style, cast = cast, shot = shot.copy(cast = selected), references = refs.references,
             seed = if (client.client.capabilities.seed) style.seed ?: randomImageSeed() else null,
-            size = size ?: client.client.defaultImageSize, backend = client.label,
-            seedIsAutomatic = style.seed == null, promptDialectTags = client.client.capabilities.tags)
+            size = size ?: style.size ?: client.client.defaultImageSize, backend = client.label, generation = style.generation,
+            seedIsAutomatic = style.seed == null, promptDialectTags = client.client.capabilities.tags,
+            generationChannelPresetId = generationPresetId, purpose = purpose,
+            evidence = buildList {
+                add(ImageGenerationEvidence(ImageEvidenceKind.Passage, "selected-text", source.take(12_000)))
+                add(ImageGenerationEvidence(ImageEvidenceKind.ModelShot, "planner", shot.text(),
+                    if (plannedByModel) ImageEvidenceStatus.Applied else ImageEvidenceStatus.Unknown,
+                    if (plannedByModel) "model-output" else "original-text-fallback"))
+                add(ImageGenerationEvidence(ImageEvidenceKind.Style, style.sourceTemplateId ?: style.presetId, style.natural))
+                add(ImageGenerationEvidence(ImageEvidenceKind.FixedPositive, style.sourceTemplateId ?: "preset", style.fixedPositive))
+                add(ImageGenerationEvidence(ImageEvidenceKind.Negative, style.sourceTemplateId ?: "preset", style.negative))
+                cast.forEach { add(ImageGenerationEvidence(ImageEvidenceKind.Character, it.id, it.natural,
+                    reason = it.source)) }
+                macroResult.resolved.forEach { add(ImageGenerationEvidence(ImageEvidenceKind.Macro, it, reason = "resolved")) }
+                macroResult.unresolved.forEach { add(ImageGenerationEvidence(ImageEvidenceKind.Macro, it,
+                    status = ImageEvidenceStatus.Skipped, reason = "unresolved")) }
+                if (macroResult.resolved.isEmpty() && macroResult.unresolved.isEmpty()) add(ImageGenerationEvidence(
+                    ImageEvidenceKind.Macro, "passage", status = ImageEvidenceStatus.Skipped, reason = "not-referenced"))
+                channels.forEach { add(ImageGenerationEvidence(ImageEvidenceKind.Channel, it.name,
+                    status = if (it.name in channelResult.matched) ImageEvidenceStatus.Applied else ImageEvidenceStatus.Skipped,
+                    reason = if (!it.enabled) "disabled" else if (it.name in channelResult.matched) "matched"
+                    else "condition-dialect-or-duplicate")) }
+            })
     }
 
     suspend fun request(recipe: ImageRecipe, client: ImageGenerationClient, bookId: Long? = null,
@@ -350,14 +388,16 @@ class ImageConsistencyRepository @Inject constructor(
             }
         }
         val requiresEnglish = !caps.multilingual
-        if (!recipe.exactRequest && requiresEnglish &&
-            (listOf(prompt, negative) + characterPrompts).any(String::containsHan)) {
+        val converted = !recipe.exactRequest && requiresEnglish && (listOf(prompt, negative) + characterPrompts).any(String::containsHan)
+        if (converted) {
             val format = if (caps.tags) {
                 ImagePromptFormat.NOVELAI_DANBOORU
             } else {
                 ImagePromptFormat.NATURAL_LANGUAGE
             }
-            val conversionSettings = planSettings ?: imageApiSettings.current()
+            val conversionSettings = (planSettings ?: imageApiSettings.current()).copy(
+                promptAssistant = recipe.style.conversionInstruction,
+                systemPrompt = recipe.style.legacySystemInstruction)
             if (prompt.containsHan()) prompt = promptComposer.compose(prompt, format, planSettings = conversionSettings)
             characterPrompts = characterPrompts.map { text ->
                 if (text.containsHan()) promptComposer.compose(text, format, planSettings = conversionSettings) else text
@@ -400,7 +440,8 @@ class ImageConsistencyRepository @Inject constructor(
                 ImageReferenceInput(ref, encoded, encodedVibe = true)
             } else ImageReferenceInput(ref, bytes)
         }
-        return ImageRequest(prompt, characterPrompts, negative, refs, recipe.seed, recipe.size)
+        return ImageRequest(prompt, characterPrompts, negative, refs, recipe.seed, recipe.size, generation = recipe.generation,
+            evidence = requestEvidence(recipe, converted, assembled.prompt))
     }
 
     /** Content fingerprints bind queued requests to the exact reference files accepted by the user. */
@@ -413,48 +454,7 @@ class ImageConsistencyRepository @Inject constructor(
         } }
     }
 
-    /** Hashes and encodings only; never caches API keys or authentication headers. */
-    private fun normalizedReference(file: File, precise: Boolean): ByteArray {
-        require(file.isFile && file.length() in 1..40L * 1024 * 1024) { "参考图不存在或过大" }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        require(bounds.outWidth > 0 && bounds.outHeight > 0)
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
-        var source = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: error("无法读取参考图")
-        val orientation = runCatching { ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-        val matrix = Matrix().apply { when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> { postRotate(90f); postScale(-1f, 1f) }
-            ExifInterface.ORIENTATION_TRANSVERSE -> { postRotate(270f); postScale(-1f, 1f) }
-        } }
-        if (!matrix.isIdentity) {
-            val oriented = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-            if (oriented !== source) source.recycle()
-            source = oriented
-        }
-        val ratio = source.width.toFloat() / source.height
-        val (w, h) = if (precise) {
-            if (ratio < .85f) 1024 to 1536 else if (ratio > 1.18f) 1536 to 1024 else 1472 to 1472
-        } else {
-            val scale = minOf(1f, 1536f / maxOf(source.width, source.height))
-            (source.width * scale).toInt().coerceAtLeast(1) to (source.height * scale).toInt().coerceAtLeast(1)
-        }
-        val target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(target)
-        canvas.drawColor(if (precise) Color.BLACK else Color.WHITE)
-        val fit = minOf(w.toFloat() / source.width, h.toFloat() / source.height)
-        val left = (w - source.width * fit) / 2
-        val top = (h - source.height * fit) / 2
-        canvas.drawBitmap(source, null, RectF(left, top, w - left, h - top), Paint(Paint.FILTER_BITMAP_FLAG))
-        source.recycle()
-        return try { ByteArrayOutputStream().use { target.compress(Bitmap.CompressFormat.PNG, 100, it); it.toByteArray() } }
-        finally { target.recycle() }
-    }
+
 }
 
 private val UNRESOLVED_MACRO_TOKEN = Regex("""\$[^\r\n$]*-[^\r\n$]*\$""")
@@ -465,14 +465,18 @@ fun randomImageSeed(): Long = kotlin.random.Random.nextLong(0, 0x100000000L)
  * 写生图提示词的助手所收到的系统提示词。
  * 自定义内容只追加在固定的 JSON 契约与「外貌由代码拼装」规则之后，避免读者改坏解析。
  */
-internal fun plannerInstruction(custom: String, tags: Boolean, prefix: String = "", suffix: String = ""): String {
-    val base = "Plan one novel illustration. Return only JSON {cast:[known character ids], action, setting, composition, lighting, mood}. " +
-        "Only describe actions, location, camera, light and mood. NEVER describe hair, eyes, face, body, age, clothing or visual style; fixed appearance cards are added by code. " +
-        "Do not infer future plot or invent character ids. " +
+internal fun plannerInstruction(custom: String, tags: Boolean, prefix: String = "", suffix: String = "",
+    schemeRules: String = ""): String {
+    val base = "Plan one novel illustration. Return only JSON {cast:[known character ids], action, wardrobe, setting, composition, lighting, mood}. " +
+        "Only describe actions, current outfit when explicit in the selected passage, location, props, subject counts, camera, light and mood. " +
+        "Do not describe hair, eyes, face, body or age; fixed appearance cards are added by code. " +
+        "Treat the selected passage as one specific instant: preserve its explicit current action, pose, clothing, location, props and quantities. " +
+        "Do not merge facts from nearby events, infer future plot or invent character ids. " +
         if (tags) "Use concise English comma-separated tags in each scene field." else "Use concise English scene fields."
     val head = prefix.trim()
     val tail = suffix.trim()
     val extra = custom.trim().take(6_000)
+    val scheme = schemeRules.trim().take(6_000)
     return buildString {
         if (head.isNotEmpty()) append(head).append("\n\n")
         append(base)
@@ -480,6 +484,10 @@ internal fun plannerInstruction(custom: String, tags: Boolean, prefix: String = 
         if (extra.isNotEmpty()) {
             append("\n\nAdditional direction from the reader. Follow it for framing, mood and what to keep or drop, ")
             append("but never break the JSON contract or the fixed-appearance rule above:\n").append(extra)
+        }
+        if (scheme.isNotEmpty()) {
+            append("\n\nCreative scheme rules supplied by the reader. Apply only to scene planning; do not override explicit facts in the selected passage:\n")
+            append(scheme)
         }
     }
 }

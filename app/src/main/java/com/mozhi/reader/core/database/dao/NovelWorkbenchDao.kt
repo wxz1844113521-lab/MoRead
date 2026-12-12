@@ -19,6 +19,12 @@ interface NovelWorkbenchDao {
     fun observeCounts(bookId: Long): Flow<List<WorkbenchTaskCount>>
     @Query("SELECT * FROM novel_workbench_tasks WHERE bookId = :bookId ORDER BY createdAt, id")
     fun observeTasks(bookId: Long): Flow<List<NovelWorkbenchTaskEntity>>
+    @Query("""SELECT * FROM novel_workbench_tasks WHERE bookId = :bookId AND
+        (batchId IN (SELECT batchId FROM novel_workbench_tasks WHERE bookId = :bookId
+            AND status IN ('PENDING','PAUSED','RUNNING','REVIEW','FAILED','UNKNOWN','BLOCKED'))
+        OR batchId = (SELECT batchId FROM novel_workbench_tasks WHERE bookId = :bookId AND id = :detailTaskId))
+        ORDER BY createdAt, id""")
+    fun observeSummaryTasks(bookId: Long, detailTaskId: String?): Flow<List<NovelWorkbenchTaskEntity>>
     @Query("SELECT * FROM novel_workbench_tasks WHERE bookId = :bookId ORDER BY createdAt, id")
     suspend fun tasks(bookId: Long): List<NovelWorkbenchTaskEntity>
     @Query("SELECT * FROM novel_workbench_tasks WHERE id = :id")

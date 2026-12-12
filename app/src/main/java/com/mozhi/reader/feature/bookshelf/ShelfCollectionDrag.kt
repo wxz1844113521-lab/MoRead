@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -149,7 +148,7 @@ internal class ShelfCollectionDragState {
     var autoScrollDirection by mutableStateOf(0)
         private set
 
-    private val regions = mutableStateMapOf<String, Registration>()
+    private val regions = HashMap<String, Registration>()
     private var pointer = Offset.Zero
     private var dragActivated = false
     private var movedOneCoverDistance = false
@@ -161,6 +160,11 @@ internal class ShelfCollectionDragState {
     private var pendingDrop: ShelfDrop? = null
 
     fun register(target: ShelfDropTarget, bounds: Rect, owner: Any) {
+        val region = ShelfDropRegion(target, bounds)
+        val current = regions[target.entryKey]
+        val unchanged = current?.owner === owner && current.region == region
+        if (unchanged && sourceBook == null) return
+
         val book = sourceBook
         if (book != null &&
             target.entryKey == activeDrop?.target?.entryKey &&
@@ -174,7 +178,7 @@ internal class ShelfCollectionDragState {
         ) {
             pendingDrop = activeDrop
         }
-        regions[target.entryKey] = Registration(owner, ShelfDropRegion(target, bounds))
+        if (!unchanged) regions[target.entryKey] = Registration(owner, region)
         if (book != null) updateTargets()
     }
 
@@ -354,8 +358,9 @@ internal fun shelfReorderActions(
     return listOfNotNull(
         entries.getOrNull(index - 1)?.let { it to ShelfDropPlacement.BEFORE },
         entries.getOrNull(index + 1)?.let { it to ShelfDropPlacement.AFTER }
-    ).filterNot { (target, placement) ->
-        shelfDropCrossesPinnedBoundary(entries, book.id, target.key, placement == ShelfDropPlacement.AFTER)
+    ).filter { (target, _) ->
+        // Shelf entries stay sorted by pinned status, so only a neighboring pin-state change crosses the boundary.
+        target.isPinned == (book.pinnedAt > 0L)
     }.map { (target, placement) ->
         CustomAccessibilityAction(if (placement == ShelfDropPlacement.BEFORE) "向前移动" else "向后移动") {
             onDrop(book, ShelfDrop(target.dropTarget(), placement))

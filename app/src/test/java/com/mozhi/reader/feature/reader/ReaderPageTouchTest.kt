@@ -31,7 +31,11 @@ class ReaderPageTouchTest {
     private val progress = mutableListOf<Float>()
     private lateinit var driver: PageTurnDriver
 
-    private fun mount(selection: SelectionGestureHooks? = null, image: ((Offset) -> Boolean)? = null) {
+    private fun mount(
+        selection: SelectionGestureHooks? = null,
+        image: ((Offset) -> Boolean)? = null,
+        preserveSelectionOnTap: Boolean = false
+    ) {
         compose.setContent {
             val scope = rememberCoroutineScope()
             driver = remember { PageTurnDriver(scope, object : PageTurnDriver.Callbacks {
@@ -43,7 +47,8 @@ class ReaderPageTouchTest {
             }).apply { mode = PageTurnDriver.Mode.INSTANT } }
             Box(Modifier.size(300.dp, 400.dp).testTag("page").readerPageTouch(
                 enabled = true, driver = driver, selection = selection, onImageLongPress = image,
-                onBookmarkPull = { progress += it }, onAddBookmark = { bookmarks++ }
+                onBookmarkPull = { progress += it }, onAddBookmark = { bookmarks++ },
+                preserveSelectionOnTap = preserveSelectionOnTap
             ) { _, _ -> taps++ })
         }
         compose.waitForIdle()
@@ -347,6 +352,24 @@ class ReaderPageTouchTest {
             assertEquals(1, selection.ends)
             assertEquals(0, bookmarks)
             assertEquals(0, turns)
+            assertEquals(0, taps)
+        }
+    }
+
+    @Test
+    fun preservingSelectionDoesNotDisablePageTurns() {
+        val selection = Selection(active = true)
+        mount(selection, preserveSelectionOnTap = true)
+        compose.onNodeWithTag("page").performTouchInput {
+            down(Offset(250f, 150f))
+            moveTo(Offset(200f, 151f), delayMillis = 40)
+            moveTo(Offset(70f, 154f), delayMillis = 100)
+            up()
+        }
+        compose.runOnIdle {
+            assertTrue(selection.isActive)
+            assertEquals(1, starts)
+            assertEquals(1, turns)
             assertEquals(0, taps)
         }
     }

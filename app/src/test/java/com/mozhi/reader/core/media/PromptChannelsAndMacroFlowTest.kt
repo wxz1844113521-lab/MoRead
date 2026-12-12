@@ -213,6 +213,7 @@ class PromptChannelsAndMacroFlowTest {
         val consistencyDao = mockk<ImageConsistencyDao> {
             every { observeStyle(7L) } returns flowOf(null)
             coEvery { style(7L) } returns null
+            coEvery { template(any()) } returns null
             every { observeLooks(7L) } returns flowOf(emptyList())
             coEvery { looks(7L) } returns emptyList()
         }
@@ -238,6 +239,9 @@ class PromptChannelsAndMacroFlowTest {
             every { settings } returns flowOf(ReaderSettings())
         }
         val imageSettings = mockk<ImageApiSettingsStore> {
+            coEvery { legacyCreativeConfigurations() } returns emptyList()
+            coEvery { bookStyleTemplateId(any(), any()) } returns null
+            coEvery { globalStyleTemplateId(any()) } returns null
             coEvery { current() } returns ImageApiSettings(provider = ImageApiProvider.NOVELAI)
         }
         val imageClient = NovelAiImageClient(
@@ -307,6 +311,8 @@ class PromptChannelsAndMacroFlowTest {
             updatedAt = 1L
         )
         val repository = mockk<ImageConsistencyRepository>()
+        coEvery { repository.migrateCreativePresets() } just Runs
+        coEvery { repository.resolveStyle(7L, any(), any()) } returns StyleSpec()
         val consistencyDao = mockk<ImageConsistencyDao> {
             every { observeTemplates() } returns flowOf(emptyList())
             every { observeQueue(7L) } returns flowOf(emptyList())
@@ -350,7 +356,10 @@ class PromptChannelsAndMacroFlowTest {
             database = database,
             studioLibrary = studioLibrary,
             storageSettings = storageSettingsRepo,
-            imageApiSettings = mockk(),
+            imageApiSettings = mockk {
+                every { snapshot } returns flowOf(ImageApiSettingsSnapshot(ImageApiSettings(), emptyList(), emptyMap()))
+                coEvery { categoryPresetId(any()) } returns null
+            },
             channelResolver = mockk()
         )
         val store = ViewModelStore()

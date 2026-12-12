@@ -47,6 +47,7 @@ data class ImageGenSettingsUiState(
     val savedProviders: Set<ImageApiProvider> = emptySet(),
     val savedKeyProviders: Set<ImageApiProvider> = emptySet(),
     val hasApiKey: Boolean = false,
+    val keyRevision: Int = 0,
     val isTesting: Boolean = false,
     val testImagePath: String? = null,
     val message: String? = null,
@@ -118,6 +119,7 @@ class ImageGenSettingsViewModel @Inject constructor(
             savedProviders = configuredProviders,
             savedKeyProviders = keyProviders,
             hasApiKey = !currentKey.isNullOrBlank(),
+            keyRevision = values[2] as Int,
             isTesting = isTesting,
             testImagePath = imagePath,
             message = msg,
@@ -138,6 +140,20 @@ class ImageGenSettingsViewModel @Inject constructor(
             store.switchProvider(provider)
             testImage.value = null
             keyRevision.value++
+        }
+    }
+
+    /** Resolving a client reads local configuration only; it never sends a generation request. */
+    suspend fun imageToImageCapability(expected: ImageApiSettings): Boolean? {
+        if (!writes.flush() || store.current() != expected) return null
+        return try {
+            val supported = clientFactory.imageGeneration().client.capabilities.imageToImage
+            supported.takeIf { store.current() == expected }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Keep credentials and raw client exceptions out of the capability row.
+            null
         }
     }
 
@@ -340,7 +356,7 @@ class ImageGenSettingsViewModel @Inject constructor(
     }
 
     /** 测试当前生效的生图出口（独立配置优先，未配置则回落模型分配）。 */
-    fun testGenerate(allowPaidRequest: Boolean = false) {
+    fun testGenerate() {
         if (testing.value) return
         viewModelScope.launch {
             if (!writes.flush() || testing.value) return@launch
@@ -349,7 +365,6 @@ class ImageGenSettingsViewModel @Inject constructor(
             try {
                 val billing = mediaGeneration.authorizeImageRequest(
                     requestedSize = store.current().effectiveSize,
-                    allowPaidRequest = allowPaidRequest,
                     automation = false
                 )
                 val resolved = clientFactory.imageGeneration()
