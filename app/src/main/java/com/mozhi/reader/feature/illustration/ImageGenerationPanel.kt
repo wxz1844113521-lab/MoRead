@@ -87,12 +87,18 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
             } }
             if (showResults) { if (!state.busy) resultItems(state, actions, openTask) }
             else {
+                state.interruptedTask?.let { cp ->
+                    item("interrupted-recovery") { InterruptedTaskRecoveryCard(cp, actions.restoreInterruptedTask, actions.dismissInterruptedTask) }
+                }
                 item("source") { SceneCard(state, editingSource, { editingSource = !editingSource }, actions) }
                 if (state.recipe?.planStatus == ImagePlanStatus.DEGRADED_FALLBACK) item("planning-recovery") {
                     PlanningRecoveryCard(actions) { editingSource = true }
                 }
-                if (state.readerSelection) item("task-instruction") { OutlinedTextField(state.taskInstruction, actions.taskInstruction,
-                    label = { Text(stringResource(R.string.image_task_instruction)) }, modifier = Modifier.fillMaxWidth(), maxLines = 3) }
+                if (state.readerSelection) {
+                    item("task-instruction") { OutlinedTextField(state.taskInstruction, actions.taskInstruction,
+                        label = { Text(stringResource(R.string.image_task_instruction)) }, modifier = Modifier.fillMaxWidth(), maxLines = 3) }
+                    item("lite-preview") { LitePanelPreviewAndHandoff(state, actions.openFullStudio) }
+                }
                 if (!state.readerSelection) {
                 item("routing") { ImageContentControls(
                     if (state.portrait) com.mozhi.reader.core.media.ImagePurpose.SPRITE else state.imagePurpose,
@@ -132,7 +138,6 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
                 item("advanced") { ImageGenerationAdvanced(state, actions) }
                 }
                 if (state.inputImagePath != null) item("edit") { ImageRevisionEditor(state, actions) }
-
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.m).testTag("image-panel-footer"),
@@ -193,12 +198,8 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
     if (state.regenerateConfirm) AlertDialog(onDismissRequest = actions.dismissRegenerateConfirm,
         title = { Text(stringResource(R.string.image_studio_regenerate_title)) },
         text = { Text(stringResource(R.string.image_studio_regenerate_hint)) },
-        confirmButton = { TextButton(onClick = { actions.confirmRegenerate(true) }) {
-            Text(stringResource(R.string.image_studio_regenerate_adopt))
-        } },
-        dismissButton = { TextButton(onClick = { actions.confirmRegenerate(false) }) {
-            Text(stringResource(R.string.image_studio_regenerate_keep))
-        } })
+        confirmButton = { TextButton(onClick = { actions.confirmRegenerate(true) }) { Text(stringResource(R.string.image_studio_regenerate_adopt)) } },
+        dismissButton = { TextButton(onClick = { actions.confirmRegenerate(false) }) { Text(stringResource(R.string.image_studio_regenerate_keep)) } })
 }
 
 /** 左侧窄标签 + 右侧内容的设置行；同一张卡里上下对齐成一条标签轴。 */
@@ -470,19 +471,16 @@ private fun PlanningRecoveryCard(actions: StudioActions, onEditScene: () -> Unit
     MoReadSection(Modifier.testTag("planning-recovery-card")) {
         Text(stringResource(R.string.image_planning_failed_title), style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(MoReadSpacing.xs))
-        Text(stringResource(R.string.image_planning_failed_body),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.image_planning_failed_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(MoReadSpacing.s))
         Row(horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
             MoReadButton(stringResource(R.string.image_planning_retry), actions.regeneratePrompt, Modifier.weight(1f))
-            MoReadButton(stringResource(R.string.image_planning_edit), onEditScene, Modifier.weight(1f),
-                style = MoReadButtonStyle.Tonal)
+            MoReadButton(stringResource(R.string.image_planning_edit), onEditScene, Modifier.weight(1f), style = MoReadButtonStyle.Tonal)
         }
     }
 }
 
-@Composable
-internal fun referenceNoticeTexts(plan: ReferencePlan, capabilities: ImageCapabilities, count: Int): List<String> = buildList {
+@Composable internal fun referenceNoticeTexts(plan: ReferencePlan, capabilities: ImageCapabilities, count: Int): List<String> = buildList {
     plan.notices.forEach { notice -> add(stringResource(when (notice) {
         ReferenceNotice.TEXT_ONLY -> R.string.image_studio_text_only
         ReferenceNotice.PRIMARY_CHARACTER_ONLY -> R.string.image_studio_primary_only

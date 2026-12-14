@@ -47,4 +47,10 @@
     <string name="image_service_rename_connection">重命名连接</string>
     <string name="image_service_connection_name">连接名称</string>
     <string name="image_service_save">保存</string>
+    <string name="image_service_sampler_hint">推荐 k_euler_ancestral（NovelAI / Illustrious 均适用）</string>
+    <string name="image_service_steps_hint">推荐 28 步；过高会明显变慢且未必更稳定</string>
+    <string name="image_service_scale_hint">推荐 5.0–5.5；超过 6.5 容易导致形体僵硬或手脚错乱</string>
+    <string name="image_service_params_summary">当前参数：尺寸 %1$s · 步数 %2$d · 相关度 %3$s</string>
+    <string name="image_service_prompt_model_title">场景规划模型</string>
+    <string name="image_service_prompt_model_tip">画面贴合原文程度由「设置 → AI 服务 → 模型分配 → 生图提示词」决定</string>
 </resources>

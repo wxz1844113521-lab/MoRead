@@ -54,18 +54,21 @@ class IllustrationQueuePrepareTest {
         db.close()
     }
 
-    @Test fun prepareRejectsOversizedChapterWithoutTruncatingOrPlanning() = runBlocking {
+    @Test fun preparePassesFullOversizedChapterToPlannerWithoutPreTruncating() = runBlocking {
+        val longText = "x".repeat(12_001)
         val chapter = ChapterEntity(bookId = 1, chapterIndex = 0, title = "chapter", href = "", charCount = 12_001)
         coEvery { library.getChapters(1) } returns listOf(chapter)
-        coEvery { library.readChapterText(1, chapter) } returns "x".repeat(12_001)
+        coEvery { library.readChapterText(1, chapter) } returns longText
+        coEvery { recipes.plan(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
+            ImageRecipe(shot = ShotSpec(action = "chunked beat"))
 
-        val error = runCatching { queue.prepare(1, 0, 0) }.exceptionOrNull()
+        val rows = queue.prepare(1, 0, 0)
 
-        assertTrue(error is IllegalArgumentException)
-        assertTrue(error?.message.orEmpty().contains("第 1 章正文"))
-        assertTrue(error?.message.orEmpty().contains("12001"))
-        coVerify(exactly = 0) {
-            recipes.plan(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        assertEquals(1, rows.size)
+        assertEquals("pending", rows.single().status)
+        assertEquals(longText, rows.single().sourceText)
+        coVerify(exactly = 1) {
+            recipes.plan(1, 0, longText, any(), true, any(), any(), any(), any(), any(), any())
         }
     }
 

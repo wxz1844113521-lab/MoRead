@@ -52,7 +52,30 @@ class IllustrationQueue @Inject constructor(
     private val active = ConcurrentHashMap.newKeySet<Long>()
     private val stop = ConcurrentHashMap.newKeySet<Long>()
     val running = MutableStateFlow<Set<Long>>(emptySet())
+    val guardStates = MutableStateFlow<Map<Long, IllustrationQueueGuardState>>(emptyMap())
     private val dao get() = database.imageConsistencyDao()
+    private val guardStore: IllustrationQueueGuardStore? by lazy {
+        runCatching { IllustrationQueueGuardStore(recipes.taskFilesDir()) }.getOrNull()
+    }
+
+    fun guardState(bookId: Long): IllustrationQueueGuardState {
+        guardStates.value[bookId]?.let { return it }
+        val loaded = guardStore?.load(bookId) ?: IllustrationQueueGuardState(bookId)
+        guardStates.update { it + (bookId to loaded) }
+        return loaded
+    }
+
+    fun resetGuard(bookId: Long) {
+        val cleared = IllustrationQueueGuardState(bookId)
+        guardStore?.save(cleared)
+        guardStates.update { it + (bookId to cleared) }
+    }
+
+    private fun updateGuard(bookId: Long, transform: (IllustrationQueueGuardState) -> IllustrationQueueGuardState) {
+        val next = transform(guardState(bookId))
+        guardStore?.save(next)
+        guardStates.update { it + (bookId to next) }
+    }
 
     suspend fun prepare(bookId: Long, first: Int, last: Int): List<IllustrationQueueEntity> {
         require(first >= 0 && last >= first && last - first < 100) { "每次请选择 1–100 章" }
@@ -110,20 +133,30 @@ class IllustrationQueue @Inject constructor(
 
     fun pause(bookId: Long) { stop.add(bookId) }
 
-    fun start(bookId: Long, onlyId: String? = null) {
-        startReserved(bookId, onlyId?.let(::setOf), reserved = false)
+    fun start(bookId: Long, onlyId: String? = null, trialLimit: Int = 0) {
+        startReserved(bookId, onlyId?.let(::setOf), reserved = false, trialLimit = trialLimit)
     }
 
-    private fun startReserved(bookId: Long, onlyIds: Set<String>?, reserved: Boolean) {
+    private fun startReserved(bookId: Long, onlyIds: Set<String>?, reserved: Boolean, trialLimit: Int = 0) {
         if (!reserved && !active.add(bookId)) return
         if (reserved && !active.contains(bookId)) return
+        val existingGuard = guardState(bookId)
+        if (existingGuard.circuitTripped && onlyIds == null) {
+            active.remove(bookId)
+            return
+        }
+        if (existingGuard.pausedForReview) {
+            updateGuard(bookId) { it.copy(pausedForReview = false) }
+        }
         stop.remove(bookId)
         running.update { it + bookId }
         scope.launch {
             try {
-                val pending = dao.queue(bookId).filter {
+                val allPending = dao.queue(bookId).filter {
                     it.status == "pending" && (onlyIds == null || it.id in onlyIds)
                 }
+                val pending = if (trialLimit > 0) allPending.take(trialLimit) else allPending
+                val hasMoreAfterTrial = trialLimit > 0 && allPending.size > pending.size
                 val decodedRecipes = pending.associate { row ->
                     row.id to ImageRecipeCodec.decode(row.recipeJson)
                 }
@@ -164,7 +197,7 @@ class IllustrationQueue @Inject constructor(
                 dispatchGenerationSlots(scheduled, concurrency,
                     laneKey = { (_, channel) -> channel?.resolved?.let(ImageGenerationLanes::identity) }
                 ) { (job, channel) ->
-                    if (bookId in stop) return@dispatchGenerationSlots
+                    if (bookId in stop || guardState(bookId).circuitTripped) return@dispatchGenerationSlots
                     if (dispatch.enabled && job.channels.isEmpty() && channel == null && job.recipe?.generationChannelBound != true) {
                         dao.saveQueue(
                             job.row.copy(
@@ -172,9 +205,13 @@ class IllustrationQueue @Inject constructor(
                                 error = "没有兼容的生图渠道，请检查模型、人物、参考图和 seed 能力"
                             )
                         )
+                        recordQueueFailure(bookId, IllegalStateException("没有兼容的生图渠道"))
                         return@dispatchGenerationSlots
                     }
                     processQueueRow(bookId, job.row, channel, job.recipe, dispatch.enabled)
+                }
+                if (hasMoreAfterTrial && bookId !in stop && !guardState(bookId).circuitTripped) {
+                    updateGuard(bookId) { it.copy(pausedForReview = true) }
                 }
             } finally {
                 active.remove(bookId)
@@ -262,6 +299,10 @@ class IllustrationQueue @Inject constructor(
                     )
                 }
             }
+            updateGuard(bookId) {
+                if (it.consecutiveFailures == 0 && !it.circuitTripped) it
+                else it.copy(consecutiveFailures = 0, circuitTripped = false, lastErrorKind = null, lastErrorMessage = "")
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -272,7 +313,24 @@ class IllustrationQueue @Inject constructor(
                     error = error.message.orEmpty().take(500)
                 )
             )
+            recordQueueFailure(bookId, error)
         }
+    }
+
+    private fun recordQueueFailure(bookId: Long, error: Throwable) {
+        val kind = IllustrationQueueGuardStore.classifyError(error)
+        val immediateTrip = kind == ImageBatchErrorKind.AUTH || kind == ImageBatchErrorKind.BUDGET_EXCEEDED
+        updateGuard(bookId) { current ->
+            val nextCount = current.consecutiveFailures + 1
+            val tripped = immediateTrip || nextCount >= IllustrationQueueGuardStore.DEFAULT_CIRCUIT_THRESHOLD
+            current.copy(
+                consecutiveFailures = nextCount,
+                circuitTripped = tripped,
+                lastErrorKind = kind,
+                lastErrorMessage = error.message.orEmpty().take(200)
+            )
+        }
+        if (guardState(bookId).circuitTripped) stop.add(bookId)
     }
 
     /** 只把失败项恢复为等待，已完成记录和插图保持不变。 */

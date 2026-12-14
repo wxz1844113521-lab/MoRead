@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import com.mozhi.reader.R
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
@@ -72,10 +73,23 @@ internal fun ImageServiceHome(
             }), modifier = Modifier.testTag("image-service-capability"), trailing = {
                 if (imageToImage == true) Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
             })
+        MoReadRowDivider()
+        MoReadRow(stringResource(R.string.image_service_prompt_model_title), icon = Icons.Outlined.Tune,
+            subtitle = stringResource(R.string.image_service_prompt_model_tip))
     }
     MoReadSection(title = stringResource(R.string.image_service_more)) {
+        val paramsSubtitle = if (settings.usesNovelAiDialect()) {
+            stringResource(
+                R.string.image_service_params_summary,
+                settings.effectiveSize,
+                settings.effectiveSteps(),
+                String.format(Locale.ROOT, "%.1f", settings.scale)
+            )
+        } else {
+            stringResource(R.string.image_service_advanced_hint)
+        }
         MoReadNavRow(stringResource(R.string.image_service_advanced), onAdvanced, icon = Icons.Outlined.Tune,
-            subtitle = stringResource(R.string.image_service_advanced_hint), modifier = Modifier.testTag("image-service-advanced"))
+            subtitle = paramsSubtitle, modifier = Modifier.testTag("image-service-advanced"))
         MoReadRowDivider()
         MoReadNavRow(stringResource(R.string.image_api_tab_storage), onStorage, icon = Icons.Outlined.Storage,
             subtitle = stringResource(R.string.image_service_storage_hint), modifier = Modifier.testTag("image-service-storage"))

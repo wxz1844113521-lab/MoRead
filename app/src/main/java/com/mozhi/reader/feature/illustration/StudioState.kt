@@ -80,6 +80,8 @@ data class StudioState(
     val promptFilter: String = "ALL", val promptDraft: ImagePromptEntity? = null,
     val queue: List<IllustrationQueueEntity> = emptyList(), val queuePreview: List<IllustrationQueueEntity> = emptyList(),
     val queueRunning: Boolean = false,
+    val queueGuard: IllustrationQueueGuardState? = null,
+    val interruptedTask: ImageStudioTaskCheckpoint? = null,
     val workbenchTab: WorkbenchTab = WorkbenchTab.WORKS,
     val storageSettings: ImageStorageSettings = ImageStorageSettings(),
     val storageNotice: UiText? = null,

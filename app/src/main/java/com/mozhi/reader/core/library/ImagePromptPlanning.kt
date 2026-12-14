@@ -104,6 +104,84 @@ fun randomImageSeed(): Long = kotlin.random.Random.nextLong(0, 0x100000000L)
  * Default-bypass rule for legacy MaterialMacros / PromptChannels:
  * only activate macros when the user explicitly opts in or literally writes a `$...$` token.
  */
+internal const val MAX_PLANNER_CHUNKS = 4
+internal const val DEFAULT_PLANNER_CONTEXT_CHARS = 16_000
+
+/**
+ * End-to-end adaptive budget: subtracts system instruction, serialized cast JSON and rule
+ * overhead from the planner model context window instead of assuming a blind fixed cutoff.
+ */
+internal fun computeAdaptivePlannerBudget(
+    modelContextChars: Int = DEFAULT_PLANNER_CONTEXT_CHARS,
+    overheadChars: Int,
+    hardCap: Int = ImageConsistencyRepository.MAX_PLANNER_SOURCE_CHARS,
+    floor: Int = 2_000
+): Int {
+    val reserve = 800
+    val remaining = (modelContextChars - overheadChars - reserve).coerceAtLeast(floor)
+    return remaining.coerceAtMost(hardCap)
+}
+
+/**
+ * Split oversized source passages along natural paragraph boundaries into at most [maxChunks]
+ * chunks for bounded serial visual-beat summarization.
+ */
+internal fun splitPassageIntoChunks(
+    source: String,
+    maxChunkChars: Int,
+    maxChunks: Int = MAX_PLANNER_CHUNKS
+): List<String> {
+    val clean = source.trim()
+    if (clean.isEmpty() || maxChunkChars <= 0) return emptyList()
+    if (clean.length <= maxChunkChars) return listOf(clean)
+    val paragraphs = clean.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+    val chunks = mutableListOf<String>()
+    val current = StringBuilder()
+    for (para in paragraphs) {
+        if (current.isNotEmpty() && current.length + 1 + para.length > maxChunkChars) {
+            chunks += current.toString()
+            current.setLength(0)
+        }
+        if (para.length > maxChunkChars) {
+            if (current.isNotEmpty()) {
+                chunks += current.toString()
+                current.setLength(0)
+            }
+            var offset = 0
+            while (offset < para.length) {
+                val end = snapHeadBoundary(para.substring(offset), maxChunkChars)
+                    .coerceAtLeast(1)
+                chunks += para.substring(offset, (offset + end).coerceAtMost(para.length))
+                offset += end
+            }
+        } else {
+            if (current.isNotEmpty()) current.append('\n')
+            current.append(para)
+        }
+    }
+    if (current.isNotEmpty()) chunks += current.toString()
+    if (chunks.size <= maxChunks) return chunks
+    // Keep head and tail chunks within the bounded chunk cap so cost cannot explode.
+    val headCount = (maxChunks + 1) / 2
+    val tailCount = maxChunks - headCount
+    return chunks.take(headCount) + chunks.takeLast(tailCount)
+}
+
+/**
+ * Serial bounded visual-beat extraction for passages exceeding the single-call planner budget.
+ */
+internal suspend fun summarizeChunksToVisualBeats(
+    chunks: List<String>,
+    summarize: suspend (index: Int, total: Int, chunk: String) -> String
+): String {
+    val beats = chunks.mapIndexedNotNull { index, chunk ->
+        summarize(index + 1, chunks.size, chunk).trim().takeIf(String::isNotBlank)?.let {
+            "[Part ${index + 1}/${chunks.size}] $it"
+        }
+    }
+    return beats.joinToString("\n")
+}
+
 internal fun shouldApplyLegacyMacros(text: String, useAdvancedRules: Boolean): Boolean =
     useAdvancedRules || '$' in text
 

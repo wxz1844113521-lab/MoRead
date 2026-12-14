@@ -16,7 +16,9 @@ internal class StudioGenerationRunner(
     private val settings: ImageApiSettingsStore,
     private val channels: ImageGenerationChannelResolver,
     private val buildRecipe: suspend () -> ImageRecipe,
-    private val rememberPrompt: suspend (StudioState, ImageRecipe) -> Unit
+    private val rememberPrompt: suspend (StudioState, ImageRecipe) -> Unit,
+    private val onTaskStarted: (StudioState, ImageRecipe) -> Unit = { _, _ -> },
+    private val onTaskFinished: () -> Unit = {}
 ) {
     suspend fun generate(reroll: Boolean) = execute {
         val preparation = ImageGenerationTrace().start().phase(ImageGenerationPhase.Preparing)
@@ -37,6 +39,7 @@ internal class StudioGenerationRunner(
             return@execute
         }
         rememberPrompt(start, recipe)
+        onTaskStarted(start, recipe)
         val variants = (0 until start.count).map { index ->
             recipe.copy(seed = recipe.seed?.let { (it + index) and 0xffffffffL })
         }
@@ -142,10 +145,13 @@ internal class StudioGenerationRunner(
             it.generationProgress, null, (message as? UiText.Raw)?.value.orEmpty(), failure = message.failure())) }
     }
 
-    private fun finishBatch() = state.update {
-        val progress = ImageGenerationStateMachine.finished(it.generationProgress)
-        it.copy(generationProgress = progress, generatedCount = progress.succeeded,
-            candidates = progress.slots.mapNotNull { slot -> slot.candidate })
+    private fun finishBatch() {
+        onTaskFinished()
+        state.update {
+            val progress = ImageGenerationStateMachine.finished(it.generationProgress)
+            it.copy(generationProgress = progress, generatedCount = progress.succeeded,
+                candidates = progress.slots.mapNotNull { slot -> slot.candidate })
+        }
     }
 
     private suspend fun execute(block: suspend () -> Unit) {

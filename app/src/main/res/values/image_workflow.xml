@@ -26,7 +26,7 @@
     <string name="image_workflow_category_hint">背景、人物立绘和 CG 独立选择默认模型；不会切换其他分类。</string>
     <string name="image_workflow_books">选择小说并生图</string>
     <string name="image_workflow_books_empty">书架暂无小说，请先导入小说。</string>
-    <string name="image_workflow_advanced_hint">宏与通道辅助提示词规划；词库只用于手写补全。无需配置即可生图。</string>
+    <string name="image_workflow_advanced_hint">宏规则与提示词通道默认已旁路（仅在文本包含 $素材$ 或手动开启时生效）；词库只用于手写补全。平时无需配置即可直接生图。</string>
     <string name="image_workflow_backup">备份与迁移</string>
     <string name="image_workflow_presets_hint">旧画风模板已沿用为生图预设；风格、标签、负向词、种子与参考图均保留。</string>
     <string name="image_preset_conversion">转词与 AI 改词规则（不自动用于镜头规划）</string>

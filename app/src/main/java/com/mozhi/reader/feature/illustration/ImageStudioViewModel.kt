@@ -179,14 +179,21 @@ class ImageStudioViewModel @Inject constructor(
                                 })
                         }
                     }.collect() }
-                    launch { illustrations.observeUses(bookId).collect { uses ->
-                        mutable.update { current ->
-                            current.copy(galleryReferencedIds = uses.mapTo(hashSetOf()) { use -> use.illustrationId })
-                        }
+                    launch { combine(illustrations.observeUses(bookId), repository.dao.observeQueue(bookId)) { uses, queue ->
+                        uses.mapTo(hashSetOf()) { use -> use.illustrationId } + queue.mapNotNull { it.illustrationId }
+                    }.collect { refs ->
+                        mutable.update { current -> current.copy(galleryReferencedIds = refs) }
                     } }
-                launch { combine(repository.dao.observeQueue(bookId), queueService.running) { queue, running ->
-                    mutable.update { it.copy(queue = queue, queueRunning = bookId in running) }
-                }.collect() }
+                val guardFlow = runCatching { queueService.guardStates }.getOrElse { flowOf(emptyMap()) }
+                launch { combine(repository.dao.observeQueue(bookId), queueService.running, guardFlow) { queue, running, guards ->
+                    Triple(queue, bookId in running, guards[bookId] ?: runCatching { queueService.guardState(bookId) }.getOrNull())
+                }.collect { (queue, running, guard) ->
+                    mutable.update { it.copy(queue = queue, queueRunning = running, queueGuard = guard) }
+                } }
+                runCatching { repository.taskFilesDir() }.getOrNull()?.let { dir ->
+                    val recoverable = ImageStudioTaskStore(dir).loadRecoverable(bookId, android.os.Process.myPid())
+                    if (recoverable != null) mutable.update { it.copy(interruptedTask = recoverable) }
+                }
                 launch { repository.dao.observeTemplates().collect { templates -> mutable.update { it.copy(styleTemplates = templates) } } }
                 launch { database.studioKnowledgeDao().observePrompts(bookId).collect { prompts ->
                     mutable.update { it.copy(promptLibrary = prompts) }
@@ -590,6 +597,31 @@ class ImageStudioViewModel @Inject constructor(
     }
     fun minimizeGenerationPanel() { mutable.update { it.copy(generationPanelMinimized = true) } }
     fun resumeGenerationPanel() { mutable.update { it.copy(page = StudioPage.GENERATE, generationPanelMinimized = false) } }
+    fun openFullStudio() { mutable.update { it.copy(readerSelection = false, error = null) } }
+    fun restoreInterruptedTask() {
+        val checkpoint = state.value.interruptedTask ?: return
+        val restoredRecipe = ImageRecipeCodec.decode(checkpoint.recipeJson)
+        runCatching { repository.taskFilesDir() }.getOrNull()?.let { ImageStudioTaskStore(it).clear() }
+        mutable.update { current ->
+            current.copy(
+                interruptedTask = null,
+                page = StudioPage.GENERATE,
+                chapterIndex = checkpoint.chapterIndex,
+                charOffset = checkpoint.charOffset ?: current.charOffset,
+                anchor = checkpoint.anchor.ifBlank { current.anchor },
+                source = checkpoint.source.ifBlank { current.source },
+                taskInstruction = checkpoint.taskInstruction,
+                recipe = restoredRecipe ?: current.recipe,
+                selectedCast = restoredRecipe?.cast?.map { it.characterKey } ?: current.selectedCast,
+                promptOverride = restoredRecipe?.promptOverride.orEmpty(),
+                negativeOverride = restoredRecipe?.style?.negative ?: current.negativeOverride
+            )
+        }
+    }
+    fun dismissInterruptedTask() {
+        runCatching { repository.taskFilesDir() }.getOrNull()?.let { ImageStudioTaskStore(it).clear() }
+        mutable.update { it.copy(interruptedTask = null) }
+    }
     fun restoreAdjustment() {
         val snapshot = adjustmentSnapshot ?: return
         adjustmentSnapshot = null
@@ -667,7 +699,30 @@ class ImageStudioViewModel @Inject constructor(
     }
 
     private val generationRunner by lazy {
-        StudioGenerationRunner(mutable, media, imageApiSettings, channelResolver, ::buildRecipe, ::rememberPrompt)
+        StudioGenerationRunner(
+            mutable, media, imageApiSettings, channelResolver, ::buildRecipe, ::rememberPrompt,
+            onTaskStarted = { start, recipe ->
+                runCatching { repository.taskFilesDir() }.getOrNull()?.let { dir ->
+                    ImageStudioTaskStore(dir).saveRunning(
+                        ImageStudioTaskCheckpoint(
+                            taskId = UUID.randomUUID().toString(),
+                            bookId = start.bookId,
+                            chapterIndex = start.chapterIndex,
+                            charOffset = start.charOffset,
+                            anchor = start.anchor,
+                            source = start.source,
+                            taskInstruction = start.taskInstruction,
+                            recipeJson = recipe.encode(),
+                            processId = android.os.Process.myPid(),
+                            startedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            },
+            onTaskFinished = {
+                runCatching { repository.taskFilesDir() }.getOrNull()?.let { ImageStudioTaskStore(it).markCompleted() }
+            }
+        )
     }
 
     private fun launchGeneration(reroll: Boolean) = launchImageOperation { generationRunner.generate(reroll) }
@@ -1680,6 +1735,16 @@ class ImageStudioViewModel @Inject constructor(
         if (s.queuePreview.isNotEmpty()) queueService.enqueue(s.queuePreview)
         mutable.update { it.copy(queuePreview = emptyList()) }
         queueService.start(s.bookId)
+    }
+    fun trialQueue() = work {
+        val s = state.value
+        if (s.queuePreview.isNotEmpty()) queueService.enqueue(s.queuePreview)
+        mutable.update { it.copy(queuePreview = emptyList()) }
+        queueService.start(s.bookId, trialLimit = IllustrationQueueGuardStore.DEFAULT_TRIAL_LIMIT)
+    }
+    fun resumeResetQueueGuard() = work {
+        queueService.resetGuard(state.value.bookId)
+        queueService.start(state.value.bookId)
     }
     fun pauseQueue() = queueService.pause(state.value.bookId)
     fun retry(row: IllustrationQueueEntity) = work { queueService.retry(row) }

@@ -83,13 +83,19 @@ internal fun ImageServiceAdvancedPage(
                 else {
                     ServiceChoice(stringResource(R.string.image_service_sampler), settings.sampler.ifBlank { "k_euler_ancestral" },
                         NOVELAI_SAMPLERS) { value -> afterDrafts { viewModel.setSampler(value) } }
+                    Text(stringResource(R.string.image_service_sampler_hint),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val maximum = if (settings.usesSafeSizeLock()) ImageApiSettingsStore.FREE_TIER_MAX_STEPS else 50
                     Text(stringResource(R.string.image_service_steps, settings.effectiveSteps(), maximum), style = MaterialTheme.typography.bodySmall)
                     Slider(settings.effectiveSteps().toFloat().coerceIn(10f, maximum.toFloat()),
                         { viewModel.setSteps(it.roundToInt()) }, valueRange = 10f..maximum.toFloat(), steps = (maximum - 11).coerceAtLeast(0))
+                    Text(stringResource(R.string.image_service_steps_hint),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(R.string.image_service_scale, String.format(Locale.ROOT, "%.1f", settings.scale)),
                         style = MaterialTheme.typography.bodySmall)
                     Slider(settings.scale.coerceIn(1f, 10f), { viewModel.setScale((it * 2).roundToInt() / 2f) }, valueRange = 1f..10f)
+                    Text(stringResource(R.string.image_service_scale_hint),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (settings.provider == ImageApiProvider.COMFYUI) {
@@ -99,7 +105,6 @@ internal fun ImageServiceAdvancedPage(
             }
         }
     }
-    ImageGenPromptSettingsCard(settings, rememberCommittedDrafts(), afterDrafts, viewModel)
     MoReadSection(title = stringResource(R.string.image_service_test)) {
         MoReadBlock {
             OutlinedButton(onClick = { afterDrafts(viewModel::testGenerate) }, enabled = !state.isTesting,

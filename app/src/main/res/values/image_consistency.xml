@@ -716,4 +716,23 @@
     <string name="image_prompt_exact_hint">这段文本会作为最终正向提示词发送，自动画风与人物拼装将被关闭。</string>
     <string name="image_prompt_scene_direction">补充画面要求（可选）</string>
     <string name="image_prompt_assembled_preview">当前自动组装预览</string>
+    <string name="image_lite_preview_title">预览最终发送词与预算</string>
+    <string name="image_lite_preview_budget">主提示词 %1$d 字 · 分角色 %2$d 个 · 负向词 %3$d 字</string>
+    <string name="image_lite_preview_base">主场景：%1$s</string>
+    <string name="image_lite_preview_character">角色 %1$d%2$s：%3$s</string>
+    <string name="image_lite_preview_negative">负向词：%1$s</string>
+    <string name="image_lite_open_full_studio">切换到完整工作室（保留当前配方）</string>
+    <string name="image_task_interrupted_title">上次后台生图因进程重启中断</string>
+    <string name="image_task_interrupted_body">第 %1$d 章的生图请求可能在系统杀进程前已发出。为避免重复扣费，已停止自动重发；你可以手动恢复原配方后决定是否重试。</string>
+    <string name="image_task_interrupted_restore">恢复原配方</string>
+    <string name="image_task_interrupted_dismiss">忽略</string>
+    <string name="image_queue_trial_start">试跑前 2 张并暂停审核</string>
+    <string name="image_queue_guard_trial_paused">已试跑完成，已暂停等待你审核成图效果后再继续剩余任务。</string>
+    <string name="image_queue_guard_circuit_tripped">连续失败已触发熔断暂停（类型：%1$s，连续 %2$d 次）。请先检查配置或提示词后再手动恢复。</string>
+    <string name="image_queue_guard_reset_resume">重置计数并继续</string>
+    <string name="image_queue_error_auth">鉴权或密钥错误</string>
+    <string name="image_queue_error_filter">内容安全拦截</string>
+    <string name="image_queue_error_rate">请求限流</string>
+    <string name="image_queue_error_budget">提示词或预算超限</string>
+    <string name="image_queue_error_network">网络或服务端错误</string>
 </resources>

@@ -58,6 +58,7 @@ class ImageConsistencyRepository @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     val dao get() = database.imageConsistencyDao()
+    fun taskFilesDir(): File = File(context.filesDir, "image-tasks")
     private val vibeMutex = Mutex()
     private val json = ImageRecipeCodec.json
     private val creativePresets = ImageCreativePresets(database, imageApiSettings)
@@ -233,25 +234,16 @@ class ImageConsistencyRepository @Inject constructor(
     }
 
     private fun resolveShotMacros(shot: ShotSpec, scope: StudioMacroScope): ShotSpec {
-        fun cleanField(raw: String): String {
+        fun clean(raw: String): String {
             if ('$' !in raw) return raw
-            val resolved = if (scope.materials.isNotEmpty()) {
-                MaterialMacros.resolve(raw, scope.materials, scope.characterRules, scope.outfitRules).text
-            } else raw
-            // Strip hallucinated/unresolved `$name-rule-state$` tokens while keeping literals like `$100`.
+            val resolved = if (scope.materials.isNotEmpty()) MaterialMacros.resolve(raw, scope.materials, scope.characterRules, scope.outfitRules).text else raw
             return unresolvedMacroToken.replace(resolved, "")
-                .replace(Regex(""",\s*,"""), ",").replace(Regex("""^\s*,\s*|\s*,\s*$"""), "")
-                .replace(Regex("""\s{2,}"""), " ").trim()
+                .replace(Regex(""",\s*,"""), ",").replace(Regex("""^\s*,\s*|\s*,\s*$"""), "").replace(Regex("""\s{2,}"""), " ").trim()
         }
-        return shot.copy(
-            count = cleanField(shot.count), action = cleanField(shot.action), wardrobe = cleanField(shot.wardrobe),
-            setting = cleanField(shot.setting), composition = cleanField(shot.composition),
-            lighting = cleanField(shot.lighting), mood = cleanField(shot.mood),
-            characterSlots = shot.characterSlots.map { slot ->
-                slot.copy(appearanceDelta = cleanField(slot.appearanceDelta), wardrobe = cleanField(slot.wardrobe),
-                    pose = cleanField(slot.pose), action = cleanField(slot.action), expression = cleanField(slot.expression))
-            }
-        )
+        return shot.copy(count = clean(shot.count), action = clean(shot.action), wardrobe = clean(shot.wardrobe),
+            setting = clean(shot.setting), composition = clean(shot.composition), lighting = clean(shot.lighting), mood = clean(shot.mood),
+            characterSlots = shot.characterSlots.map { it.copy(appearanceDelta = clean(it.appearanceDelta),
+                wardrobe = clean(it.wardrobe), pose = clean(it.pose), action = clean(it.action), expression = clean(it.expression)) })
     }
 
     /** Planner never sees saved looks or future character attributes. Only a shot is editable by the LLM. */
@@ -274,14 +266,9 @@ class ImageConsistencyRepository @Inject constructor(
             com.mozhi.reader.core.media.MacroExpansion(source)
         }
         val expandedSource = macroResult.text
-        // 超预算时不再硬拒绝或静默截尾：按自然段边界保留开头+结尾，并把覆盖范围写进报告。
-        val sourceWindow = windowPromptSource(expandedSource, MAX_PLANNER_SOURCE_CHARS)
-        val plannerSource = sourceWindow.plannerInput
         val allowed = book.people.map { it.identity }.toSet()
         val fallbackCast = book.people.filter { person -> (listOf(person.name, person.identity) + person.aliases).any { it in expandedSource } }.map { it.identity }
-        var shot = ShotSpec(cast = fallbackCast, action = plannerSource)
-        var plannedByModel = false
-        var planningFailureReason = ""
+        val namesJson = json.encodeToString(book.people.map { mapOf("id" to it.identity, "name" to it.name, "aliases" to it.aliases.joinToString(", ")) })
         val channels = if (useAdvancedRules) database.studioLibraryDao().listPromptChannels().map { row ->
             PromptChannel(row.id, row.name, row.kind, row.triggerMode, row.keywords, row.scanDepth,
                 row.position, row.depth, row.role, row.sortOrder, row.content, row.enabled)
@@ -290,26 +277,50 @@ class ImageConsistencyRepository @Inject constructor(
         val placeholders = mapOf("book" to book.book.title, "chapter" to (chapterIndex?.let { (it + 1).toString() }.orEmpty()),
             "char" to (activeCastNames.firstOrNull() ?: book.people.firstOrNull()?.name.orEmpty()),
             "cast" to book.people.joinToString(", ") { it.name }, "user" to "读者",
-            "scene" to plannerSource, "lastMessage" to plannerSource, "lastCharMessage" to plannerSource,
+            "scene" to expandedSource.take(4_000), "lastMessage" to expandedSource.take(4_000), "lastCharMessage" to expandedSource.take(4_000),
             "backend" to client.label, "format" to if (client.client.capabilities.tags) "tags" else "natural")
         val channelResult = if (useAdvancedRules && channels.isNotEmpty()) PromptChannels.render(channels, PromptChannelContext(
-            recentText = plannerSource, placeholders = placeholders, materials = macroScope.materials,
+            recentText = expandedSource.take(4_000), placeholders = placeholders, materials = macroScope.materials,
             characterRules = macroScope.characterRules, outfitRules = macroScope.outfitRules,
             purpose = PromptChannelContext.PURPOSE_SCENE, preferTags = client.client.capabilities.tags,
             preferNovelAi = client.client.capabilities.tags && imageSettingsSnapshot.usesNovelAiDialect()
         )) else com.mozhi.reader.core.media.PromptChannelResult()
+        val baseInstruction = plannerInstruction(custom = "", tags = client.client.capabilities.tags,
+            prefix = channelResult.systemPrefix, suffix = channelResult.systemSuffix,
+            schemeRules = selectedStyle.planningInstruction, perCharacter = true)
+        val adaptiveBudget = computeAdaptivePlannerBudget(
+            overheadChars = baseInstruction.length + namesJson.length + channelResult.userPrefix.length + taskInstruction.length
+        )
+        var sourceWindow = windowPromptSource(expandedSource, adaptiveBudget)
+        var plannerSource = sourceWindow.plannerInput
+        var shot = ShotSpec(cast = fallbackCast, action = plannerSource)
+        var plannedByModel = false
+        var planningFailureReason = ""
         val attemptedPlannerModels = mutableSetOf<Pair<Long, String>>()
         for (role in listOf(ModelRole.IMAGE_PROMPT, ModelRole.CHEAP, ModelRole.CHAT)) {
             try {
                 val chat = clients.forRole(role)
                 if (!attemptedPlannerModels.add(chat.provider.id to chat.modelName)) continue
-                val names = book.people.map { mapOf("id" to it.identity, "name" to it.name, "aliases" to it.aliases.joinToString(", ")) }
-                val instruction = plannerInstruction(custom = "", tags = client.client.capabilities.tags,
-                    prefix = channelResult.systemPrefix, suffix = channelResult.systemSuffix,
-                    schemeRules = selectedStyle.planningInstruction, perCharacter = true)
-                val response = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, instruction),
+                if (expandedSource.length > adaptiveBudget) {
+                    val chunks = splitPassageIntoChunks(expandedSource, adaptiveBudget)
+                    if (chunks.size > 1) {
+                        val beats = summarizeChunksToVisualBeats(chunks) { idx, total, chunk ->
+                            chat.client.chat(listOf(
+                                ChatMessage(ChatRole.SYSTEM, "Extract ONLY explicit visual facts (characters present, outfits, poses, actions, setting, props) from part $idx/$total in concise English."),
+                                ChatMessage(ChatRole.USER, chunk)
+                            ), chat.options.copy(reasoning = null))
+                        }
+                        if (beats.isNotBlank()) {
+                            val covered = chunks.sumOf(String::length).coerceAtMost(expandedSource.length)
+                            plannerSource = beats.take(adaptiveBudget)
+                            sourceWindow = PromptSourceWindow(expandedSource.length, plannerSource, plannerSource.length,
+                                covered, (expandedSource.length - covered).coerceAtLeast(0), chunks.size, true, covered < expandedSource.length)
+                        }
+                    }
+                }
+                val response = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, baseInstruction),
                     ChatMessage(ChatRole.USER, listOf(channelResult.userPrefix,
-                        "Known cast: ${json.encodeToString(names)}\nScene: $plannerSource",
+                        "Known cast: $namesJson\nScene: $plannerSource",
                         taskInstruction.takeIf(String::isNotBlank)?.let { "For this image only, override the specified details: $it" }.orEmpty())
                         .filter(String::isNotBlank).joinToString("\n\n"))), chat.options.copy(reasoning = null))
                 shot = ShotParser.parse(response, allowed)

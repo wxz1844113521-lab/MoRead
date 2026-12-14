@@ -47,4 +47,10 @@
     <string name="image_service_rename_connection">Rename connection</string>
     <string name="image_service_connection_name">Connection name</string>
     <string name="image_service_save">Save</string>
+    <string name="image_service_sampler_hint">Recommended: k_euler_ancestral (works well for NovelAI &amp; Illustrious)</string>
+    <string name="image_service_steps_hint">Recommended: 28 steps; higher values are slower with diminishing returns</string>
+    <string name="image_service_scale_hint">Recommended: 5.0–5.5; above 6.5 increases risk of stiff poses or anatomy errors</string>
+    <string name="image_service_params_summary">Active: %1$s · %2$d steps · CFG %3$s</string>
+    <string name="image_service_prompt_model_title">Scene planner model</string>
+    <string name="image_service_prompt_model_tip">Passage fidelity depends on Settings → AI Services → Model Assignment → Image Prompt</string>
 </resources>

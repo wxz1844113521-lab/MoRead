@@ -125,23 +125,14 @@ fun ImageStudio(bookId: Long, entry: StudioEntry = StudioEntry(), onDismiss: () 
         }
     }
     if (rights) AlertDialog(onDismissRequest = { rights = false }, text = { Text(stringResource(R.string.image_studio_rights)) },
-        confirmButton = { TextButton(onClick = {
-            rights = false; preferences.edit().putBoolean("rights", true).apply(); picker.launch("image/*")
-        }) { Text(stringResource(R.string.image_studio_continue)) } })
+        confirmButton = { TextButton(onClick = { rights = false; preferences.edit().putBoolean("rights", true).apply(); picker.launch("image/*") }) { Text(stringResource(R.string.image_studio_continue)) } })
     evidence?.let { attribute -> AlertDialog(onDismissRequest = { evidence = null },
         title = { Text(stringResource(R.string.image_studio_evidence)) },
         text = { Text("${attribute.chapterIndex?.let { stringResource(R.string.image_studio_chapter, it + 1) }.orEmpty()}\n${attribute.quote}") },
         confirmButton = { TextButton(onClick = { evidence = null }) { Text(stringResource(R.string.image_studio_close)) } }) }
-    state.workbenchLightbox?.let { item ->
-        StudioLightbox(
-            item = item,
-            gallery = state.gallery,
-            onDismiss = actions.closeLightbox,
-            onSelect = actions.lightboxSelect,
-            onFavorite = actions.favoriteIllustration,
-            onDetail = { selected -> actions.lightboxSelect(selected); actions.openDetail(selected) }
-        )
-    }
+    state.workbenchLightbox?.let { item -> StudioLightbox(item = item, gallery = state.gallery, onDismiss = actions.closeLightbox,
+        onSelect = actions.lightboxSelect, onFavorite = actions.favoriteIllustration,
+        onDetail = { selected -> actions.lightboxSelect(selected); actions.openDetail(selected) }) }
 }
 
 @Composable
@@ -191,7 +182,10 @@ internal fun rememberStudioActions(
         openResult = viewModel::openResult, newGeneration = viewModel::newGeneration, cancel = viewModel::cancel,
         settings = onOpenSettings, asStyle = viewModel::useResultAsStyle, asLook = viewModel::useResultAsLook,
         asCover = viewModel::useAsCover, asAvatar = viewModel::useAsAvatar, delete = viewModel::delete,
-        planQueue = viewModel::planQueue, startQueue = viewModel::startQueue, pauseQueue = viewModel::pauseQueue,
+        planQueue = viewModel::planQueue, startQueue = viewModel::startQueue, trialQueue = viewModel::trialQueue,
+        pauseQueue = viewModel::pauseQueue, resumeResetQueueGuard = viewModel::resumeResetQueueGuard,
+        openFullStudio = viewModel::openFullStudio, restoreInterruptedTask = viewModel::restoreInterruptedTask,
+        dismissInterruptedTask = viewModel::dismissInterruptedTask,
         retry = viewModel::retry, retryFailedQueue = viewModel::retryFailedQueue,
         removeQueuePreview = viewModel::removeQueuePreview,
         removeQueue = viewModel::removeQueue, queueRecipe = viewModel::updateQueueRecipe,

@@ -717,4 +717,23 @@
     <string name="image_prompt_exact_hint">This text is sent as the final positive prompt; automatic style and character assembly is disabled.</string>
     <string name="image_prompt_scene_direction">Additional scene direction (optional)</string>
     <string name="image_prompt_assembled_preview">Current assembled preview</string>
+    <string name="image_lite_preview_title">Preview final prompt &amp; budgets</string>
+    <string name="image_lite_preview_budget">Base %1$d chars · %2$d character slots · Negative %3$d chars</string>
+    <string name="image_lite_preview_base">Base: %1$s</string>
+    <string name="image_lite_preview_character">Character %1$d%2$s: %3$s</string>
+    <string name="image_lite_preview_negative">Negative: %1$s</string>
+    <string name="image_lite_open_full_studio">Open full studio (keep current recipe)</string>
+    <string name="image_task_interrupted_title">Previous background task was interrupted</string>
+    <string name="image_task_interrupted_body">Generation for chapter %1$d may have already been sent before the system killed the process. Auto-retry is disabled to prevent duplicate billing; restore the recipe to retry manually.</string>
+    <string name="image_task_interrupted_restore">Restore recipe</string>
+    <string name="image_task_interrupted_dismiss">Dismiss</string>
+    <string name="image_queue_trial_start">Trial first 2 &amp; pause for review</string>
+    <string name="image_queue_guard_trial_paused">Trial batch finished and paused for your quality review before continuing.</string>
+    <string name="image_queue_guard_circuit_tripped">Paused by circuit breaker (%1$s, %2$d consecutive failures). Fix the issue before resuming.</string>
+    <string name="image_queue_guard_reset_resume">Reset &amp; resume</string>
+    <string name="image_queue_error_auth">Authentication / API key error</string>
+    <string name="image_queue_error_filter">Safety / content filter</string>
+    <string name="image_queue_error_rate">Rate limited</string>
+    <string name="image_queue_error_budget">Prompt or budget limit exceeded</string>
+    <string name="image_queue_error_network">Network or server error</string>
 </resources>

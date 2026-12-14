@@ -26,7 +26,7 @@
     <string name="image_workflow_category_hint">Background, character and CG defaults are independent. Other categories stay unchanged.</string>
     <string name="image_workflow_books">Choose a novel to generate</string>
     <string name="image_workflow_books_empty">Import a novel to get started.</string>
-    <string name="image_workflow_advanced_hint">Macros and channels assist prompt planning. Lexicons only provide typing suggestions. All are optional.</string>
+    <string name="image_workflow_advanced_hint">Macros and prompt channels are bypassed by default (only active when $material$ tokens appear or explicitly enabled). Lexicons only assist typing; no setup needed.</string>
     <string name="image_workflow_backup">Backup and migration</string>
     <string name="image_workflow_presets_hint">Existing style templates remain available as image presets, including style, tags, negatives, seed and reference images.</string>
     <string name="image_preset_conversion">Conversion and revision rules (not automatically used for planning)</string>

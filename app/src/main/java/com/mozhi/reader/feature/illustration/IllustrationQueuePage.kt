@@ -46,6 +46,10 @@ internal fun LazyListScope.queuePage(state: StudioState, actions: StudioActions)
             if (cost > 0) Hint(stringResource(R.string.image_studio_extra_cost, cost))
             if (state.capabilities.vibe && refs.any { it.references.any { r -> r.kind == ReferenceKind.STYLE } }) Hint(stringResource(R.string.image_studio_vibe_cost))
             MoReadButton(stringResource(R.string.image_studio_start_batch, scheduled.size), actions.startQueue, Modifier.fillMaxWidth(), enabled = !state.busy && !state.queueRunning)
+            if (scheduled.size > IllustrationQueueGuardStore.DEFAULT_TRIAL_LIMIT) {
+                MoReadButton(stringResource(R.string.image_queue_trial_start), actions.trialQueue, Modifier.fillMaxWidth(),
+                    style = MoReadButtonStyle.Tonal, enabled = !state.busy && !state.queueRunning)
+            }
         }
     }
     if (state.queue.isNotEmpty()) item("status") {
@@ -63,6 +67,24 @@ internal fun LazyListScope.queuePage(state: StudioState, actions: StudioActions)
                 if (summary.running > 0) MoReadPill(
                     stringResource(R.string.image_studio_queue_stat_running, summary.running)
                 )
+            }
+            state.queueGuard?.let { guard ->
+                if (guard.circuitTripped) {
+                    val kindLabel = stringResource(when (guard.lastErrorKind) {
+                        ImageBatchErrorKind.AUTH -> R.string.image_queue_error_auth
+                        ImageBatchErrorKind.CONTENT_FILTER -> R.string.image_queue_error_filter
+                        ImageBatchErrorKind.RATE_LIMIT -> R.string.image_queue_error_rate
+                        ImageBatchErrorKind.BUDGET_EXCEEDED -> R.string.image_queue_error_budget
+                        else -> R.string.image_queue_error_network
+                    })
+                    Text(stringResource(R.string.image_queue_guard_circuit_tripped, kindLabel, guard.consecutiveFailures),
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    MoReadButton(stringResource(R.string.image_queue_guard_reset_resume), actions.resumeResetQueueGuard,
+                        style = MoReadButtonStyle.Tonal, enabled = !state.busy && !state.queueRunning)
+                } else if (guard.pausedForReview) {
+                    Text(stringResource(R.string.image_queue_guard_trial_paused),
+                        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (state.queueRunning) {
                 MoReadButton(stringResource(R.string.image_studio_pause), actions.pauseQueue, style = MoReadButtonStyle.Tonal)
