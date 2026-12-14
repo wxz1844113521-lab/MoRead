@@ -11,7 +11,7 @@
 
 ## 最新交接快照（2026-12-14 · 1.29.0-vc126 生图与正文插图八项改进）
 
-- 仓库 `develop`，功能代码已提交为 `3486ee1`、`244b164`，文档提交紧随其后；尚未推送，未创建分支。
+- 仓库 `develop`，1.29.0 本轮提交已完成：舞台 `3486ee1`、生图 `244b164`、文档 `4eabaac`、发布脚本 `c94a83e`；尚未推送，未创建分支。
 - 完成抠图保脸（v3 缓存及肤色保护）、提示词中英分离、方案/预设独立入口、生成面板分区、调整页恢复、AI 改写防误触、正文插图重新编辑/解除引用/删除边界、后台生成与同任务恢复。正文“从正文移除”保留图片库素材和跨位置引用；进程被系统结束只提示中断，不自动重发请求。
 - 最终全量 `:app:testDebugUnitTest :app:assemblePerformance -PmoreadTestForks=1 --max-workers=2 --continue --console=plain` 通过：581套3237项，3219通过、18跳过、0失败/错误。定向回归65项、1跳过、0失败；补充的提示词按钮隔离、插图操作确认、调整快照与任务恢复回归包含在全量结果内。治理1570源码文件、diff检查通过。无设备安装验收、无真实收费生图。
 - 当前 Performance APK：`dist/verification/1.29.0/image-painpoints-performance-20261214.apk`，30,528,351字节，SHA-256 `12880E4A79FFFA841F943247BDC13E83FB6B9FF78CA0556FC0B1BD96D0F6BFBB`；包名 `com.mozhi.reader`，1.29.0/vc126，APK v2 签名有效。已上传 `performance-latest`，远端大小和SHA-256匹配：[Release](https://github.com/wxz1844113521-lab/MoRead/releases/tag/performance-latest) · [APK下载](https://github.com/wxz1844113521-lab/MoRead/releases/download/performance-latest/MoRead-performance.apk)。
