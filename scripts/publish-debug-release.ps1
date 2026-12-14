@@ -1,12 +1,18 @@
 [CmdletBinding()]
 param(
     [switch]$Build,
+    [ValidateSet("performance", "debug")]
+    [string]$Variant = "performance",
     [string]$ApkPath,
     [string]$Repo = "wxz1844113521-lab/MoRead",
-    [string]$Tag = "debug-latest"
+    [string]$Tag
 )
 
 $ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($Tag)) {
+    $Tag = if ($Variant -eq "performance") { "performance-latest" } else { "debug-latest" }
+}
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $gh = Join-Path $root ".tools\bin\gh.exe"
@@ -24,14 +30,20 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if ($Build) {
-    & (Join-Path $PSScriptRoot "gradle.ps1") ":app:assembleDebug"
+    $task = if ($Variant -eq "performance") { ":app:assemblePerformance" } else { ":app:assembleDebug" }
+    & (Join-Path $PSScriptRoot "gradle.ps1") $task
     if ($LASTEXITCODE -ne 0) {
-        throw "Debug APK 构建失败。"
+        throw "$Variant APK 构建失败。"
     }
 }
 
 if ([string]::IsNullOrWhiteSpace($ApkPath)) {
-    $ApkPath = Join-Path $root "app\build\outputs\apk\debug\app-debug.apk"
+    $apkRelPath = if ($Variant -eq "performance") {
+        "app\build\outputs\apk\performance\app-performance.apk"
+    } else {
+        "app\build\outputs\apk\debug\app-debug.apk"
+    }
+    $ApkPath = Join-Path $root $apkRelPath
 }
 if (-not (Test-Path -LiteralPath $ApkPath)) {
     throw "未找到 APK：$ApkPath。请先构建，或传入 -ApkPath。"
@@ -47,7 +59,8 @@ if (-not $versionName -or -not $versionCode) {
 
 $toolsDir = Join-Path $root ".tools"
 New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
-$asset = Join-Path $toolsDir "MoRead-debug.apk"
+$assetName = if ($Variant -eq "performance") { "MoRead-performance.apk" } else { "MoRead-debug.apk" }
+$asset = Join-Path $toolsDir $assetName
 Copy-Item -LiteralPath $ApkPath -Destination $asset -Force
 
 $apk = Get-Item -LiteralPath $asset
@@ -58,10 +71,12 @@ $builtAt = $apk.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
 $sourceState = if ($dirty) { "本地工作树有未提交改动" } else { "工作树干净" }
 
 $notesPath = Join-Path $toolsDir "release-notes.md"
+$variantLabel = if ($Variant -eq "performance") { "Performance 优化" } else { "Debug" }
 $notes = @"
-MoRead $versionName Debug 测试包（vc$versionCode）。
+MoRead $versionName $variantLabel 测试包（vc$versionCode）。
 
 - 构建时间：$builtAt（Asia/Shanghai）
+- 变体：``$Variant``
 - 源码：``$commit``；$sourceState
 - APK：$($apk.Length) 字节
 - SHA-256：``$hash``
@@ -72,9 +87,9 @@ Set-Content -LiteralPath $notesPath -Value $notes -Encoding utf8
 
 & $gh release view $Tag --repo $Repo *> $null
 if ($LASTEXITCODE -eq 0) {
-    & $gh release edit $Tag --repo $Repo --title "MoRead $versionName Debug 测试版" --notes-file $notesPath --prerelease
+    & $gh release edit $Tag --repo $Repo --title "MoRead $versionName $variantLabel 测试版" --notes-file $notesPath --prerelease
 } else {
-    & $gh release create $Tag --repo $Repo --target main --title "MoRead $versionName Debug 测试版" --notes-file $notesPath --prerelease
+    & $gh release create $Tag --repo $Repo --target main --title "MoRead $versionName $variantLabel 测试版" --notes-file $notesPath --prerelease
 }
 if ($LASTEXITCODE -ne 0) {
     throw "创建或更新 Release 失败。"
@@ -85,7 +100,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "上传 APK 失败。"
 }
 
-$downloadUrl = "https://github.com/$Repo/releases/download/$Tag/MoRead-debug.apk"
+$downloadUrl = "https://github.com/$Repo/releases/download/$Tag/$assetName"
 Write-Output "Release：https://github.com/$Repo/releases/tag/$Tag"
 Write-Output "下载：$downloadUrl"
 Write-Output "SHA-256：$hash"
