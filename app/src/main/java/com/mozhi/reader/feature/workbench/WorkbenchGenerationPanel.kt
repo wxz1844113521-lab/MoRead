@@ -42,6 +42,7 @@ internal fun WorkbenchGenerationPanel(viewModel: NovelWorkbenchViewModel, onSubm
         ?: (preset?.provider == ImageApiProvider.GEMINI || preset?.provider == ImageApiProvider.GROK)
     val acceptedAdvice = remember(items.map { it.task.id }) { mutableStateMapOf<String, String>() }
     var showScheme by remember(selected) { mutableStateOf(false) }
+    var schemeSection by remember(selected) { mutableIntStateOf(0) }
     var zoomPath by remember(selected, draft.sourceImagePath) { mutableStateOf<String?>(null) }
     MoReadBottomSheet(onDismissRequest = { if (!busy) viewModel.closeGeneration() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -57,9 +58,15 @@ internal fun WorkbenchGenerationPanel(viewModel: NovelWorkbenchViewModel, onSubm
                     }
                     if (items.size > 1) Row { Checkbox(draft.skipped, { viewModel.updateDraft(selected, draft.copy(skipped = it)) }); Text(stringResource(R.string.wb_skip_item)) }
                     if (!error.isNullOrBlank()) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    OutlinedButton(onClick = { showScheme = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(listOf(stringResource(R.string.image_scheme_title), preset?.name ?: cfg.model)
-                            .filter(String::isNotBlank).joinToString(" · "))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { schemeSection = 0; showScheme = true }, modifier = Modifier.weight(1f)) {
+                            Text(listOf(stringResource(R.string.image_scheme_title), preset?.name ?: cfg.model)
+                                .filter(String::isNotBlank).joinToString(" · "), maxLines = 1)
+                        }
+                        OutlinedButton(onClick = { schemeSection = 1; showScheme = true }, modifier = Modifier.weight(1f)) {
+                            Text(listOf(stringResource(R.string.image_generation_preset), draft.creativeStyle?.presetId.orEmpty())
+                                .filter(String::isNotBlank).joinToString(" · "), maxLines = 1)
+                        }
                     }
                     GenerationDisclosure(stringResource(R.string.wb_flow_size_count, effectiveCfg.workbenchSize(draft.size).ifBlank { effectiveCfg.aspectRatio }, draft.count), "generation-size", item.task.id) {
                     val sizes = cfg.sizeOptions()
@@ -199,7 +206,7 @@ internal fun WorkbenchGenerationPanel(viewModel: NovelWorkbenchViewModel, onSubm
             imagePurpose = ImagePurpose.fromTask(item.task.kind), style = draft.creativeStyle ?: com.mozhi.reader.ai.media.StyleSpec(),
             apiPresets = presets, styleTemplates = templates, categoryModels = categories,
             selectedModelPresetId = draft.presetId, modelSelectionExplicit = true, promptOverride = draft.positive, promptDirty = true),
-        { showScheme = false }, { choice -> viewModel.applyGenerationScheme(selected, choice) })
+        { showScheme = false }, { choice -> viewModel.applyGenerationScheme(selected, choice) }, schemeSection)
     zoomPath?.let { path ->
         com.mozhi.reader.feature.illustration.ImageZoomDialog(path) { zoomPath = null }
     }

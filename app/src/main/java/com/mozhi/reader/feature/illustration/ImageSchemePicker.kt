@@ -20,7 +20,9 @@ import com.mozhi.reader.ui.theme.MoReadSpacing
 
 /** The dialog owns tentative edits. Dismissal never invokes a write callback. */
 @Composable
-internal fun ImageSchemePicker(state: StudioState, onDismiss: () -> Unit, onApply: (ImageSchemeSelection) -> Unit) {
+internal fun ImageSchemePicker(state: StudioState, onDismiss: () -> Unit,
+    onApply: (ImageSchemeSelection) -> Unit, initialSection: Int = 0) {
+    val section = initialSection.coerceIn(0, 1)
     val initialStyle = state.recipe?.style ?: state.sessionStyle ?: state.style
     var model by remember { mutableStateOf(if (state.modelSelectionExplicit) state.selectedModelPresetId
         else state.categoryModels.presetId(state.imagePurpose)) }
@@ -31,10 +33,12 @@ internal fun ImageSchemePicker(state: StudioState, onDismiss: () -> Unit, onAppl
     var saveGlobalStyle by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss,
         modifier = Modifier.testTag("image-scheme-picker"),
-        title = { Text(stringResource(R.string.image_scheme_title)) },
+        title = { Text(stringResource(if (section == 0) R.string.image_scheme_title else R.string.image_generation_preset)) },
         text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp),
+            Column {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp),
                 verticalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
+                if (section == 0) {
                 item { Text(stringResource(R.string.image_category_model), style = MaterialTheme.typography.titleSmall) }
                 item { SchemeOption(stringResource(R.string.image_model_fallback), model == null) { model = null } }
                 items(state.apiPresets, key = { "model-${it.id}" }) { preset ->
@@ -45,7 +49,8 @@ internal fun ImageSchemePicker(state: StudioState, onDismiss: () -> Unit, onAppl
                     Checkbox(saveDefault, { saveDefault = it })
                     Text(stringResource(R.string.image_model_save_default), style = MaterialTheme.typography.bodySmall)
                 } }
-                item { HorizontalDivider(); Text(stringResource(R.string.image_generation_preset),
+                } else {
+                item { Text(stringResource(R.string.image_generation_preset),
                     Modifier.padding(top = MoReadSpacing.s), style = MaterialTheme.typography.titleSmall) }
                 item { SchemeOption(stringResource(R.string.image_scheme_keep_style), style == initialStyle) { style = initialStyle } }
                 items(IMAGE_STYLE_PRESETS.filterNot { it.id in state.hiddenBuiltinStyleIds || state.styleTemplates.any { t -> t.id == "builtin:${it.id}" } }, key = { "style-${it.id}" }) { preset ->
@@ -62,14 +67,6 @@ internal fun ImageSchemePicker(state: StudioState, onDismiss: () -> Unit, onAppl
                     if (spec != null) SchemeOption(template.name, style == spec || style.sourceTemplateId == template.id) {
                         style = spec.copy(sourceTemplateId = template.id) }
                 }
-                if (state.bookId > 0) item { Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(saveBookStyle, { saveBookStyle = it })
-                    Text(stringResource(R.string.image_scheme_save_book), style = MaterialTheme.typography.bodySmall)
-                } }
-                item { Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(saveGlobalStyle, { saveGlobalStyle = it })
-                    Text(stringResource(R.string.image_scheme_save_global), style = MaterialTheme.typography.bodySmall)
-                } }
                 if (state.hasManualPrompt) item {
                     Column {
                         Hint(stringResource(R.string.image_scheme_manual_hint))
@@ -79,6 +76,16 @@ internal fun ImageSchemePicker(state: StudioState, onDismiss: () -> Unit, onAppl
                         }
                     }
                 }
+                if (state.bookId > 0) item { Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(saveBookStyle, { saveBookStyle = it })
+                    Text(stringResource(R.string.image_scheme_save_book), style = MaterialTheme.typography.bodySmall)
+                } }
+                item { Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(saveGlobalStyle, { saveGlobalStyle = it })
+                    Text(stringResource(R.string.image_scheme_save_global), style = MaterialTheme.typography.bodySmall)
+                } }
+                }
+            }
             }
         },
         confirmButton = { TextButton(onClick = { onApply(ImageSchemeSelection(model, style, saveDefault, replace,

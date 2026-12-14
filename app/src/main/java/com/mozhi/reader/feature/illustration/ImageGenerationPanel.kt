@@ -44,6 +44,7 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
     var editingSource by rememberSaveable { mutableStateOf(false) }
     var lookPicker by remember { mutableStateOf(false) }
     var schemePicker by remember { mutableStateOf(false) }
+    var schemeSection by remember { mutableIntStateOf(0) }
     val result = state.result
     val progress = state.generationProgress
     val showResults = result != null || state.busy || progress.slots.isNotEmpty()
@@ -77,7 +78,7 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
             } } else if (!showResults && state.configured) item("service-active") { MoReadSection {
                 MoReadNavRow(
                     title = stringResource(R.string.image_studio_current_backend, state.backend),
-                    onClick = { schemePicker = true },
+                    onClick = { schemeSection = 0; schemePicker = true },
                     subtitle = stringResource(R.string.image_scheme_summary,
                         selectedStyleName(state, state.sessionStyle ?: state.recipe?.style ?: state.style)),
                     icon = Icons.Outlined.Tune
@@ -86,6 +87,9 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
             if (showResults) { if (!state.busy) resultItems(state, actions, openTask) }
             else {
                 item("source") { SceneCard(state, editingSource, { editingSource = !editingSource }, actions) }
+                if (state.recipe?.planStatus == ImagePlanStatus.DEGRADED_FALLBACK) item("planning-recovery") {
+                    PlanningRecoveryCard(actions) { editingSource = true }
+                }
                 if (state.readerSelection) item("task-instruction") { OutlinedTextField(state.taskInstruction, actions.taskInstruction,
                     label = { Text(stringResource(R.string.image_task_instruction)) }, modifier = Modifier.fillMaxWidth(), maxLines = 3) }
                 if (!state.readerSelection) {
@@ -108,7 +112,7 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
                         if (state.selectedCast.isEmpty()) Hint(stringResource(R.string.image_studio_cast_empty), Modifier.padding(top = MoReadSpacing.xs))
                     }
                     MoReadRowDivider(inset = MoReadSpacing.l)
-                    PanelRow(stringResource(R.string.image_studio_style_short), onClick = { schemePicker = true }) {
+                    PanelRow(stringResource(R.string.image_studio_style_short), onClick = { schemeSection = 1; schemePicker = true }) {
                         val style = state.recipe?.style ?: state.sessionStyle ?: state.style
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.m)) {
                             StyleThumbnail(style, state, Modifier.size(36.dp).clip(moReadMetrics().fieldShape))
@@ -142,7 +146,7 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
             }
         }
     }
-    if (schemePicker) ImageSchemePicker(state, { schemePicker = false }, actions.applyScheme)
+    if (schemePicker) ImageSchemePicker(state, { schemePicker = false }, actions.applyScheme, schemeSection)
     if (taskDetails) ImageGenerationTaskDetails(tasks, detailId, { taskDetails = false },
         onCancel = if (state.busy) actions.cancel else null,
         onRetry = { id -> id.toIntOrNull()?.let(actions.retryGenerationSlot) },
@@ -415,6 +419,22 @@ private fun ResultMenus(state: StudioState, result: com.mozhi.reader.core.databa
     }
     if (avatar) AvatarPickerDialog(state, { avatar = false }) { id -> avatar = false; actions.asAvatar(result.imagePath, id) }
     if (deleting) DeleteIllustrationDialog({ deleting = false }) { deleting = false; actions.delete(result); actions.close() }
+}
+
+@Composable
+private fun PlanningRecoveryCard(actions: StudioActions, onEditScene: () -> Unit) {
+    MoReadSection(Modifier.testTag("planning-recovery-card")) {
+        Text(stringResource(R.string.image_planning_failed_title), style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(MoReadSpacing.xs))
+        Text(stringResource(R.string.image_planning_failed_body),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(MoReadSpacing.s))
+        Row(horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
+            MoReadButton(stringResource(R.string.image_planning_retry), actions.regeneratePrompt, Modifier.weight(1f))
+            MoReadButton(stringResource(R.string.image_planning_edit), onEditScene, Modifier.weight(1f),
+                style = MoReadButtonStyle.Tonal)
+        }
+    }
 }
 
 @Composable

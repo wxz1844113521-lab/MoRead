@@ -86,6 +86,12 @@ class AiMediaGenerationService @Inject constructor(
         imagePromptComposer.revise(currentPrompt, advice, style?.let { preset ->
             imageApiSettings.current().copy(promptAssistant = preset.conversionInstruction, systemPrompt = preset.legacySystemInstruction) })
 
+    suspend fun composeImagePrompt(chinesePrompt: String, style: StyleSpec? = null): String =
+        imagePromptComposer.compose(chinesePrompt, planSettings = style?.let { preset ->
+            imageApiSettings.current().copy(promptAssistant = preset.conversionInstruction, systemPrompt = preset.legacySystemInstruction) })
+
+    suspend fun translateImagePrompt(englishPrompt: String): String = imagePromptComposer.translateToChinese(englishPrompt)
+
     internal suspend fun freezeEditPrompt(prompt: String, advice: String, tags: Boolean, api: ImageApiSettings, style: StyleSpec): String =
         resolveImageEditPrompt(prompt, advice, tags) { current, changes -> imagePromptComposer.revise(current, changes,
             api.copy(promptAssistant = style.conversionInstruction, systemPrompt = style.legacySystemInstruction)) }
@@ -137,7 +143,8 @@ class AiMediaGenerationService @Inject constructor(
         imageEditAdvice: String = "", redrawStrength: Float? = null
     ): IllustrationEntity {
         observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Preparing))
-        val cleanPrompt = prompt.trim().take(MAX_PROMPT_CHARS)
+        val cleanPrompt = prompt.trim()
+        val cleanSource = sourceText.trim()
         require(cleanPrompt.isNotEmpty()) { "生图提示词不能为空" }
         val editInstruction = imageEditAdvice.trim().take(2_000)
         check(beforePaidRequest()) { "生成条件已改变" }
@@ -148,11 +155,14 @@ class AiMediaGenerationService @Inject constructor(
         val plannedRecipe = recipe ?: imageConsistency.plan(
             bookId,
             chapterIndex,
-            cleanPrompt,
+            cleanSource,
             castKeys = castKeys,
             size = initialApi.effectiveSizeFor(size),
             generationPresetId = categoryId
         )
+        check(plannedRecipe.planStatus != ImagePlanStatus.DEGRADED_FALLBACK) {
+            "场景整理失败，已阻止生图请求。请检查提示词模型配置后重新整理场景。"
+        }
         val dispatch = imageApiSettings.currentGenerationDispatchSettings()
         val automaticDispatch = plannedRecipe.automaticRouting && dispatch.enabled
         check(!(plannedRecipe.automaticRouting && resolvedClient != null && !dispatch.enabled)) {
@@ -225,6 +235,7 @@ class AiMediaGenerationService @Inject constructor(
             references = request.references.map { ref -> ImageReferenceAudit(
                 ref.spec.assetId, ref.spec.kind, ref.spec.strength) },
             imageToImageInput = request.imageToImage,
+            preparation = request.preparation,
             evidence = request.evidence
         )
         val frozenRecipe = actualRecipe.copy(promptOverride = request.prompt, savedAudit = null,
@@ -465,7 +476,6 @@ class AiMediaGenerationService @Inject constructor(
     }
 
     private companion object {
-        const val MAX_PROMPT_CHARS = 8_000
         const val MAX_SPEECH_CHARS = 8_000
         const val MAX_MEDIA_BYTES = 30 * 1024 * 1024
         /** Fish 冷启动实测可超过 30 秒；留足余量，但绝不无限停留在“正在合成”。 */

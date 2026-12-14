@@ -181,6 +181,7 @@ private fun TaskStatus(task: ImageGenerationTask, now: Long) {
 @Composable
 private fun RequestAuditContent(audit: ImageRequestAudit) {
     Column(verticalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
+        audit.preparation?.let { PromptPreparationContent(it) }
         if (!audit.serializedByProvider) {
             Text(stringResource(R.string.image_task_before_serialization), style = MaterialTheme.typography.labelLarge)
             AuditValue(stringResource(R.string.image_task_positive), audit.prompt)
@@ -197,15 +198,81 @@ private fun RequestAuditContent(audit: ImageRequestAudit) {
             style = MaterialTheme.typography.bodySmall)
         if (audit.serializedByProvider) {
             AuditValue(stringResource(R.string.image_task_wire_provider), audit.wireProvider)
-            if (audit.wireProvider.startsWith("NovelAI")) {
-                val sent = audit.wireFields["input"] ?: audit.wireFields["prompt"]
-                if (sent != null && sent != audit.prompt) Text(stringResource(R.string.image_task_prompt_transformed))
+            val attempts = audit.wireAttempts
+            if (attempts.isEmpty()) {
+                showWireFields(audit.wireFields, audit.wireTruncatedFieldLengths)
+            } else {
+                attempts.forEachIndexed { index, wire ->
+                    Text(stringResource(R.string.image_task_serialized_attempt, index + 1, attempts.size),
+                        style = MaterialTheme.typography.labelLarge)
+                    if (wire.provider.startsWith("NovelAI")) {
+                        val sent = wire.fields["input"] ?: wire.fields["prompt"]
+                        if (sent != null && sent != audit.prompt) Text(stringResource(R.string.image_task_prompt_transformed))
+                    }
+                    showWireFields(wire.fields, wire.truncatedFieldLengths)
+                }
             }
-            audit.wireFields.forEach { (field, value) -> AuditValue(field, value) }
         } else Text(stringResource(R.string.image_task_wire_unknown),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(stringResource(R.string.image_task_request_serialization_note),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PromptPreparationContent(report: com.mozhi.reader.ai.media.PromptPreparationReport) {
+    Column(Modifier.testTag("image-task-prompt-preparation"), verticalArrangement = Arrangement.spacedBy(MoReadSpacing.xs)) {
+        Text(stringResource(R.string.image_task_prompt_preparation), style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(
+            R.string.image_task_prompt_length,
+            stringResource(R.string.image_task_source),
+            report.sourceLength,
+            report.plannerInputLimit?.toString() ?: stringResource(R.string.image_task_unrecorded)
+        ), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("image-task-source-budget"))
+        Text(stringResource(
+            R.string.image_task_prompt_length,
+            stringResource(R.string.image_task_positive),
+            report.promptLength,
+            report.promptLimit?.toString() ?: stringResource(R.string.image_task_unrecorded)
+        ), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("image-task-positive-budget"))
+        Text(stringResource(
+            R.string.image_task_prompt_length,
+            stringResource(R.string.image_task_negative),
+            report.negativeLength,
+            report.negativeLimit?.toString() ?: stringResource(R.string.image_task_unrecorded)
+        ), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("image-task-negative-budget"))
+        if (report.characterPromptLengths.isNotEmpty()) Text(
+            stringResource(
+                R.string.image_task_character_prompt_budget,
+                report.characterPromptLengths.joinToString(", "),
+                report.characterPromptLimit?.toString() ?: stringResource(R.string.image_task_unrecorded)
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("image-task-character-budget")
+        )
+        val within = report.withinPromptBudget && report.withinNegativeBudget && report.withinCharacterBudget
+        Text(stringResource(if (within) R.string.image_task_budget_within else R.string.image_task_budget_over),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (within) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+        if (report.limitsAreEstimates) Text(stringResource(R.string.image_task_budget_estimate),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (report.translatedToEnglish) Text(stringResource(R.string.image_task_plan_translated), style = MaterialTheme.typography.bodySmall)
+        if (report.macroResolved) Text(stringResource(R.string.image_task_plan_macros), style = MaterialTheme.typography.bodySmall)
+        if (!report.characterTrackSupported) Text(stringResource(R.string.image_task_plan_no_character_track),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (report.referenceCount > 0) Text(stringResource(R.string.image_task_plan_references, report.referenceCount),
+            style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun showWireFields(fields: Map<String, String>, truncatedFieldLengths: Map<String, Int>) {
+    fields.forEach { (field, value) ->
+        AuditValue(field, value)
+        truncatedFieldLengths[field]?.let { fullLength ->
+            Text(stringResource(R.string.image_task_audit_copy_truncated, fullLength),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 

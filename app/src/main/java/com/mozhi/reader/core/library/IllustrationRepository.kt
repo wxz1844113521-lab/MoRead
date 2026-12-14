@@ -32,6 +32,8 @@ class IllustrationRepository @Inject constructor(
 
     fun observeUses(bookId: Long) = dao.observeUses(bookId)
 
+    suspend fun detachFromReader(image: IllustrationEntity) = dao.detachFromReader(image)
+
     suspend fun currentUses(imageId: Long) = dao.currentUses(imageId)
 
     suspend fun get(id: Long): IllustrationEntity? = dao.get(id)
@@ -75,11 +77,16 @@ class IllustrationRepository @Inject constructor(
     }
 
     /** Explicit user acceptance; background annotation assets keep their visibility boundary. */
-    suspend fun keepStudioCandidate(illustration: IllustrationEntity, discardSourceAfterSave: Boolean = true): IllustrationEntity {
+    suspend fun keepStudioCandidate(illustration: IllustrationEntity, discardSourceAfterSave: Boolean = true, replace: IllustrationEntity? = null): IllustrationEntity {
         val promoted = withContext(Dispatchers.IO) {
             promotePendingIllustration(illustration)
         }
-        val saved = insert(promoted)
+        val saved = if (replace == null) insert(promoted) else {
+            val id = dao.replaceInReader(replace, promoted)
+            settingsRepository.setArtEmbedded(promoted.bookId, true)
+            promoted.copy(id = id, chapterIndex = replace.chapterIndex, charOffset = replace.charOffset,
+                textAnchorJson = replace.textAnchorJson, sourceText = replace.sourceText)
+        }
         // Retain the original until Room has accepted the new path, so a failed save is retryable.
         if (discardSourceAfterSave && promoted.imagePath != illustration.imagePath) withContext(Dispatchers.IO) {
             File(illustration.imagePath).delete()

@@ -16,7 +16,7 @@ enum class StudioSelectMode { CHARACTER, SEGMENT }
  */
 object StudioSegmentSelection {
     const val DEFAULT_MAX_CHARS = 400
-    const val SOURCE_LIMIT = 12_000
+    const val SOURCE_LIMIT = 16_000
 
     fun paragraphs(body: String, maxChars: Int = DEFAULT_MAX_CHARS): List<SentenceSpan> =
         SentenceSegmenter.segmentParagraphs(body, maxChars)
@@ -31,7 +31,11 @@ object StudioSegmentSelection {
             val to = span.end.coerceIn(from, body.length)
             body.substring(from, to).trim().takeIf(String::isNotEmpty)
         }.distinct()
-        return parts.joinToString("\n").take(limit)
+        val assembled = parts.joinToString("\n")
+        require(assembled.length <= limit) {
+            "所选正文为 ${assembled.length} 字符，超过当前场景整理上限 $limit。请缩小选区后重试。"
+        }
+        return assembled
     }
 
     /** 选中段落覆盖的原文区间；未选中时返回 null。 */
@@ -56,10 +60,10 @@ data class StudioPromptDraft(
     val isEmpty: Boolean get() = prompt.isBlank() && negative.isBlank()
 
     fun promptEdited(value: String): StudioPromptDraft =
-        copy(prompt = value.take(16_000), promptDirty = value.isNotBlank())
+        copy(prompt = value, promptDirty = value.isNotBlank())
 
     fun negativeEdited(value: String): StudioPromptDraft =
-        copy(negative = value.take(8_000), negativeDirty = value.isNotBlank())
+        copy(negative = value, negativeDirty = value.isNotBlank())
 
     fun withGenerated(prompt: String, negative: String): StudioPromptDraft =
         copy(prompt = prompt, negative = negative, promptDirty = false, negativeDirty = false)

@@ -61,9 +61,15 @@ class NovelAiImageClient(
         val v5 = model.startsWith("nai-diffusion-5")
         // 中转不保证支持 Vibe / 角色参考，官方端点才声明参考图能力。
         return ImageCapabilities(maxReferences = if (isOfficial && (v4 || v5)) 3 else 0,
-            maxCharacterReferences = if (v45) 1 else 0, maxCharacters = if (v5) 22 else if (v4) 6 else Int.MAX_VALUE,
-            perCharacterPrompt = v4 || v5, seed = true, vibe = v4 || v5,
-            exclusiveCharacterAndStyle = true, characterReferenceCost = 5, tags = true, multilingual = v5, imageToImage = isOfficial, supportsRedrawStrength = isOfficial)
+            maxCharacterReferences = if (isOfficial && v45) 1 else 0,
+            maxCharacters = if (!isOfficial) Int.MAX_VALUE else if (v5) 22 else if (v4) 6 else Int.MAX_VALUE,
+            perCharacterPrompt = isOfficial && (v4 || v5), seed = true, vibe = isOfficial && (v4 || v5),
+            exclusiveCharacterAndStyle = true, characterReferenceCost = 5, tags = true, multilingual = v5,
+            imageToImage = isOfficial, supportsRedrawStrength = isOfficial,
+            maxPromptChars = NOVELAI_PROMPT_PREFLIGHT_CHARS,
+            maxNegativePromptChars = NOVELAI_PROMPT_PREFLIGHT_CHARS,
+            maxCharacterPromptChars = NOVELAI_PROMPT_PREFLIGHT_CHARS,
+            promptCharLimitsAreEstimates = true)
     }
 
     override suspend fun generateImages(
@@ -124,8 +130,8 @@ class NovelAiImageClient(
     private suspend fun generateViaRelay(input: ImageRequest, size: String): GeneratedImage {
         val (width, height) = parseSize(size)
         val prompt = mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, input.prompt))
-            .let(ImageClientSupport::clampNovelAiPrompt)
             .let(ImageClientSupport::sanitizeEnglishTags)
+        requirePromptBudget("主提示词", prompt)
         val request = relayRequest("NovelAI relay",
             linkedMapOf<String, JsonElement>(
                 "model" to JsonPrimitive(model),
@@ -332,15 +338,18 @@ class NovelAiImageClient(
     internal fun buildPayload(request: ImageRequest, size: String): JsonObject {
         val (width, height) = parseSize(size)
         val effectivePrompt = mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, request.prompt))
-            .let(ImageClientSupport::clampNovelAiPrompt)
             .let(ImageClientSupport::sanitizeEnglishTags)
         val negative = mergePositivePrompt(
             if (exactPrompts) negativePrompt.trim() else negativePrompt.trim().ifBlank { DEFAULT_NEGATIVE_PROMPT },
             request.negative
-        ).let(ImageClientSupport::clampNovelAiPrompt)
-            .let { ImageClientSupport.sanitizeEnglishTags(it, "负面提示词") }
+        ).let { ImageClientSupport.sanitizeEnglishTags(it, "负面提示词") }
         val isV4 = capabilities.perCharacterPrompt
         require(request.characterPrompts.size <= capabilities.maxCharacters) { "当前 NovelAI 模型的出场人物数量已达上限" }
+        requirePromptBudget("主提示词", effectivePrompt)
+        requirePromptBudget("负面提示词", negative)
+        request.characterPrompts.forEachIndexed { index, character ->
+            requirePromptBudget("人物 ${index + 1} 提示词", ImageClientSupport.sanitizeEnglishTags(character, "人物提示词"))
+        }
         val parameters = linkedMapOf<String, JsonElement>(
             "width" to JsonPrimitive(width),
             "height" to JsonPrimitive(height),
@@ -417,6 +426,13 @@ class NovelAiImageClient(
         )
     }
 
+    private fun requirePromptBudget(label: String, value: String) {
+        val maxChars = NOVELAI_PROMPT_PREFLIGHT_CHARS
+        require(value.length <= maxChars) {
+            "$label ${value.length} 字符，超过 NovelAI 单字段约 $maxChars 字符的预检预算。提示词未被裁短，也未发送请求；请手动压缩后重试。该预算是 token 限制的保守字符估算，不等同于服务端精确上限。"
+        }
+    }
+
     /** Official /ai/encode-vibe returns binary. Caller caches by image hash + model + extraction. */
     suspend fun encodeVibe(bytes: ByteArray, information: Float): ByteArray = withContext(Dispatchers.IO) {
         val payload = JsonObject(mapOf("model" to JsonPrimitive(model),
@@ -460,6 +476,8 @@ class NovelAiImageClient(
     }
 
     companion object {
+        /** Conservative adapter preflight estimate; NovelAI's actual limit is token based. */
+        const val NOVELAI_PROMPT_PREFLIGHT_CHARS = 1_000
         const val DEFAULT_BASE_URL = "https://image.novelai.net"
         const val DEFAULT_SAMPLER = "k_euler_ancestral"
         internal const val MAX_IMAGE_ATTEMPTS = 5

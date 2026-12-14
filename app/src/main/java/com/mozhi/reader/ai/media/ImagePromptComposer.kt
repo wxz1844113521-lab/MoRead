@@ -97,6 +97,17 @@ class ImagePromptComposer @Inject constructor(
 
     suspend fun currentFormat(): ImagePromptFormat = formatFor(imageSettings.current())
 
+    suspend fun translateToChinese(englishPrompt: String): String {
+        val clean = englishPrompt.trim()
+        require(clean.isNotEmpty()) { "生图提示词不能为空" }
+        val result = requestPrompt(listOf(
+            ChatMessage(ChatRole.SYSTEM, "Translate the image prompt into concise Simplified Chinese. Preserve all visual details, names, quantities and relationships. Output only the Chinese prompt."),
+            ChatMessage(ChatRole.USER, clean)
+        )).trim()
+        require(result.isNotBlank() && result.containsHan()) { "未能翻译成中文" }
+        return result
+    }
+
     private fun formatFor(settings: ImageApiSettings): ImagePromptFormat {
         return if (settings.configured && settings.usesNovelAiDialect()) {
             ImagePromptFormat.NOVELAI_DANBOORU
@@ -105,11 +116,11 @@ class ImagePromptComposer @Inject constructor(
         }
     }
 
-    /** 优先主对话，其次阅读翻译与批量任务；它们都是 chat 模型，能胜任英文改写。 */
+    /** 生图专用模型优先；未分配时兼容旧的主对话、翻译和批量任务分配。 */
     private suspend fun requestPrompt(messages: List<ChatMessage>): String {
         val attempted = mutableSetOf<Pair<Long, String>>()
         var rejected: AiClientException.PromptPreparation? = null
-        for (role in listOf(ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP)) {
+        for (role in listOf(ModelRole.IMAGE_PROMPT, ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP)) {
             val chat = try {
                 clientFactory.forRole(role)
             } catch (cancelled: CancellationException) {
@@ -133,7 +144,7 @@ class ImagePromptComposer @Inject constructor(
         }
         rejected?.let { throw it }
         throw AiClientException.Unsupported(
-            "需要先分配对话模型才能把中文转换成英文生图提示词。请到「设置 → AI 服务 → 模型分配 → 主对话」选择一个可用模型；" +
+            "需要先分配生图提示词或对话模型才能整理生图提示词。请到「设置 → AI 服务 → 模型分配 → 生图提示词」选择一个可用模型；" +
                 "也可以直接在生图面板手动填写英文 tags"
         )
     }

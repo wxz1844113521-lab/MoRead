@@ -136,13 +136,15 @@ fun ReaderScreen(
     aiViewModel: ReaderAiViewModel = hiltViewModel(),
     companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
     selectionMediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel(),
-    listenViewModel: ReaderListenViewModel = hiltViewModel()
+    listenViewModel: ReaderListenViewModel = hiltViewModel(),
+    imageStudioViewModel: com.mozhi.reader.feature.illustration.ImageStudioViewModel = hiltViewModel(key = "image-studio-$bookId")
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val aiState by aiViewModel.uiState.collectAsStateWithLifecycle()
     val companionState by companionViewModel.uiState.collectAsStateWithLifecycle()
     val selectionMediaState by selectionMediaViewModel.uiState.collectAsStateWithLifecycle()
     val listenState by listenViewModel.state.collectAsStateWithLifecycle()
+    val imageStudioState by imageStudioViewModel.state.collectAsStateWithLifecycle()
     val sleepTimer by listenViewModel.sleepTimer.collectAsStateWithLifecycle()
     val stageSettings by viewModel.stageSettings.collectAsStateWithLifecycle()
     val novelStageStatus by viewModel.novelStageStatus.collectAsStateWithLifecycle()
@@ -494,10 +496,10 @@ fun ReaderScreen(
         }.distinct().groupBy({ it.first }, { it.second })
         viewModel.contentController.setInlineMarkers(reservations)
         val art = illustrationMarks.filter { it.id in embeddedArtIds }.mapNotNull { mark ->
-            val image = visibleIllustrations.firstOrNull { it.id == mark.id } ?: return@mapNotNull null
+            val image = visibleIllustrations.firstOrNull { it.id == mark.id && it.chapterIndex == mark.chapterIndex && viewModel.resolveIllustrationRange(it)?.start == mark.startCharOffset } ?: return@mapNotNull null
             val by = image.createdByPersonaId?.let { id -> companionState.personas.firstOrNull { it.id == id }?.name }
             mark.chapterIndex to com.mozhi.reader.feature.reader.engine.EmbeddedArt(
-                anchor = mark.startCharOffset, imagePath = image.imagePath,
+                anchor = mark.startCharOffset, imagePath = image.imagePath, illustrationId = image.id, sourceOffset = image.charOffset,
                 pixelWidth = image.pixelWidth, pixelHeight = image.pixelHeight,
                 caption = by?.let { String.format(artCaptionBy, it) } ?: artCaption
             )
@@ -876,8 +878,10 @@ fun ReaderScreen(
                     screenState.annotationThread = AnnotationThreadKey(ids.toSet())
                 }
                 val paneIllustrationClick: (List<Long>) -> Unit = { ids ->
-                    visibleIllustrations.firstOrNull { it.id in ids }?.let { illustration ->
-                        selectionMediaViewModel.showSavedImage(illustration)
+                    visibleIllustrations.firstOrNull { it.id in ids && it.chapterIndex == state.currentChapterIndex }?.let { illustration ->
+                        screenState.epubImage = com.mozhi.reader.feature.reader.engine.ReaderPageImage(illustration.imagePath,
+                            state.currentChapterIndex, viewModel.resolveIllustrationRange(illustration)?.start ?: 0,
+                            illustrationId = illustration.id, sourceOffset = illustration.charOffset)
                     }
                 }
                 val paneLinkAction: (com.mozhi.reader.feature.reader.engine.ReaderPageLink) -> Unit = { link ->
@@ -1213,7 +1217,8 @@ fun ReaderScreen(
                     imageStudioEntry = null
                     onOpenWorkbench(bookId)
                 },
-                onResultSaved = { imageStudioEntry = null }
+                onResultSaved = { imageStudioEntry = null },
+                viewModel = imageStudioViewModel
             )
         }
         ReaderSelectionMediaStatus(
@@ -1393,6 +1398,14 @@ fun ReaderScreen(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = if (screenState.chromeVisible && !screenState.detailsVisible) 152.dp else 24.dp)
         )
+        if (imageStudioEntry != null && imageStudioState.generationPanelMinimized) {
+            com.mozhi.reader.feature.illustration.ImageGenerationResumeBar(
+                busy = imageStudioState.busy,
+                onResume = imageStudioViewModel::resumeGenerationPanel,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = if (screenState.chromeVisible && !screenState.detailsVisible) 145.dp else 12.dp)
+            )
+        }
     }
     when (screenState.activeSheet) {
         ReaderSheet.AUTO_READ -> ReaderAutoReadSheet(
@@ -1684,6 +1697,20 @@ fun ReaderScreen(
     screenState.epubImage?.let { image ->
         ReaderEpubImageDialog(
             image = image,
+            artTools = {
+                visibleIllustrations.firstOrNull { it.id == image.illustrationId && it.chapterIndex == image.chapterIndex &&
+                    it.charOffset == image.sourceOffset && it.imagePath == image.imagePath }?.let { art ->
+                    ReaderArtTools(onEdit = {
+                        screenState.epubImage = null
+                        imageStudioEntry = com.mozhi.reader.feature.illustration.StudioEntry(
+                            page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE, chapterIndex = art.chapterIndex,
+                            illustration = art, editInline = true)
+                    }, onRemove = { delete ->
+                        viewModel.removeReaderArt(art, delete)
+                        screenState.epubImage = null
+                    })
+                }
+            },
             onDismiss = { screenState.epubImage = null },
             onLocate = {
                 coroutineScope.launch {

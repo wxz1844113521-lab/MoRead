@@ -93,6 +93,9 @@ data class ShotSpec(val cast: List<String> = emptyList(), val action: String = "
 enum class ReferenceKind { CHARACTER, STYLE }
 
 @Serializable
+enum class ImagePlanStatus { READY, DEGRADED_FALLBACK }
+
+@Serializable
 data class ReferenceSpec(val assetId: String, val kind: ReferenceKind, val characterKey: String? = null,
     val strength: Float = 0.6f, val informationExtracted: Float = 1f, val fidelity: Float = 1f)
 
@@ -133,7 +136,11 @@ data class ImageRecipe(
     val taskInstruction: String = "",
     val frozenCharacterPrompts: List<String>? = null,
     val savedAudit: ImageRequestAudit? = null,
-    val editSourceVersion: String? = null
+    val editSourceVersion: String? = null,
+    /** Set when both scene-planning routes fail; paid generation must not treat source text as a prepared prompt. */
+    val planStatus: ImagePlanStatus = ImagePlanStatus.READY,
+    /** Safe diagnostic label only; never stores source text or provider response bodies. */
+    val planFailureReason: String = ""
 ) {
     fun encode(): String = ImageRecipeCodec.json.encodeToString(serializer(), this)
 }
@@ -162,7 +169,13 @@ data class ImageCapabilities(
     val tags: Boolean = false,
     val multilingual: Boolean = false,
     val imageToImage: Boolean = false,
-    val supportsRedrawStrength: Boolean = false
+    val supportsRedrawStrength: Boolean = false,
+    /** Provider-side character budgets; null means the adapter has no verified limit. */
+    val maxPromptChars: Int? = null,
+    val maxNegativePromptChars: Int? = null,
+    val maxCharacterPromptChars: Int? = null,
+    /** True when a character estimate is used for an upstream token limit. */
+    val promptCharLimitsAreEstimates: Boolean = false
 )
 
 enum class ReferenceNotice { TEXT_ONLY, PRIMARY_CHARACTER_ONLY, REFERENCE_LIMIT, VIBE_WITHOUT_CHARACTER, SEED_UNSUPPORTED }

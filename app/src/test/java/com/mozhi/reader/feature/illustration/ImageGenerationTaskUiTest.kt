@@ -18,6 +18,8 @@ import com.mozhi.reader.ai.media.ImageGenerationFailure
 import com.mozhi.reader.ai.media.ImageGenerationPhase
 import com.mozhi.reader.ai.media.ImageGenerationPhaseRecord
 import com.mozhi.reader.ai.media.ImageGenerationTrace
+import com.mozhi.reader.ai.media.ImageRequestAudit
+import com.mozhi.reader.ai.media.PromptPreparationReport
 import com.mozhi.reader.ui.theme.MoReadTheme
 import com.mozhi.reader.feature.reader.ReaderGeneratedImageDialog
 import com.mozhi.reader.feature.reader.ReaderPalette
@@ -299,6 +301,45 @@ class ImageGenerationTaskUiTest {
         compose.onNodeWithTag("secondary-page-list").performScrollToNode(hasTestTag("image-task-history-error"))
         compose.onNodeWithTag("image-task-history-error").assertTextEquals(reason).assertIsDisplayed()
         screenshot("details-resource-failure-history")
+    }
+
+    @Test fun promptPreparationShowsEveryBudgetIncludingNegativePrompt() {
+        val preparation = PromptPreparationReport(
+            sourceLength = 9_800,
+            plannerInputLimit = 12_000,
+            promptLength = 980,
+            promptLimit = 1_000,
+            negativeLength = 120,
+            negativeLimit = 1_000,
+            characterPromptLengths = listOf(240, 310),
+            characterPromptLimit = 1_000,
+            translatedToEnglish = true,
+            referenceCount = 2
+        )
+        val audit = ImageRequestAudit(
+            prompt = "misty mountain",
+            negative = "text, watermark",
+            preparation = preparation
+        )
+        val task = running().copy(
+            status = GenerationSlotStatus.Succeeded,
+            sourceImagePath = null,
+            trace = ImageGenerationTrace(listOf(ImageGenerationAttempt(
+                startedAt = started,
+                endedAt = started + 8_000,
+                requestAudit = audit
+            )))
+        )
+        compose.setContent { MoReadTheme { ImageGenerationTaskDetails(listOf(task), "0", {}) } }
+
+        openDisclosure("image-task-request-audit")
+        compose.onNodeWithTag("secondary-page-list")
+            .performScrollToNode(hasTestTag("image-task-negative-budget"))
+        compose.onNodeWithTag("image-task-source-budget").assertTextEquals("原文 · 9800 / 12000 字符")
+        compose.onNodeWithTag("image-task-positive-budget").assertTextEquals("正向提示词 · 980 / 1000 字符")
+        compose.onNodeWithTag("image-task-negative-budget").assertTextEquals("负向提示词 · 120 / 1000 字符")
+        compose.onNodeWithTag("image-task-character-budget").assertTextEquals("人物提示词 · 240, 310 / 1000 字符")
+        screenshot("details-prompt-preparation")
     }
 
     @Test fun typedFailuresRenderTheirLocalizedReasonsWithoutRawErrorStrings() {

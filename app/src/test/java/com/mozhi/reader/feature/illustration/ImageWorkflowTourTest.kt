@@ -69,7 +69,7 @@ class ImageWorkflowTourTest {
                 categoryModels = ImageCategoryModels(mapOf(ImageModelCategory.CG to "nai")),
                 styleTemplates = listOf(ImageStyleTemplateEntity("legacy", "我的水彩方案",
                     ImageRecipeCodec.json.encodeToString(saved), 1))),
-            {}, {}) } }
+            {}, {}, initialSection = 1) } }
         compose.waitForIdle()
         screenshot("scheme-picker")
     }

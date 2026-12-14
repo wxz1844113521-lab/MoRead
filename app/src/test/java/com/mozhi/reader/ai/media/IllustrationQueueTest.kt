@@ -56,6 +56,34 @@ class IllustrationQueueTest {
         ImageRecipe(shot = ShotSpec(action = "scene $index"), automaticRouting = true).encode(), status, createdAt = 1)
     private suspend fun done() { withTimeout(10_000) { queue.running.first { it.isEmpty() } } }
 
+    @Test fun prepareRejectsOversizedChapterWithoutTruncatingOrPlanning() = runBlocking {
+        val chapter = ChapterEntity(bookId = 1, chapterIndex = 0, title = "chapter", href = "", charCount = 12_001)
+        coEvery { library.getChapters(1) } returns listOf(chapter)
+        coEvery { library.readChapterText(1, chapter) } returns "x".repeat(12_001)
+
+        val error = runCatching { queue.prepare(1, 0, 0) }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message.orEmpty().contains("第 1 章正文"))
+        assertTrue(error?.message.orEmpty().contains("12001"))
+        coVerify(exactly = 0) {
+            recipes.plan(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test fun prepareMarksScenePlanningFailureAsFailedInsteadOfPaidPendingWork() = runBlocking {
+        val chapter = ChapterEntity(bookId = 1, chapterIndex = 0, title = "chapter", href = "", charCount = 6)
+        coEvery { library.getChapters(1) } returns listOf(chapter)
+        coEvery { recipes.plan(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
+            ImageRecipe(planStatus = ImagePlanStatus.DEGRADED_FALLBACK, planFailureReason = "scene-planning-unavailable")
+
+        val rows = queue.prepare(1, 0, 0)
+
+        assertEquals(1, rows.size)
+        assertEquals("failed", rows.single().status)
+        assertTrue(rows.single().error.contains("尚未调用生图服务"))
+    }
+
     @Test fun pauseFinishesPaidRequestAndResumeSkipsCompletedChapters() = runBlocking {
         var calls = 0
         coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), automation = true) } coAnswers {

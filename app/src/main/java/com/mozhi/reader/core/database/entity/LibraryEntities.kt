@@ -45,6 +45,8 @@ enum class ModelRole {
     CHAT,
     /** 阅读翻译独立分配；未分配时使用 CHAT 的模型，不附加聊天预设。 */
     TRANSLATION,
+    /** Image scene planning and prompt conversion; falls back to CHEAP, then CHAT. */
+    IMAGE_PROMPT,
     CHEAP,
     /** 伴读输入区的 AI 建议回复；未分配时回落 CHEAP → CHAT。 */
     SUGGESTION,

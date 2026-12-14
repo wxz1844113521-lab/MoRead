@@ -5,6 +5,7 @@ import com.mozhi.reader.ai.media.ImageGenerationChannelResolver
 import com.mozhi.reader.ai.media.ImageGenerationFailure
 import com.mozhi.reader.ai.media.ImageGenerationTrace
 import com.mozhi.reader.ai.media.ImageRecipe
+import com.mozhi.reader.ai.media.ImagePlanStatus
 import com.mozhi.reader.ai.media.ImageGenerationEvent
 import com.mozhi.reader.ai.media.ImageRequestAudit
 import com.mozhi.reader.ai.media.observeImageGeneration
@@ -23,10 +24,32 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudioGenerationRunnerTest {
     private val recipe = ImageRecipe(promptOverride = "a quiet riverside")
+
+    @Test
+    fun degradedPlanningStopsBeforeChannelResolutionOrGeneration() = runTest {
+        val state = MutableStateFlow(StudioState(bookId = 7, source = "riverside", count = 1))
+        val media = mockk<AiMediaGenerationService>(relaxed = true)
+        val settings = mockk<ImageApiSettingsStore>()
+        val channels = mockk<ImageGenerationChannelResolver>()
+        val degraded = recipe.copy(planStatus = ImagePlanStatus.DEGRADED_FALLBACK,
+            planFailureReason = "scene-planning-unavailable")
+        val runner = StudioGenerationRunner(state, media, settings, channels, { degraded }, { _, _ -> })
+
+        runner.generate(reroll = false)
+
+        assertFalse(state.value.busy)
+        assertTrue(state.value.error.toString().contains("场景整理失败"))
+        assertEquals(ImagePlanStatus.DEGRADED_FALLBACK, state.value.recipe?.planStatus)
+        assertTrue(state.value.generationProgress.slots.isEmpty())
+        coVerify(exactly = 0) { settings.currentGenerationDispatchSettings() }
+        coVerify(exactly = 0) { channels.resolve(any(), any()) }
+        coVerify(exactly = 0) { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
 
     @Test
     fun noCompatibleChannelFinishesPreparationWithTypedFailureAndNoSlot() = runTest {

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.ai.media.StyleSpec
+import com.mozhi.reader.ai.media.ImagePlanStatus
 import com.mozhi.reader.core.database.entity.ImageStyleTemplateEntity
 import com.mozhi.reader.core.media.*
 import com.mozhi.reader.ui.theme.MoReadTheme
@@ -27,6 +28,20 @@ class ImageWorkflowUiTest {
     @get:Rule val compose = createComposeRule()
     private val model = ImageApiPreset("long-model", "A deliberately long model configuration name for a narrow phone",
         ImageApiProvider.NOVELAI, ImageProviderProfile(model = "nai-diffusion-4-5-full"))
+
+    @Test fun failedScenePlanningShowsRetryAndManualRecovery() {
+        var retries = 0
+        compose.setContent { MoReadTheme {
+            ImageGenerationPanel(StudioState(loading = false, configured = true, source = "scene",
+                recipe = com.mozhi.reader.ai.media.ImageRecipe(planStatus = ImagePlanStatus.DEGRADED_FALLBACK)),
+                StudioActions(regeneratePrompt = { retries++ }))
+        } }
+        compose.onNodeWithTag("planning-recovery-card").assertIsDisplayed()
+        compose.onNodeWithText("Retry preparation").performClick()
+        assertEquals(1, retries)
+        compose.onNodeWithText("Improve scene manually").assertIsDisplayed().performClick()
+        compose.onNodeWithText("scene").assertIsDisplayed()
+    }
 
     @Test fun dismissingTentativeModelSelectionDoesNotApplyOrSave() {
         var applied = 0
@@ -53,12 +68,23 @@ class ImageWorkflowUiTest {
         assertEquals(0, settings)
     }
 
+    @Test fun styleEntryOpensOnlyThePresetPicker() {
+        val presets = listOf(ImageStyleTemplateEntity("legacy", "Legacy preset",
+            ImageRecipeCodec.json.encodeToString(StyleSpec(natural = "watercolor")), 1))
+        compose.setContent { MoReadTheme { ImageSchemePicker(StudioState(apiPresets = listOf(model),
+            styleTemplates = presets), {}, {}, initialSection = 1) } }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Legacy preset"))
+        compose.onNodeWithText("Legacy preset").assertIsDisplayed()
+        compose.onNodeWithText(model.name, substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Image preset").assertIsDisplayed()
+    }
+
     @Test fun existingTemplateIsSelectableAndDraftReplacementStaysOptIn() {
         val saved = StyleSpec(natural = "legacy watercolor", tags = "ink", negative = "blur", referenceIds = listOf("reference"))
         var result: ImageSchemeSelection? = null
         compose.setContent { MoReadTheme { ImageSchemePicker(StudioState(promptDirty = true,
             styleTemplates = listOf(ImageStyleTemplateEntity("legacy", "Legacy preset",
-                ImageRecipeCodec.json.encodeToString(saved), 1))), {}, { result = it }) } }
+                ImageRecipeCodec.json.encodeToString(saved), 1))), {}, { result = it }, initialSection = 1) } }
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Legacy preset"))
         compose.onNodeWithText("Legacy preset").performClick()
         compose.onNodeWithText("Apply to this image").performClick()
@@ -82,7 +108,7 @@ class ImageWorkflowUiTest {
         val presets = (1..12).map { ImageStyleTemplateEntity("$it", "Saved preset $it with a long descriptive name",
             ImageRecipeCodec.json.encodeToString(StyleSpec(natural = "style $it")), 1) }
         compose.setContent { MoReadTheme { ImageSchemePicker(StudioState(styleTemplates = presets,
-            apiPresets = listOf(model)), {}, { result = it }) } }
+            apiPresets = listOf(model)), {}, { result = it }, initialSection = 1) } }
         compose.onNode(hasScrollAction()).performScrollToNode(hasText(presets.last().name))
         compose.onNodeWithText(presets.last().name).assertIsDisplayed().performClick()
         compose.onNodeWithText("Apply to this image").assertIsDisplayed().performClick()
@@ -99,5 +125,36 @@ class ImageWorkflowUiTest {
         compose.onNodeWithText("Category default model").performClick()
         compose.onNodeWithText(model.name, substring = true).assertIsDisplayed().performClick()
         assertEquals(ImageModelCategory.SPRITE to model.id, selected)
+    }
+
+    @Test @Config(qualifiers = "zh-rCN")
+    fun promptRewriteAndGenerationAreSeparateAndChineseFinalPromptCannotSubmit() {
+        var rewrites = 0
+        var generations = 0
+        val state = mutableStateOf(StudioState(configured = true, promptChineseDraft = "改成夜景",
+            promptOverride = "a quiet night"))
+        compose.setContent { MoReadTheme {
+            ImageRevisionEditor(state.value, StudioActions(
+                composeChinesePrompt = { rewrites++ }, translateEnglishPrompt = { rewrites++ },
+                generate = { generations++ }))
+        } }
+        compose.onNodeWithTag("rewrite-prompt-only").performClick()
+        assertEquals(1, rewrites)
+        assertEquals(0, generations)
+        compose.onNodeWithText("开始生图").assertIsEnabled()
+
+        state.value = state.value.copy(promptOverride = "月光下的山脉")
+        compose.onNodeWithText("查看中文提示词").performClick()
+        compose.onNodeWithText("开始生图").assertIsNotEnabled()
+        assertEquals(2, rewrites)
+        assertEquals(0, generations)
+    }
+
+    @Test @Config(qualifiers = "zh-rCN")
+    fun emptyChinesePromptDisablesRewriteAction() {
+        compose.setContent { MoReadTheme {
+            ImageRevisionEditor(StudioState(configured = true, promptOverride = "a quiet night"), StudioActions())
+        } }
+        compose.onNodeWithTag("rewrite-prompt-only").assertIsNotEnabled()
     }
 }

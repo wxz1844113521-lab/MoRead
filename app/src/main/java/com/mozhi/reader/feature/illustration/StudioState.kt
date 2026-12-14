@@ -25,7 +25,8 @@ data class CustomLexiconDraft(
 
 data class StudioEntry(val page: StudioPage = StudioPage.GALLERY, val characterKey: String? = null,
     val source: String = "", val chapterIndex: Int? = null, val charOffset: Int? = null,
-    val anchor: String = "", val purpose: ImagePurpose = ImagePurpose.INLINE, val illustration: IllustrationEntity? = null, val imagePath: String? = null, val readerSelection: Boolean = false)
+    val anchor: String = "", val purpose: ImagePurpose = ImagePurpose.INLINE, val illustration: IllustrationEntity? = null, val imagePath: String? = null, val readerSelection: Boolean = false,
+    val editInline: Boolean = false)
 
 data class StudioBookChoice(val id: Long, val title: String)
 
@@ -47,6 +48,12 @@ data class StudioState(
     val styleEditorReturn: StudioPage = StudioPage.STYLE, val stylePreviewOrigin: StudioPage? = null,
     /** 从画廊、形象页等打开的生成面板，关闭后回到这里，而不是退出整个插图工作室。 */
     val panelReturn: StudioPage? = null,
+    /** Long-running generation can be tucked away while the reader remains interactive. */
+    val generationPanelMinimized: Boolean = false,
+    /** Editing a saved/result image keeps the previous result available as a back target. */
+    val adjustmentMode: Boolean = false,
+    /** Replace the existing reader occurrence only after a new result is explicitly accepted. */
+    val replaceIllustration: IllustrationEntity? = null,
     val assets: List<ReaderImageAsset> = emptyList(), val gallery: List<IllustrationEntity> = emptyList(),
     val personas: List<PersonaEntity> = emptyList(),
     val source: String = "", val chapterIndex: Int = 0, val charOffset: Int? = null, val anchor: String = "",
@@ -54,7 +61,7 @@ data class StudioState(
     val selectedCast: List<String> = emptyList(), val useReferences: Boolean = false,
     val count: Int = 1, val sizeIndex: Int = 0, val recipe: ImageRecipe? = null,
     val candidates: List<IllustrationEntity> = emptyList(), val selectedCandidate: Int = 0,
-    val generatedCount: Int = 0, val portrait: Boolean = false, val promptOverride: String = "",
+    val generatedCount: Int = 0, val portrait: Boolean = false, val promptOverride: String = "", val promptChineseDraft: String = "",
     val editStrength: Float = 0.6f, val taskInstruction: String = "", val readerSelection: Boolean = false,
     val revisionAdvice: String = "", val imageToImage: Boolean = false, val zoomPath: String? = null,
     val imagePurpose: com.mozhi.reader.core.media.ImagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE,

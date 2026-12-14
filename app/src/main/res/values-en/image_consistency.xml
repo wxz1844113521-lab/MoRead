@@ -14,6 +14,12 @@
     <string name="image_studio_new">New illustration</string>
     <string name="image_studio_batch">Illustrate chapters</string>
     <string name="image_studio_close">Close</string>
+    <string name="image_studio_generation_in_background">Image generation continues while you read</string>
+    <string name="image_studio_generation_ready">Image ready · View result</string>
+    <string name="image_studio_return_to_generation">Return to generation</string>
+    <string name="image_scheme_tab_models">Image schemes</string>
+    <string name="image_scheme_tab_presets">Style presets</string>
+    <string name="image_edit_generate">Generate image</string>
     <string name="image_studio_save">Save</string>
     <string name="image_studio_upload">Upload image</string>
     <string name="image_studio_from_text">Create from book</string>

@@ -62,15 +62,18 @@ class ImageStudioViewModel @Inject constructor(
     private var operation: Job? = null
     private var lastEntry: StudioEntry? = null
     private var suggestionJob: Job? = null
+    private var adjustmentSnapshot: StudioState? = null
 
     fun enter(bookId: Long, entry: StudioEntry) {
         if (state.value.bookId == bookId && !state.value.loading && (lastEntry == entry || state.value.busy)) return
         lastEntry = entry
+        adjustmentSnapshot = null
         binding?.cancel()
         operation?.cancel()
         mutable.value = StudioState(bookId = bookId, page = entry.page, readerSelection = entry.readerSelection, source = entry.source, imagePurpose = entry.purpose,
             charOffset = entry.charOffset, anchor = entry.anchor, inputImagePath = entry.imagePath,
-            useReferences = entry.page != StudioPage.GENERATE, count = if (entry.page == StudioPage.GENERATE) 1 else 2)
+            useReferences = entry.page != StudioPage.GENERATE, count = if (entry.page == StudioPage.GENERATE) 1 else 2,
+            replaceIllustration = entry.illustration.takeIf { entry.editInline })
         entry.chapterIndex?.let { chapterIndex ->
             mutable.update { it.copy(galleryChapterFilter = chapterIndex) }
         }
@@ -327,16 +330,37 @@ class ImageStudioViewModel @Inject constructor(
         else look(s.lookDraft!!.copy(referenceIds = ids + asset.id))
     }
     fun cast(key: String) { mutable.update { it.copy(selectedCast = if (key in it.selectedCast) it.selectedCast - key else it.selectedCast + key, recipe = null) } }
-    fun source(value: String) { mutable.update { it.copy(source = value.take(12_000)).invalidatePrompt() } }
+    fun source(value: String) { mutable.update { it.copy(source = value).invalidatePrompt() } }
     fun count(value: Int) { mutable.update { it.copy(count = value.coerceIn(1, 4)) } }
     fun size(index: Int) { mutable.update { it.copy(sizeIndex = index, recipe = null) } }
     fun references(value: Boolean) { mutable.update { it.copy(useReferences = value, recipe = null) } }
     fun prompt(value: String) {
-        mutable.update { it.copy(promptOverride = value.take(16_000), promptDirty = value.isNotBlank()) }
+        mutable.update { it.copy(promptOverride = value, promptDirty = value.isNotBlank()) }
         suggestTags(value)
     }
+    fun chinesePrompt(value: String) { mutable.update { it.copy(promptChineseDraft = value) } }
+    fun composeChinesePrompt() = work {
+        val s = state.value
+        val chinese = s.promptChineseDraft.trim()
+        if (chinese.isBlank()) {
+            mutable.update { it.copy(error = UiText.of(R.string.image_studio_prompt_required)) }
+            return@work
+        }
+        val style = s.recipe?.style ?: s.sessionStyle ?: s.style
+        val english = media.composeImagePrompt(chinese, style)
+        mutable.update { it.copy(promptOverride = english, promptDirty = true, recipe = null, error = null) }
+    }
+    fun translateEnglishPrompt() = work {
+        val english = state.value.promptOverride.ifBlank { state.value.result?.prompt.orEmpty() }
+        if (english.isBlank()) {
+            mutable.update { it.copy(error = UiText.of(R.string.image_studio_prompt_required)) }
+            return@work
+        }
+        val chinese = media.translateImagePrompt(english)
+        mutable.update { it.copy(promptChineseDraft = chinese, error = null) }
+    }
     fun negative(value: String) {
-        mutable.update { it.copy(negativeOverride = value.take(8_000), negativeDirty = value.isNotBlank()) }
+        mutable.update { it.copy(negativeOverride = value, negativeDirty = value.isNotBlank()) }
     }
     fun dismissRegenerateConfirm() { mutable.update { it.copy(regenerateConfirm = false) } }
     fun select(index: Int) { mutable.update { it.copy(selectedCandidate = index,
@@ -406,10 +430,11 @@ class ImageStudioViewModel @Inject constructor(
     }
 
     fun newGeneration() {
+        adjustmentSnapshot = null
         mutable.update { it.copy(page = StudioPage.GENERATE, panelReturn = it.page.takeIf { page -> page != StudioPage.GENERATE }, source = "", recipe = null,
             candidates = emptyList(), portrait = false, useReferences = true, promptOverride = "", negativeOverride = "",
             imagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE, nsfw = false,
-            generationProgress = GenerationProgress(),
+            generationProgress = GenerationProgress(), generationPanelMinimized = false, adjustmentMode = false,
             promptDirty = false, negativeDirty = false, regenerateConfirm = false,
             selectMode = StudioSelectMode.CHARACTER, selectedParagraphs = emptySet(), chapterBody = "", paragraphs = emptyList(),
             selectedCast = emptyList(), count = 2, stylePreviewOrigin = null, sessionStyle = null, modelSelectionExplicit = false, selectedModelPresetId = null) }
@@ -528,7 +553,14 @@ class ImageStudioViewModel @Inject constructor(
             selectedCast = recipe.cast.map { look -> look.characterKey }) }
         loadChapterBody()
     }
-    fun leavePanel() { mutable.update { it.copy(page = it.panelReturn ?: StudioPage.GALLERY, panelReturn = null,
+    fun minimizeGenerationPanel() { mutable.update { it.copy(generationPanelMinimized = true) } }
+    fun resumeGenerationPanel() { mutable.update { it.copy(page = StudioPage.GENERATE, generationPanelMinimized = false) } }
+    fun restoreAdjustment() {
+        val snapshot = adjustmentSnapshot ?: return
+        adjustmentSnapshot = null
+        mutable.value = snapshot.copy(adjustmentMode = false, generationPanelMinimized = false)
+    }
+    fun leavePanel() { adjustmentSnapshot = null; mutable.update { it.copy(page = it.panelReturn ?: StudioPage.GALLERY, panelReturn = null,
         sessionStyle = null, modelSelectionExplicit = false, selectedModelPresetId = null,
         candidates = emptyList(), generationProgress = GenerationProgress(), recipe = null, portrait = false, promptOverride = "", negativeOverride = "",
         imagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE, nsfw = false,
@@ -1340,9 +1372,10 @@ class ImageStudioViewModel @Inject constructor(
             val asset = importer.confirm(pending, character.name, purpose = ReaderImagePurpose.CHARACTER_REF, ownerBookId = s.bookId)
             repository.saveLook(s.bookId, character.copy(referenceIds = listOf(asset.id) + character.referenceIds.take(2)))
             val updated = repository.looks(s.bookId)
-            mutable.update { it.copy(page = StudioPage.LOOK, panelReturn = null, portrait = false, looks = updated,
+            adjustmentSnapshot = null
+            mutable.update { it.copy(page = StudioPage.LOOK, panelReturn = null, portrait = false, adjustmentMode = false, looks = updated,
                 lookDraft = visibleLook(updated, character.characterKey, s.progress)) }
-        } else if (result.id == 0L) {
+        } else if (result.id == 0L || s.replaceIllustration != null) {
             val anchored = if (result.chapterIndex != null && result.charOffset == null && s.chapterBody.isNotBlank()) {
                 result.copy(
                     charOffset = s.paragraphs.firstOrNull()?.start ?: 0,
@@ -1351,8 +1384,11 @@ class ImageStudioViewModel @Inject constructor(
             } else {
                 result.copy(createdAt = System.currentTimeMillis())
             }
-            val saved = illustrations.keepStudioCandidate(anchored)
-            mutable.update { it.copy(candidates = it.candidates.map { item -> if (item.imagePath == result.imagePath) saved else item }) }
+            val saved = illustrations.keepStudioCandidate(anchored, replace = s.replaceIllustration)
+            adjustmentSnapshot = null
+            mutable.update { it.copy(adjustmentMode = false,
+                replaceIllustration = null,
+                candidates = it.candidates.map { item -> if (item.imagePath == result.imagePath) saved else item }) }
             mutableResultSaved.emit(saved)
         }
     }
@@ -1367,13 +1403,16 @@ class ImageStudioViewModel @Inject constructor(
             portrait = false, count = 1, useReferences = recipe?.references?.isNotEmpty() == true,
             sizeIndex = when (recipe?.size) { "1024x1024" -> 1; "1536x1024", "1216x832" -> 2; else -> 0 },
             promptOverride = result.prompt,
+            inputImagePath = result.imagePath,
+            promptChineseDraft = "",
             negativeOverride = recipe?.style?.negative.orEmpty(),
             promptDirty = false, negativeDirty = false) }
     }
     fun adjust() {
         val s = state.value
         val source = s.result?.imagePath ?: s.candidates.getOrNull(s.selectedCandidate)?.imagePath
-        mutable.update { it.copy(inputImagePath = source ?: it.inputImagePath, imageToImage = false,
+        if (!s.adjustmentMode) adjustmentSnapshot = s
+        mutable.update { it.copy(inputImagePath = source ?: it.inputImagePath, imageToImage = false, adjustmentMode = true,
             candidates = emptyList(), generationProgress = GenerationProgress()) }
     }
     fun useResultAsStyle() = work {

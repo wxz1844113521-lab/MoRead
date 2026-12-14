@@ -166,6 +166,30 @@ class StyleEditorViewModelTest {
         assertNull(model.state.value.lookDraft)
     }
 
+    @Test fun adjustmentBackRestoresTheOriginalResultAndGenerationCanResume() = runTest {
+        val result = IllustrationEntity(bookId = 7, chapterIndex = 0, charOffset = 12,
+            sourceText = "scene", prompt = "original prompt", imagePath = "original.png", createdAt = 1)
+        model.openResult(result)
+        val originalState = model.state.value
+        model.adjust()
+        assertTrue(model.state.value.adjustmentMode)
+        assertTrue(model.state.value.candidates.isEmpty())
+
+        model.restoreAdjustment()
+        assertFalse(model.state.value.adjustmentMode)
+        assertEquals(StudioPage.GENERATE, model.state.value.page)
+        assertEquals(originalState.candidates, model.state.value.candidates)
+        assertEquals("original prompt", model.state.value.promptOverride)
+        assertEquals("original.png", model.state.value.inputImagePath)
+
+        model.minimizeGenerationPanel()
+        assertTrue(model.state.value.generationPanelMinimized)
+        model.resumeGenerationPanel()
+        assertEquals(StudioPage.GENERATE, model.state.value.page)
+        assertFalse(model.state.value.generationPanelMinimized)
+        assertEquals(originalState.candidates, model.state.value.candidates)
+    }
+
     @Test fun channelsAndCustomLexiconReturnToWhereTheyWereOpenedFrom() = runTest {
         model.page(StudioPage.GALLERY)
         model.workbenchTab(WorkbenchTab.MATERIALS)

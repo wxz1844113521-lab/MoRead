@@ -1055,7 +1055,7 @@
     <string name="reader_image_generate_failed">Image generation failed</string>
     <string name="reader_image_timeout">Image request timed out. Check the image and chat services, then try again.</string>
     <string name="image_billing_automation_paused">Automatic image generation is paused: %1$s. Confirm the charge in image settings or re-enable the free-tier limit.</string>
-    <string name="stage_image_cancel">Cancel</string>
+    <string name="stage_image_cancel">Cancel generation</string>
     <string name="reader_behavior_tap_speak">Tap-to-read (master)</string>
     <string name="reader_behavior_tap_speak_hint">Read a sentence by tapping the body. Turn it off to restore page turns and the menu; chapter segmentation also stops in the background. Side edges always turn pages.</string>
     <string name="reader_behavior_tap_dialogue_only">Read only character dialogue</string>
@@ -1210,6 +1210,10 @@
     <string name="wb_open_chapter">Manage chapter</string>
     <string name="wb_organize_chapter">Organize this chapter</string>
     <string name="wb_reorganize_chapter">Organize again</string>
+    <string name="image_planning_failed_title">Scene preparation failed</string>
+    <string name="image_planning_failed_body">The scene planner did not return a usable result. No image generation request has been sent. Retry preparation or improve the scene manually.</string>
+    <string name="image_planning_retry">Retry preparation</string>
+    <string name="image_planning_edit">Improve scene manually</string>
     <string name="wb_organize_confirm">Only this chapter is sent to the configured AI service. Results await review; existing results and images remain until adoption.</string>
     <string name="wb_chapter_already_queued">This chapter already has queued, running or review work. Handle that task first.</string>
     <string name="wb_result_changed">Text or results changed. Reopen before editing.</string>

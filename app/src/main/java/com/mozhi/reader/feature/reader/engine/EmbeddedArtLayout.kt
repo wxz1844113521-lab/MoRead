@@ -13,7 +13,8 @@ data class EmbeddedArt(
     val pixelWidth: Int,
     val pixelHeight: Int,
     /** 图注：说明这是谁配的图，不让它冒充原书插图。 */
-    val caption: String
+    val caption: String,
+    val illustrationId: Long? = null, val sourceOffset: Int? = null
 )
 
 /** 这一段（显示正文区间 [[start], [end])）后面该排哪些图；按锚点先后。 */
@@ -49,7 +50,7 @@ internal fun embeddedArtLines(
         text = "", columns = emptyList(), lineTop = 0f, lineBase = imageHeight, lineBottom = imageHeight,
         startX = left + (width - imageWidth) / 2f, isTitle = false, isParagraphEnd = true,
         chapterPosition = paragraphEnd, charLength = 0,
-        inlineImage = InlineImagePlacement(art.imagePath, imageWidth, imageHeight, art.caption)
+        inlineImage = InlineImagePlacement(art.imagePath, imageWidth, imageHeight, art.caption, art.illustrationId, art.sourceOffset)
     )
     val caption = art.caption.trim().take(EMBEDDED_ART_CAPTION_CHARS)
     if (caption.isEmpty()) return listOf(image)

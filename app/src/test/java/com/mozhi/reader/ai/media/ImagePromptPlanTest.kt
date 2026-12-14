@@ -12,6 +12,7 @@ import com.mozhi.reader.core.database.entity.AiProviderType
 import com.mozhi.reader.core.datastore.ReaderSettings
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
 import com.mozhi.reader.core.library.ImageConsistencyRepository
+import com.mozhi.reader.core.library.validatePlannerSourceBudget
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ImagePromptPlanTest {
@@ -38,6 +40,18 @@ class ImagePromptPlanTest {
         promptAssistant = "SELECTED_ASSISTANT",
         systemPrompt = "SELECTED_SYSTEM"
     )
+
+    @Test
+    fun plannerSourceBudgetAcceptsBoundaryAndRejectsOverflowWithoutTruncating() {
+        val withinBudget = "x".repeat(ImageConsistencyRepository.MAX_PLANNER_SOURCE_CHARS)
+        validatePlannerSourceBudget(withinBudget)
+
+        val overflow = "x".repeat(ImageConsistencyRepository.MAX_PLANNER_SOURCE_CHARS + 1)
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            validatePlannerSourceBudget(overflow)
+        }
+        assertTrue(error.message.orEmpty().contains("超过当前场景整理输入预算"))
+    }
 
     private fun composer(): ImagePromptComposer {
         coEvery { store.current() } returns ImageApiSettings(

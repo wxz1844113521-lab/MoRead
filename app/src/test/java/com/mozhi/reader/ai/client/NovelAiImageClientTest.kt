@@ -67,6 +67,31 @@ class NovelAiImageClientTest {
     }
 
     @Test
+    fun providerBudgetRejectsLongPromptInsteadOfSilentlyTruncating() {
+        val client = client(model = "nai-diffusion-4-5-full", negative = "")
+        val source = "a".repeat(NovelAiImageClient.NOVELAI_PROMPT_PREFLIGHT_CHARS + 1)
+
+        val error = runCatching { client.buildPayload(source, "832x1216") }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message.orEmpty().contains("1001 字符"))
+        assertTrue(error?.message.orEmpty().contains("未发送请求"))
+    }
+
+    @Test
+    fun relayCapabilitiesDoNotClaimOfficialPerCharacterTracks() {
+        val client = NovelAiImageClient(
+            baseUrl = "https://relay.example/v1", apiKey = "k", model = "nai-diffusion-4-5-full",
+            defaultSize = "832x1216", negativePrompt = "", httpClient = OkHttpClient()
+        )
+
+        assertFalse(client.capabilities.perCharacterPrompt)
+        assertFalse(client.capabilities.vibe)
+        assertEquals(0, client.capabilities.maxReferences)
+        assertEquals(Int.MAX_VALUE, client.capabilities.maxCharacters)
+    }
+
+    @Test
     fun customPositiveTagsArePrependedToDynamicTags() {
         val client = NovelAiImageClient(
             baseUrl = "https://image.novelai.net",
@@ -287,20 +312,31 @@ class NovelAiImageClientTest {
     }
 
     @Test
-    fun promptIsClampedAndOversizedCanvasIsReduced() {
+    fun promptWithinBudgetIsPreservedAndOversizedCanvasIsReduced() {
         val client = client(model = "nai-diffusion-4-5-full", negative = "")
-        val longPrompt = (1..240).joinToString(", ") { "very_long_tag_$it" }
-        val payload = client.buildPayload(longPrompt, "2048x2048")
+        val prompt = "masterpiece, 1girl, moonlit_bridge"
+        val payload = client.buildPayload(prompt, "2048x2048")
         val parameters = payload.obj("parameters")
         val sentPrompt = payload.string("input")
         val width = parameters.int("width")
         val height = parameters.int("height")
 
-        assertTrue(sentPrompt.length <= 1_000)
+        assertEquals(prompt, sentPrompt)
         assertFalse(sentPrompt.endsWith(","))
         assertTrue(width.toLong() * height <= NovelAiImageClient.MAX_PIXEL_AREA)
         assertEquals(0, width % 64)
         assertEquals(0, height % 64)
+    }
+
+    @Test
+    fun oversizedNovelAiPromptIsRejectedInsteadOfSilentlyClamped() {
+        val client = client(model = "nai-diffusion-4-5-full", negative = "")
+        val longPrompt = (1..240).joinToString(", ") { "very_long_tag_$it" }
+
+        val error = runCatching { client.buildPayload(longPrompt, "832x1216") }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message.orEmpty().contains("未被裁短"))
     }
 
     @Test

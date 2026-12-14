@@ -126,7 +126,12 @@ internal object ImageClientSupport {
 
     /** NovelAI 方言只吃英文 tags；中文直发会被中转以 400 "Han 字符" 拒绝。 */
     fun requireEnglishTags(prompt: String, fieldLabel: String = "提示词") {
-        sanitizeEnglishTags(prompt, fieldLabel)
+        if (prompt.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }) {
+            throw AiClientException.Unsupported(
+                "当前生图模型要求英文$fieldLabel；文本中仍有中文，已停止请求且未自动删除。" +
+                    "请重新整理为英文提示词，或手动编辑后再生成。"
+            )
+        }
     }
 
     /**
@@ -151,7 +156,7 @@ internal object ImageClientSupport {
             throw AiClientException.Unsupported(
                 "当前生图模型只接受英文$fieldLabel（检测到中文或其他非英文字符）。" +
                     "请在「设置 → 生图 API」填写英文 tags，" +
-                    "或到「设置 → AI 服务 → 模型分配 → 主对话」分配一个对话模型，用于自动把中文选段转换成英文提示词"
+                    "或到「设置 → AI 服务 → 模型分配 → 生图提示词」分配一个模型，用于自动把中文选段转换成英文提示词"
             )
         }
         return clean

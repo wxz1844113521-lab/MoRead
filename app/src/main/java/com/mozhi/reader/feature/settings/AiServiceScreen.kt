@@ -131,6 +131,7 @@ internal fun ModelAssignmentCard(providers: List<AiProviderEntity>, models: List
     val providersById = providers.associateBy { it.id }
     val groups = listOf(
         "阅读与伴读" to listOf(ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.PROACTIVE_ANNOTATION, ModelRole.SUGGESTION),
+        "创作" to listOf(ModelRole.IMAGE_PROMPT),
         "检索与媒体" to listOf(ModelRole.EMBEDDING, ModelRole.RERANK, ModelRole.TTS, ModelRole.IMAGE)
     )
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -142,6 +143,8 @@ internal fun ModelAssignmentCard(providers: List<AiProviderEntity>, models: List
                         providersById[model.providerId]?.let { ProviderProtocolPolicy.isSupported(it, model) } == true }
                     val fallback = when (role) {
                         ModelRole.TRANSLATION -> eligible.firstOrNull { it.id == assignments[ModelRole.CHAT] }
+                        ModelRole.IMAGE_PROMPT -> eligible.firstOrNull { it.id == assignments[ModelRole.CHEAP] }
+                            ?: eligible.firstOrNull { it.id == assignments[ModelRole.CHAT] }
                         ModelRole.PROACTIVE_ANNOTATION -> eligible.firstOrNull { it.id == assignments[ModelRole.CHEAP] }
                         ModelRole.SUGGESTION -> eligible.firstOrNull { it.id == assignments[ModelRole.CHEAP] }
                             ?: eligible.firstOrNull { it.id == assignments[ModelRole.CHAT] }
@@ -188,6 +191,7 @@ internal fun ModelAssignmentRow(role: ModelRole, models: List<AiModelEntity>, pr
 
 private fun ModelRole.unassignedLabel(): String = when (this) {
     ModelRole.TRANSLATION -> "跟随主对话模型"
+    ModelRole.IMAGE_PROMPT -> "跟随批量任务或主对话模型"
     ModelRole.PROACTIVE_ANNOTATION -> "跟随批量任务（cheap）"
     ModelRole.SUGGESTION -> "跟随默认模型"
     ModelRole.RERANK -> "使用本地排序"
@@ -196,6 +200,7 @@ private fun ModelRole.unassignedLabel(): String = when (this) {
 
 private fun ModelRole.icon(): ImageVector = when (this) {
     ModelRole.TRANSLATION -> Icons.Outlined.Translate
+    ModelRole.IMAGE_PROMPT -> Icons.Outlined.Translate
     ModelRole.CHAT -> Icons.Outlined.ChatBubbleOutline
     ModelRole.CHEAP -> Icons.Outlined.Bolt
     ModelRole.PROACTIVE_ANNOTATION -> Icons.Outlined.EditNote
@@ -282,6 +287,7 @@ private fun EmbeddingLibraryStatusCard(
 
 internal fun ModelRole.label(): String = when (this) {
     ModelRole.TRANSLATION -> "阅读翻译"
+    ModelRole.IMAGE_PROMPT -> "生图提示词"
     ModelRole.CHAT -> "主对话"
     ModelRole.CHEAP -> "批量任务"
     ModelRole.SUGGESTION -> "建议回复"
@@ -294,6 +300,7 @@ internal fun ModelRole.label(): String = when (this) {
 
 private fun ModelRole.purpose(): String = when (this) {
     ModelRole.TRANSLATION -> "中英对照与选文翻译；未分配时使用主对话模型"
+    ModelRole.IMAGE_PROMPT -> "场景整理与生图提示词转换；未分配时使用批量任务，再回落主对话模型"
     ModelRole.CHAT -> "角色对话与问答"
     ModelRole.CHEAP -> "摘要、索引等后台任务"
     ModelRole.SUGGESTION -> "输入框上方的快捷回复，不选就用批量任务模型"
@@ -305,7 +312,7 @@ private fun ModelRole.purpose(): String = when (this) {
 }
 
 private fun ModelRole.requiredModelType(): AiModelType = when (this) {
-    ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.SUGGESTION, ModelRole.PROACTIVE_ANNOTATION -> AiModelType.CHAT
+    ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.IMAGE_PROMPT, ModelRole.CHEAP, ModelRole.SUGGESTION, ModelRole.PROACTIVE_ANNOTATION -> AiModelType.CHAT
     ModelRole.EMBEDDING -> AiModelType.EMBEDDING
     ModelRole.RERANK -> AiModelType.RERANK
     ModelRole.TTS -> AiModelType.TTS

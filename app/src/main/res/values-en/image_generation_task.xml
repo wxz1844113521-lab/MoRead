@@ -45,8 +45,21 @@
     <string name="image_task_input_image_sent">The current image was supplied as image-to-image input</string>
     <string name="image_task_request_serialization_note">Keys, authorization headers, and image bytes are excluded; image fields show only that an image was sent.</string>
     <string name="image_task_wire_provider">Final request format</string>
+    <string name="image_task_serialized_attempt">Serialized request %1$d/%2$d</string>
+    <string name="image_task_audit_copy_truncated">The audit copy keeps only the first 8,000 characters; the sent field contains %1$d characters. This does not indicate a server limit.</string>
     <string name="image_task_wire_unknown">This older task has no final request record; the transmitted fields are unknown.</string>
     <string name="image_task_before_serialization">Fields assembled before sending</string>
+    <string name="image_task_prompt_preparation">Pre-send budget check</string>
+    <string name="image_task_source">Source</string>
+    <string name="image_task_prompt_length">%1$s · %2$d / %3$s characters</string>
+    <string name="image_task_character_prompt_budget">Character prompts · %1$s / %2$s characters</string>
+    <string name="image_task_budget_within">Within this model\'s preflight budget</string>
+    <string name="image_task_budget_over">Over budget; request was blocked</string>
+    <string name="image_task_budget_estimate">Limits are conservative character estimates derived from token limits, not global server limits.</string>
+    <string name="image_task_plan_translated">The prompt model converted the request to English before sending.</string>
+    <string name="image_task_plan_macros">Material macros were resolved before sending.</string>
+    <string name="image_task_plan_no_character_track">This backend has no separate character track; character descriptions were merged into the prompt.</string>
+    <string name="image_task_plan_references">%1$d reference images were sent.</string>
     <string name="image_task_prompt_transformed">The channel changed the submitted prompt. Its final text is shown in the request fields below.</string>
     <string name="image_task_phase_not_reached">Task ended before this stage</string>
 </resources>

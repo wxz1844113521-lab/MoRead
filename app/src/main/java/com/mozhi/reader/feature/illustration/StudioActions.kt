@@ -59,6 +59,7 @@ internal data class StudioActions(
     val upload: (Boolean) -> Unit = {}, val portrait: () -> Unit = {},
     val source: (String) -> Unit = {}, val cast: (String) -> Unit = {}, val count: (Int) -> Unit = {},
     val size: (Int) -> Unit = {}, val references: (Boolean) -> Unit = {}, val prompt: (String) -> Unit = {},
+    val chinesePrompt: (String) -> Unit = {}, val composeChinesePrompt: () -> Unit = {}, val translateEnglishPrompt: () -> Unit = {},
     val prepare: () -> Unit = {}, val generate: (Boolean) -> Unit = {}, val keep: () -> Unit = {},
     val editStrength: (Float) -> Unit = {}, val taskInstruction: (String) -> Unit = {},
     val revisionAdvice: (String) -> Unit = {}, val revisePrompt: () -> Unit = {},

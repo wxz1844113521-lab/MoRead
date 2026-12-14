@@ -1,0 +1,27 @@
+<resources>
+    <string name="inline_edit">重新编辑</string>
+    <string name="inline_detach">从正文移除</string>
+    <string name="inline_delete">删除图片</string>
+    <string name="inline_delete_hint">将从插图廊和所有使用位置删除这张图片及文件，无法撤销。</string>
+    <string name="inline_detach_hint">仅移除这里的插图，保留插图廊原图和其他位置。</string>
+    <string name="inline_replace">替换正文插图，保留原图</string>
+    <string name="inline_cancel">取消</string>
+    <string name="studio_minimize">收起，继续阅读</string>
+    <string name="studio_resume_failed">生图未完成，查看任务</string>
+    <string name="studio_interrupted">上次任务中断，未自动重发。请核对结果后再决定是否生成。</string>
+    <string name="studio_return_result">返回原结果</string>
+    <string name="studio_rework">调整画面</string>
+    <string name="studio_prompt_cn">中文提示词（可编辑）</string>
+    <string name="studio_prompt_en">提交用英文提示词</string>
+    <string name="studio_translate">查看中文提示词</string>
+    <string name="studio_rewrite">生成英文提示词（只改写）</string>
+    <string name="studio_rewrite_hint">只改提示词，不会生图。可填写中文修改意见或直接编辑中文提示词。</string>
+    <string name="studio_generate_section">生成图片</string>
+    <string name="studio_pending">请先更新英文提示词，再开始生图。</string>
+    <string name="studio_english_only">提交用提示词仍含中文，请先转换为英文。</string>
+    <string name="studio_edit_img_hint">以原图为基础重绘，可填写修改意见。</string>
+    <string name="studio_image_mode">图生图</string>
+    <string name="studio_prompt_mode">AI 改写</string>
+    <string name="studio_generate_again">按新提示词生成 %1$d 张</string>
+    <string name="studio_translate_failed">中文翻译失败，英文原文已保留。</string>
+</resources>

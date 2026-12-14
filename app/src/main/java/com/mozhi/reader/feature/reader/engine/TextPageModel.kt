@@ -73,7 +73,8 @@ data class InlineImagePlacement(
     val imagePath: String,
     val width: Float,
     val height: Float,
-    val altText: String
+    val altText: String,
+    val illustrationId: Long? = null, val sourceOffset: Int? = null
 )
 
 enum class BackgroundSizeMode { AUTO, COVER, CONTAIN, STRETCH, EXPLICIT }

@@ -52,6 +52,24 @@ class IllustrationRepositoryTest {
     }
 
     @Test
+    fun `replacing an embedded illustration keeps reader embedding enabled`() = runTest {
+        val dao = mockk<IllustrationDao>()
+        val settings = mockk<ReaderSettingsRepository>(relaxed = true)
+        coEvery { dao.replaceInReader(any(), any()) } returns 45L
+        coEvery { settings.setArtEmbedded(7L, true) } just Runs
+        val previous = image(chapter = 2, source = "原文", anchor = "{\"quote\":\"原文\"}").copy(id = 31L)
+        val filesRoot = Files.createTempDirectory("moread-illustration-replacement").toFile()
+        val context = mockk<Context> { every { filesDir } returns filesRoot }
+        val repository = IllustrationRepository(context, dao, settings)
+
+        val saved = repository.keepStudioCandidate(image(2, "原文", "{\"quote\":\"原文\"}"), replace = previous)
+
+        assertEquals(45L, saved.id)
+        coVerify(exactly = 1) { dao.replaceInReader(previous, any()) }
+        coVerify(exactly = 1) { settings.setArtEmbedded(7L, true) }
+    }
+
+    @Test
     fun `keeping a studio preview promotes it out of the hidden annotations directory`() = runTest {
         val filesRoot = Files.createTempDirectory("moread-illustrations").toFile()
         val pendingDir = File(filesRoot, "illustrations/7/annotations").apply { mkdirs() }

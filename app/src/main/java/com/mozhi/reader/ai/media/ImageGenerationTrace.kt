@@ -29,11 +29,47 @@ data class ImageRequestAudit(
     val serializedByProvider: Boolean = false,
     val wireProvider: String = "",
     val wireFields: Map<String, String> = emptyMap(),
+    /** Actual field lengths whose diagnostic copy is capped to avoid oversized task records. */
+    val wireTruncatedFieldLengths: Map<String, Int> = emptyMap(),
+    /** Every provider serialization attempt, including explicit compatibility retries. */
+    val wireAttempts: List<ImageWireAudit> = emptyList(),
+    /** Pre-send diagnostics; unlike [wireFields], these are not provider payload previews. */
+    val preparation: PromptPreparationReport? = null,
     val evidence: List<ImageGenerationEvidence> = emptyList()
 )
 
+/** A compact, non-sensitive account of how the source became the submitted prompt. */
 @Serializable
-data class ImageWireAudit(val provider: String, val fields: Map<String, String>)
+data class PromptPreparationReport(
+    val sourceLength: Int,
+    val plannerInputLimit: Int? = null,
+    val planStatus: ImagePlanStatus = ImagePlanStatus.READY,
+    val planFailureReason: String = "",
+    val promptLength: Int,
+    val promptLimit: Int? = null,
+    val negativeLength: Int,
+    val negativeLimit: Int? = null,
+    val characterPromptLengths: List<Int> = emptyList(),
+    val characterPromptLimit: Int? = null,
+    val limitsAreEstimates: Boolean = false,
+    val macroResolved: Boolean = false,
+    val translatedToEnglish: Boolean = false,
+    val characterTrackSupported: Boolean = true,
+    val referenceCount: Int = 0
+) {
+    val withinPromptBudget: Boolean get() = promptLimit?.let { promptLength <= it } != false
+    val withinNegativeBudget: Boolean get() = negativeLimit?.let { negativeLength <= it } != false
+    val withinCharacterBudget: Boolean get() =
+        characterPromptLimit?.let { limit -> characterPromptLengths.all { it <= limit } } != false
+}
+
+@Serializable
+data class ImageWireAudit(
+    val provider: String,
+    val fields: Map<String, String>,
+    /** Full source length for any field whose stored diagnostic preview is truncated. */
+    val truncatedFieldLengths: Map<String, Int> = emptyMap()
+)
 
 @Serializable
 data class ImageReferenceAudit(val assetId: String, val kind: ReferenceKind, val strength: Float)
@@ -85,8 +121,15 @@ data class ImageGenerationTrace(val attempts: List<ImageGenerationAttempt> = emp
             (attempt.requestAudit ?: ImageRequestAudit("", "")).copy(
                 serializedByProvider = true,
                 wireProvider = audit.provider.take(80),
-                wireFields = audit.fields.mapValues { (_, value) -> value.take(8_000) }.toMap()
+                wireFields = audit.fields.mapValues { (_, value) -> value.take(MAX_AUDIT_FIELD_CHARS) }.toMap(),
+                wireTruncatedFieldLengths = audit.truncatedFieldLengths,
+                wireAttempts = (attempt.requestAudit?.wireAttempts.orEmpty() + audit).takeLast(MAX_WIRE_ATTEMPTS)
             )))
+    }
+
+    internal companion object {
+        const val MAX_AUDIT_FIELD_CHARS = 8_000
+        const val MAX_WIRE_ATTEMPTS = 4
     }
 
     fun closePhase(now: Long = System.currentTimeMillis()): ImageGenerationTrace {

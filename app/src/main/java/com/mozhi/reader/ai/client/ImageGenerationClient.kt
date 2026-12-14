@@ -47,7 +47,8 @@ data class ImageRequest(
     val imageToImage: Boolean = false,
     val generation: com.mozhi.reader.ai.media.RecipeGenerationParameters? = null,
     val redrawStrength: Float = 0.6f,
-    val evidence: List<com.mozhi.reader.ai.media.ImageGenerationEvidence> = emptyList()
+    val evidence: List<com.mozhi.reader.ai.media.ImageGenerationEvidence> = emptyList(),
+    val preparation: com.mozhi.reader.ai.media.PromptPreparationReport? = null
 )
 
 // Accept known generation fields only. Arbitrary provider overrides can contain private account data.
@@ -63,6 +64,7 @@ private val auditFieldNames = """model input prompt negative_prompt action param
 /** Records sanitized payload fields immediately before HTTP serialization. Binary images and credentials are omitted. */
 internal suspend fun observeSerializedImageRequest(provider: String, payload: JsonObject) {
     val fields = linkedMapOf<String, String>()
+    val truncatedFieldLengths = linkedMapOf<String, Int>()
     fun visit(prefix: String, value: JsonElement) {
         when (value) {
             is JsonObject -> value.forEach { (key, child) ->
@@ -80,12 +82,17 @@ internal suspend fun observeSerializedImageRequest(provider: String, payload: Js
             }
             is JsonArray -> value.forEachIndexed { index, child -> visit("$prefix[$index]", child) }
             is JsonPrimitive -> fields[prefix] = value.contentOrNull.orEmpty().let {
-                if (it.startsWith("data:image/", true)) "[image payload omitted]" else if (it.length > 8_000) {
-                    fields["$prefix.recordedLength"] = "8000/${it.length}"; it.take(8_000)
-                } else it
+                if (it.startsWith("data:image/", true)) "[image payload omitted]" else {
+                    if (it.length > MAX_WIRE_AUDIT_FIELD_CHARS) truncatedFieldLengths[prefix] = it.length
+                    it.take(MAX_WIRE_AUDIT_FIELD_CHARS)
+                }
             }
         }
     }
     visit("", payload)
-    observeImageGeneration(ImageGenerationEvent.Serialized(ImageWireAudit(provider.take(80), fields)))
+    observeImageGeneration(ImageGenerationEvent.Serialized(ImageWireAudit(
+        provider = provider.take(80), fields = fields, truncatedFieldLengths = truncatedFieldLengths
+    )))
 }
+
+private const val MAX_WIRE_AUDIT_FIELD_CHARS = 8_000

@@ -1,0 +1,27 @@
+<resources>
+    <string name="inline_edit">Edit again</string>
+    <string name="inline_detach">Remove here</string>
+    <string name="inline_delete">Delete image</string>
+    <string name="inline_delete_hint">Delete the image and its file from the gallery and all placements? This cannot be undone.</string>
+    <string name="inline_detach_hint">Remove this placement only. Keep the original and other placements.</string>
+    <string name="inline_replace">Replace here and keep original</string>
+    <string name="inline_cancel">Cancel</string>
+    <string name="studio_minimize">Minimize and read</string>
+    <string name="studio_resume_failed">Generation incomplete · View task</string>
+    <string name="studio_interrupted">The previous request was interrupted. Check the results before submitting again.</string>
+    <string name="studio_return_result">Return to result</string>
+    <string name="studio_rework">Refine image</string>
+    <string name="studio_prompt_cn">Chinese prompt (editable)</string>
+    <string name="studio_prompt_en">English prompt for generation</string>
+    <string name="studio_translate">Translate prompt to Chinese</string>
+    <string name="studio_rewrite">Draft English prompt only</string>
+    <string name="studio_rewrite_hint">Edit the Chinese draft or give instructions. Updating prompts does not generate images.</string>
+    <string name="studio_generate_section">Generate image</string>
+    <string name="studio_pending">Update the English prompt before generating.</string>
+    <string name="studio_english_only">Convert the remaining Chinese text to English first.</string>
+    <string name="studio_edit_img_hint">Redraw using the original image and optional instructions.</string>
+    <string name="studio_image_mode">Image to image</string>
+    <string name="studio_prompt_mode">AI rewrite</string>
+    <string name="studio_generate_again">Generate %1$d with new prompt</string>
+    <string name="studio_translate_failed">Translation failed. The original prompt is unchanged.</string>
+</resources>

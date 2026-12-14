@@ -6,6 +6,7 @@ import com.mozhi.reader.core.database.entity.IllustrationQueueEntity
 import com.mozhi.reader.core.di.ApplicationScope
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.core.library.validatePlannerSourceBudget
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.retrieval.ReadingScope
 import com.mozhi.reader.feature.illustration.dispatchGenerationSlots
@@ -62,12 +63,26 @@ class IllustrationQueue @Inject constructor(
         val time = System.currentTimeMillis()
         return library.getChapters(bookId).filter { it.chapterIndex in first..last }.mapNotNull { chapter ->
             currentCoroutineContext().ensureActive()
-            val source = boundary.readableText(chapter.chapterIndex, library.readChapterText(bookId, chapter)).take(12_000)
-            if (source.isBlank()) null else IllustrationQueueEntity(UUID.randomUUID().toString(), bookId, chapter.chapterIndex,
-                source, recipes.plan(bookId, chapter.chapterIndex, source, useReferences = true).copy(
+            val source = boundary.readableText(chapter.chapterIndex, library.readChapterText(bookId, chapter))
+            validatePlannerSourceBudget(source, "第 ${chapter.chapterIndex + 1} 章正文")
+            if (source.isBlank()) null else {
+                val recipe = recipes.plan(bookId, chapter.chapterIndex, source, useReferences = true).copy(
                     purpose = com.mozhi.reader.core.media.ImagePurpose.INLINE,
                     automaticRouting = imageApiSettings.currentGenerationDispatchSettings().enabled
-                ).encode(), createdAt = time)
+                )
+                IllustrationQueueEntity(
+                    id = UUID.randomUUID().toString(),
+                    bookId = bookId,
+                    chapterIndex = chapter.chapterIndex,
+                    sourceText = source,
+                    recipeJson = recipe.encode(),
+                    status = if (recipe.planStatus == ImagePlanStatus.DEGRADED_FALLBACK) "failed" else "pending",
+                    error = if (recipe.planStatus == ImagePlanStatus.DEGRADED_FALLBACK) {
+                        "场景整理失败，尚未调用生图服务。请重新配置提示词模型后再试。"
+                    } else "",
+                    createdAt = time
+                )
+            }
         }
     }
 

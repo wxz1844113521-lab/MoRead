@@ -137,9 +137,11 @@ class ImageConsistencyRepository @Inject constructor(
     suspend fun translateLook(look: LookSpec, subject: String = "appearance"): LookSpec {
         if (look.tags.isNotBlank() || look.natural.isBlank()) return look
         if (look.natural.none { it in '\u3400'..'\u9FFF' }) return look.copy(tags = look.natural)
-        for (role in listOf(ModelRole.CHEAP, ModelRole.CHAT)) {
+        val attemptedTranslationModels = mutableSetOf<Pair<Long, String>>()
+        for (role in listOf(ModelRole.IMAGE_PROMPT, ModelRole.CHEAP, ModelRole.CHAT)) {
             try {
                 val model = clients.forRole(role)
+                if (!attemptedTranslationModels.add(model.provider.id to model.modelName)) continue
                 val result = model.client.chat(listOf(ChatMessage(ChatRole.SYSTEM,
                     "Translate this fixed $subject description into concise comma-separated English tags. Do not add or omit details. Output tags only."),
                     ChatMessage(ChatRole.USER, look.natural)), model.options.copy(reasoning = null))
@@ -149,7 +151,7 @@ class ImageConsistencyRepository @Inject constructor(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { }
         }
-        error("无法生成英文外貌标签，请配置对话模型或手动填写 NovelAI 标签")
+        error("无法生成英文外貌标签，请配置生图提示词模型或手动填写 NovelAI 标签")
     }
 
     /** Explicit user action. Every extracted attribute must quote a readable source passage. */
@@ -277,10 +279,12 @@ class ImageConsistencyRepository @Inject constructor(
         val outfitRules = macroScope.outfitRules
         val macroResult = MaterialMacros.resolve(source, macroMaterials, characterRules, outfitRules)
         val expandedSource = macroResult.text
+        validatePlannerSourceBudget(expandedSource)
         val allowed = book.people.map { it.identity }.toSet()
         val fallbackCast = book.people.filter { person -> (listOf(person.name, person.identity) + person.aliases).any { it in expandedSource } }.map { it.identity }
-        var shot = ShotSpec(cast = fallbackCast, action = expandedSource.take(8_000))
+        var shot = ShotSpec(cast = fallbackCast, action = expandedSource)
         var plannedByModel = false
+        var planningFailureReason = ""
         val channels = database.studioLibraryDao().listPromptChannels().map { row ->
             PromptChannel(row.id, row.name, row.kind, row.triggerMode, row.keywords, row.scanDepth,
                 row.position, row.depth, row.role, row.sortOrder, row.content, row.enabled)
@@ -292,9 +296,9 @@ class ImageConsistencyRepository @Inject constructor(
             "char" to (activeCastNames.firstOrNull() ?: book.people.firstOrNull()?.name.orEmpty()),
             "cast" to book.people.joinToString(", ") { it.name },
             "user" to "读者",
-            "scene" to expandedSource.take(2_000),
-            "lastMessage" to expandedSource.take(2_000),
-            "lastCharMessage" to expandedSource.take(2_000),
+            "scene" to expandedSource,
+            "lastMessage" to expandedSource,
+            "lastCharMessage" to expandedSource,
             "backend" to client.label,
             "format" to if (client.client.capabilities.tags) "tags" else "natural"
         )
@@ -305,9 +309,11 @@ class ImageConsistencyRepository @Inject constructor(
             preferTags = client.client.capabilities.tags,
             preferNovelAi = client.client.capabilities.tags && imageSettingsSnapshot.usesNovelAiDialect()
         ))
-        for (role in listOf(ModelRole.CHEAP, ModelRole.CHAT)) {
+        val attemptedPlannerModels = mutableSetOf<Pair<Long, String>>()
+        for (role in listOf(ModelRole.IMAGE_PROMPT, ModelRole.CHEAP, ModelRole.CHAT)) {
             try {
                 val chat = clients.forRole(role)
+                if (!attemptedPlannerModels.add(chat.provider.id to chat.modelName)) continue
                 val names = book.people.map { mapOf("id" to it.identity, "name" to it.name, "aliases" to it.aliases.joinToString(", ")) }
                 val instruction = plannerInstruction(
                     custom = "",
@@ -318,14 +324,18 @@ class ImageConsistencyRepository @Inject constructor(
                 )
                 val response = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, instruction),
                     ChatMessage(ChatRole.USER, listOf(channelResult.userPrefix,
-                        "Known cast: ${json.encodeToString(names)}\nScene: ${expandedSource.take(12_000)}",
+                        "Known cast: ${json.encodeToString(names)}\nScene: $expandedSource",
                         taskInstruction.takeIf(String::isNotBlank)?.let { "For this image only, override the specified details: $it" }.orEmpty())
                         .filter(String::isNotBlank).joinToString("\n\n"))), chat.options.copy(reasoning = null))
                 shot = ShotParser.parse(response, allowed)
                 plannedByModel = true
                 break
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { /* Keep original scene if both chat routes are unavailable. */ }
+            catch (_: Exception) {
+                // Keep a diagnosable fallback for editing, but generation is blocked below until
+                // a real scene plan exists. Do not retain provider response/error text in the recipe.
+                planningFailureReason = "scene-planning-unavailable"
+            }
         }
         if (!plannedByModel && taskInstruction.isNotBlank()) shot = shot.copy(action = "${shot.action}\nRequested change: $taskInstruction")
         shot = resolveShotMacros(shot, macroScope)
@@ -348,7 +358,7 @@ class ImageConsistencyRepository @Inject constructor(
             seedIsAutomatic = style.seed == null, promptDialectTags = client.client.capabilities.tags,
             generationChannelPresetId = generationPresetId, purpose = purpose,
             evidence = buildList {
-                add(ImageGenerationEvidence(ImageEvidenceKind.Passage, "selected-text", source.take(12_000)))
+                add(ImageGenerationEvidence(ImageEvidenceKind.Passage, "selected-text", source))
                 add(ImageGenerationEvidence(ImageEvidenceKind.ModelShot, "planner", shot.text(),
                     if (plannedByModel) ImageEvidenceStatus.Applied else ImageEvidenceStatus.Unknown,
                     if (plannedByModel) "model-output" else "original-text-fallback"))
@@ -366,20 +376,33 @@ class ImageConsistencyRepository @Inject constructor(
                     status = if (it.name in channelResult.matched) ImageEvidenceStatus.Applied else ImageEvidenceStatus.Skipped,
                     reason = if (!it.enabled) "disabled" else if (it.name in channelResult.matched) "matched"
                     else "condition-dialect-or-duplicate")) }
-            })
+            },
+            planStatus = if (plannedByModel) ImagePlanStatus.READY else ImagePlanStatus.DEGRADED_FALLBACK,
+            planFailureReason = planningFailureReason
+        )
+    }
+
+    companion object {
+        /** Planner source budget; adapter/model context overhead is measured separately. */
+        const val MAX_PLANNER_SOURCE_CHARS = 12_000
     }
 
     suspend fun request(recipe: ImageRecipe, client: ImageGenerationClient, bookId: Long? = null,
         planSettings: ImageApiSettings? = null): ImageRequest {
+        require(recipe.planStatus != ImagePlanStatus.DEGRADED_FALLBACK) {
+            "场景整理失败，已阻止生图请求。请检查提示词模型配置后重新整理场景。"
+        }
         val caps = client.capabilities
         require(recipe.cast.size <= caps.maxCharacters) { "当前模型支持的出场人物数量不足，请减少出场人物" }
         val assembled = RecipeAssembler.assemble(recipe, caps)
         var prompt = assembled.prompt
         var characterPrompts = assembled.characterPrompts
         var negative = assembled.negative
+        var macroResolved = false
         if (!recipe.exactRequest && ('$' in prompt || characterPrompts.any { '$' in it } || '$' in negative)) {
             val scope = loadStudioMacroScope(bookId)
             if (scope.materials.isNotEmpty()) {
+                macroResolved = true
                 prompt = MaterialMacros.resolve(prompt, scope.materials, scope.characterRules, scope.outfitRules).text
                 characterPrompts = characterPrompts.map {
                     MaterialMacros.resolve(it, scope.materials, scope.characterRules, scope.outfitRules).text
@@ -407,14 +430,19 @@ class ImageConsistencyRepository @Inject constructor(
             }
         }
         if (requiresEnglish) {
-            prompt = ImageClientSupport.sanitizeEnglishTags(prompt)
-            negative = ImageClientSupport.sanitizeEnglishTags(negative, "负面提示词")
-            characterPrompts = characterPrompts.map { ImageClientSupport.sanitizeEnglishTags(it, "人物提示词") }
+            ImageClientSupport.requireEnglishTags(prompt)
+            ImageClientSupport.requireEnglishTags(negative, "负面提示词")
+            characterPrompts.forEach { ImageClientSupport.requireEnglishTags(it, "人物提示词") }
         }
         require(!requiresEnglish || (listOf(prompt, negative) + characterPrompts).none(String::containsHan)) {
-            "当前 NovelAI 模型需要英文标签。请到「设置 → AI 服务 → 模型分配 → 主对话」分配对话模型用于转换，" +
+            "当前 NovelAI 模型需要英文标签。请到「设置 → AI 服务 → 模型分配 → 生图提示词」分配提示词模型用于转换，" +
                 "或手动填写英文镜头与外貌标签"
         }
+        requireWithinPromptBudget("主提示词", prompt, caps.maxPromptChars, caps.promptCharLimitsAreEstimates)
+        requireWithinPromptBudget("负面提示词", negative, caps.maxNegativePromptChars, caps.promptCharLimitsAreEstimates)
+        caps.maxCharacterPromptChars?.let { max -> characterPrompts.forEachIndexed { index, value ->
+            requireWithinPromptBudget("人物 ${index + 1} 提示词", value, max, caps.promptCharLimitsAreEstimates)
+        } }
         val assets = settings.settings.first().imageLibrary.associateBy { it.id }
         val refs = recipe.references.map { ref ->
             val asset = assets[ref.assetId] ?: error("参考图已移除，请重新选择参考图")
@@ -441,7 +469,32 @@ class ImageConsistencyRepository @Inject constructor(
             } else ImageReferenceInput(ref, bytes)
         }
         return ImageRequest(prompt, characterPrompts, negative, refs, recipe.seed, recipe.size, generation = recipe.generation,
-            evidence = requestEvidence(recipe, converted, assembled.prompt))
+            evidence = requestEvidence(recipe, converted, assembled.prompt),
+            preparation = PromptPreparationReport(
+                sourceLength = recipe.evidence.firstOrNull { it.kind == ImageEvidenceKind.Passage }?.value?.length ?: 0,
+                plannerInputLimit = MAX_PLANNER_SOURCE_CHARS,
+                planStatus = recipe.planStatus,
+                planFailureReason = recipe.planFailureReason,
+                promptLength = prompt.length,
+                promptLimit = caps.maxPromptChars,
+                negativeLength = negative.length,
+                negativeLimit = caps.maxNegativePromptChars,
+                characterPromptLengths = characterPrompts.map(String::length),
+                characterPromptLimit = caps.maxCharacterPromptChars,
+                limitsAreEstimates = caps.promptCharLimitsAreEstimates,
+                macroResolved = macroResolved,
+                translatedToEnglish = converted,
+                characterTrackSupported = caps.perCharacterPrompt || characterPrompts.isEmpty(),
+                referenceCount = refs.size
+            ))
+    }
+
+    private fun requireWithinPromptBudget(label: String, value: String, maxChars: Int?, estimated: Boolean) {
+        if (maxChars == null) return
+        val suffix = if (estimated) "（按 token 限制换算的保守字符预检值）" else ""
+        require(value.length <= maxChars) {
+            "$label ${value.length} 字符，超过当前后端 $maxChars 字符预算$suffix；提示词未截断，也未发送生图请求，请手动压缩后重试。"
+        }
     }
 
     /** Content fingerprints bind queued requests to the exact reference files accepted by the user. */
@@ -455,6 +508,13 @@ class ImageConsistencyRepository @Inject constructor(
     }
 
 
+}
+
+internal fun validatePlannerSourceBudget(source: String, sourceLabel: String = "选段展开后") {
+    require(source.length <= ImageConsistencyRepository.MAX_PLANNER_SOURCE_CHARS) {
+        "${sourceLabel}为 ${source.length} 字符，超过当前场景整理输入预算 " +
+            "${ImageConsistencyRepository.MAX_PLANNER_SOURCE_CHARS}。提示词未截断，也未调用生图服务；请缩小范围后重试。"
+    }
 }
 
 private val UNRESOLVED_MACRO_TOKEN = Regex("""\$[^\r\n$]*-[^\r\n$]*\$""")

@@ -14,6 +14,12 @@
     <string name="image_studio_new">新插图</string>
     <string name="image_studio_batch">批量章节插图</string>
     <string name="image_studio_close">关闭</string>
+    <string name="image_studio_generation_in_background">生图在后台继续，你可以回到正文阅读</string>
+    <string name="image_studio_generation_ready">生图已完成，查看结果</string>
+    <string name="image_studio_return_to_generation">返回生图</string>
+    <string name="image_scheme_tab_models">生图方案</string>
+    <string name="image_scheme_tab_presets">风格预设</string>
+    <string name="image_edit_generate">开始生图</string>
     <string name="image_studio_save">保存</string>
     <string name="image_studio_upload">上传图片</string>
     <string name="image_studio_from_text">按原文生成</string>

@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class StudioPromptDraftTest {
@@ -40,10 +41,13 @@ class StudioPromptDraftTest {
     }
 
     @Test
-    fun `assemble respects the source limit`() {
+    fun `assemble rejects source over the limit instead of silently dropping its ending`() {
         val long = "一二三四五\n六七八九十"
         val spans = StudioSegmentSelection.paragraphs(long)
-        assertEquals(5, StudioSegmentSelection.assemble(long, spans, spans.indices.toSet(), limit = 5).length)
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            StudioSegmentSelection.assemble(long, spans, spans.indices.toSet(), limit = 5)
+        }
+        assertTrue(error.message.orEmpty().contains("超过当前场景整理上限 5"))
     }
 
     @Test

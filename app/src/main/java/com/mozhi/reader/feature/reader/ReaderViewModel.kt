@@ -1518,6 +1518,12 @@ class ReaderViewModel @Inject constructor(
             anchor
         )
     }
+    suspend fun removeReaderArt(image: IllustrationEntity, delete: Boolean) {
+        require(image.bookId == bookId)
+        if (delete) illustrationRepository.delete(image, confirmedUses = true)
+        else illustrationRepository.detachFromReader(image)
+    }
+
     fun resolveIllustrationRange(illustration: IllustrationEntity): ResolvedTextAnchor? {
         val chapter = illustration.chapterIndex ?: return null
         val source = contentController.chapterSource(chapter) ?: return null

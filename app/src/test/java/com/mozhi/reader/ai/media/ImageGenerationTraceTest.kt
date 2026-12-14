@@ -111,4 +111,44 @@ class ImageGenerationTraceTest {
         assertFalse(encoded.contains("Bearer "))
         assertFalse(encoded.contains("base64"))
     }
+
+    @Test
+    fun wireAuditKeepsEveryRetryAndMarksDiagnosticCopyTruncation() {
+        val first = ImageWireAudit("NovelAI relay", mapOf("prompt" to "short"))
+        val second = ImageWireAudit("NovelAI relay fallback", mapOf("prompt" to "x".repeat(8_000)),
+            truncatedFieldLengths = mapOf("prompt" to 16_000))
+        val trace = ImageGenerationTrace().start(1).wireAudit(first).wireAudit(second)
+
+        val audit = trace.current?.requestAudit
+        assertEquals(listOf(first, second), audit?.wireAttempts)
+        assertEquals(16_000, audit?.wireTruncatedFieldLengths?.get("prompt"))
+        assertEquals(8_000, audit?.wireFields?.get("prompt")?.length)
+    }
+
+    @Test
+    fun promptPreparationReportPersistsLengthsBudgetAndTransformationFlags() {
+        val preparation = PromptPreparationReport(
+            sourceLength = 12_000,
+            plannerInputLimit = 12_000,
+            promptLength = 980,
+            promptLimit = 1_000,
+            negativeLength = 120,
+            negativeLimit = 1_000,
+            characterPromptLengths = listOf(240, 310),
+            characterPromptLimit = 1_000,
+            limitsAreEstimates = true,
+            macroResolved = true,
+            translatedToEnglish = true,
+            characterTrackSupported = false,
+            referenceCount = 2
+        )
+        val trace = ImageGenerationTrace().start(1)
+            .requestAudit(ImageRequestAudit("prompt", "negative", preparation = preparation))
+        val restored = ImageRecipeCodec.json.decodeFromString<ImageGenerationTrace>(
+            ImageRecipeCodec.json.encodeToString(ImageGenerationTrace.serializer(), trace))
+
+        assertEquals(preparation, restored.current?.requestAudit?.preparation)
+        assertTrue(restored.current?.requestAudit?.preparation?.withinPromptBudget == true)
+        assertTrue(restored.current?.requestAudit?.preparation?.withinCharacterBudget == true)
+    }
 }

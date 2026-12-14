@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
 
 /** Dedicated modal: transformations never alter pagination, original assets or reading progress. */
 @Composable
-internal fun ReaderEpubImageDialog(image: ReaderPageImage, onDismiss: () -> Unit, onLocate: () -> Unit) {
+internal fun ReaderEpubImageDialog(image: ReaderPageImage, onDismiss: () -> Unit, artTools: @Composable () -> Unit = {}, onLocate: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -130,6 +130,7 @@ internal fun ReaderEpubImageDialog(image: ReaderPageImage, onDismiss: () -> Unit
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp))
                 }
+                artTools()
                 Surface(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp)
                     .widthIn(max = 440.dp).fillMaxWidth().testTag("epub-image-toolbar"),
                     shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface,

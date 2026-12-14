@@ -1049,7 +1049,7 @@
     <string name="reader_image_generate_failed">生图失败</string>
     <string name="reader_image_timeout">生图等待超时，请检查生图/对话服务后重试</string>
     <string name="image_billing_automation_paused">后台生图已暂停：%1$s。请到生图设置中确认费用或重新开启免费档保护。</string>
-    <string name="stage_image_cancel">取消</string>
+    <string name="stage_image_cancel">取消生成</string>
     <string name="stage_image_ready">这一屏的画好了，点「生图」查看</string>
     <string name="reader_behavior_tap_speak">点句朗读（总开关）</string>
     <string name="reader_behavior_tap_speak_hint">开启后单击正文朗读；关闭后单击恢复翻页或呼出菜单，也不再在后台解析整章。左右边缘始终翻页</string>
@@ -1207,6 +1207,10 @@
     <string name="wb_open_chapter">管理本章</string>
     <string name="wb_organize_chapter">整理本章</string>
     <string name="wb_reorganize_chapter">重新整理本章</string>
+    <string name="image_planning_failed_title">场景整理失败</string>
+    <string name="image_planning_failed_body">场景整理模型没有返回可用结果。还没有调用生图服务；你可以重试整理，或先手动完善场景描述。</string>
+    <string name="image_planning_retry">重试整理</string>
+    <string name="image_planning_edit">手动完善场景</string>
     <string name="wb_organize_confirm">只整理当前章节；将调用已配置的 AI 服务。整理结果先等待确认，采用前保留原有结果和图片。</string>
     <string name="wb_chapter_already_queued">本章已有等待、运行或待确认的整理任务，请先处理该任务。</string>
     <string name="wb_result_changed">正文或整理结果已变化，请重新打开后编辑。</string>

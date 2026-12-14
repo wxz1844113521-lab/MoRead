@@ -45,8 +45,21 @@
     <string name="image_task_input_image_sent">当前图片已作为图生图输入</string>
     <string name="image_task_request_serialization_note">记录不含密钥、授权头或图片二进制；图片字段仅显示已发送标记。</string>
     <string name="image_task_wire_provider">最终请求格式</string>
+    <string name="image_task_serialized_attempt">第 %1$d/%2$d 次序列化请求</string>
+    <string name="image_task_audit_copy_truncated">审计副本只保留前 8000 个字符；实际发送字段共 %1$d 个字符。此提示不代表服务端限制。</string>
     <string name="image_task_wire_unknown">旧任务未保存最终请求字段，实际发送内容未知。</string>
     <string name="image_task_before_serialization">发送前组装的字段</string>
+    <string name="image_task_prompt_preparation">发送前预算检查</string>
+    <string name="image_task_source">原文</string>
+    <string name="image_task_prompt_length">%1$s · %2$d / %3$s 字符</string>
+    <string name="image_task_character_prompt_budget">人物提示词 · %1$s / %2$s 字符</string>
+    <string name="image_task_budget_within">未超过当前模型预检预算</string>
+    <string name="image_task_budget_over">超过预算；请求已被阻止</string>
+    <string name="image_task_budget_estimate">限额是按 token 换算的保守字符预检值，不是服务端全局字符上限。</string>
+    <string name="image_task_plan_translated">发送前已由提示词模型转换为英文。</string>
+    <string name="image_task_plan_macros">发送前已解析素材宏。</string>
+    <string name="image_task_plan_no_character_track">当前后端不支持独立人物轨道；人物描述已参与合并提示词。</string>
+    <string name="image_task_plan_references">发送参考图 %1$d 张。</string>
     <string name="image_task_prompt_transformed">渠道处理后的正向提示词与提交文本有差异，最终文本见下方请求字段。</string>
     <string name="image_task_phase_not_reached">任务已结束，未执行此阶段</string>
 </resources>

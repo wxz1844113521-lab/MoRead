@@ -106,7 +106,7 @@ fun ImageStudio(bookId: Long, entry: StudioEntry = StudioEntry(), onDismiss: () 
             ImageStudioPage(state, actions, pageStates, basePage)
         }
     }
-    if (state.page == StudioPage.GENERATE) {
+    if (state.page == StudioPage.GENERATE && !state.generationPanelMinimized) {
         MoReadBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             ImageGenerationPanel(state, actions, Modifier.fillMaxWidth().fillMaxHeight(.9f), generationList)
         }
@@ -157,6 +157,8 @@ internal fun rememberStudioActions(
 ): StudioActions {
     val close: () -> Unit = {
         when {
+            state.adjustmentMode -> viewModel.restoreAdjustment()
+            state.busy -> viewModel.minimizeGenerationPanel()
             state.page == StudioPage.GENERATE && state.stylePreviewOrigin != null -> viewModel.leaveStylePreview()
             state.page == StudioPage.GENERATE && state.panelReturn != null -> viewModel.leavePanel()
             state.workbenchLightbox != null -> viewModel.closeLightbox()
@@ -176,6 +178,8 @@ internal fun rememberStudioActions(
         upload = onUpload,
         portrait = viewModel::portrait, source = viewModel::source, cast = viewModel::cast, count = viewModel::count,
         size = viewModel::size, references = viewModel::references, prompt = viewModel::prompt, prepare = viewModel::preparePrompt,
+        chinesePrompt = viewModel::chinesePrompt, composeChinesePrompt = viewModel::composeChinesePrompt,
+        translateEnglishPrompt = viewModel::translateEnglishPrompt,
         generate = viewModel::generate, keep = viewModel::saveResult, select = viewModel::select, adjust = viewModel::adjust,
         editStrength = viewModel::editStrength, taskInstruction = viewModel::taskInstruction, revisionAdvice = viewModel::revisionAdvice, revisePrompt = viewModel::revisePrompt,
         editFromImage = viewModel::editFromImage, editMode = viewModel::editMode,
@@ -453,7 +457,6 @@ internal fun DeleteIllustrationDialog(dismiss: () -> Unit, confirm: () -> Unit) 
         confirmButton = { TextButton(onClick = confirm) { Text(stringResource(R.string.image_studio_delete), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.image_studio_close)) } })
 }
-
 /** 压在图片上的小标签：半透明深底白字，任何图片上都读得清。 */
 @Composable
 internal fun ImageBadge(text: String, modifier: Modifier = Modifier, solid: Boolean = false) {
@@ -463,7 +466,6 @@ internal fun ImageBadge(text: String, modifier: Modifier = Modifier, solid: Bool
         style = MaterialTheme.typography.labelSmall,
         color = if (solid) MaterialTheme.colorScheme.onPrimary else Color.White, maxLines = 1)
 }
-
 /* ============================== 人物 ============================== */
 
 internal fun LazyListScope.peoplePage(state: StudioState, actions: StudioActions) {
@@ -486,7 +488,6 @@ internal fun LazyListScope.peoplePage(state: StudioState, actions: StudioActions
         }
     } }
 }
-
 private fun LazyListScope.lookPage(state: StudioState, actions: StudioActions) {
     val look = state.lookDraft ?: return
     item("references") { LookReferences(look, state, actions) }
@@ -531,7 +532,6 @@ private fun LazyListScope.lookPage(state: StudioState, actions: StudioActions) {
         }
     } }
 }
-
 @Composable
 private fun LookReferences(look: LookSpec, state: StudioState, actions: StudioActions) {
     val canGenerate = !state.busy && state.configured && (look.natural.isNotBlank() || look.tags.isNotBlank() || look.referenceIds.isNotEmpty())

@@ -89,4 +89,10 @@ class ImageRecipeTest {
         assertEquals(recipe, reroll.copy(seed = recipe.seed))
         assertFalse(recipe.encode().contains("Bearer"))
     }
+
+    @Test fun oldRecipeWithoutPlanningStatusRemainsReady() {
+        val decoded = ImageRecipeCodec.decode("""{"version":1,"shot":{"action":"reading"}}""")!!
+        assertEquals(ImagePlanStatus.READY, decoded.planStatus)
+        assertEquals("", decoded.planFailureReason)
+    }
 }
