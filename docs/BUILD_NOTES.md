@@ -1,4 +1,17 @@
-# 构建说明（Windows）
+> 2026-12-14 Git 状态：1.29.0 工作树源码已提交为 `3486ee1`（舞台角色）与 `244b164`（生图管线），尚未推送。下方较早条目中的“源码未提交”均指当时状态，现已包含在本次提交中。
+
+## 1.29.0 生图与正文插图八项改进（2026-12-14）
+
+- 完成抠图保脸、提示词中英分离、方案/预设入口拆分、生成面板分区、调整页返回、AI 改写防误触、正文插图编辑/移除及后台生图任务恢复。正文“从正文移除”只解除当前位置；删除图片才移除图片库记录和文件。进程被系统结束后不自动重发网络请求。
+- 最终全量 `:app:testDebugUnitTest :app:assemblePerformance -PmoreadTestForks=1 --max-workers=2 --continue --console=plain` 成功：581套3237项，3219通过、18跳过、0失败/错误。治理1570源码文件及diff门禁通过。
+- Performance APK：`dist/verification/1.29.0/image-painpoints-performance-20261214.apk`，30,528,351字节，SHA-256 `12880E4A79FFFA841F943247BDC13E83FB6B9FF78CA0556FC0B1BD96D0F6BFBB`，APK v2签名通过。已上传Performance Release，远端大小和SHA-256一致；未安装设备，未调用收费生图服务。功能源码已提交为 `244b164`，尚未推送。
+- [验收报告](releases/v1.29.0-image-generation-painpoints.md) · [最终全量摘要](../dist/verification/1.29.0/image-painpoints-final-summary-20261214.json)。
+
+## 1.29.0 演出模式角色资料入口（2026-12-13）
+
+- 演出名牌轻点推进、长按打开角色资料底部弹层；资料、当前章节外貌和有声书音色复用现有档案。未知/歧义称呼先关联或新建，稳定 identity 绑定朗读角色。雨夜背景、说话人/小像样式、原版演出设置保持不变。Room 43→44 只新增可空绑定键与唯一索引，旧音频保留。实际 Compose 截图及兼容边界见[验收报告](releases/v1.29.0-stage-mode-polish.md)。
+- 全量 `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PmoreadTestForks=1 --max-workers=2 --continue --console=plain` 成功（7m08s）：580套3228项，3210通过、18跳过、0失败/错误。治理1567源码文件、diff检查通过。
+- Debug APK：`dist/verification/1.29.0/stage-character-final-debug-20261213.apk`，67,843,886字节，SHA-256 `741B5C42F932E971D9278902510B44D1598FE9984C061CBE9CEA6C973F671795`，APK v2 Android Debug签名通过；已上传GitHub Debug预发布。未安装/操作设备，未调用真实服务。功能源码已提交为 `3486ee1`，尚未推送。
 
 ## 1.29.0 八项体验改造（2026-12-13）
 
@@ -419,3 +432,4 @@ $env:GRADLE_USER_HOME='C:\gradle-home'
 - 产物：`dist/mozhi-1.24.0-vc120-debug.apk`，SHA-256 为 `607a935db7d00802f8f1a1c1463c726eb99e49548164fe2e68ef45b8d22772cd`。
 - 实机覆盖安装（Room `39 → 40`）、UI 截图与真实线上整理/生图由用户真机实测，未在本轮运行。
 - 本包为 Debug 证书签名，未配置 `keystore.properties` / `MOREAD_RELEASE_*`，不可作为正式 release 包。
+## 1.29.0 演出模式角色资料入口（2026-12-13）

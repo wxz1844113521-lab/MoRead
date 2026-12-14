@@ -179,6 +179,7 @@ Room 结构、迁移、备份版本校验和实际数据文件要保持一致。
 - 人物小像与已生成的插图：两者都只用已有的资产，不产生模型调用。`core/stage/StagePortraits` 把原文此处的称呼对到人物档案里的人——正名直接算，别称只认与正名共用字的，「黑衣人」这类代称不给，同一称呼对上两人时都不给，免得头像在原文揭晓之前把人认出来；`StageViewModel.portraits` 再按章取该人物此时生效的定妆图，名牌（`StageNameTag`）经 `LocalStagePortraits` 读到后画一枚收了大半颜色的圆像，原来的印缩小压在角上。`StageGeneratedArt.merge` 把读者生成与伴读配的插图按原文锚点排成独立的插图拍（原文区间长度为 0），跟在整句对白、整个版式容器或整组特写之后，并同步后移场景分段与特写组的拍序；图注标明是 AI 配图。设置里各有开关（`StageSettings.showPortraits` / `generatedArt`）。回归见 `StagePortraitsTest`。
 - 配音跟读（`StageSettings.voiceOver`，默认开）：章节做过有声书、分镜修订号与当前正文一致时，`StageViewModel` 把已合成的分段读成 `StageVoiceClip` 挂在 `StageChapter.voice` 上；`core/stage/StageVoice.clipsFor` 规定每段配音在它开始的那一拍放、只放一次，`feature/reader/stage/StageVoice` 的播放器翻走即停、退到后台即停，自动播放等配音念完再走。快进与回看时不放。回归见 `StageVoiceTest`。
 - `StageContainers`、`StageCards`（弹幕、报纸、动态、文件、笔记）、`StageArtwork`（书内插图、题图、分隔图、头像的解码与展示）、`StageBeatViews`（章名卡、字幕、拟声、系统面板）、`StageBalloons`（对白小笺与名牌）、`StageFigureViews`（海报、阶梯、叠句）、`StageSheets` 分别是版式容器、各镜头组件与回看/设置弹层。设置保存在 `core/datastore/StageSettings`（带 `revision`，旧版本存下的默认值读取时换成新默认）。
+- 演出角色入口（2026-12-13）：`StageNameTag` 轻点推进、长按经 `LocalStageCharacterEdit` 打开 `StageCharacterEditor` 底部弹层；资料复用 `BookCharacter`，未知或歧义称呼先关联/新建，手动别名保留。外貌按人物 identity 和当前章读取 `visibleLook`，复用 ImageStudio LOOK；声音以 `AudiobookRoleEntity.characterKey` 绑定稳定人物 identity，Room 43→44 迁移保留角色和音频。弹层暂停自动播放/朗读，`StageSurfaceTheme` 保证深色内容可读。雨夜背景、名牌/小像样式及原版演出设置不改。回归见 `StageModePolishTest`、`AudiobookCharacterBindingMigrationTest`。
 
 ### 繁简转换与原文坐标
 
@@ -412,6 +413,7 @@ Compose 使用 `stringResource` / `pluralStringResource`。资源命名、占位
 - `ai/media/ImageRecipe` 定义本书画风、按章节生效的人物形象、镜头及配方快照。`RecipeAssembler` 固定拼入外貌；`planReferences` 按主角、画风、其他人物安排参考图，并返回降级与额外费用信息。
 - `core/library/ImageConsistencyRepository` 只读取已读范围内的人物与原文依据，编排镜头、导入参考图并缓存 NovelAI Vibe。图片沿用图片库 ID，人物形象使用稳定 identity；重新提取人物不会覆盖手动定妆。Room 32 保存画风、形象版本、插图配方及队列检查点；完整备份携带图片和 Vibe 编码。
 - `feature/illustration/ImageStudio` 从选段、伴读、人物页及书籍插图廊进入；页面复用 `MoReadSecondaryPage`，生成面板是叠在当前页之上的 `MoReadBottomSheet`（`StudioState.basePage` / `panelReturn`），从画廊、画风或形象页打开时关闭后回到原页，而不是退出工作室。候选区支持放大、修改意见、AI 改写提示词和图生图，「同配方重来 / 调整」继续保留；导出与「设为定妆、画风参考、封面、伴读头像、删除」在面板顶栏；画廊为两列缩略图，长按删除。
+- 生图与正文插图八项改进：`ImageRevisionEditor` 分离中文草稿、英文最终词和生成操作；`ImageSchemePicker.initialSection` 让方案、预设入口直达对应分区；`PortraitCutout` v3 增加肤色保护；`ImageStudioViewModel` 保存调整前快照并支持收起/恢复正在运行的面板；`ReaderArtTools` 与 `ReaderEpubImageDialog` 提供正文插图重编、替换、仅解除当前正文引用或删除整项图片。恢复条位于阅读页，进程中断只显示提示，不会自动重发请求。回归和操作边界见[八项改进验收](releases/v1.29.0-image-generation-painpoints.md)。
 - `ImageRevisionEditor` 提供工作室两种修改模式，`ImageZoomDialog` 共享放大查看；正文 `ReaderTransientOverlays`、剧场 `stage/StageImageSheet` 与工作台 `WorkbenchGenerationPanel` 接入对应修改流程。`ai/media/ImageEditRequest` 临时读取原图，不导入永久参考库；`ImageCapabilities.imageToImage` 约束渠道能力，NovelAI 仅官方端点声明支持。手动费用确认已移除，省钱锁继续在请求授权层约束尺寸和步数，后台自动费用暂停策略保留。
 - 画风页（`StylePage.kt`）把内置预设与「我的画风」放在同一种卡片网格里，最后一张虚线卡「新建画风」提供「从空白开始 / 以当前画风为基础」；自定义画风的编辑、删除在卡片的更多菜单。底栏在草稿未改动时显示「正在使用」且不可点。编辑页（`StyleEditorPage.kt`）填写名称、描述、参考图与折叠高级参数；试生成使用草稿快照，返回保留草稿，不提前写入本书画风。`image_style_templates` 跨书保存描述、标签、负面词、seed 与参考图快照，模板更改不会改变已应用的书籍。删书和图片库清理保留模板引用的图片，模板与参考图一起纳入备份。
 - `ai/media/IllustrationQueue` 在用户确认每章镜头与张数后顺序生成，逐张保存结果；暂停完成当前请求，重启后只继续待处理项。中断且结果未知的请求由用户手动重试；生成前重新验证原文及已读范围。

@@ -1,7 +1,7 @@
 # MoRead AI 交接文档
 
 > 用途：把本仓库当前状态完整移交给下一个 AI agent 继续开发。
-> 最新核验时间：2026-12-10（在生图模型目录拉取包基础上完成工作台流程连续性调整，60项工作台/路由回归及4项本地化检查通过，静态检查、Debug APK签名校验通过；本轮包未安装设备）。
+> 最新核验时间：2026-12-14（生图与正文插图八项改进完成；581套3237项全量测试及Performance构建通过，APK已上传并核对远端大小/digest；治理、diff、签名校验通过；未安装设备）。
 > 交接对象：具备 Android / Kotlin / Jetpack Compose 能力的编码 agent。
 > 仓库根目录：`D:\1_ze zhuan yong\日用软件开发\MoRead`（路径含中文，构建/跑单测须挂载 `subst M: "D:\1_ze zhuan yong\日用软件开发\MoRead"` 或走 `scripts/gradle.ps1`）
 
@@ -9,7 +9,25 @@
 
 ---
 
-## 最新交接快照（2026-12-10 · 1.29.0-vc126 工作台流程连续性）
+## 最新交接快照（2026-12-14 · 1.29.0-vc126 生图与正文插图八项改进）
+
+- 仓库 `develop`，功能代码已提交为 `3486ee1`、`244b164`，文档提交紧随其后；尚未推送，未创建分支。
+- 完成抠图保脸（v3 缓存及肤色保护）、提示词中英分离、方案/预设独立入口、生成面板分区、调整页恢复、AI 改写防误触、正文插图重新编辑/解除引用/删除边界、后台生成与同任务恢复。正文“从正文移除”保留图片库素材和跨位置引用；进程被系统结束只提示中断，不自动重发请求。
+- 最终全量 `:app:testDebugUnitTest :app:assemblePerformance -PmoreadTestForks=1 --max-workers=2 --continue --console=plain` 通过：581套3237项，3219通过、18跳过、0失败/错误。定向回归65项、1跳过、0失败；补充的提示词按钮隔离、插图操作确认、调整快照与任务恢复回归包含在全量结果内。治理1570源码文件、diff检查通过。无设备安装验收、无真实收费生图。
+- 当前 Performance APK：`dist/verification/1.29.0/image-painpoints-performance-20261214.apk`，30,528,351字节，SHA-256 `12880E4A79FFFA841F943247BDC13E83FB6B9FF78CA0556FC0B1BD96D0F6BFBB`；包名 `com.mozhi.reader`，1.29.0/vc126，APK v2 签名有效。已上传 `performance-latest`，远端大小和SHA-256匹配：[Release](https://github.com/wxz1844113521-lab/MoRead/releases/tag/performance-latest) · [APK下载](https://github.com/wxz1844113521-lab/MoRead/releases/download/performance-latest/MoRead-performance.apk)。
+- [验收报告](releases/v1.29.0-image-generation-painpoints.md)；最终全量日志、581份JUnit与摘要位于 `dist/verification/1.29.0/image-painpoints-final-*20261214*`。
+- **后续默认构建并上传 `performance` 变体 APK**（Gradle `:app:assemblePerformance`，Release tag `performance-latest`），除非用户当轮另行指定。
+
+## 历史交接快照（2026-12-13 · 1.29.0-vc126 演出角色资料入口）
+
+- 仓库 `develop`，Room 43→44；本轮功能代码已提交为 `3486ee1`，尚未推送，未创建分支。
+- 演出角色名牌轻点推进、长按进入舞台底部角色弹层；资料/外貌/声音复用人物档案、按章外貌和有声书音色，并通过稳定 identity 绑定。未知/歧义称呼不猜。雨夜背景、说话人名称/小像和演出设置按用户要求保留原样。
+- 全量验证成功：580套3228项，3210通过、18跳过、0失败/错误；Debug/Release构建成功。治理1567文件、diff检查通过。无设备安装/触控测试，无真实服务调用。
+- 最新默认交付APK为 `performance` 变体：`dist/verification/1.29.0/stage-character-performance-20261213.apk`，30,515,571字节，SHA-256 `A22B4F4EB861025EE2C2CC270BC6EE76F10D163659F874ACBD8D720C6C7BC558`，包名`com.mozhi.reader`，1.29.0/vc126，APK v2 Debug证书签名通过。GitHub Performance测试版：<https://github.com/wxz1844113521-lab/MoRead/releases/tag/performance-latest>；下载：<https://github.com/wxz1844113521-lab/MoRead/releases/download/performance-latest/MoRead-performance.apk>。远端资产大小及SHA-256与本地一致。此前Debug包仍保留在 `debug-latest`。
+- [本轮验收报告](releases/v1.29.0-stage-mode-polish.md)包含实际Compose截图和验证边界。
+- **后续默认构建并上传 `performance` 变体 APK**（Gradle 任务 `:app:assemblePerformance`；发布脚本默认 tag `performance-latest`、资产名 `MoRead-performance.apk`），除非用户当轮另行指定。
+
+## 历史交接快照（2026-12-10 · 1.29.0-vc126 工作台流程连续性）
 
 - 章节整理结果可在章节详情直接审核采用；角色资料默认保留，描述/外观独立确认，锁定外观不覆盖，接受的新外观按章节存版本。章节图片按正文位置/CG槽位替换引用并保留历史，跨章共用关系不受影响。
 - 整理任务在活动队列自动入队，暂停队列不被隐式恢复；章节、任务和角色页均标注当前范围。每章预览按钮无障碍名称包含章节名。
