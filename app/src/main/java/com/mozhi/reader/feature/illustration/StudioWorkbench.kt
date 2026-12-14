@@ -141,11 +141,17 @@ object StudioWorkbench {
     }
 
     /**
-     * 清理只按收藏状态分组，收藏作品永远不进入「清理未收藏」。
+     * 清理候选必须同时满足两个条件：不清理收藏作品，也不清理仍被正文/CG/历史引用的图片。
+     * 引用保护先于收藏判断，避免「清理全部」把正在正文里展示的插图一起带走；
      * 真正的删除仍交给 IllustrationRepository，确保文件清理规则只有一处。
      */
-    fun cleanupTargets(items: List<IllustrationEntity>, unfavoritedOnly: Boolean): List<IllustrationEntity> =
-        if (unfavoritedOnly) items.filterNot { it.favorite } else items
+    fun cleanupTargets(
+        items: List<IllustrationEntity>,
+        unfavoritedOnly: Boolean,
+        referencedIds: Set<Long> = emptySet()
+    ): List<IllustrationEntity> = items
+        .filterNot { it.id in referencedIds }
+        .let { safe -> if (unfavoritedOnly) safe.filterNot { it.favorite } else safe }
 
     /** 作品页只显示人类可读的占用，不把字节数直接丢给用户。 */
     fun formatBytes(bytes: Long): String {

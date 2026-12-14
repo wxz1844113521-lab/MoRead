@@ -242,8 +242,16 @@ private fun WorkbenchOverview(state: StudioState, actions: StudioActions) {
     val queueDone = state.queue.count { it.status == "done" }
     val storage = remember(state.gallery) { storageBytes(state.gallery) }
     val formats = remember(state.gallery) { StudioWorkbench.storageByFormat(state.gallery) }
-    val unfavorited = remember(state.gallery) { StudioWorkbench.cleanupTargets(state.gallery, true) }
-    val unfavoritedBytes = remember(state.gallery) { storageBytes(unfavorited) }
+    val referenced = state.galleryReferencedIds
+    val unfavorited = remember(state.gallery, referenced) {
+        StudioWorkbench.cleanupTargets(state.gallery, true, referenced)
+    }
+    val unfavoritedBytes = remember(state.gallery, referenced) { storageBytes(unfavorited) }
+    val safeAll = remember(state.gallery, referenced) {
+        StudioWorkbench.cleanupTargets(state.gallery, false, referenced)
+    }
+    val safeAllBytes = remember(state.gallery, referenced) { storageBytes(safeAll) }
+    val protectedCount = remember(state.gallery, referenced) { state.gallery.count { it.id in referenced } }
     var cleanupMode by remember { mutableStateOf<Boolean?>(null) }
     val cleanupEnabled = !state.busy && !state.queueRunning
     MoReadSection(title = stringResource(R.string.image_studio_workbench_overview)) {
@@ -278,50 +286,26 @@ private fun WorkbenchOverview(state: StudioState, actions: StudioActions) {
                     enabled = cleanupEnabled && unfavorited.isNotEmpty()
                 )
                 MoReadButton(
-                    stringResource(R.string.image_studio_workbench_cleanup_all, state.gallery.size),
+                    stringResource(R.string.image_studio_workbench_cleanup_all, safeAll.size),
                     { cleanupMode = false },
                     Modifier.testTag("workbench-cleanup-all"),
                     style = MoReadButtonStyle.Outlined,
                     icon = Icons.Outlined.Delete,
-                    enabled = cleanupEnabled,
+                    enabled = cleanupEnabled && safeAll.isNotEmpty(),
                     colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.error)
                 )
             }
             Hint(stringResource(R.string.image_studio_workbench_cleanup_hint))
+            if (protectedCount > 0) {
+                Hint(stringResource(R.string.image_studio_workbench_cleanup_referenced, protectedCount))
+            }
         }
     }
-    cleanupMode?.let { unfavoritedOnly ->
-        val targets = if (unfavoritedOnly) unfavorited else state.gallery
-        val bytes = if (unfavoritedOnly) unfavoritedBytes else storage
-        AlertDialog(
-            onDismissRequest = { cleanupMode = null },
-            title = {
-                Text(stringResource(if (unfavoritedOnly)
-                    R.string.image_studio_workbench_cleanup_unfavorited_title
-                else R.string.image_studio_workbench_cleanup_all_title))
-            },
-            text = {
-                Text(stringResource(if (unfavoritedOnly)
-                    R.string.image_studio_workbench_cleanup_unfavorited_hint
-                else R.string.image_studio_workbench_cleanup_all_hint,
-                    targets.size, StudioWorkbench.formatBytes(bytes)))
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { cleanupMode = null; actions.cleanupIllustrations(unfavoritedOnly) },
-                    modifier = Modifier.testTag("workbench-cleanup-confirm")
-                ) {
-                    Text(stringResource(R.string.image_studio_workbench_cleanup_confirm),
-                        color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { cleanupMode = null }) {
-                    Text(stringResource(R.string.image_studio_cancel))
-                }
-            }
-        )
+    cleanupMode?.let { mode ->
+        WorkbenchCleanupDialog(mode, unfavorited, safeAll, unfavoritedBytes, safeAllBytes,
+            onDismiss = { cleanupMode = null },
+            onConfirm = { unfavoritedOnly -> cleanupMode = null; actions.cleanupIllustrations(unfavoritedOnly) })
     }
 }
 

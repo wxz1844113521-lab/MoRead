@@ -179,6 +179,11 @@ class ImageStudioViewModel @Inject constructor(
                                 })
                         }
                     }.collect() }
+                    launch { illustrations.observeUses(bookId).collect { uses ->
+                        mutable.update { current ->
+                            current.copy(galleryReferencedIds = uses.mapTo(hashSetOf()) { use -> use.illustrationId })
+                        }
+                    } }
                 launch { combine(repository.dao.observeQueue(bookId), queueService.running) { queue, running ->
                     mutable.update { it.copy(queue = queue, queueRunning = bookId in running) }
                 }.collect() }
@@ -335,8 +340,21 @@ class ImageStudioViewModel @Inject constructor(
     fun size(index: Int) { mutable.update { it.copy(sizeIndex = index, recipe = null) } }
     fun references(value: Boolean) { mutable.update { it.copy(useReferences = value, recipe = null) } }
     fun prompt(value: String) {
-        mutable.update { it.copy(promptOverride = value, promptDirty = value.isNotBlank()) }
+        mutable.update { it.copy(promptOverride = value, promptEditMode = PromptEditMode.EXACT, promptDirty = true) }
         suggestTags(value)
+    }
+    fun promptEditMode(value: PromptEditMode) {
+        mutable.update { current ->
+            val preview = current.recipe?.let { RecipeAssembler.assemble(it, current.capabilities).prompt }.orEmpty()
+            current.copy(
+                promptEditMode = value,
+                promptOverride = if (value == PromptEditMode.EXACT && current.promptOverride.isBlank()) preview
+                    else current.promptOverride
+            )
+        }
+    }
+    fun sceneDirection(value: String) {
+        mutable.update { it.copy(promptEditMode = PromptEditMode.SCENE, sceneDirection = value.take(4_000), sceneDirty = true) }
     }
     fun chinesePrompt(value: String) { mutable.update { it.copy(promptChineseDraft = value) } }
     fun composeChinesePrompt() = work {
@@ -348,10 +366,15 @@ class ImageStudioViewModel @Inject constructor(
         }
         val style = s.recipe?.style ?: s.sessionStyle ?: s.style
         val english = media.composeImagePrompt(chinese, style)
-        mutable.update { it.copy(promptOverride = english, promptDirty = true, recipe = null, error = null) }
+        mutable.update { it.copy(promptOverride = english, promptEditMode = PromptEditMode.EXACT,
+            promptDirty = true, recipe = null, error = null) }
     }
     fun translateEnglishPrompt() = work {
-        val english = state.value.promptOverride.ifBlank { state.value.result?.prompt.orEmpty() }
+        val current = state.value
+        val english = current.promptOverride.ifBlank {
+            current.recipe?.let { RecipeAssembler.assemble(it, current.capabilities).prompt }
+                ?: current.result?.prompt.orEmpty()
+        }
         if (english.isBlank()) {
             mutable.update { it.copy(error = UiText.of(R.string.image_studio_prompt_required)) }
             return@work
@@ -360,11 +383,12 @@ class ImageStudioViewModel @Inject constructor(
         mutable.update { it.copy(promptChineseDraft = chinese, error = null) }
     }
     fun negative(value: String) {
-        mutable.update { it.copy(negativeOverride = value, negativeDirty = value.isNotBlank()) }
+        mutable.update { it.copy(negativeOverride = value, negativeDirty = true) }
     }
     fun dismissRegenerateConfirm() { mutable.update { it.copy(regenerateConfirm = false) } }
     fun select(index: Int) { mutable.update { it.copy(selectedCandidate = index,
-        promptOverride = it.candidates.getOrNull(index)?.prompt.orEmpty(), promptDirty = false, revisionAdvice = "", imageToImage = false) } }
+        promptOverride = it.candidates.getOrNull(index)?.prompt.orEmpty(), promptEditMode = PromptEditMode.EXACT,
+        promptDirty = false, revisionAdvice = "", imageToImage = false) } }
 
     /** 读取当前章正文，供段落模式点选。只读正文，不写任何内容。 */
     private suspend fun loadChapterBody() {
@@ -443,6 +467,7 @@ class ImageStudioViewModel @Inject constructor(
         adjustmentSnapshot = null
         mutable.update { it.copy(page = StudioPage.GENERATE, panelReturn = it.page.takeIf { page -> page != StudioPage.GENERATE }, source = "", recipe = null,
             candidates = emptyList(), portrait = false, useReferences = true, promptOverride = "", negativeOverride = "",
+            promptEditMode = PromptEditMode.SCENE, sceneDirection = "", sceneDirty = false,
             imagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE, nsfw = false,
             generationProgress = GenerationProgress(), generationPanelMinimized = false, adjustmentMode = false,
             promptDirty = false, negativeDirty = false, regenerateConfirm = false,
@@ -486,8 +511,8 @@ class ImageStudioViewModel @Inject constructor(
             source = recipe.shot.text(), recipe = recipe, count = 4, candidates = emptyList(),
             imagePurpose = recipe.purpose, nsfw = recipe.nsfw,
             generationProgress = GenerationProgress(),
-            promptOverride = RecipeAssembler.assemble(recipe, s.capabilities).prompt,
-            negativeOverride = recipe.style.negative, promptDirty = false, negativeDirty = false) }
+            promptOverride = "", promptEditMode = PromptEditMode.SCENE, sceneDirection = "",
+            negativeOverride = recipe.style.negative, promptDirty = false, negativeDirty = false, sceneDirty = false) }
     }
 
     fun extractAppearance() = work {
@@ -523,8 +548,8 @@ class ImageStudioViewModel @Inject constructor(
         }
         val recipe = buildRecipe()
         mutable.update { it.copy(recipe = recipe,
-            promptOverride = RecipeAssembler.assemble(recipe, it.capabilities).prompt,
-            negativeOverride = recipe.style.negative) }
+            promptOverride = "", promptEditMode = PromptEditMode.SCENE,
+            negativeOverride = recipe.style.negative, sceneDirty = false) }
     }
 
     /** 重新编排提示词：先清掉旧配方，让 plan() 重新走一次模型编排。 */
@@ -536,9 +561,9 @@ class ImageStudioViewModel @Inject constructor(
         mutable.update { it.copy(recipe = null) }
         val recipe = buildRecipe()
         mutable.update { it.copy(recipe = recipe,
-            promptOverride = RecipeAssembler.assemble(recipe, it.capabilities).prompt,
+            promptOverride = "", promptEditMode = PromptEditMode.SCENE,
             negativeOverride = recipe.style.negative,
-            promptDirty = false, negativeDirty = false) }
+            promptDirty = false, negativeDirty = false, sceneDirty = false) }
     }
 
     fun sample() = work {
@@ -547,7 +572,7 @@ class ImageStudioViewModel @Inject constructor(
         val book = library.getBook(s.bookId) ?: return@work
         val chapter = library.getChapter(s.bookId, s.chapterIndex) ?: return@work
         val source = com.mozhi.reader.core.retrieval.ReadingScope.uptoProgress(book)
-            .readableText(chapter.chapterIndex, library.readChapterText(s.bookId, chapter)).take(2_000)
+            .readableText(chapter.chapterIndex, library.readChapterText(s.bookId, chapter))
         val modelId = imageApiSettings.categoryPresetId(com.mozhi.reader.core.media.ImagePurpose.INLINE)
         val recipe = repository.plan(s.bookId, s.chapterIndex, source, useReferences = true,
             styleOverride = previewStyle, generationPresetId = modelId)
@@ -557,9 +582,9 @@ class ImageStudioViewModel @Inject constructor(
             sessionStyle = previewStyle, selectedModelPresetId = modelId, modelSelectionExplicit = true,
             capabilities = resolved.client.capabilities, backend = resolved.label,
             imagePurpose = recipe.purpose, nsfw = recipe.nsfw,
-            promptOverride = RecipeAssembler.assemble(recipe, resolved.client.capabilities).prompt,
+            promptOverride = "", promptEditMode = PromptEditMode.SCENE, sceneDirection = "",
             negativeOverride = recipe.style.negative,
-            promptDirty = false, negativeDirty = false, useReferences = true,
+            promptDirty = false, negativeDirty = false, sceneDirty = false, useReferences = true,
             selectedCast = recipe.cast.map { look -> look.characterKey }) }
         loadChapterBody()
     }
@@ -573,8 +598,10 @@ class ImageStudioViewModel @Inject constructor(
     fun leavePanel() { adjustmentSnapshot = null; mutable.update { it.copy(page = it.panelReturn ?: StudioPage.GALLERY, panelReturn = null,
         sessionStyle = null, modelSelectionExplicit = false, selectedModelPresetId = null,
         candidates = emptyList(), generationProgress = GenerationProgress(), recipe = null, portrait = false, promptOverride = "", negativeOverride = "",
+        promptEditMode = PromptEditMode.SCENE, sceneDirection = "",
         imagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE, nsfw = false,
-        promptDirty = false, negativeDirty = false, regenerateConfirm = false, selectedParagraphs = emptySet()) } }
+        promptDirty = false, negativeDirty = false, sceneDirty = false, regenerateConfirm = false,
+        selectedParagraphs = emptySet()) } }
     fun leaveStylePreview() { mutable.update { it.copy(page = it.stylePreviewOrigin ?: StudioPage.STYLE,
         stylePreviewOrigin = null, sessionStyle = null, modelSelectionExplicit = false, selectedModelPresetId = null, candidates = emptyList(), generationProgress = GenerationProgress(), recipe = null) } }
 
@@ -590,7 +617,8 @@ class ImageStudioViewModel @Inject constructor(
         val previewStyle = s.sessionStyle ?: when (s.stylePreviewOrigin) { StudioPage.STYLE_EDITOR -> s.styleEditorDraft; StudioPage.STYLE -> s.styleDraft; else -> null }
         val base = s.recipe ?: repository.plan(s.bookId, s.chapterIndex, s.source, s.selectedCast, s.useReferences,
             size, previewStyle, modelPresetId, purpose, s.taskInstruction)
-        return base.withPromptOverrides(s.promptOverride, s.negativeOverride).copy(
+        return base.copy(shot = base.shot.copy(userDirection = s.sceneDirection))
+            .applyPromptEditing(s.promptEditMode, s.sceneDirection, s.promptOverride, s.negativeOverride).copy(
             purpose = purpose, editStrength = s.editStrength, taskInstruction = s.taskInstruction,
             generationChannelPresetId = modelPresetId,
             backend = resolved.label,
@@ -608,7 +636,9 @@ class ImageStudioViewModel @Inject constructor(
     }
     fun nsfw(value: Boolean) { mutable.update { it.copy(nsfw = value, recipe = it.recipe?.copy(nsfw = value)) } }
     fun generate(reroll: Boolean = false) = launchGeneration(reroll)
-    fun generateCurrentScheme() { mutable.update { it.copy(recipe = null, promptOverride = "", negativeOverride = "", promptDirty = false, negativeDirty = false) }; launchGeneration(false) }
+    fun generateCurrentScheme() { mutable.update { it.copy(recipe = null, promptOverride = "", negativeOverride = "",
+        promptEditMode = PromptEditMode.SCENE, sceneDirection = "", promptDirty = false, negativeDirty = false,
+        sceneDirty = false) }; launchGeneration(false) }
 
     fun editStrength(value: Float) { mutable.update { it.copy(editStrength = value.coerceIn(0f, 1f)) } }
     fun taskInstruction(value: String) { mutable.update { it.copy(taskInstruction = value.take(2000), recipe = null) } }
@@ -669,7 +699,7 @@ class ImageStudioViewModel @Inject constructor(
                 sourceText = s.source.take(4_000), stylePresetId = recipe.style.presetId,
                 recipeJson = recipe.encode(), createdAt = now, updatedAt = now))
         }
-        mutable.update { it.copy(promptDirty = false, negativeDirty = false) }
+        mutable.update { it.copy(promptDirty = false, negativeDirty = false, sceneDirty = false) }
     }
 
     /** 手改过提示词时的二次确认：保留原内容，或采用重新生成的结果。 */
@@ -678,10 +708,11 @@ class ImageStudioViewModel @Inject constructor(
             mutable.update { it.copy(regenerateConfirm = false) }
             return@work
         }
-        mutable.update { it.copy(regenerateConfirm = false, recipe = null, promptDirty = false, negativeDirty = false) }
+        mutable.update { it.copy(regenerateConfirm = false, recipe = null, promptDirty = false,
+            negativeDirty = false, sceneDirty = false) }
         val recipe = buildRecipe()
         mutable.update { it.copy(recipe = recipe,
-            promptOverride = RecipeAssembler.assemble(recipe, it.capabilities).prompt,
+            promptOverride = "", promptEditMode = PromptEditMode.SCENE,
             negativeOverride = recipe.style.negative) }
     }
 
@@ -700,6 +731,7 @@ class ImageStudioViewModel @Inject constructor(
 
     fun usePrompt(prompt: ImagePromptEntity) = work {
         mutable.update { it.copy(promptOverride = prompt.positive, negativeOverride = prompt.negative,
+            promptEditMode = PromptEditMode.EXACT, sceneDirection = "",
             promptDirty = prompt.positive.isNotBlank(), negativeDirty = prompt.negative.isNotBlank(),
             page = StudioPage.GENERATE, panelReturn = StudioPage.GALLERY, stylePreviewOrigin = null) }
         database.studioKnowledgeDao().touchPrompt(prompt.id, System.currentTimeMillis())
@@ -1412,11 +1444,11 @@ class ImageStudioViewModel @Inject constructor(
             charOffset = result.charOffset, anchor = result.textAnchorJson, selectedCast = recipe?.cast?.map { c -> c.characterKey }.orEmpty(),
             portrait = false, count = 1, useReferences = recipe?.references?.isNotEmpty() == true,
             sizeIndex = when (recipe?.size) { "1024x1024" -> 1; "1536x1024", "1216x832" -> 2; else -> 0 },
-            promptOverride = result.prompt,
+            promptOverride = result.prompt, promptEditMode = PromptEditMode.EXACT, sceneDirection = "",
             inputImagePath = result.imagePath,
             promptChineseDraft = "",
             negativeOverride = recipe?.style?.negative.orEmpty(),
-            promptDirty = false, negativeDirty = false) }
+            promptDirty = false, negativeDirty = false, sceneDirty = false) }
     }
     fun adjust() {
         val s = state.value
@@ -1612,7 +1644,7 @@ class ImageStudioViewModel @Inject constructor(
             mutable.update { it.copy(error = UiText.of(R.string.image_studio_workbench_cleanup_queue_running)) }
             return@work
         }
-        val targets = StudioWorkbench.cleanupTargets(s.gallery, unfavoritedOnly)
+        val targets = StudioWorkbench.cleanupTargets(s.gallery, unfavoritedOnly, s.galleryReferencedIds)
         if (targets.isEmpty()) return@work
         val removedIds = targets.mapTo(hashSetOf()) { it.id }
         var failed = 0

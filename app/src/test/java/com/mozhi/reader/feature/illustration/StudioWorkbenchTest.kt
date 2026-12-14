@@ -133,6 +133,18 @@ class StudioWorkbenchTest {
         assertTrue(StudioWorkbench.cleanupTargets(items.filter { it.favorite }, true).isEmpty())
     }
 
+    @Test fun cleanupTargetsNeverDeleteImagesStillReferencedByTheBook() {
+        // item 1 仍被正文引用，即使它未收藏，也不能出现在任何清理模式里。
+        val referenced = setOf(1L)
+        assertEquals(listOf(3L),
+            StudioWorkbench.cleanupTargets(items, unfavoritedOnly = true, referencedIds = referenced).map { it.id })
+        assertEquals(listOf(2L, 3L),
+            StudioWorkbench.cleanupTargets(items, unfavoritedOnly = false, referencedIds = referenced).map { it.id })
+        // 全部被引用时，清理候选为空，界面据此禁用按钮而不是逐张失败。
+        assertTrue(StudioWorkbench.cleanupTargets(
+            items, unfavoritedOnly = false, referencedIds = setOf(1L, 2L, 3L)).isEmpty())
+    }
+
     @Test fun metadataJsonKeepsLocationsPromptsAndEscapesText() {
         val json = Json.parseToJsonElement(
             StudioWorkbench.metadataJson(listOf(items[1].copy(sourceText = "他说：\"走吧\"")))

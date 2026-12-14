@@ -24,6 +24,78 @@ internal fun validatePlannerSourceBudget(source: String, sourceLabel: String = "
     }
 }
 
+/**
+ * 实际送入场景整理的文本窗口。超预算时保留开头与结尾的完整自然段，并把省略的中间范围显式记录，
+ * 让用户在收费生图前知道规划覆盖了多少原文，而不是悄悄丢掉结尾。
+ */
+data class PromptSourceWindow(
+    val originalLength: Int,
+    val plannerInput: String,
+    val plannerInputLength: Int,
+    val coveredChars: Int,
+    val uncoveredChars: Int,
+    val paragraphCount: Int,
+    val compressed: Boolean,
+    val omittedMiddle: Boolean
+)
+
+/**
+ * 计算场景整理的输入窗口：
+ * - 预算内：原样使用全文；
+ * - 超预算：按自然段边界保留开头与结尾，中间以省略标记衔接，并返回覆盖/未覆盖字符数。
+ *
+ * 这是有界上下文，不是无人知情的静默截尾，也不做自动多块 Map-Reduce。
+ */
+internal fun windowPromptSource(source: String, maxChars: Int): PromptSourceWindow {
+    val length = source.length
+    if (maxChars <= 0 || length <= maxChars) {
+        return PromptSourceWindow(length, source, length, length, 0,
+            source.countNaturalParagraphs(), false, false)
+    }
+    // 预留省略标记的空间，保证最终窗口不超过预算。
+    val markerReserve = 32
+    val budget = (maxChars - markerReserve).coerceAtLeast(1)
+    val headBudget = budget * 3 / 5
+    val tailBudget = budget - headBudget
+    val headEnd = snapHeadBoundary(source, headBudget)
+    val tailStart = snapTailBoundary(source, length - tailBudget).coerceIn(headEnd, length)
+    val omitted = tailStart - headEnd
+    val head = source.substring(0, headEnd)
+    val tail = source.substring(tailStart)
+    val marker = "…"
+    val text = if (omitted > 0) "$head$marker$tail" else source.substring(0, (headEnd + (length - tailStart)).coerceAtMost(length))
+    val covered = headEnd + (length - tailStart)
+    val paragraphs = head.countNaturalParagraphs() + tail.countNaturalParagraphs()
+    return PromptSourceWindow(length, text, text.length, covered, length - covered,
+        paragraphs.coerceAtLeast(1), true, omitted > 0)
+}
+
+private fun String.countNaturalParagraphs(): Int {
+    if (isBlank()) return 0
+    return split('\n').count { it.isNotBlank() }.coerceAtLeast(1)
+}
+
+private fun snapHeadBoundary(source: String, limit: Int): Int {
+    if (limit >= source.length) return source.length
+    if (limit <= 0) return 0
+    val floor = limit / 2
+    for (i in limit downTo floor) if (source[i - 1] == '\n') return i
+    for (i in limit downTo floor) if (isSentenceEnd(source[i - 1])) return i
+    return limit
+}
+
+private fun snapTailBoundary(source: String, limit: Int): Int {
+    if (limit <= 0) return 0
+    if (limit >= source.length) return source.length
+    val ceiling = (limit + (source.length - limit) / 2).coerceAtMost(source.length)
+    for (i in limit..ceiling) if (i > 0 && source[i - 1] == '\n') return i
+    for (i in limit..ceiling) if (i > 0 && isSentenceEnd(source[i - 1])) return i
+    return limit
+}
+
+private fun isSentenceEnd(c: Char): Boolean =
+    c == '。' || c == '！' || c == '？' || c == '.' || c == '!' || c == '?'
+
 internal val unresolvedMacroToken = Regex("""\$[^\r\n$]*-[^\r\n$]*\$""")
 
 fun randomImageSeed(): Long = kotlin.random.Random.nextLong(0, 0x100000000L)

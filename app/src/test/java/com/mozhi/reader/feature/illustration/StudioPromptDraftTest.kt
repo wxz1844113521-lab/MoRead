@@ -87,8 +87,8 @@ class StudioPromptDraftTest {
         assertFalse(edited.isEmpty)
 
         val cleared = edited.promptEdited("   ")
-        assertFalse(cleared.promptDirty)
-        assertFalse(cleared.dirty)
+        assertTrue(cleared.promptDirty)
+        assertTrue(cleared.dirty)
 
         val generated = cleared.negativeEdited("bad hands").withGenerated("自动提示词", "默认负向")
         assertEquals("自动提示词", generated.prompt)
@@ -99,12 +99,43 @@ class StudioPromptDraftTest {
     @Test
     fun `invalidate prompt clears recipe and manual flags`() {
         val state = StudioState(recipe = ImageRecipe(), promptOverride = "p", negativeOverride = "n",
-            promptDirty = true, negativeDirty = true, regenerateConfirm = true)
+            promptEditMode = PromptEditMode.EXACT, sceneDirection = "look left",
+            promptDirty = true, negativeDirty = true, sceneDirty = true, regenerateConfirm = true)
         val cleared = state.invalidatePrompt()
         assertNull(cleared.recipe)
         assertEquals("", cleared.promptOverride)
         assertEquals("", cleared.negativeOverride)
+        assertEquals("", cleared.sceneDirection)
+        assertEquals(PromptEditMode.SCENE, cleared.promptEditMode)
         assertFalse(cleared.hasManualPrompt)
         assertFalse(cleared.regenerateConfirm)
+    }
+
+    @Test
+    fun `scene mode preserves style and cast while there is no exact override`() {
+        val look = com.mozhi.reader.ai.media.LookSpec("id", "lin", "林玄言", natural = "black hair")
+        val recipe = ImageRecipe(style = StyleSpec(natural = "ink wash"), cast = listOf(look),
+            shot = com.mozhi.reader.ai.media.ShotSpec(action = "stands at the gate"))
+        val edited = recipe.applyPromptEditing(PromptEditMode.SCENE, "rain on his shoulders", "", "blur")
+        assertEquals("", edited.promptOverride)
+        assertFalse(edited.exactRequest)
+        assertEquals("rain on his shoulders", edited.shot.userDirection)
+        assertEquals("blur", edited.style.negative)
+        val assembled = com.mozhi.reader.ai.media.RecipeAssembler
+            .assemble(edited, com.mozhi.reader.ai.media.ImageCapabilities())
+        assertTrue(assembled.prompt.contains("ink wash"))
+        assertTrue(assembled.prompt.contains("black hair"))
+        assertTrue(assembled.prompt.contains("rain on his shoulders"))
+    }
+
+    @Test
+    fun `exact mode sends the user prompt without automatic assembly`() {
+        val recipe = ImageRecipe(style = StyleSpec(natural = "ink wash"),
+            shot = com.mozhi.reader.ai.media.ShotSpec(action = "planned scene"))
+        val edited = recipe.applyPromptEditing(PromptEditMode.EXACT, "ignored", "  final prompt  ", "")
+        assertTrue(edited.exactRequest)
+        assertEquals("final prompt", edited.promptOverride)
+        assertEquals("final prompt", com.mozhi.reader.ai.media.RecipeAssembler
+            .assemble(edited, com.mozhi.reader.ai.media.ImageCapabilities()).prompt)
     }
 }

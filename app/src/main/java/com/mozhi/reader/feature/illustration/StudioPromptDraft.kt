@@ -62,10 +62,10 @@ data class StudioPromptDraft(
     val isEmpty: Boolean get() = prompt.isBlank() && negative.isBlank()
 
     fun promptEdited(value: String): StudioPromptDraft =
-        copy(prompt = value, promptDirty = value.isNotBlank())
+        copy(prompt = value, promptDirty = true)
 
     fun negativeEdited(value: String): StudioPromptDraft =
-        copy(negative = value, negativeDirty = value.isNotBlank())
+        copy(negative = value, negativeDirty = true)
 
     fun withGenerated(prompt: String, negative: String): StudioPromptDraft =
         copy(prompt = prompt, negative = negative, promptDirty = false, negativeDirty = false)
@@ -78,7 +78,8 @@ data class StudioPromptDraft(
  * 因此连同配方一起作废；重新生成时再按新原文编排。
  */
 fun StudioState.invalidatePrompt(): StudioState = copy(recipe = null, promptOverride = "", negativeOverride = "",
-    promptDirty = false, negativeDirty = false, regenerateConfirm = false)
+    promptEditMode = PromptEditMode.SCENE, sceneDirection = "", promptDirty = false, negativeDirty = false,
+    sceneDirty = false, regenerateConfirm = false)
 
 /**
  * 把编辑后的正向/负向提示词落到配方上。负向词写回 style.negative，
@@ -88,6 +89,7 @@ fun ImageRecipe.withPromptOverrides(prompt: String, negative: String): ImageReci
     val cleanNegative = negative.trim()
     return copy(
         promptOverride = prompt.trim(),
+        exactRequest = true,
         style = if (cleanNegative.isBlank()) style else style.copy(negative = cleanNegative)
     )
 }

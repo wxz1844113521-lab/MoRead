@@ -52,6 +52,7 @@ class StyleEditorViewModelTest {
         every { dao.observeTemplates() } returns templates
         every { dao.observeQueue(7) } returns flowOf(emptyList())
         every { illustrations.observeForBook(7) } returns flowOf(emptyList())
+        every { illustrations.observeUses(7) } returns flowOf(emptyList())
         every { settings.settings } returns flowOf(ReaderSettings())
         every { studioLibrary.observeMaterials(7) } returns flowOf(emptyList())
         every { studioLibrary.observeLexiconPacks() } returns flowOf(emptyList())

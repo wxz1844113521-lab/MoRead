@@ -229,6 +229,18 @@ private fun PromptPreparationContent(report: com.mozhi.reader.ai.media.PromptPre
             report.sourceLength,
             report.plannerInputLimit?.toString() ?: stringResource(R.string.image_task_unrecorded)
         ), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("image-task-source-budget"))
+        if (report.plannerSourceCompressed) Text(
+            stringResource(
+                R.string.image_task_source_coverage,
+                report.sourceLength,
+                report.plannerInputLength,
+                report.plannerSourceUncovered,
+                report.plannerSourceSegments
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("image-task-source-coverage")
+        )
         Text(stringResource(
             R.string.image_task_prompt_length,
             stringResource(R.string.image_task_positive),

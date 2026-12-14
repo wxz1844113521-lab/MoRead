@@ -273,10 +273,12 @@ class ImageConsistencyRepository @Inject constructor(
         val outfitRules = macroScope.outfitRules
         val macroResult = MaterialMacros.resolve(source, macroMaterials, characterRules, outfitRules)
         val expandedSource = macroResult.text
-        validatePlannerSourceBudget(expandedSource)
+        // 超预算时不再硬拒绝或静默截尾：按自然段边界保留开头+结尾，并把覆盖范围写进报告。
+        val sourceWindow = windowPromptSource(expandedSource, MAX_PLANNER_SOURCE_CHARS)
+        val plannerSource = sourceWindow.plannerInput
         val allowed = book.people.map { it.identity }.toSet()
         val fallbackCast = book.people.filter { person -> (listOf(person.name, person.identity) + person.aliases).any { it in expandedSource } }.map { it.identity }
-        var shot = ShotSpec(cast = fallbackCast, action = expandedSource)
+        var shot = ShotSpec(cast = fallbackCast, action = plannerSource)
         var plannedByModel = false
         var planningFailureReason = ""
         val channels = database.studioLibraryDao().listPromptChannels().map { row ->
@@ -290,14 +292,14 @@ class ImageConsistencyRepository @Inject constructor(
             "char" to (activeCastNames.firstOrNull() ?: book.people.firstOrNull()?.name.orEmpty()),
             "cast" to book.people.joinToString(", ") { it.name },
             "user" to "读者",
-            "scene" to expandedSource,
-            "lastMessage" to expandedSource,
-            "lastCharMessage" to expandedSource,
+            "scene" to plannerSource,
+            "lastMessage" to plannerSource,
+            "lastCharMessage" to plannerSource,
             "backend" to client.label,
             "format" to if (client.client.capabilities.tags) "tags" else "natural"
         )
         val channelResult = PromptChannels.render(channels, PromptChannelContext(
-            recentText = expandedSource, placeholders = placeholders, materials = macroMaterials,
+            recentText = plannerSource, placeholders = placeholders, materials = macroMaterials,
             characterRules = characterRules, outfitRules = outfitRules,
             purpose = PromptChannelContext.PURPOSE_SCENE,
             preferTags = client.client.capabilities.tags,
@@ -318,7 +320,7 @@ class ImageConsistencyRepository @Inject constructor(
                 )
                 val response = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, instruction),
                     ChatMessage(ChatRole.USER, listOf(channelResult.userPrefix,
-                        "Known cast: ${json.encodeToString(names)}\nScene: $expandedSource",
+                        "Known cast: ${json.encodeToString(names)}\nScene: $plannerSource",
                         taskInstruction.takeIf(String::isNotBlank)?.let { "For this image only, override the specified details: $it" }.orEmpty())
                         .filter(String::isNotBlank).joinToString("\n\n"))), chat.options.copy(reasoning = null))
                 shot = ShotParser.parse(response, allowed)
@@ -372,7 +374,12 @@ class ImageConsistencyRepository @Inject constructor(
                     else "condition-dialect-or-duplicate")) }
             },
             planStatus = if (plannedByModel) ImagePlanStatus.READY else ImagePlanStatus.DEGRADED_FALLBACK,
-            planFailureReason = planningFailureReason
+            planFailureReason = planningFailureReason,
+            plannerInputLength = sourceWindow.plannerInputLength,
+            plannerSourceCovered = sourceWindow.coveredChars,
+            plannerSourceUncovered = sourceWindow.uncoveredChars,
+            plannerSourceSegments = sourceWindow.paragraphCount,
+            plannerSourceCompressed = sourceWindow.compressed
         )
     }
 
@@ -467,6 +474,11 @@ class ImageConsistencyRepository @Inject constructor(
             preparation = PromptPreparationReport(
                 sourceLength = recipe.evidence.firstOrNull { it.kind == ImageEvidenceKind.Passage }?.value?.length ?: 0,
                 plannerInputLimit = MAX_PLANNER_SOURCE_CHARS,
+                plannerInputLength = recipe.plannerInputLength,
+                plannerSourceCovered = recipe.plannerSourceCovered,
+                plannerSourceUncovered = recipe.plannerSourceUncovered,
+                plannerSourceSegments = recipe.plannerSourceSegments,
+                plannerSourceCompressed = recipe.plannerSourceCompressed,
                 planStatus = recipe.planStatus,
                 planFailureReason = recipe.planFailureReason,
                 promptLength = prompt.length,

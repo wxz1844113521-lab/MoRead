@@ -62,12 +62,16 @@ data class StudioState(
     val count: Int = 1, val sizeIndex: Int = 0, val recipe: ImageRecipe? = null,
     val candidates: List<IllustrationEntity> = emptyList(), val selectedCandidate: Int = 0,
     val generatedCount: Int = 0, val portrait: Boolean = false, val promptOverride: String = "", val promptChineseDraft: String = "",
+    val promptEditMode: PromptEditMode = PromptEditMode.SCENE,
+    /** 场景微调只描述动作、服装、构图等画面事实，不关闭画风与人物组装。 */
+    val sceneDirection: String = "",
     val editStrength: Float = 0.6f, val taskInstruction: String = "", val readerSelection: Boolean = false,
     val revisionAdvice: String = "", val imageToImage: Boolean = false, val zoomPath: String? = null,
     val imagePurpose: com.mozhi.reader.core.media.ImagePurpose = com.mozhi.reader.core.media.ImagePurpose.INLINE,
     val nsfw: Boolean = false,
     val generationProgress: GenerationProgress = GenerationProgress(),
     val negativeOverride: String = "", val promptDirty: Boolean = false, val negativeDirty: Boolean = false,
+    val sceneDirty: Boolean = false,
     val regenerateConfirm: Boolean = false,
     val selectMode: StudioSelectMode = StudioSelectMode.CHARACTER,
     val chapterBody: String = "", val paragraphs: List<SentenceSpan> = emptyList(),
@@ -109,6 +113,8 @@ data class StudioState(
     val gallerySort: WorkbenchSort = WorkbenchSort.NEWEST,
     val galleryChapterFilter: Int? = null,
     val galleryBackendFilter: String? = null,
+    /** 仍被正文、CG 或历史引用指向的图片；清理时永远跳过，避免误删正文插图。 */
+    val galleryReferencedIds: Set<Long> = emptySet(),
     val batchMode: Boolean = false,
     val selectedIllustrations: Set<Long> = emptySet(),
     /** 工作台里打开的作品详情；只保存记录快照，打开生成面板时不会丢失。 */
@@ -144,7 +150,7 @@ data class StudioState(
         draft.name.isNotBlank() && draft.content.isNotBlank()
     } == true && !busy
     val canSaveCustomEntry get() = customEntryDraft?.let { it.tag.isNotBlank() } == true && !busy
-    val hasManualPrompt get() = promptDirty || negativeDirty
+    val hasManualPrompt get() = promptDirty || negativeDirty || sceneDirty
     val selectedSource get() = StudioSegmentSelection.assemble(chapterBody, paragraphs, selectedParagraphs)
     /** 生成面板是浮在页面上的弹层；这里是它下面应当继续显示的页面。 */
     val basePage: StudioPage get() = if (page == StudioPage.GENERATE) stylePreviewOrigin ?: panelReturn ?: StudioPage.GENERATE else page

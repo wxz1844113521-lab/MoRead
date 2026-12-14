@@ -43,6 +43,16 @@ data class ImageRequestAudit(
 data class PromptPreparationReport(
     val sourceLength: Int,
     val plannerInputLimit: Int? = null,
+    /** Characters of the (macro-expanded) source actually sent to the scene planner. */
+    val plannerInputLength: Int = 0,
+    /** Source characters covered by the bounded planner window; 0 for legacy records. */
+    val plannerSourceCovered: Int = 0,
+    /** Source characters omitted from the planner window when the passage exceeded budget. */
+    val plannerSourceUncovered: Int = 0,
+    /** Natural paragraphs included in the bounded planner window. */
+    val plannerSourceSegments: Int = 0,
+    /** True when the passage exceeded the planner budget and only a head+tail window was sent. */
+    val plannerSourceCompressed: Boolean = false,
     val planStatus: ImagePlanStatus = ImagePlanStatus.READY,
     val planFailureReason: String = "",
     val promptLength: Int,

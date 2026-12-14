@@ -84,8 +84,8 @@ data class LookSpec(
 @Serializable
 data class ShotSpec(val cast: List<String> = emptyList(), val action: String = "",
     val setting: String = "", val composition: String = "", val lighting: String = "", val mood: String = "",
-    val wardrobe: String = "") {
-    fun text() = listOf(action, wardrobe, setting, composition, lighting, mood)
+    val wardrobe: String = "", val userDirection: String = "") {
+    fun text() = listOf(action, wardrobe, setting, composition, lighting, mood, userDirection)
         .filter(String::isNotBlank).joinToString(", ")
 }
 
@@ -140,7 +140,17 @@ data class ImageRecipe(
     /** Set when both scene-planning routes fail; paid generation must not treat source text as a prepared prompt. */
     val planStatus: ImagePlanStatus = ImagePlanStatus.READY,
     /** Safe diagnostic label only; never stores source text or provider response bodies. */
-    val planFailureReason: String = ""
+    val planFailureReason: String = "",
+    /** Characters of the (macro-expanded) source actually sent to the scene planner. */
+    val plannerInputLength: Int = 0,
+    /** Characters of the source covered by the planner window (head + tail). */
+    val plannerSourceCovered: Int = 0,
+    /** Characters of the source omitted from the planner window when the passage exceeded budget. */
+    val plannerSourceUncovered: Int = 0,
+    /** Natural paragraphs included in the bounded planner window. */
+    val plannerSourceSegments: Int = 0,
+    /** True when the passage exceeded the planner budget and only a head+tail window was sent. */
+    val plannerSourceCompressed: Boolean = false
 ) {
     fun encode(): String = ImageRecipeCodec.json.encodeToString(serializer(), this)
 }

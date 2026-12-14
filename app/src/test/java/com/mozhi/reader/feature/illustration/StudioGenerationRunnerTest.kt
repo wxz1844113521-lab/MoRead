@@ -12,7 +12,9 @@ import com.mozhi.reader.ai.media.observeImageGeneration
 import com.mozhi.reader.ai.media.StyleSpec
 import com.mozhi.reader.ai.media.ImageGenerationChannel
 import com.mozhi.reader.ai.client.ResolvedImageGeneration
+import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.i18n.UiText
 import com.mozhi.reader.core.media.ImageBillingDecision
 import com.mozhi.reader.core.media.ImageBillingRisk
 import com.mozhi.reader.core.media.ImageApiSettingsStore
@@ -43,7 +45,9 @@ class StudioGenerationRunnerTest {
         runner.generate(reroll = false)
 
         assertFalse(state.value.busy)
-        assertTrue(state.value.error.toString().contains("场景整理失败"))
+        val error = state.value.error
+        assertTrue(error is UiText.Resource)
+        assertEquals(R.string.image_planning_failed_body, (error as UiText.Resource).id)
         assertEquals(ImagePlanStatus.DEGRADED_FALLBACK, state.value.recipe?.planStatus)
         assertTrue(state.value.generationProgress.slots.isEmpty())
         coVerify(exactly = 0) { settings.currentGenerationDispatchSettings() }

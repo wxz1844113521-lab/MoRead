@@ -1,7 +1,7 @@
 # MoRead AI 交接文档
 
 > 用途：把本仓库当前状态完整移交给下一个 AI agent 继续开发。
-> 最新核验时间：2026-12-14（生图与正文插图八项改进完成；581套3237项全量测试及Performance构建通过，APK已上传并核对远端大小/digest；后续拆分后定向9类76项通过，治理1576源码文件；未安装设备）。
+> 最新核验时间：2026-12-14（生图与正文插图痛点修复及提示词链路升级完成；587套3257项全量测试、Performance构建和治理检查通过；未安装设备、未调用真实收费/NSFW模型）。
 > 交接对象：具备 Android / Kotlin / Jetpack Compose 能力的编码 agent。
 > 仓库根目录：`D:\1_ze zhuan yong\日用软件开发\MoRead`（路径含中文，构建/跑单测须挂载 `subst M: "D:\1_ze zhuan yong\日用软件开发\MoRead"` 或走 `scripts/gradle.ps1`）
 
@@ -9,13 +9,16 @@
 
 ---
 
-## 最新交接快照（2026-12-14 · 1.29.0-vc126 生图与正文插图八项改进）
+## 最新交接快照（2026-12-14 · 1.29.0-vc126 生图与正文插图痛点修复）
 
-- 仓库 `develop`，1.29.0 本轮提交已完成：舞台 `3486ee1`、生图 `244b164`、文档 `4eabaac`、发布脚本 `c94a83e`、治理拆分 `96bc91e`、恢复修复 `c3b794e`；尚未推送，未创建分支。
-- 完成抠图保脸（v3 缓存及肤色保护）、提示词中英分离、方案/预设独立入口、生成面板分区、调整页恢复、AI 改写防误触、正文插图重新编辑/解除引用/删除边界、后台生成与同任务恢复。正文“从正文移除”保留图片库素材和跨位置引用；进程被系统结束只提示中断，不自动重发请求。
-- 最终全量 `:app:testDebugUnitTest :app:assemblePerformance -PmoreadTestForks=1 --max-workers=2 --continue --console=plain` 在拆分前通过：581套3237项，3219通过、18跳过、0失败/错误。拆分与恢复修复后，定向9类76项通过，0失败/错误/跳过；治理复查1576源码文件、diff检查通过。无设备安装验收、无真实收费生图。
-- 当前 Performance APK：`dist/verification/1.29.0/image-painpoints-performance-20261214.apk`，30,528,351字节，SHA-256 `12880E4A79FFFA841F943247BDC13E83FB6B9FF78CA0556FC0B1BD96D0F6BFBB`；包名 `com.mozhi.reader`，1.29.0/vc126，APK v2 签名有效。已上传 `performance-latest`，远端大小和SHA-256匹配：[Release](https://github.com/wxz1844113521-lab/MoRead/releases/tag/performance-latest) · [APK下载](https://github.com/wxz1844113521-lab/MoRead/releases/download/performance-latest/MoRead-performance.apk)。
-- [验收报告](releases/v1.29.0-image-generation-painpoints.md)；最终全量日志、581份JUnit与摘要位于 `dist/verification/1.29.0/image-painpoints-final-*20261214*`。
+- 仓库 `develop`，本轮验证时 HEAD `b41ca40`；功能主线包含 `244b164`，后续有治理拆分 `96bc91e`、场景恢复/文案修复 `c3b794e` 与交接提交 `b41ca40`。未创建分支、未推送；工作树保留提示词失败状态、正文轻量面板、插图替换/资产清理、界面回归、治理拆分和文档同步的未提交更新。
+- 已完成提示词链路首要修复：新增独立 `ModelRole.IMAGE_PROMPT` 并按 `IMAGE_PROMPT → CHEAP → CHAT` 回退；任务详情展示原文、规划、正向、负向和人物提示词的长度/上限；规划失败进入恢复卡片且不进入付费生图，批量任务标记 `failed`；主/负/人物提示词按后端分别校验，不再静默裁剪。
+- 既有体验改动继续保留：抠图保脸（v3 缓存及肤色保护）、中文草稿/英文发送、方案与预设独立入口、生成面板分区、调整页恢复、AI 改写防误触、正文插图重新编辑/替换/仅解除当前引用/删除资产、生成期间收起并继续阅读、阅读页恢复同一任务。进程被系统结束只提示中断，不自动重发请求。雨夜背景、舞台名牌/小像和演出设置按用户要求保持原样。
+- 最终全量 `:app:testDebugUnitTest :app:assemblePerformance -PmoreadTestForks=4 --max-workers=4 --continue --console=plain` 成功（4m49s）：587套3257项，3239通过、18跳过、0失败/错误；治理检查1580个源码文件，`git -c core.safecrlf=false diff --check` 通过。单 JVM 长套件曾触发 Robolectric 原生位图回收崩溃，最终门禁使用 4 fork；后续不要以单 JVM 长套件作为唯一证据。
+- 截图收尾发现规划失败时生图按钮仍可点，已改为界面直接禁用；再次全量回归和Performance构建通过，随后新增原生截图的定向回归1项通过。当前恢复截图中的按钮为禁用状态。
+- 当前 Performance APK：`dist/verification/1.29.0/image-pipeline-final-20261214/image-pipeline-performance-20261214.apk`，30,559,923字节，SHA-256 `8A3B2165B66386203E5D7E4A10513F2351A0039A58845FF2779D88DC5F111688`；包名 `com.mozhi.reader`，1.29.0/vc126，APK Signature Scheme v2 使用 Android Debug 证书。已上传 `performance-latest`；重新下载远端资产后核对大小与 SHA-256 均与本地一致：[Release](https://github.com/wxz1844113521-lab/MoRead/releases/tag/performance-latest) · [APK下载](https://github.com/wxz1844113521-lab/MoRead/releases/download/performance-latest/MoRead-performance.apk)。
+- [验收报告](releases/v1.29.0-image-generation-painpoints.md)；最终日志、587份JUnit、摘要、APK、签名信息和实际 Compose 截图位于 `dist/verification/1.29.0/image-pipeline-final-20261214/`。[改进计划](plans/v1.30-image-pipeline-upgrade.md)已同步完成项与后续边界。
+- 未做实体手机安装/触控验收，未调用真实收费或无审查生图模型，未验证长期系统后台与进程死亡恢复；不能据此宣称真实成图比例、人物协调性或供应商长期可用性已通过。
 - **后续默认构建并上传 `performance` 变体 APK**（Gradle `:app:assemblePerformance`，Release tag `performance-latest`），除非用户当轮另行指定。
 
 ## 历史交接快照（2026-12-13 · 1.29.0-vc126 演出角色资料入口）

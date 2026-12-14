@@ -124,6 +124,12 @@
     <string name="image_task_retry_original">Retry original request</string>
     <string name="image_task_regenerate_scheme">Generate with current scheme</string>
     <string name="image_studio_keep">Keep in gallery</string>
+    <string name="image_studio_replace_button">Replace in book</string>
+    <string name="image_studio_replace_confirm_title">Replace the in-book illustration?</string>
+    <string name="image_studio_replace_confirm_hint">The new image will replace the illustration at this location. Compare the original and the new image before confirming; the old image stays in the work history.</string>
+    <string name="image_studio_replace_confirm_action">Replace in book</string>
+    <string name="image_studio_replace_old">Original</string>
+    <string name="image_studio_replace_new">New</string>
     <string name="image_studio_kept">Saved to gallery</string>
     <string name="image_studio_reroll">Reroll recipe</string>
     <string name="image_studio_adjust">Adjust</string>
@@ -370,6 +376,7 @@
     <string name="image_studio_workbench_cleanup_unfavorited">Clean up not favorited (%1$d)</string>
     <string name="image_studio_workbench_cleanup_all">Clean up all (%1$d)</string>
     <string name="image_studio_workbench_cleanup_hint">Cleanup removes only the app’s original images and gallery records. Prompts, character profiles, queue records, and exported files are kept.</string>
+    <string name="image_studio_workbench_cleanup_referenced">%1$d images are still referenced by the book and are protected from cleanup.</string>
     <string name="image_studio_workbench_cleanup_unfavorited_title">Clean up works not favorited?</string>
     <string name="image_studio_workbench_cleanup_unfavorited_hint">%1$d works not marked as favorite will be removed, taking about %2$s. Favorites are kept and the book text is not changed.</string>
     <string name="image_studio_workbench_cleanup_all_title">Clean up all works?</string>
@@ -703,4 +710,11 @@
     <string name="image_preset_picker_close">Close</string>
     <string name="image_preset_create">+ New preset</string>
     <string name="image_preset_empty_hint">No named presets yet. Save the current settings or create a blank preset.</string>
+    <string name="image_prompt_edit_mode">Prompt editing mode</string>
+    <string name="image_prompt_mode_scene">Refine scene</string>
+    <string name="image_prompt_mode_exact">Use exact prompt</string>
+    <string name="image_prompt_scene_hint">Add action, wardrobe, setting, framing or lighting. Style, character appearance and references are still assembled automatically.</string>
+    <string name="image_prompt_exact_hint">This text is sent as the final positive prompt; automatic style and character assembly is disabled.</string>
+    <string name="image_prompt_scene_direction">Additional scene direction (optional)</string>
+    <string name="image_prompt_assembled_preview">Current assembled preview</string>
 </resources>

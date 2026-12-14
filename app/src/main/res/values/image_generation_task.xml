@@ -52,6 +52,7 @@
     <string name="image_task_prompt_preparation">发送前预算检查</string>
     <string name="image_task_source">原文</string>
     <string name="image_task_prompt_length">%1$s · %2$d / %3$s 字符</string>
+    <string name="image_task_source_coverage">原文共 %1$d 字符，场景整理实际送审 %2$d 字符；保留开头与结尾，约 %3$d 字符（%4$d 段）未纳入。</string>
     <string name="image_task_character_prompt_budget">人物提示词 · %1$s / %2$s 字符</string>
     <string name="image_task_budget_within">未超过当前模型预检预算</string>
     <string name="image_task_budget_over">超过预算；请求已被阻止</string>

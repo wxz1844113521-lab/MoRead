@@ -46,7 +46,7 @@
 
 | 入口 | 职责与修改注意事项 |
 | --- | --- |
-| [`core/database/MoReadDatabase.kt`](../app/src/main/java/com/mozhi/reader/core/database/MoReadDatabase.kt) | Room 实体/DAO 集合与版本常量；当前 schema 为 **43** |
+| [`core/database/MoReadDatabase.kt`](../app/src/main/java/com/mozhi/reader/core/database/MoReadDatabase.kt) | Room 实体/DAO 集合与版本常量；当前 schema 为 **44** |
 | [`core/database/DatabaseMigrations.kt`](../app/src/main/java/com/mozhi/reader/core/database/DatabaseMigrations.kt) | 数据库迁移；新增迁移后在 `core/di/StorageModule.kt` 注册，并提交导出的 schema |
 | `core/database/entity/`、`core/database/dao/` | 书籍、章节、合集、标签、批注、对话、角色与有声书的数据定义和查询 |
 | [`core/datastore/ReaderSettingsRepository.kt`](../app/src/main/java/com/mozhi/reader/core/datastore/ReaderSettingsRepository.kt) | 阅读排版、主题、书架顺序及按书保存的设置 |
@@ -413,7 +413,7 @@ Compose 使用 `stringResource` / `pluralStringResource`。资源命名、占位
 - `ai/media/ImageRecipe` 定义本书画风、按章节生效的人物形象、镜头及配方快照。`RecipeAssembler` 固定拼入外貌；`planReferences` 按主角、画风、其他人物安排参考图，并返回降级与额外费用信息。
 - `core/library/ImageConsistencyRepository` 只读取已读范围内的人物与原文依据，编排镜头、导入参考图并缓存 NovelAI Vibe。图片沿用图片库 ID，人物形象使用稳定 identity；重新提取人物不会覆盖手动定妆。Room 32 保存画风、形象版本、插图配方及队列检查点；完整备份携带图片和 Vibe 编码。
 - `feature/illustration/ImageStudio` 从选段、伴读、人物页及书籍插图廊进入；页面复用 `MoReadSecondaryPage`，生成面板是叠在当前页之上的 `MoReadBottomSheet`（`StudioState.basePage` / `panelReturn`），从画廊、画风或形象页打开时关闭后回到原页，而不是退出工作室。候选区支持放大、修改意见、AI 改写提示词和图生图，「同配方重来 / 调整」继续保留；导出与「设为定妆、画风参考、封面、伴读头像、删除」在面板顶栏；画廊为两列缩略图，长按删除。
-- 生图与正文插图八项改进：`ImageRevisionEditor` 分离中文草稿、英文最终词和生成操作；`ImageSchemePicker.initialSection` 让方案、预设入口直达对应分区；`PortraitCutout` v3 增加肤色保护；`ImageStudioViewModel` 保存调整前快照并支持收起/恢复正在运行的面板；`ReaderArtTools` 与 `ReaderEpubImageDialog` 提供正文插图重编、替换、仅解除当前正文引用或删除整项图片。恢复条位于阅读页，进程中断只显示提示，不会自动重发请求。回归和操作边界见[八项改进验收](releases/v1.29.0-image-generation-painpoints.md)。
+- 生图与正文插图痛点修复：`ImageRevisionEditor` 分离中文草稿、英文最终词和生成操作；`ImageSchemePicker.initialSection` 让方案、预设入口直达对应分区；`PortraitCutout` v3 增加肤色保护；`ImageStudioViewModel` 保存调整前快照并支持收起/恢复正在运行的面板；`ReaderArtTools` 与 `ReaderEpubImageDialog` 提供正文插图重编、替换、仅解除当前正文引用或删除整项图片。提示词规划优先 `ModelRole.IMAGE_PROMPT`，回退 `CHEAP → CHAT`；`ImagePlanStatus`、`PromptPreparationReport`、`ImageGenerationTaskDetails` 和 `StudioGenerationRunner` 负责失败状态、分字段预算报告及阻止降级配方进入付费请求。恢复条位于阅读页，进程中断只显示提示，不会自动重发请求。回归和操作边界见[痛点修复验收](releases/v1.29.0-image-generation-painpoints.md)。
 - `ImageRevisionEditor` 提供工作室两种修改模式，`ImageZoomDialog` 共享放大查看；正文 `ReaderTransientOverlays`、剧场 `stage/StageImageSheet` 与工作台 `WorkbenchGenerationPanel` 接入对应修改流程。`ai/media/ImageEditRequest` 临时读取原图，不导入永久参考库；`ImageCapabilities.imageToImage` 约束渠道能力，NovelAI 仅官方端点声明支持。手动费用确认已移除，省钱锁继续在请求授权层约束尺寸和步数，后台自动费用暂停策略保留。
 - 画风页（`StylePage.kt`）把内置预设与「我的画风」放在同一种卡片网格里，最后一张虚线卡「新建画风」提供「从空白开始 / 以当前画风为基础」；自定义画风的编辑、删除在卡片的更多菜单。底栏在草稿未改动时显示「正在使用」且不可点。编辑页（`StyleEditorPage.kt`）填写名称、描述、参考图与折叠高级参数；试生成使用草稿快照，返回保留草稿，不提前写入本书画风。`image_style_templates` 跨书保存描述、标签、负面词、seed 与参考图快照，模板更改不会改变已应用的书籍。删书和图片库清理保留模板引用的图片，模板与参考图一起纳入备份。
 - `ai/media/IllustrationQueue` 在用户确认每章镜头与张数后顺序生成，逐张保存结果；暂停完成当前请求，重启后只继续待处理项。中断且结果未知的请求由用户手动重试；生成前重新验证原文及已读范围。

@@ -416,7 +416,8 @@ class ImageStudioVisualTest {
     @Test fun advancedPromptFieldsFeedEditedTextBack() {
         var positive = "自动生成的正向提示词"
         var negative = "低质量"
-        var state by mutableStateOf(ready().copy(promptOverride = positive, negativeOverride = negative))
+        var state by mutableStateOf(ready().copy(promptEditMode = PromptEditMode.EXACT,
+            promptOverride = positive, negativeOverride = negative))
         val actions = StudioActions(
             prompt = { positive = it; state = state.copy(promptOverride = it, promptDirty = it.isNotBlank()) },
             negative = { negative = it; state = state.copy(negativeOverride = it, negativeDirty = it.isNotBlank()) })
@@ -436,6 +437,45 @@ class ImageStudioVisualTest {
         compose.onNodeWithText("重新生成提示词").assertIsDisplayed()
         compose.onNodeWithText("编排镜头与提示词").assertDoesNotExist()
         screenshot("panel-prompt-editor")
+    }
+
+    /** 场景补充不关闭画风/人物拼装；最终接管则明确显示会关闭自动拼装。 */
+    @Test fun promptModesExposeAutomaticAndExactEditingBoundaries() {
+        val recipe = ImageRecipe(
+            backend = "NovelAI",
+            style = StyleSpec(natural = "soft ink wash, snowy night", tags = "ink_wash, snowy_night"),
+            cast = listOf(look),
+            shot = ShotSpec(action = "沈砚撑伞站在城门下，苏晚从灯影里回头",
+                setting = "雪夜城门", composition = "中景，两人前后错位", lighting = "冷月与暖灯对打")
+        )
+        var state by mutableStateOf(ready().copy(
+            recipe = recipe,
+            promptEditMode = PromptEditMode.SCENE,
+            sceneDirection = "保留两人完整身形，衣摆和伞沿有积雪",
+            sceneDirty = true
+        ))
+        sheet(false, { state })
+        compose.onNodeWithTag("image-panel-list").performScrollToNode(hasText("高级"))
+        compose.onNodeWithText("高级").performClick()
+        compose.onNodeWithTag("image-panel-list").performScrollToNode(hasTestTag("assembled-prompt-preview"))
+        compose.onNodeWithText("场景微调").assertIsDisplayed()
+        compose.onNodeWithText("当前自动组装预览").assertIsDisplayed()
+        compose.onNodeWithText("沈砚撑伞站在城门下", substring = true).assertIsDisplayed()
+        screenshot("prompt-mode-scene")
+
+        compose.runOnIdle {
+            state = state.copy(
+                promptEditMode = PromptEditMode.EXACT,
+                promptOverride = "masterpiece, 1boy, 1girl, snowy gate, full bodies, ink wash",
+                promptDirty = true
+            )
+        }
+        compose.onNodeWithTag("image-panel-list").performScrollToNode(hasTestTag("prompt-positive"))
+        compose.onNodeWithText("最终接管").assertIsDisplayed()
+        compose.onNodeWithText("自动画风与人物拼装将被关闭", substring = true).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("full bodies", substring = true))
+            .assertExists()
+        screenshot("prompt-mode-exact")
     }
 
     /** 手改后重新生成必须先确认，保留与采用是两条明确路径。 */

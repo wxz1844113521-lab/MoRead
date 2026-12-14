@@ -131,20 +131,28 @@ class ImageWorkflowUiTest {
     fun promptRewriteAndGenerationAreSeparateAndChineseFinalPromptCannotSubmit() {
         var rewrites = 0
         var generations = 0
-        val state = mutableStateOf(StudioState(configured = true, promptChineseDraft = "改成夜景",
-            promptOverride = "a quiet night"))
+        val state = mutableStateOf(StudioState(configured = true, promptEditMode = PromptEditMode.EXACT,
+            promptChineseDraft = "改成夜景", promptOverride = "a quiet night"))
         compose.setContent { MoReadTheme {
-            ImageRevisionEditor(state.value, StudioActions(
-                composeChinesePrompt = { rewrites++ }, translateEnglishPrompt = { rewrites++ },
-                generate = { generations++ }))
+            LazyColumn {
+                item {
+                    ImageRevisionEditor(state.value, StudioActions(
+                        composeChinesePrompt = { rewrites++ }, translateEnglishPrompt = { rewrites++ },
+                        generate = { generations++ }))
+                }
+            }
         } }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("rewrite-prompt-only"))
         compose.onNodeWithTag("rewrite-prompt-only").performClick()
         assertEquals(1, rewrites)
         assertEquals(0, generations)
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("开始生图"))
         compose.onNodeWithText("开始生图").assertIsEnabled()
 
         state.value = state.value.copy(promptOverride = "月光下的山脉")
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("查看中文提示词"))
         compose.onNodeWithText("查看中文提示词").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("开始生图"))
         compose.onNodeWithText("开始生图").assertIsNotEnabled()
         assertEquals(2, rewrites)
         assertEquals(0, generations)

@@ -46,9 +46,7 @@ internal fun ImageGenerationAdvanced(state: StudioState, actions: StudioActions)
                         Text(stringResource(R.string.image_studio_count), style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         MoReadSegmented(listOf(1, 2, 4), state.count, actions.count) { it.toString() }
-                        // 正向提示词直接绑定草稿：若回填自动结果，用户清空输入会被立刻还原，脏标记也会失真。
-                        MoReadTextField(state.promptOverride, actions.prompt, Modifier.testTag("prompt-positive"),
-                            label = stringResource(R.string.image_studio_prompt), singleLine = false, minLines = 4)
+                        PromptModeEditor(state, actions)
                         if (state.tagSuggestions.isNotEmpty()) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.s),
                                 verticalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {

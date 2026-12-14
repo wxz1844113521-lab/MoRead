@@ -554,7 +554,10 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         selection: String,
         contextText: String
     ) {
-        val selected = selection.trim().take(MAX_IMAGE_SOURCE_CHARS)
+        // Keep the complete selection as the source of truth. Planner-side budgeting is
+        // responsible for an explicit, reported window; the reader must not silently drop
+        // the ending before the user ever reaches the image workflow.
+        val selected = selection.trim()
         if (selected.isEmpty()) return
         val nearby = contextText.trim().take(MAX_IMAGE_CONTEXT_CHARS)
         val fallbackPrompt = buildString {
@@ -731,7 +734,6 @@ class ReaderSelectionMediaViewModel @Inject constructor(
 
     private companion object {
         const val MAX_TTS_CHARS = 5_000
-        const val MAX_IMAGE_SOURCE_CHARS = 2_000
         const val MAX_IMAGE_CONTEXT_CHARS = 1_200
         /** 云端音频偶尔会返回容器可识别但 MediaPlayer 无法准备的损坏文件。 */
         const val MEDIA_PLAYER_PREPARE_TIMEOUT_MS = 15_000L

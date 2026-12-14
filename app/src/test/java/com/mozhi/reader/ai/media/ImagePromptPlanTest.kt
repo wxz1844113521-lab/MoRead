@@ -13,6 +13,7 @@ import com.mozhi.reader.core.datastore.ReaderSettings
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.validatePlannerSourceBudget
+import com.mozhi.reader.core.library.windowPromptSource
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
@@ -51,6 +52,31 @@ class ImagePromptPlanTest {
             validatePlannerSourceBudget(overflow)
         }
         assertTrue(error.message.orEmpty().contains("超过当前场景整理输入预算"))
+    }
+
+    @Test
+    fun plannerSourceWindowKeepsHeadAndTailAndReportsOmittedMiddle() {
+        val source = (1..80).joinToString("\n\n") { "段落 $it：这是需要保留边界的正文。" }
+        val window = windowPromptSource(source, 180)
+
+        assertTrue(window.compressed)
+        assertTrue(window.omittedMiddle)
+        assertTrue(window.plannerInputLength <= 180)
+        assertTrue(window.plannerInput.startsWith("段落 1"))
+        assertTrue(window.plannerInput.contains("段落 80"))
+        assertTrue(window.uncoveredChars > 0)
+        assertEquals(source.length, window.coveredChars + window.uncoveredChars)
+    }
+
+    @Test
+    fun plannerSourceWindowLeavesShortSourceUntouched() {
+        val source = "第一段。\n\n第二段。"
+        val window = windowPromptSource(source, 200)
+
+        assertFalse(window.compressed)
+        assertEquals(source, window.plannerInput)
+        assertEquals(source.length, window.coveredChars)
+        assertEquals(0, window.uncoveredChars)
     }
 
     private fun composer(): ImagePromptComposer {

@@ -38,8 +38,11 @@ internal class StudioGenerationScheme(
                 // Re-plan using the selected model's dialect; never relabel an old model's shot.
                 recipe = null,
                 promptOverride = if (reset || !current.promptDirty) "" else current.promptOverride,
+                promptEditMode = if (reset) PromptEditMode.SCENE else current.promptEditMode,
+                sceneDirection = if (reset) "" else current.sceneDirection,
                 negativeOverride = if (reset || !current.negativeDirty) "" else current.negativeOverride,
-                promptDirty = !reset && current.promptDirty, negativeDirty = !reset && current.negativeDirty)
+                promptDirty = !reset && current.promptDirty, negativeDirty = !reset && current.negativeDirty,
+                sceneDirty = !reset && current.sceneDirty)
         }
     }
 

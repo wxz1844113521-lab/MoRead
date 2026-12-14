@@ -50,6 +50,7 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
     val showResults = result != null || state.busy || progress.slots.isNotEmpty()
     var taskDetails by remember { mutableStateOf(false) }
     var detailId by remember { mutableStateOf<String?>(null) }
+    var replaceConfirm by remember { mutableStateOf(false) }
     val tasks = progress.imageGenerationTasks(state.busy, state.promptOverride, state.revisionAdvice,
         state.inputImagePath, state.result?.imagePath, state.error?.asString().orEmpty(), state.backend).let { tasks ->
         if (result == null || progress.slots.isNotEmpty()) tasks else {
@@ -138,13 +139,35 @@ internal fun ImageGenerationPanel(state: StudioState, actions: StudioActions, mo
             verticalArrangement = Arrangement.spacedBy(MoReadSpacing.s)) {
             when {
                 state.busy -> MoReadButton(stringResource(R.string.image_studio_cancel), actions.cancel, Modifier.fillMaxWidth(), style = MoReadButtonStyle.Tonal)
-                result != null -> MoReadButton(stringResource(if (state.portrait) R.string.image_studio_set_look else if (result.id == 0L) R.string.image_studio_keep else R.string.image_studio_kept),
-                    actions.keep, Modifier.fillMaxWidth(), icon = if (state.portrait) Icons.Outlined.Face else Icons.Outlined.Collections,
-                    enabled = state.portrait || result.id == 0L)
+                result != null -> {
+                    val replacing = state.replaceIllustration != null
+                    MoReadButton(
+                        stringResource(
+                            if (replacing) R.string.image_studio_replace_button
+                            else if (state.portrait) R.string.image_studio_set_look
+                            else if (result.id == 0L) R.string.image_studio_keep
+                            else R.string.image_studio_kept
+                        ),
+                        onClick = { if (replacing) replaceConfirm = true else actions.keep() },
+                        modifier = Modifier.fillMaxWidth(),
+                        icon = if (state.portrait) Icons.Outlined.Face else Icons.Outlined.Collections,
+                        enabled = replacing || state.portrait || result.id == 0L
+                    )
+                }
                 else -> MoReadButton(stringResource(R.string.image_studio_generate_count, state.count), { actions.generate(false) }, Modifier.fillMaxWidth(),
-                    icon = Icons.Outlined.AutoAwesome, enabled = !state.loading && state.configured && state.source.isNotBlank())
+                    icon = Icons.Outlined.AutoAwesome,
+                    enabled = !state.loading && state.configured && state.source.isNotBlank() &&
+                        state.recipe?.planStatus != ImagePlanStatus.DEGRADED_FALLBACK)
             }
         }
+    }
+    if (replaceConfirm && result != null && state.replaceIllustration != null) {
+        ReplaceImageConfirmDialog(
+            current = state.replaceIllustration,
+            result = result,
+            onDismiss = { replaceConfirm = false },
+            onConfirm = { replaceConfirm = false; actions.keep() }
+        )
     }
     if (schemePicker) ImageSchemePicker(state, { schemePicker = false }, actions.applyScheme, schemeSection)
     if (taskDetails) ImageGenerationTaskDetails(tasks, detailId, { taskDetails = false },
@@ -237,6 +260,27 @@ private fun SceneCard(state: StudioState, editing: Boolean, toggle: () -> Unit, 
                     Icon(if (editing) Icons.Outlined.Check else Icons.Outlined.Edit, null, Modifier.size(16.dp))
                     Text(stringResource(if (editing) R.string.image_studio_done else R.string.image_studio_edit), Modifier.padding(start = MoReadSpacing.xs))
                 }
+            }
+            val previewWindow = remember(state.source) {
+                com.mozhi.reader.core.library.windowPromptSource(
+                    state.source,
+                    com.mozhi.reader.core.library.ImageConsistencyRepository.MAX_PLANNER_SOURCE_CHARS
+                )
+            }
+            if (previewWindow.compressed) {
+                Text(
+                    stringResource(
+                        R.string.image_task_source_coverage,
+                        previewWindow.originalLength,
+                        previewWindow.plannerInputLength,
+                        previewWindow.uncoveredChars,
+                        previewWindow.paragraphCount
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(end = MoReadSpacing.m, bottom = MoReadSpacing.xs)
+                        .testTag("image-panel-source-coverage")
+                )
             }
         }
     }

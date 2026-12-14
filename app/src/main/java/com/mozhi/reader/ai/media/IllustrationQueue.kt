@@ -6,7 +6,6 @@ import com.mozhi.reader.core.database.entity.IllustrationQueueEntity
 import com.mozhi.reader.core.di.ApplicationScope
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.LibraryRepository
-import com.mozhi.reader.core.library.validatePlannerSourceBudget
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.retrieval.ReadingScope
 import com.mozhi.reader.feature.illustration.dispatchGenerationSlots
@@ -64,24 +63,41 @@ class IllustrationQueue @Inject constructor(
         return library.getChapters(bookId).filter { it.chapterIndex in first..last }.mapNotNull { chapter ->
             currentCoroutineContext().ensureActive()
             val source = boundary.readableText(chapter.chapterIndex, library.readChapterText(bookId, chapter))
-            validatePlannerSourceBudget(source, "第 ${chapter.chapterIndex + 1} 章正文")
             if (source.isBlank()) null else {
-                val recipe = recipes.plan(bookId, chapter.chapterIndex, source, useReferences = true).copy(
-                    purpose = com.mozhi.reader.core.media.ImagePurpose.INLINE,
-                    automaticRouting = imageApiSettings.currentGenerationDispatchSettings().enabled
-                )
-                IllustrationQueueEntity(
-                    id = UUID.randomUUID().toString(),
-                    bookId = bookId,
-                    chapterIndex = chapter.chapterIndex,
-                    sourceText = source,
-                    recipeJson = recipe.encode(),
-                    status = if (recipe.planStatus == ImagePlanStatus.DEGRADED_FALLBACK) "failed" else "pending",
-                    error = if (recipe.planStatus == ImagePlanStatus.DEGRADED_FALLBACK) {
-                        "场景整理失败，尚未调用生图服务。请重新配置提示词模型后再试。"
-                    } else "",
-                    createdAt = time
-                )
+                try {
+                    val recipe = recipes.plan(bookId, chapter.chapterIndex, source, useReferences = true).copy(
+                        purpose = com.mozhi.reader.core.media.ImagePurpose.INLINE,
+                        automaticRouting = imageApiSettings.currentGenerationDispatchSettings().enabled
+                    )
+                    IllustrationQueueEntity(
+                        id = UUID.randomUUID().toString(),
+                        bookId = bookId,
+                        chapterIndex = chapter.chapterIndex,
+                        sourceText = source,
+                        recipeJson = recipe.encode(),
+                        status = if (recipe.planStatus == ImagePlanStatus.DEGRADED_FALLBACK) "failed" else "pending",
+                        error = if (recipe.planStatus == ImagePlanStatus.DEGRADED_FALLBACK) {
+                            "场景整理失败，尚未调用生图服务。请重新配置提示词模型后再试。"
+                        } else "",
+                        createdAt = time
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    // One oversized or otherwise invalid chapter must not discard the
+                    // remaining batch. Persist a failed row so the user can inspect/retry it.
+                    IllustrationQueueEntity(
+                        id = UUID.randomUUID().toString(),
+                        bookId = bookId,
+                        chapterIndex = chapter.chapterIndex,
+                        sourceText = source,
+                        recipeJson = ImageRecipe(planStatus = ImagePlanStatus.DEGRADED_FALLBACK,
+                            planFailureReason = "chapter-preparation-failed").encode(),
+                        status = "failed",
+                        error = error.message.orEmpty().ifBlank { error.javaClass.simpleName }.take(500),
+                        createdAt = time
+                    )
+                }
             }
         }
     }

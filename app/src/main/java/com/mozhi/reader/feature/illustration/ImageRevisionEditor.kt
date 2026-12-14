@@ -22,6 +22,7 @@ internal fun ImageRevisionEditor(state: StudioState, actions: StudioActions) {
         if (state.imageToImage && state.capabilities.supportsRedrawStrength) RedrawStrength(state.editStrength, actions.editStrength)
         MoReadTextField(state.revisionAdvice, actions.revisionAdvice,
             label = stringResource(R.string.image_edit_advice), singleLine = false, minLines = 2)
+        PromptModeEditor(state, actions, exactPromptTestTag = "prompt-english")
         Column(Modifier.fillMaxWidth().testTag("image-prompt-languages"), verticalArrangement = Arrangement.spacedBy(MoReadSpacing.xs)) {
             Text(stringResource(R.string.studio_prompt_cn), style = MaterialTheme.typography.labelLarge)
             MoReadTextField(state.promptChineseDraft, actions.chinesePrompt,
@@ -35,11 +36,6 @@ internal fun ImageRevisionEditor(state: StudioState, actions: StudioActions) {
                 enabled = !state.busy && state.promptOverride.isNotBlank(), modifier = Modifier.align(androidx.compose.ui.Alignment.End)) {
                 Text(stringResource(R.string.studio_translate))
             }
-            Text(stringResource(R.string.studio_prompt_en), style = MaterialTheme.typography.labelLarge)
-            MoReadTextField(state.promptOverride, actions.prompt,
-                Modifier.fillMaxWidth().testTag("prompt-english"), singleLine = false, minLines = 4)
-            if (state.promptOverride.containsHan()) Text(stringResource(R.string.studio_english_only),
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         HorizontalDivider()
         Text(stringResource(R.string.studio_generate_section), style = MaterialTheme.typography.labelLarge)

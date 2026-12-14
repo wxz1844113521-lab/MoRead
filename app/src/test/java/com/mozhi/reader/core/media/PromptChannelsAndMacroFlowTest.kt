@@ -347,7 +347,10 @@ class PromptChannelsAndMacroFlowTest {
         val vm = ImageStudioViewModel(
             repository = repository,
             library = mockk<LibraryRepository>(relaxed = true),
-            illustrations = mockk<IllustrationRepository> { every { observeForBook(7L) } returns flowOf(emptyList()) },
+            illustrations = mockk<IllustrationRepository> {
+                every { observeForBook(7L) } returns flowOf(emptyList())
+                every { observeUses(7L) } returns flowOf(emptyList())
+            },
             importer = mockk(),
             settings = settingsRepo,
             clients = clients,
