@@ -1,9 +1,9 @@
-> 2026-12-14 Git 状态：1.29.0 工作树源码已提交为 `3486ee1`（舞台角色）、`244b164`（生图管线）、`4eabaac`（文档）与 `c94a83e`（发布脚本），尚未推送。下方较早条目中的“源码未提交”均指当时状态，现已包含在本次提交中。
+> 2026-12-14 Git 状态：1.29.0 工作树源码已提交为 `3486ee1`（舞台角色）、`244b164`（生图管线）、`4eabaac`（文档）、`c94a83e`（发布脚本）、`96bc91e`（治理拆分）与 `c3b794e`（恢复/文案修复），尚未推送。下方较早条目中的“源码未提交”均指当时状态，现已包含在本次提交中。
 
 ## 1.29.0 生图与正文插图八项改进（2026-12-14）
 
 - 完成抠图保脸、提示词中英分离、方案/预设入口拆分、生成面板分区、调整页返回、AI 改写防误触、正文插图编辑/移除及后台生图任务恢复。正文“从正文移除”只解除当前位置；删除图片才移除图片库记录和文件。进程被系统结束后不自动重发网络请求。
-- 最终全量 `:app:testDebugUnitTest :app:assemblePerformance -PmoreadTestForks=1 --max-workers=2 --continue --console=plain` 成功：581套3237项，3219通过、18跳过、0失败/错误。治理1570源码文件及diff门禁通过。
+- 最终全量 `:app:testDebugUnitTest :app:assemblePerformance -PmoreadTestForks=1 --max-workers=2 --continue --console=plain` 在拆分前成功：581套3237项，3219通过、18跳过、0失败/错误。拆分后定向9类76项通过；治理复查1576源码文件及diff门禁通过。
 - Performance APK：`dist/verification/1.29.0/image-painpoints-performance-20261214.apk`，30,528,351字节，SHA-256 `12880E4A79FFFA841F943247BDC13E83FB6B9FF78CA0556FC0B1BD96D0F6BFBB`，APK v2签名通过。已上传Performance Release，远端大小和SHA-256一致；未安装设备，未调用收费生图服务。功能源码已提交为 `244b164`，尚未推送。
 - [验收报告](releases/v1.29.0-image-generation-painpoints.md) · [最终全量摘要](../dist/verification/1.29.0/image-painpoints-final-summary-20261214.json)。
 
