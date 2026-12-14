@@ -48,7 +48,8 @@ data class ImageRequest(
     val generation: com.mozhi.reader.ai.media.RecipeGenerationParameters? = null,
     val redrawStrength: Float = 0.6f,
     val evidence: List<com.mozhi.reader.ai.media.ImageGenerationEvidence> = emptyList(),
-    val preparation: com.mozhi.reader.ai.media.PromptPreparationReport? = null
+    val preparation: com.mozhi.reader.ai.media.PromptPreparationReport? = null,
+    val characterCenters: List<List<com.mozhi.reader.ai.media.SlotCenter>> = emptyList()
 )
 
 // Accept known generation fields only. Arbitrary provider overrides can contain private account data.

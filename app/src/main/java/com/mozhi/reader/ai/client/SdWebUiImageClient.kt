@@ -1,6 +1,8 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.ai.media.ImageCapabilities
+import com.mozhi.reader.ai.media.ImagePromptQuality
+import com.mozhi.reader.ai.media.ModelFamily
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,7 +38,8 @@ class SdWebUiImageClient(
     private val base = normalizeBase(baseUrl.ifBlank { DEFAULT_BASE_URL })
     override val defaultImageSize: String get() = defaultSize
     override val capabilities: ImageCapabilities get() = ImageCapabilities(
-        maxReferences = 1, tags = true, seed = true, imageToImage = true, supportsRedrawStrength = true
+        maxReferences = 1, tags = true, seed = true, imageToImage = true, supportsRedrawStrength = true,
+        modelFamily = ModelFamily.SDXL_ILLUSTRIOUS
     )
 
     override suspend fun generateImages(prompt: String, count: Int, size: String?): List<GeneratedImage> =
@@ -79,10 +82,7 @@ class SdWebUiImageClient(
         val fields = linkedMapOf<String, JsonElement>(
             "prompt" to JsonPrimitive(request.prompt),
             "negative_prompt" to JsonPrimitive(
-                listOf(negativePrompt, request.negative)
-                    .map { it.trim() }
-                    .filter(String::isNotBlank)
-                    .joinToString(", ")
+                ImagePromptQuality.mergeUniqueTags(negativePrompt, request.negative)
             ),
             "width" to JsonPrimitive(width),
             "height" to JsonPrimitive(height),

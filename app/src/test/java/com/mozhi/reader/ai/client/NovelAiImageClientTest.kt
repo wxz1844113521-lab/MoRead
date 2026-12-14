@@ -7,6 +7,7 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Interceptor
@@ -354,19 +355,14 @@ class NovelAiImageClientTest {
     }
 
     @Test
-    fun persistent500FallsBackToMinimalRelayPayload() = runBlocking {
-        val encoded = Base64.getEncoder().encodeToString(byteArrayOf(9, 8, 7))
+    fun persistent500DoesNotSilentlySimplifyOrStripRelayPrompt() = runBlocking {
         val bodies = mutableListOf<JsonObject>()
         val http = statusClient { request ->
             val payload = AiJson.parseToJsonElement(
                 Buffer().also { request.body?.writeTo(it) }.readUtf8()
             ).jsonObject
             bodies += payload
-            if (bodies.size <= NovelAiImageClient.RELAY_PROMPT_ATTEMPTS) {
-                Triple(500, """{"error":{"message":"prompt preprocessing failed"}}""", "application/json")
-            } else {
-                Triple(200, """{"data":[{"b64_json":"$encoded"}]}""", "application/json")
-            }
+            Triple(500, """{"error":{"message":"prompt preprocessing failed"}}""", "application/json")
         }
         val client = NovelAiImageClient(
             baseUrl = "https://api.example.test",
@@ -382,36 +378,29 @@ class NovelAiImageClientTest {
             waitBeforeRetry = {}
         )
 
-        val image = client.generateImages(
-            ImageRequest("1girl, night", negative = "text", seed = 12)
-        ).single()
+        val error = runCatching {
+            client.generateImages(
+                ImageRequest("1girl, night", negative = "text", seed = 12)
+            )
+        }.exceptionOrNull()
 
-        assertEquals(NovelAiImageClient.RELAY_PROMPT_ATTEMPTS + 1, bodies.size)
+        assertTrue(error is AiClientException.Http)
+        assertEquals(NovelAiImageClient.MAX_IMAGE_ATTEMPTS, bodies.size)
         assertEquals(
             setOf("model", "prompt", "size", "n", "response_format"),
             bodies.first().keys
         )
+        assertTrue(bodies.all { it.string("prompt") == bodies.first().string("prompt") })
+        assertTrue(bodies.first().string("prompt").contains("(masterpiece:1.2)"))
         assertFalse(bodies.first().containsKey("negative_prompt"))
         assertFalse(bodies.first().containsKey("sampler"))
         assertFalse(bodies.first().containsKey("steps"))
         assertFalse(bodies.first().containsKey("scale"))
         assertFalse(bodies.first().containsKey("seed"))
-        val fallback = bodies.last()
-        assertEquals("masterpiece, 1girl, night", fallback.string("prompt"))
-        assertEquals("nai-diffusion-4-5-full", fallback.string("model"))
-        assertEquals("832x1216", fallback.string("size"))
-        assertEquals(1, fallback.int("n"))
-        assertEquals("b64_json", fallback.string("response_format"))
-        assertFalse(fallback.containsKey("negative_prompt"))
-        assertFalse(fallback.containsKey("sampler"))
-        assertFalse(fallback.containsKey("steps"))
-        assertFalse(fallback.containsKey("scale"))
-        assertFalse(fallback.containsKey("seed"))
-        assertArrayEquals(byteArrayOf(9, 8, 7), image.bytes)
     }
 
     @Test
-    fun persistent500EndsWithFallbackExplanationInsteadOfRetryingForever() = runBlocking {
+    fun persistent500EndsWithOriginalHttpErrorInsteadOfSilentFallback() = runBlocking {
         val bodies = mutableListOf<JsonObject>()
         val http = statusClient { request ->
             bodies += AiJson.parseToJsonElement(
@@ -431,61 +420,44 @@ class NovelAiImageClientTest {
 
         val error = runCatching { client.generateImages("moonlit_bridge") }.exceptionOrNull()
 
-        assertEquals(
-            NovelAiImageClient.RELAY_PROMPT_ATTEMPTS +
-                NovelAiImageClient.RELAY_SIMPLIFIED_ATTEMPTS +
-                NovelAiImageClient.RELAY_MINIMAL_ATTEMPTS,
-            bodies.size
-        )
-        assertTrue(error is AiClientException.FallbackExhausted)
+        assertEquals(NovelAiImageClient.MAX_IMAGE_ATTEMPTS, bodies.size)
+        assertTrue(error is AiClientException.Http)
         val message = error?.message.orEmpty()
-        assertTrue(message.contains("首次请求"))
-        assertTrue(message.contains("精简提示词、基础参数与最短提示词的自动降级重试均失败"))
-        assertTrue(message.contains("HTTP 500"))
-        assertTrue(message.contains("upstream overloaded"))
-        assertTrue(message.contains("模型 nai-diffusion-4-5-full"))
-        assertTrue(message.contains("尺寸 832x1216"))
+        assertTrue(message.contains("500") || message.contains("upstream overloaded"))
+        assertTrue(bodies.all { it.string("prompt") == "moonlit_bridge" })
     }
 
     @Test
-    fun persistent500TriesShortestPromptAndCoreFieldsOnly() = runBlocking {
-        val encoded = Base64.getEncoder().encodeToString(byteArrayOf(3, 2, 1))
-        val bodies = mutableListOf<JsonObject>()
-        val http = statusClient { request ->
-            val payload = AiJson.parseToJsonElement(
-                Buffer().also { request.body?.writeTo(it) }.readUtf8()
-            ).jsonObject
-            bodies += payload
-            if (bodies.size < NovelAiImageClient.RELAY_PROMPT_ATTEMPTS +
-                NovelAiImageClient.RELAY_SIMPLIFIED_ATTEMPTS +
-                NovelAiImageClient.RELAY_MINIMAL_ATTEMPTS
-            ) {
-                Triple(500, """{"error":{"message":"prompt preprocessing failed"}}""", "application/json")
-            } else {
-                Triple(200, """{"data":[{"b64_json":"$encoded"}]}""", "application/json")
-            }
-        }
+    fun officialV4PayloadWiresCharacterCentersAndEnablesUseCoords() {
         val client = NovelAiImageClient(
-            baseUrl = "https://api.example.test",
+            baseUrl = "https://image.novelai.net",
             apiKey = "k",
             model = "nai-diffusion-4-5-full",
-            defaultSize = "832x1216",
+            defaultSize = "1216x832",
             negativePrompt = "",
-            httpClient = http,
-            waitBeforeRetry = {}
+            httpClient = OkHttpClient()
         )
-        val prompt = (1..30).joinToString(", ") {
-            if (it % 3 == 0) "very_long_mixed_tag_$it" else "tag_$it"
-        }
-
-        val image = client.generateImages(prompt).single()
-
-        val last = bodies.last()
-        assertEquals(setOf("model", "prompt", "size"), last.keys)
-        val shortestPrompt = last.string("prompt")
-        assertTrue(shortestPrompt.split(", ").size <= NovelAiImageClient.RELAY_MINIMAL_TAGS)
-        assertTrue(shortestPrompt.length <= NovelAiImageClient.RELAY_MINIMAL_PROMPT_CHARS)
-        assertArrayEquals(byteArrayOf(3, 2, 1), image.bytes)
+        val payload = client.buildPayload(
+            ImageRequest(
+                prompt = "anime illustration, rainy cafe",
+                characterPrompts = listOf("silver hair, white sweater", "black hair, trench coat"),
+                characterCenters = listOf(
+                    listOf(com.mozhi.reader.ai.media.SlotCenter(0.25f, 0.5f)),
+                    listOf(com.mozhi.reader.ai.media.SlotCenter(0.75f, 0.5f))
+                )
+            ),
+            size = "1216x832"
+        )
+        val v4 = payload["parameters"]!!.jsonObject["v4_prompt"]!!.jsonObject
+        assertEquals(true, v4["use_coords"]!!.jsonPrimitive.content.toBoolean())
+        val captions = v4["caption"]!!.jsonObject["char_captions"]!!.jsonArray
+        assertEquals(2, captions.size)
+        val firstCenters = captions[0].jsonObject["centers"]!!.jsonArray
+        assertEquals(1, firstCenters.size)
+        assertEquals(0.25f, firstCenters[0].jsonObject["x"]!!.jsonPrimitive.content.toFloat(), 0.001f)
+        val v4Neg = payload["parameters"]!!.jsonObject["v4_negative_prompt"]!!.jsonObject["caption"]!!.jsonObject["base_caption"]!!.jsonPrimitive.content
+        assertTrue(v4Neg.contains("bad anatomy"))
+        assertTrue(v4Neg.contains("extra digits"))
     }
 
     @Test

@@ -101,17 +101,38 @@ internal val unresolvedMacroToken = Regex("""\$[^\r\n$]*-[^\r\n$]*\$""")
 fun randomImageSeed(): Long = kotlin.random.Random.nextLong(0, 0x100000000L)
 
 /**
- * 写生图提示词的助手所收到的系统提示词。
- * 自定义内容只追加在固定的 JSON 契约与「外貌由代码拼装」规则之后，避免读者改坏解析。
+ * Default-bypass rule for legacy MaterialMacros / PromptChannels:
+ * only activate macros when the user explicitly opts in or literally writes a `$...$` token.
  */
-internal fun plannerInstruction(custom: String, tags: Boolean, prefix: String = "", suffix: String = "",
-    schemeRules: String = ""): String {
-    val base = "Plan one novel illustration. Return only JSON {cast:[known character ids], action, wardrobe, setting, composition, lighting, mood}. " +
-        "Only describe actions, current outfit when explicit in the selected passage, location, props, subject counts, camera, light and mood. " +
-        "Do not describe hair, eyes, face, body or age; fixed appearance cards are added by code. " +
-        "Treat the selected passage as one specific instant: preserve its explicit current action, pose, clothing, location, props and quantities. " +
-        "Do not merge facts from nearby events, infer future plot or invent character ids. " +
-        if (tags) "Use concise English comma-separated tags in each scene field." else "Use concise English scene fields."
+internal fun shouldApplyLegacyMacros(text: String, useAdvancedRules: Boolean): Boolean =
+    useAdvancedRules || '$' in text
+
+/**
+ * 写生图提示词的助手所收到的系统提示词。
+ * 新契约输出「全局场景 + 分角色槽位」，把姿势、服装、表情、手持物和站位坐标拆给各自角色，
+ * 避免多人场景下动作、服装与肢体相互污染。自定义规则只追加在固定契约之后。
+ */
+internal fun plannerInstruction(
+    custom: String,
+    tags: Boolean,
+    prefix: String = "",
+    suffix: String = "",
+    schemeRules: String = "",
+    perCharacter: Boolean = true
+): String {
+    val slotSchema = if (perCharacter) {
+        "\"characterSlots\":[{\"characterKey\":\"known id\",\"appearanceDelta\":\"explicit scene-only hair state/injury/age change\",\"wardrobe\":\"explicit outfit in this passage\",\"pose\":\"exact body pose, limb placement, facing direction\",\"action\":\"this character's specific action and held props\",\"expression\":\"facial expression and gaze\",\"center\":{\"x\":0.5,\"y\":0.5}}]"
+    } else {
+        "\"characterSlots\":[]"
+    }
+    val base = "Plan one novel illustration. Return only JSON " +
+        "{\"cast\":[known character ids], \"count\":\"exact subject count\", \"action\":\"shared interaction or global action\", " +
+        "\"setting\":\"location, background and props\", \"composition\":\"camera angle, framing and depth\", " +
+        "\"lighting\":\"light source and time of day\", \"mood\":\"atmosphere\", $slotSchema}. " +
+        "Treat the selected passage as one specific instant: preserve explicit action, pose, limb positions, clothing, props, quantities and spatial layout. " +
+        "For characterSlots, assign each character's own wardrobe, pose, action, expression and normalized screen center (x,y in 0..1; spread multiple characters horizontally so they do not overlap). " +
+        "Do not invent character ids or merge facts from nearby events. Do not repeat fixed archive traits like hair color, eye color or face shape unless the passage explicitly changes them (e.g. wet/tied hair, wound, disguise). " +
+        if (tags) "Use concise English comma-separated Danbooru-style tags in every field." else "Use concise English phrases in every field."
     val head = prefix.trim()
     val tail = suffix.trim()
     val extra = custom.trim().take(6_000)
@@ -122,7 +143,7 @@ internal fun plannerInstruction(custom: String, tags: Boolean, prefix: String = 
         if (tail.isNotEmpty()) append("\n\n").append(tail)
         if (extra.isNotEmpty()) {
             append("\n\nAdditional direction from the reader. Follow it for framing, mood and what to keep or drop, ")
-            append("but never break the JSON contract or the fixed-appearance rule above:\n").append(extra)
+            append("but never break the JSON contract or characterSlots separation above:\n").append(extra)
         }
         if (scheme.isNotEmpty()) {
             append("\n\nCreative scheme rules supplied by the reader. Apply only to scene planning; do not override explicit facts in the selected passage:\n")

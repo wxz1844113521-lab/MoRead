@@ -1,0 +1,177 @@
+package com.mozhi.reader.ai.media
+
+import kotlinx.serialization.Serializable
+
+/** Normalized [0..1] focal point for per-character spatial placement (e.g. NovelAI v4 `centers`). */
+@Serializable
+data class SlotCenter(val x: Float = 0.5f, val y: Float = 0.5f) {
+    fun clamped(): SlotCenter = SlotCenter(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))
+}
+
+/**
+ * Per-character scene slot separated from immutable archive identity so multi-character scenes
+ * keep each person's pose, outfit, expression, props and screen position cleanly isolated.
+ */
+@Serializable
+data class CharacterSlot(
+    val characterKey: String,
+    val appearanceDelta: String = "",
+    val wardrobe: String = "",
+    val pose: String = "",
+    val action: String = "",
+    val expression: String = "",
+    val center: SlotCenter? = null
+) {
+    fun hasContent(): Boolean =
+        listOf(appearanceDelta, wardrobe, pose, action, expression).any(String::isNotBlank)
+}
+
+enum class ModelFamily {
+    NOVELAI_V4,
+    NOVELAI_LEGACY,
+    SDXL_ILLUSTRIOUS,
+    GENERIC_TAGS,
+    NATURAL_LANGUAGE
+}
+
+/**
+ * Model-family layered anatomy and quality presets.
+ * Presets are merged with user negatives unless the user explicitly enables `exactPrompts`/`exactRequest`.
+ */
+object ImagePromptQuality {
+    const val NEGATIVE_NOVELAI_V4 =
+        "nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, " +
+            "jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, " +
+            "multiple views, logo, too many watermarks, negative space, blank page, " +
+            "bad anatomy, bad hands, extra digits, fewer digits, missing fingers, fused fingers, " +
+            "extra limbs, missing limbs, malformed limbs, mutated hands, deformed"
+
+    const val NEGATIVE_NOVELAI_V4_SAFE =
+        "lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, " +
+            "jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, " +
+            "multiple views, logo, too many watermarks, watermark, text, blurry, " +
+            "bad anatomy, bad hands, extra digits, fewer digits, missing fingers, fused fingers, " +
+            "extra limbs, missing limbs, malformed limbs, mutated hands, deformed"
+
+    const val NEGATIVE_SDXL_ILLUSTRIOUS =
+        "worst quality, low quality, normal quality, lowres, bad anatomy, bad hands, " +
+            "missing fingers, extra digit, fewer digits, fused fingers, extra limbs, missing limbs, " +
+            "malformed limbs, mutated hands, deformed, text, watermark, signature, logo, jpeg artifacts, blurry"
+
+    const val NEGATIVE_GENERIC_TAGS =
+        "lowres, bad anatomy, bad hands, extra digits, fewer digits, extra limbs, missing limbs, " +
+            "deformed, worst quality, low quality, watermark, text, blurry"
+
+    fun defaultNegativeFor(family: ModelFamily): String = when (family) {
+        ModelFamily.NOVELAI_V4 -> NEGATIVE_NOVELAI_V4_SAFE
+        ModelFamily.NOVELAI_LEGACY -> NEGATIVE_GENERIC_TAGS
+        ModelFamily.SDXL_ILLUSTRIOUS -> NEGATIVE_SDXL_ILLUSTRIOUS
+        ModelFamily.GENERIC_TAGS -> NEGATIVE_GENERIC_TAGS
+        ModelFamily.NATURAL_LANGUAGE -> ""
+    }
+
+    /**
+     * Split comma-delimited tags without breaking weighted `::...::` groups, deduplicating
+     * case-insensitively while preserving the first occurrence and its original casing/weights.
+     */
+    fun mergeUniqueTags(vararg parts: String): String {
+        val seen = LinkedHashSet<String>()
+        val result = ArrayList<String>()
+        for (part in parts) {
+            if (part.isBlank()) continue
+            for (word in promptWords(part)) {
+                val value = word.value.trim()
+                if (value.isEmpty()) continue
+                val key = value.lowercase()
+                if (seen.add(key)) result += value
+            }
+        }
+        return result.joinToString(", ")
+    }
+
+    /**
+     * Merge immutable archive traits with explicit scene-level state.
+     * When the passage/slot provides explicit wardrobe, archive clothing tags are dropped to
+     * prevent fused/conflicting outfits (e.g. "long dress" + "white pajamas").
+     */
+    fun mergeCharacterDescription(
+        look: LookSpec,
+        slot: CharacterSlot?,
+        tags: Boolean
+    ): String {
+        val baseRaw = if (tags) look.tags.ifBlank { look.natural } else look.natural.ifBlank { look.tags }
+        if (slot == null) return baseRaw.trim()
+        val hasSceneWardrobe = slot.wardrobe.isNotBlank()
+        val hasSceneHairState = hairStateHints.any { slot.appearanceDelta.contains(it, ignoreCase = true) }
+        val filteredBase = if (tags && (hasSceneWardrobe || hasSceneHairState)) {
+            promptWords(baseRaw)
+                .map { it.value }
+                .filterNot { token ->
+                    (hasSceneWardrobe && isWardrobeToken(token)) ||
+                        (hasSceneHairState && isHairStateToken(token))
+                }
+                .joinToString(", ")
+        } else {
+            baseRaw
+        }
+        return if (tags) {
+            mergeUniqueTags(
+                filteredBase,
+                slot.appearanceDelta,
+                slot.wardrobe,
+                slot.pose,
+                slot.action,
+                slot.expression
+            )
+        } else {
+            buildList {
+                if (filteredBase.isNotBlank()) add(filteredBase.trim())
+                if (slot.appearanceDelta.isNotBlank()) add(slot.appearanceDelta.trim())
+                if (slot.wardrobe.isNotBlank()) add("wearing ${slot.wardrobe.trim()}")
+                if (slot.pose.isNotBlank()) add("pose: ${slot.pose.trim()}")
+                if (slot.action.isNotBlank()) add(slot.action.trim())
+                if (slot.expression.isNotBlank()) add("expression: ${slot.expression.trim()}")
+            }.joinToString("; ")
+        }
+    }
+
+    /** Auto-assign balanced horizontal centers when a multi-character V4 scene lacks explicit coordinates. */
+    fun defaultCentersFor(count: Int): List<SlotCenter> = when {
+        count <= 0 -> emptyList()
+        count == 1 -> listOf(SlotCenter(0.5f, 0.5f))
+        count == 2 -> listOf(SlotCenter(0.30f, 0.50f), SlotCenter(0.70f, 0.50f))
+        else -> (0 until count).map { i ->
+            val margin = 0.16f
+            val span = 1f - margin * 2f
+            SlotCenter((margin + span * i / (count - 1)).coerceIn(0f, 1f), 0.50f)
+        }
+    }
+
+    fun isWardrobeToken(token: String): Boolean {
+        val lower = token.lowercase()
+        return wardrobeKeywords.any { lower.contains(it) }
+    }
+
+    private fun isHairStateToken(token: String): Boolean {
+        val lower = token.lowercase()
+        return hairStateHints.any { lower.contains(it) }
+    }
+
+    private val wardrobeKeywords = listOf(
+        "dress", "gown", "skirt", "shirt", "blouse", "coat", "jacket", "cloak", "cape",
+        "robe", "kimono", "hanfu", "yukata", "uniform", "suit", "armor", "armour",
+        "sweater", "hoodie", "vest", "pants", "trousers", "jeans", "shorts", "pajamas",
+        "nightgown", "bikini", "swimsuit", "apron", "scarf", "gloves", "stockings",
+        "tights", "socks", "boots", "shoes", "heels", "hat", "hood", "veil", "outfit",
+        "clothes", "clothing", "attire", "wearing", "长裙", "连衣裙", "短裙", "衬衫",
+        "外套", "大衣", "斗篷", "披风", "长袍", "和服", "汉服", "制服", "校服", "西装",
+        "铠甲", "毛衣", "卫衣", "长裤", "短裤", "睡衣", "泳装", "围巾", "手套", "丝袜",
+        "长靴", "鞋子", "帽子", "兜帽", "服装", "穿着"
+    )
+
+    private val hairStateHints = listOf(
+        "ponytail", "twintails", "twin tails", "braid", "braided", "bun", "updo",
+        "hair down", "loose hair", "messy hair", "wet hair", "tied hair", "short hair",
+        "long hair", "bob cut", "马尾", "双马尾", "编发", "辫子", "盘发", "丸子头", "披发", "湿发", "散开"
+    )
+}

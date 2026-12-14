@@ -281,7 +281,7 @@ class PromptChannelsAndMacroFlowTest {
             database, library, charactersRepo, settings, clients, imageSettings, mockk(), mockk()
         )
 
-        val recipe = repo.plan(7L, 0, "雨夜")
+        val recipe = repo.plan(7L, 0, "雨夜", useAdvancedRules = true)
         assertTrue(recipe.shot.action.contains("alice_base"))
         assertTrue(recipe.shot.action.contains("blonde hair"))
         assertTrue(recipe.shot.action.contains("hair ribbon"))

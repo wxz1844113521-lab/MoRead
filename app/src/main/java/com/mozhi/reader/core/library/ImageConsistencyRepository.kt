@@ -237,23 +237,20 @@ class ImageConsistencyRepository @Inject constructor(
             if ('$' !in raw) return raw
             val resolved = if (scope.materials.isNotEmpty()) {
                 MaterialMacros.resolve(raw, scope.materials, scope.characterRules, scope.outfitRules).text
-            } else {
-                raw
-            }
-            // Strip hallucinated/unresolved `$name-rule-state$` tokens from planner output while keeping literals like `$100`.
+            } else raw
+            // Strip hallucinated/unresolved `$name-rule-state$` tokens while keeping literals like `$100`.
             return unresolvedMacroToken.replace(resolved, "")
-                .replace(Regex(""",\s*,"""), ",")
-                .replace(Regex("""^\s*,\s*|\s*,\s*$"""), "")
-                .replace(Regex("""\s{2,}"""), " ")
-                .trim()
+                .replace(Regex(""",\s*,"""), ",").replace(Regex("""^\s*,\s*|\s*,\s*$"""), "")
+                .replace(Regex("""\s{2,}"""), " ").trim()
         }
         return shot.copy(
-            action = cleanField(shot.action),
-            wardrobe = cleanField(shot.wardrobe),
-            setting = cleanField(shot.setting),
-            composition = cleanField(shot.composition),
-            lighting = cleanField(shot.lighting),
-            mood = cleanField(shot.mood)
+            count = cleanField(shot.count), action = cleanField(shot.action), wardrobe = cleanField(shot.wardrobe),
+            setting = cleanField(shot.setting), composition = cleanField(shot.composition),
+            lighting = cleanField(shot.lighting), mood = cleanField(shot.mood),
+            characterSlots = shot.characterSlots.map { slot ->
+                slot.copy(appearanceDelta = cleanField(slot.appearanceDelta), wardrobe = cleanField(slot.wardrobe),
+                    pose = cleanField(slot.pose), action = cleanField(slot.action), expression = cleanField(slot.expression))
+            }
         )
     }
 
@@ -261,17 +258,21 @@ class ImageConsistencyRepository @Inject constructor(
     suspend fun plan(bookId: Long, chapterIndex: Int?, source: String, castKeys: List<String>? = null,
         useReferences: Boolean = false, size: String? = null, styleOverride: StyleSpec? = null,
         generationPresetId: String? = null, purpose: com.mozhi.reader.core.media.ImagePurpose =
-            com.mozhi.reader.core.media.ImagePurpose.INLINE, taskInstruction: String = ""): ImageRecipe {
+            com.mozhi.reader.core.media.ImagePurpose.INLINE, taskInstruction: String = "",
+        useAdvancedRules: Boolean = false): ImageRecipe {
         val book = bookContext(bookId, chapterIndex)
         val selectedStyle = creativePresets.resolve(bookId, purpose, styleOverride)
         val client = if (generationPresetId.isNullOrBlank()) clients.imageGeneration() else clients.imageGeneration(generationPresetId)
         val imageSettingsSnapshot = client.settings ?: imageApiSettings.current()
-        // 素材宏与提示词通道：宏只展开成 tags，通道只影响写给助手的话，都不改固定 JSON 契约。
-        val macroScope = loadStudioMacroScope(bookId)
-        val macroMaterials = macroScope.materials
-        val characterRules = macroScope.characterRules
-        val outfitRules = macroScope.outfitRules
-        val macroResult = MaterialMacros.resolve(source, macroMaterials, characterRules, outfitRules)
+        // 素材宏与提示词通道默认旁路：仅在用户显式开启高级规则或文本包含 `$...$` 时展开。
+        val applyMacros = shouldApplyLegacyMacros(source, useAdvancedRules)
+        val macroScope = if (applyMacros) loadStudioMacroScope(bookId)
+        else StudioMacroScope(emptyList(), MaterialMacros.CHARACTER_RULES, MaterialMacros.OUTFIT_RULES)
+        val macroResult = if (applyMacros && macroScope.materials.isNotEmpty()) {
+            MaterialMacros.resolve(source, macroScope.materials, macroScope.characterRules, macroScope.outfitRules)
+        } else {
+            com.mozhi.reader.core.media.MacroExpansion(source)
+        }
         val expandedSource = macroResult.text
         // 超预算时不再硬拒绝或静默截尾：按自然段边界保留开头+结尾，并把覆盖范围写进报告。
         val sourceWindow = windowPromptSource(expandedSource, MAX_PLANNER_SOURCE_CHARS)
@@ -281,43 +282,31 @@ class ImageConsistencyRepository @Inject constructor(
         var shot = ShotSpec(cast = fallbackCast, action = plannerSource)
         var plannedByModel = false
         var planningFailureReason = ""
-        val channels = database.studioLibraryDao().listPromptChannels().map { row ->
+        val channels = if (useAdvancedRules) database.studioLibraryDao().listPromptChannels().map { row ->
             PromptChannel(row.id, row.name, row.kind, row.triggerMode, row.keywords, row.scanDepth,
                 row.position, row.depth, row.role, row.sortOrder, row.content, row.enabled)
-        }
+        } else emptyList()
         val activeCastNames = book.people.filter { it.identity in fallbackCast }.map { it.name }
-        val placeholders = mapOf(
-            "book" to book.book.title,
-            "chapter" to (chapterIndex?.let { (it + 1).toString() }.orEmpty()),
+        val placeholders = mapOf("book" to book.book.title, "chapter" to (chapterIndex?.let { (it + 1).toString() }.orEmpty()),
             "char" to (activeCastNames.firstOrNull() ?: book.people.firstOrNull()?.name.orEmpty()),
-            "cast" to book.people.joinToString(", ") { it.name },
-            "user" to "读者",
-            "scene" to plannerSource,
-            "lastMessage" to plannerSource,
-            "lastCharMessage" to plannerSource,
-            "backend" to client.label,
-            "format" to if (client.client.capabilities.tags) "tags" else "natural"
-        )
-        val channelResult = PromptChannels.render(channels, PromptChannelContext(
-            recentText = plannerSource, placeholders = placeholders, materials = macroMaterials,
-            characterRules = characterRules, outfitRules = outfitRules,
-            purpose = PromptChannelContext.PURPOSE_SCENE,
-            preferTags = client.client.capabilities.tags,
+            "cast" to book.people.joinToString(", ") { it.name }, "user" to "读者",
+            "scene" to plannerSource, "lastMessage" to plannerSource, "lastCharMessage" to plannerSource,
+            "backend" to client.label, "format" to if (client.client.capabilities.tags) "tags" else "natural")
+        val channelResult = if (useAdvancedRules && channels.isNotEmpty()) PromptChannels.render(channels, PromptChannelContext(
+            recentText = plannerSource, placeholders = placeholders, materials = macroScope.materials,
+            characterRules = macroScope.characterRules, outfitRules = macroScope.outfitRules,
+            purpose = PromptChannelContext.PURPOSE_SCENE, preferTags = client.client.capabilities.tags,
             preferNovelAi = client.client.capabilities.tags && imageSettingsSnapshot.usesNovelAiDialect()
-        ))
+        )) else com.mozhi.reader.core.media.PromptChannelResult()
         val attemptedPlannerModels = mutableSetOf<Pair<Long, String>>()
         for (role in listOf(ModelRole.IMAGE_PROMPT, ModelRole.CHEAP, ModelRole.CHAT)) {
             try {
                 val chat = clients.forRole(role)
                 if (!attemptedPlannerModels.add(chat.provider.id to chat.modelName)) continue
                 val names = book.people.map { mapOf("id" to it.identity, "name" to it.name, "aliases" to it.aliases.joinToString(", ")) }
-                val instruction = plannerInstruction(
-                    custom = "",
-                    tags = client.client.capabilities.tags,
-                    prefix = channelResult.systemPrefix,
-                    suffix = channelResult.systemSuffix,
-                    schemeRules = selectedStyle.planningInstruction
-                )
+                val instruction = plannerInstruction(custom = "", tags = client.client.capabilities.tags,
+                    prefix = channelResult.systemPrefix, suffix = channelResult.systemSuffix,
+                    schemeRules = selectedStyle.planningInstruction, perCharacter = true)
                 val response = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, instruction),
                     ChatMessage(ChatRole.USER, listOf(channelResult.userPrefix,
                         "Known cast: ${json.encodeToString(names)}\nScene: $plannerSource",
@@ -379,7 +368,8 @@ class ImageConsistencyRepository @Inject constructor(
             plannerSourceCovered = sourceWindow.coveredChars,
             plannerSourceUncovered = sourceWindow.uncoveredChars,
             plannerSourceSegments = sourceWindow.paragraphCount,
-            plannerSourceCompressed = sourceWindow.compressed
+            plannerSourceCompressed = sourceWindow.compressed,
+            useAdvancedRules = useAdvancedRules
         )
     }
 
@@ -470,6 +460,7 @@ class ImageConsistencyRepository @Inject constructor(
             } else ImageReferenceInput(ref, bytes)
         }
         return ImageRequest(prompt, characterPrompts, negative, refs, recipe.seed, recipe.size, generation = recipe.generation,
+            characterCenters = assembled.characterCenters,
             evidence = requestEvidence(recipe, converted, assembled.prompt),
             preparation = PromptPreparationReport(
                 sourceLength = recipe.evidence.firstOrNull { it.kind == ImageEvidenceKind.Passage }?.value?.length ?: 0,

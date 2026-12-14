@@ -82,11 +82,27 @@ data class LookSpec(
 )
 
 @Serializable
-data class ShotSpec(val cast: List<String> = emptyList(), val action: String = "",
-    val setting: String = "", val composition: String = "", val lighting: String = "", val mood: String = "",
-    val wardrobe: String = "", val userDirection: String = "") {
-    fun text() = listOf(action, wardrobe, setting, composition, lighting, mood, userDirection)
+data class ShotSpec(
+    val cast: List<String> = emptyList(),
+    val count: String = "",
+    val action: String = "",
+    val setting: String = "",
+    val composition: String = "",
+    val lighting: String = "",
+    val mood: String = "",
+    val wardrobe: String = "",
+    val userDirection: String = "",
+    val characterSlots: List<CharacterSlot> = emptyList()
+) {
+    /** Global scene fields only (excludes individual character slots when used as V4 base_caption). */
+    fun sceneText() = listOf(count, action, setting, composition, lighting, mood, userDirection)
         .filter(String::isNotBlank).joinToString(", ")
+
+    fun text() = listOf(count, action, wardrobe, setting, composition, lighting, mood, userDirection)
+        .filter(String::isNotBlank).joinToString(", ")
+
+    fun slotFor(characterKey: String): CharacterSlot? =
+        characterSlots.firstOrNull { it.characterKey == characterKey }
 }
 
 @Serializable
@@ -134,7 +150,10 @@ data class ImageRecipe(
     val evidence: List<ImageGenerationEvidence> = emptyList(),
     val editStrength: Float? = null,
     val taskInstruction: String = "",
+    /** Set when the user explicitly opts in to legacy MaterialMacros/PromptChannels injection. */
+    val useAdvancedRules: Boolean = false,
     val frozenCharacterPrompts: List<String>? = null,
+    val characterCenters: List<List<SlotCenter>> = emptyList(),
     val savedAudit: ImageRequestAudit? = null,
     val editSourceVersion: String? = null,
     /** Set when both scene-planning routes fail; paid generation must not treat source text as a prepared prompt. */
@@ -185,7 +204,9 @@ data class ImageCapabilities(
     val maxNegativePromptChars: Int? = null,
     val maxCharacterPromptChars: Int? = null,
     /** True when a character estimate is used for an upstream token limit. */
-    val promptCharLimitsAreEstimates: Boolean = false
+    val promptCharLimitsAreEstimates: Boolean = false,
+    /** Backend model family used for layered default anatomy/quality negative presets. */
+    val modelFamily: ModelFamily = ModelFamily.GENERIC_TAGS
 )
 
 enum class ReferenceNotice { TEXT_ONLY, PRIMARY_CHARACTER_ONLY, REFERENCE_LIMIT, VIBE_WITHOUT_CHARACTER, SEED_UNSUPPORTED }
@@ -224,20 +245,60 @@ fun visibleLook(looks: List<LookSpec>, characterKey: String, chapterIndex: Int):
     looks.filter { it.characterKey == characterKey && it.sinceChapter <= chapterIndex }
         .maxWithOrNull(compareBy<LookSpec> { it.sinceChapter }.thenBy { it.id })
 
-data class AssembledPrompt(val prompt: String, val base: String, val characterPrompts: List<String>, val negative: String)
+data class AssembledPrompt(
+    val prompt: String,
+    val base: String,
+    val characterPrompts: List<String>,
+    val negative: String,
+    val characterCenters: List<List<SlotCenter>> = emptyList()
+)
 
 object RecipeAssembler {
     fun assemble(recipe: ImageRecipe, capabilities: ImageCapabilities): AssembledPrompt {
         val style = if (capabilities.tags) recipe.style.tags.ifBlank { recipe.style.natural } else recipe.style.natural.ifBlank { recipe.style.tags }
-        val characters = recipe.frozenCharacterPrompts ?: recipe.cast.map { if (capabilities.tags) it.tags.ifBlank { it.natural } else it.natural }
-        val base = listOf(style, recipe.style.fixedPositive, recipe.shot.text()).filter(String::isNotBlank).joinToString(", ")
+        val slotsByKey = recipe.shot.characterSlots.associateBy { it.characterKey }
+        val characters = recipe.frozenCharacterPrompts ?: recipe.cast.map { look ->
+            ImagePromptQuality.mergeCharacterDescription(look, slotsByKey[look.characterKey], capabilities.tags)
+        }
+        val centers: List<List<SlotCenter>> = when {
+            recipe.characterCenters.isNotEmpty() -> recipe.characterCenters
+            capabilities.perCharacterPrompt && characters.isNotEmpty() -> {
+                val explicitCenters = recipe.cast.map { look -> slotsByKey[look.characterKey]?.center?.clamped() }
+                if (explicitCenters.any { it != null }) {
+                    val fallbacks = ImagePromptQuality.defaultCentersFor(characters.size)
+                    characters.indices.map { i -> listOf(explicitCenters.getOrNull(i) ?: fallbacks[i]) }
+                } else if (characters.size > 1) {
+                    ImagePromptQuality.defaultCentersFor(characters.size).map { listOf(it) }
+                } else {
+                    emptyList()
+                }
+            }
+            else -> emptyList()
+        }
+        val scenePart = if (capabilities.perCharacterPrompt && recipe.shot.characterSlots.isNotEmpty()) {
+            recipe.shot.sceneText()
+        } else {
+            recipe.shot.text()
+        }
+        val base = if (capabilities.tags) {
+            ImagePromptQuality.mergeUniqueTags(style, recipe.style.fixedPositive, scenePart)
+        } else {
+            listOf(style, recipe.style.fixedPositive, scenePart).filter(String::isNotBlank).joinToString(", ")
+        }
         val natural = buildString {
             append("Style: ").append(style)
-            if (recipe.style.fixedPositive.isNotBlank()) append("\nFixed positive: ").append(recipe.style.fixedPositive)
+            if (recipe.style.fixedPositive.isNotBlank()) append("\nQuality/Style cues: ").append(recipe.style.fixedPositive)
+            if (recipe.shot.count.isNotBlank()) append("\nSubjects: ").append(recipe.shot.count)
             recipe.cast.zip(characters).forEach { (look, description) ->
                 append("\nCharacter ").append(look.name).append(": ").append(description)
             }
-            append("\nScene (preserve the character descriptions above): ").append(recipe.shot.text())
+            val globalScene = if (recipe.shot.characterSlots.isNotEmpty()) {
+                listOf(recipe.shot.action, recipe.shot.setting, recipe.shot.composition, recipe.shot.lighting, recipe.shot.mood, recipe.shot.userDirection)
+                    .filter(String::isNotBlank).joinToString(", ")
+            } else {
+                recipe.shot.text()
+            }
+            if (globalScene.isNotBlank()) append("\nScene: ").append(globalScene)
             if (recipe.references.isNotEmpty()) {
                 recipe.references.forEachIndexed { index, ref ->
                     append("\nReference ").append(index + 1).append(": ")
@@ -245,13 +306,23 @@ object RecipeAssembler {
                         "identity and appearance of ${recipe.cast.firstOrNull { it.characterKey == ref.characterKey }?.name.orEmpty()}")
                 }
             }
-            if (recipe.style.negative.isNotBlank()) append("\nAvoid: ").append(recipe.style.negative)
         }
         val prompt = recipe.promptOverride.ifBlank {
-            if (!capabilities.tags) natural else if (capabilities.perCharacterPrompt) base
-            else (listOf(base) + characters).filter(String::isNotBlank).joinToString(", ")
+            if (!capabilities.tags) natural
+            else if (capabilities.perCharacterPrompt) base
+            else ImagePromptQuality.mergeUniqueTags(base, *characters.toTypedArray())
         }
-        return AssembledPrompt(prompt, recipe.promptOverride.ifBlank { base }, characters, recipe.style.negative)
+        val effectiveNegative = if (recipe.exactRequest) {
+            recipe.style.negative
+        } else {
+            val presetNegative = if (capabilities.tags) {
+                ImagePromptQuality.defaultNegativeFor(capabilities.modelFamily)
+            } else {
+                ""
+            }
+            ImagePromptQuality.mergeUniqueTags(recipe.style.negative, presetNegative)
+        }
+        return AssembledPrompt(prompt, recipe.promptOverride.ifBlank { base }, characters, effectiveNegative, centers)
     }
 }
 
@@ -259,8 +330,17 @@ object ShotParser {
     fun parse(raw: String, allowedKeys: Set<String>): ShotSpec {
         val clean = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val shot = ImageRecipeCodec.json.decodeFromString<ShotSpec>(clean)
-        require(shot.text().isNotBlank() && shot.text().length <= 12_000)
-        return shot.copy(cast = shot.cast.filter { it in allowedKeys }.distinct())
+        val filteredCast = shot.cast.filter { it in allowedKeys }.distinct()
+        val filteredSlots = shot.characterSlots
+            .filter { it.characterKey in allowedKeys }
+            .distinctBy { it.characterKey }
+            .map { it.copy(center = it.center?.clamped()) }
+        val mergedCast = (filteredCast + filteredSlots.map { it.characterKey }).distinct()
+        require(
+            (shot.text().isNotBlank() || filteredSlots.any { it.hasContent() }) &&
+                shot.text().length <= 12_000
+        )
+        return shot.copy(cast = mergedCast, characterSlots = filteredSlots)
     }
 }
 

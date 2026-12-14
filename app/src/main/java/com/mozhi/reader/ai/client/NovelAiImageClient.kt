@@ -17,6 +17,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import com.mozhi.reader.ai.media.ImageCapabilities
+import com.mozhi.reader.ai.media.ImagePromptQuality
+import com.mozhi.reader.ai.media.ModelFamily
 import com.mozhi.reader.ai.media.ReferenceKind
 import java.util.Base64
 import kotlinx.coroutines.currentCoroutineContext
@@ -69,7 +71,8 @@ class NovelAiImageClient(
             maxPromptChars = NOVELAI_PROMPT_PREFLIGHT_CHARS,
             maxNegativePromptChars = NOVELAI_PROMPT_PREFLIGHT_CHARS,
             maxCharacterPromptChars = NOVELAI_PROMPT_PREFLIGHT_CHARS,
-            promptCharLimitsAreEstimates = true)
+            promptCharLimitsAreEstimates = true,
+            modelFamily = if (v4 || v5) ModelFamily.NOVELAI_V4 else ModelFamily.NOVELAI_LEGACY)
     }
 
     override suspend fun generateImages(
@@ -142,69 +145,9 @@ class NovelAiImageClient(
                 "response_format" to JsonPrimitive("b64_json")
             )
         )
-        val firstFailure = try {
-            return requestRelayImage(request) { code, detail ->
-                if (code in RELAY_PROMPT_FALLBACK_CODES && isRetryableImageFailure(code, detail)) {
-                    RELAY_PROMPT_ATTEMPTS
-                } else {
-                    MAX_IMAGE_ATTEMPTS
-                }
-            }
-        } catch (error: AiClientException.Http) {
-            if (!shouldSimplifyRelayRequest(error)) throw error
-            error
-        }
-
-        val simplifiedPrompt = ImageClientSupport.simplifyEnglishTags(prompt)
-        if (simplifiedPrompt.isBlank()) throw firstFailure
-        val fallback = relayRequest("NovelAI relay fallback",
-            linkedMapOf<String, JsonElement>(
-                "model" to JsonPrimitive(model),
-                "prompt" to JsonPrimitive(simplifiedPrompt),
-                "size" to JsonPrimitive("${width}x$height"),
-                "n" to JsonPrimitive(1),
-                "response_format" to JsonPrimitive("b64_json")
-            )
-        )
-        try {
-            return requestRelayImage(fallback) { _, _ -> RELAY_SIMPLIFIED_ATTEMPTS }
-        } catch (error: AiClientException) {
-            val shortestPrompt = ImageClientSupport.simplifyEnglishTags(
-                prompt,
-                maxTags = RELAY_MINIMAL_TAGS,
-                maxChars = RELAY_MINIMAL_PROMPT_CHARS
-            )
-            if (
-                shortestPrompt.isBlank() ||
-                (error is AiClientException.Http && !canTryMinimalRelay(error.code, error.detail))
-            ) {
-                throw AiClientException.FallbackExhausted(
-                    original = firstFailure,
-                    fallback = error,
-                    model = model,
-                    size = "${width}x$height"
-                )
-            }
-            // 最后一层兼容：部分中转会在 response_format / n 等可选字段上返回 500。
-            // 这时保留同一画面意图的最短 tags，只发送模型、提示词和尺寸。
-            val minimal = relayRequest("NovelAI relay minimal fallback",
-                linkedMapOf<String, JsonElement>(
-                    "model" to JsonPrimitive(model),
-                    "prompt" to JsonPrimitive(shortestPrompt),
-                    "size" to JsonPrimitive("${width}x$height")
-                )
-            )
-            try {
-                return requestRelayImage(minimal) { _, _ -> RELAY_MINIMAL_ATTEMPTS }
-            } catch (minimalError: AiClientException) {
-                throw AiClientException.FallbackExhausted(
-                    original = firstFailure,
-                    fallback = minimalError,
-                    model = model,
-                    size = "${width}x$height"
-                )
-            }
-        }
+        // 已关闭中转失败后的静默 simplifyEnglishTags 删词重试：失败时直接抛错并保留原始提示词，
+        // 避免悄悄丢掉原文动作、服装与细节。
+        return requestRelayImage(request) { _, _ -> MAX_IMAGE_ATTEMPTS }
     }
 
     private suspend fun relayRequest(label: String, fields: LinkedHashMap<String, JsonElement>): Request {
@@ -216,20 +159,6 @@ class NovelAiImageClient(
             .header("Accept", "application/json")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
-    }
-
-    private fun shouldSimplifyRelayRequest(error: AiClientException.Http): Boolean {
-        if (error.code !in RELAY_PROMPT_FALLBACK_CODES) return false
-        val detail = error.detail.orEmpty()
-        return !isModelNotFoundDetail(detail) &&
-            !isHanRejectionDetail(detail) &&
-            !isBatchSizeOneDetail(detail)
-    }
-
-    private fun canTryMinimalRelay(code: Int, detail: String?): Boolean {
-        if (code !in RELAY_PROMPT_FALLBACK_CODES) return false
-        val raw = detail.orEmpty()
-        return !isModelNotFoundDetail(raw) && !isHanRejectionDetail(raw)
     }
 
     private suspend fun requestRelayImage(
@@ -339,7 +268,7 @@ class NovelAiImageClient(
         val (width, height) = parseNovelAiSize(size, maxPixelArea)
         val effectivePrompt = mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, request.prompt))
             .let(ImageClientSupport::sanitizeEnglishTags)
-        val negative = mergePositivePrompt(
+        val negative = ImagePromptQuality.mergeUniqueTags(
             if (exactPrompts) negativePrompt.trim() else negativePrompt.trim().ifBlank { DEFAULT_NEGATIVE_PROMPT },
             request.negative
         ).let { ImageClientSupport.sanitizeEnglishTags(it, "负面提示词") }
@@ -390,18 +319,23 @@ class NovelAiImageClient(
             parameters["reference_strength_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(it.spec.strength.coerceIn(0f, 1f)) })
         }
         if (isV4) {
+            val hasCoords = request.characterCenters.any { it.isNotEmpty() }
             parameters["params_version"] = JsonPrimitive(3)
             parameters["v4_prompt"] = JsonObject(
                 mapOf(
                     "caption" to JsonObject(
                         mapOf(
                             "base_caption" to JsonPrimitive(effectivePrompt),
-                            "char_captions" to JsonArray(request.characterPrompts.map { character ->
-                                JsonObject(mapOf("char_caption" to JsonPrimitive(character), "centers" to JsonArray(emptyList())))
+                            "char_captions" to JsonArray(request.characterPrompts.mapIndexed { index, character ->
+                                val centers = request.characterCenters.getOrNull(index).orEmpty().map { pt ->
+                                    val c = pt.clamped()
+                                    JsonObject(mapOf("x" to JsonPrimitive(c.x), "y" to JsonPrimitive(c.y)))
+                                }
+                                JsonObject(mapOf("char_caption" to JsonPrimitive(character), "centers" to JsonArray(centers)))
                             })
                         )
                     ),
-                    "use_coords" to JsonPrimitive(false),
+                    "use_coords" to JsonPrimitive(hasCoords),
                     "use_order" to JsonPrimitive(true)
                 )
             )
@@ -464,8 +398,7 @@ class NovelAiImageClient(
         const val FREE_TIER_MAX_PIXEL_AREA = 1024L * 1024L
         /** NovelAI v4.5 的面积上限（1536x2048）。 */
         const val MAX_PIXEL_AREA = 1536L * 2048L
-        const val DEFAULT_NEGATIVE_PROMPT =
-            "lowres, jpeg artifacts, worst quality, bad quality, watermark, blurry, very displeasing"
+        const val DEFAULT_NEGATIVE_PROMPT = ImagePromptQuality.NEGATIVE_NOVELAI_V4_SAFE
         private const val MAX_ARCHIVE_BYTES = 30 * 1024 * 1024
 
         internal fun mergePositivePrompt(fixed: String, dynamic: String): String =
