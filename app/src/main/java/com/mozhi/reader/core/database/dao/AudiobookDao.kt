@@ -27,6 +27,12 @@ interface AudiobookDao {
     @Update
     suspend fun updateRole(role: AudiobookRoleEntity)
 
+    @Query("UPDATE audiobook_roles SET characterKey = :characterKey WHERE id = :roleId AND bookId = :bookId")
+    suspend fun bindRoleToCharacter(bookId: Long, roleId: Long, characterKey: String?)
+
+    @Query("UPDATE audiobook_roles SET characterKey = NULL WHERE bookId = :bookId AND characterKey = :characterKey AND id != :exceptRoleId")
+    suspend fun clearCharacterBinding(bookId: Long, characterKey: String, exceptRoleId: Long)
+
     @Query("DELETE FROM audiobook_roles WHERE id = :roleId")
     suspend fun deleteRole(roleId: Long)
 

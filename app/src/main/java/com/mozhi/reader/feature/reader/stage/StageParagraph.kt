@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle as ComposeSpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
@@ -28,6 +30,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import com.mozhi.reader.core.datastore.StageTextReveal
 import com.mozhi.reader.core.stage.SpanStyle
 import com.mozhi.reader.core.stage.StageSpan
@@ -73,17 +77,21 @@ internal fun StageParagraphText(
     /** 行内书内样式要用到的字体。 */
     fonts: StageFonts? = null,
     /** 这一拍已经完整显示、在等读者点按：段末亮一颗呼吸的朱砂墨点。 */
-    cue: Boolean = false
+    cue: Boolean = false,
+    trailing: (@Composable (Modifier) -> Unit)? = null
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val starts = remember(segments) {
         var at = 0
         IntArray(segments.size) { i -> at.also { at += segments[i].text.length } }
     }
-    val full = remember(segments, palette, fonts) {
+    val full = remember(segments, palette, fonts, trailing != null) {
         val text = segments.joinToString("") { it.text }
         val spans = segments.flatMapIndexed { i, s -> s.spans.map { it.copy(start = it.start + starts[i], end = it.end + starts[i]) } }
-        stageAnnotated(text, spans, palette, fonts)
+        buildAnnotatedString {
+            append(stageAnnotated(text, spans, palette, fonts))
+            if (trailing != null) append("\uFFFC")
+        }
     }
     // 直接显示：整段静态绘制，不走逐字。
     val active = animate in segments.indices && clock != null && reveal != StageTextReveal.NONE
@@ -110,10 +118,14 @@ internal fun StageParagraphText(
             if (done && !continuous) break
         }
     }
+    val density = LocalDensity.current
+    // 点击热区可以比排版占位大；只给末尾图标留 30dp，避免每行尾部被 44dp 空白挤开。
+    val placeholders = if (trailing == null) emptyList() else listOf(AnnotatedString.Range(
+        Placeholder(with(density) { 32.dp.toSp() }, with(density) { 28.dp.toSp() }, PlaceholderVerticalAlign.Center), full.length - 1, full.length))
     BoxWithConstraints(modifier) {
         val maxWidth = constraints.maxWidth.coerceAtLeast(1)
-        val layout = remember(drawn, style, maxWidth, fillWidth) {
-            measurer.measure(drawn, style, constraints = Constraints(minWidth = if (fillWidth) maxWidth else 0, maxWidth = maxWidth))
+        val layout = remember(drawn, style, maxWidth, fillWidth, density, trailing != null) {
+            measurer.measure(drawn, style, placeholders = placeholders, constraints = Constraints(minWidth = if (fillWidth) maxWidth else 0, maxWidth = maxWidth))
         }
         val glyphs = remember(layout, full, active, segStart, segEnd, reveal, clock?.schedule, motion, palette.theater) {
             if (!active || segStart >= segEnd) emptyList() else segmentGlyphs(
@@ -121,7 +133,6 @@ internal fun StageParagraphText(
                 requireNotNull(clock).schedule.startMillis, motion, palette.theater
             )
         }
-        val density = LocalDensity.current
         val emPx = with(density) { (style.fontSize.takeIf { it.isSp } ?: 18.sp).toPx() }
         val glowColor = palette.glow
         val split = palette.cold
@@ -156,6 +167,9 @@ internal fun StageParagraphText(
                     drawText(g.layout, alpha = alpha, shadow = if (g.glow && glowColor != Color.Transparent) Shadow(glowColor, Offset.Zero, emPx * 0.6f) else null)
                 }
             }
+        }
+        if (trailing != null) layout.placeholderRects.firstOrNull()?.let { rect ->
+            trailing(Modifier.offset { IntOffset(rect.left.toInt(), (rect.center.y - with(density) { 20.dp.toPx() }).toInt()) })
         }
         if (cue) {
             val end = layout.layoutInput.text.length

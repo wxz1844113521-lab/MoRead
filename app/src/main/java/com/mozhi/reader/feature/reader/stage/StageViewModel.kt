@@ -1,5 +1,4 @@
 package com.mozhi.reader.feature.reader.stage
-
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -69,7 +68,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
 /** 一章的场记：[body] 是原文（坐标基准），[script] 的展示文字已按本书繁简设置转换。 */
 data class StageChapter(
     val index: Int,
@@ -82,7 +80,6 @@ data class StageChapter(
     val voice: List<com.mozhi.reader.core.stage.StageVoiceClip> = emptyList()
 ) {
     val beats get() = script.beats
-
     /** 包含原文 [offset] 的那一拍；章首（offset ≤ 0）从章名卡开始。 */
     fun beatIndexAt(offset: Int): Int {
         if (offset <= 0) return 0
@@ -90,7 +87,6 @@ data class StageChapter(
         return if (index < 0) (beats.size - 1).coerceAtLeast(0) else index
     }
 }
-
 data class StageUiState(
     val loading: Boolean = true,
     val failed: Boolean = false,
@@ -108,13 +104,11 @@ data class StageUiState(
     /** 换章或重编译时加一，界面据此重置舞台。 */
     val chapterGeneration: Int = 0
 )
-
 /** 演出目录的一项。 */
 data class StageCatalogEntry(
     val index: Int,
     val title: String
 )
-
 private data class GeneratedArtFingerprint(
     val id: Long,
     val createdAt: Long,
@@ -123,7 +117,6 @@ private data class GeneratedArtFingerprint(
     val textAnchorJson: String,
     val imagePath: String
 )
-
 /** 舞台生图的原料：这一屏的原文、定位锚点，以及前文语境。 */
 data class StageImageSource(
     val bookId: Long,
@@ -135,7 +128,6 @@ data class StageImageSource(
     val selection: String,
     val contextText: String
 )
-
 @HiltViewModel
 class StageViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -158,17 +150,30 @@ class StageViewModel @Inject constructor(
     private var progressSession = library.readingProgress.begin(bookId, com.mozhi.reader.core.library.ReadingProgressType.Shared)
     private val startChapter: Int = savedStateHandle.get<Int>(ARG_CHAPTER) ?: -1
     private val startOffset: Int = savedStateHandle.get<Int>(ARG_OFFSET) ?: 0
-
     private val mutableState = MutableStateFlow(StageUiState())
     val state: StateFlow<StageUiState> = mutableState.asStateFlow()
-
     val readerSettings: StateFlow<ReaderSettings> = settingsRepository.cachedSettings
     val stageSettings: StateFlow<StageSettings> = settingsRepository.stageSettings
         .stateIn(viewModelScope, SharingStarted.Eagerly, StageSettings())
+    val characterPeople = MutableStateFlow<List<com.mozhi.reader.ai.knowledge.BookCharacter>>(emptyList())
+    val audiobookRoles = audiobookRepository.observeRoles(bookId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val availableTtsVoices = audiobookRepository.observeVoices()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val characterLooks = imageConsistency.observeLooks(bookId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    fun characterKeyForSpeaker(label: String): String? =
+        com.mozhi.reader.feature.reader.stage.stageCharacterFor(label, characterPeople.value)?.identity
 
+    suspend fun bindStageVoice(characterKey: String, roleId: Long?) =
+        audiobookRepository.bindRoleToCharacter(bookId, roleId, characterKey)
+
+    suspend fun saveStageCharacter(identity: String?, name: String, description: String, alias: String?) {
+        characters.saveCharacter(bookId, identity, name, description, alias)
+        knownNames = loadKnownNames()
+    }
     /** 原文称呼 → 人物键（见 [StagePortraits]）；人物档案读出来之后才有。 */
     private val portraitKeys = MutableStateFlow<Map<String, String>>(emptyMap())
-
     /** 名牌头像按章节生效，后续装束不会提前出现。 */
     val portraits: StateFlow<Map<String, String>> = kotlinx.coroutines.flow.combine(
         portraitKeys,
@@ -185,7 +190,6 @@ class StageViewModel @Inject constructor(
             keys.mapNotNull { (label, key) -> files[key]?.let { label to it } }.toMap()
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-
     private var chapters: List<ChapterEntity> = emptyList()
     private var knownNames: List<StageKnownName> = emptyList()
     @Volatile private var inlineImages: Map<Int, List<BookInlineImage>> = emptyMap()
@@ -200,7 +204,6 @@ class StageViewModel @Inject constructor(
     private val directorAttempted = mutableSetOf<Int>()
     private val mutableDirectorBusy = MutableStateFlow(false)
     val directorBusy: StateFlow<Boolean> = mutableDirectorBusy.asStateFlow()
-
     init {
         viewModelScope.launch { load() }
         viewModelScope.launch {
@@ -257,7 +260,6 @@ class StageViewModel @Inject constructor(
                 }
         }
     }
-
     private suspend fun load() {
         val book = library.getBook(bookId)?.takeIf { it.removedAt == 0L }
         chapters = book?.let { library.getChapters(bookId) }.orEmpty()
@@ -293,10 +295,10 @@ class StageViewModel @Inject constructor(
         }
         prefetch(chapterIndex + 1)
     }
-
     /** 人物档案与有声书选角里的名字：只用于认出原文里已经写出来的称呼，不会提前写出名字。 */
     private suspend fun loadKnownNames(): List<StageKnownName> {
         val people = characters.observe(bookId).first().saved?.guide?.characters.orEmpty()
+        characterPeople.value = people
         portraitKeys.value = com.mozhi.reader.core.stage.StagePortraits.index(
             people.map { com.mozhi.reader.core.stage.StagePortraitSubject(it.identity, it.name, it.aliases) }
         )
@@ -320,7 +322,6 @@ class StageViewModel @Inject constructor(
         val seen = dossier.mapTo(HashSet()) { it.name }
         return dossier + roles.filterNot { it.name in seen }
     }
-
     private suspend fun text(index: Int): String {
         texts[index]?.let { return it }
         val body = library.readChapterText(bookId, chapters[index])
@@ -328,7 +329,6 @@ class StageViewModel @Inject constructor(
         while (texts.size > TEXT_CACHE) texts.remove(texts.keys.first())
         return body
     }
-
     private suspend fun compile(index: Int): StageChapter = compileLock.withLock {
         compiled[index]?.let {
             // 关导演时预编译的章节，之后开启并切入时也要补上导演请求。
@@ -374,7 +374,6 @@ class StageViewModel @Inject constructor(
         if (stageSettings.value.aiDirector) requestDirection(stageChapter)
         compiled[index] ?: stageChapter
     }
-
     /**
      * 本章已经生成的插图：读者在选段或工作室里画的，以及伴读随段评配的。同一处画过几版只取最新一版；
      * 段评配图跟着段评走——段评删了，或关了「显示 AI 批注」，图也不出现。
@@ -411,20 +410,17 @@ class StageViewModel @Inject constructor(
                 }
         }
     }
-
     /** 节奏改变后连同下一章预编译一起作废；等正在编译的任务退出锁，避免旧结果重新填回缓存。 */
     private suspend fun recompileNarration() {
         compileLock.withLock { compiled.clear() }
         rebuildCurrentChapter()
     }
-
     /** 插图库变化后重编译当前章；图片拍插入会改变拍序，只有拍序确实变化才重置舞台。 */
     private suspend fun recompileGeneratedArt() {
         if (!stageSettings.value.generatedArt) return
         compileLock.withLock { compiled.clear() }
         rebuildCurrentChapter()
     }
-
     private suspend fun rebuildCurrentChapter() {
         val previous = mutableState.value.chapter ?: return
         val chapter = runCatching { compile(previous.index) }.getOrNull() ?: return
@@ -463,7 +459,6 @@ class StageViewModel @Inject constructor(
             prefetch(chapter.index + 1)
         }
     }
-
     /** 请求挂在应用作用域；缓存与网络在导演内部切到后台，章缓存和舞台状态只在主线程替换。 */
     private fun requestDirection(chapter: StageChapter) {
         if (!stageSettings.value.aiDirector || chapter.index in directorJobs) return
@@ -490,7 +485,6 @@ class StageViewModel @Inject constructor(
         updateDirectorBusy()
         job.start()
     }
-
     private fun applyDirection(chapter: StageChapter, result: com.mozhi.reader.core.stage.StageDirectorResult) {
         val existing = compiled[chapter.index]?.takeIf { it.body == chapter.body } ?: return
         val current = mutableState.value
@@ -501,11 +495,9 @@ class StageViewModel @Inject constructor(
             if (it.chapter?.index == chapter.index && it.chapter.body == chapter.body) it.copy(chapter = merged) else it
         }
     }
-
     private fun updateDirectorBusy() {
         mutableDirectorBusy.value = stageSettings.value.aiDirector && mutableState.value.chapter?.index in directorJobs
     }
-
     /**
      * 精排 EPUB 自带的结构、图片与样式：聊天框、楼层、弹幕、报纸、插图、分隔图都直接复用，
      * 书里的字体、颜色与边框也一并读出（返回的第二项是内嵌字体路径）。没有精排数据（TXT、旧导入）时只带插图。
@@ -524,7 +516,6 @@ class StageViewModel @Inject constructor(
         if (images.isEmpty()) return null
         return StageBookLayout(images = images.associate { it.charOffset to StageImage(it.imagePath, it.pixelWidth, it.pixelHeight, it.altText.takeIf { alt -> alt.length in 2..40 }) }) to emptyMap()
     }
-
     /** 与阅读页同一套级联：按本章 <link> 清单取样式表，算出每个节点的样式（只用相对值，视口尺寸不影响）。 */
     private fun styledDom(bundle: EpubLayoutChapterBundle, dom: EpubDomChapter): StyledDomNode {
         val linked = bundle.document.stylesheetHrefs
@@ -533,7 +524,6 @@ class StageViewModel @Inject constructor(
         return EpubStyleResolver(sheets, 360f, 720f, 16f, 0xFF000000.toInt(), PublisherStyleMode.RESPECT, documentHref = bundle.document.href)
             .resolve(dom.bodyNode, dom.htmlNode)
     }
-
     /** 已确认、修订号与当前正文一致的有声书分镜：带来准确的说话人与情绪。 */
     private suspend fun mergeAudiobook(script: StageScript, index: Int, body: String, settings: ReaderSettings): StageScript {
         val chapterState = audiobookRepository.getChapter(bookId, index)?.state ?: return script
@@ -554,7 +544,6 @@ class StageViewModel @Inject constructor(
             )
         })
     }
-
     /**
      * 本章已经合成好的配音。分镜确认之后、修订号与当前正文一致的才算——正文改过、净化规则换过，
      * 旧配音念的就不是屏幕上这句话了。合成到一半的章节也能用，只是后半没有声音。
@@ -570,7 +559,6 @@ class StageViewModel @Inject constructor(
             com.mozhi.reader.core.stage.StageVoiceClip(segment.startCharOffset, segment.endCharOffset, path, segment.audioMillis)
         }
     }
-
     /** 展示文字与阅读页一致（繁简）；坐标仍是原文。转换改变长度时丢掉该拍的行内强调。 */
     private fun convertForDisplay(script: StageScript, mode: ChineseConversionMode): StageScript {
         fun convert(text: String) = runCatching { converter.convert(text, mode) }.getOrDefault(text)
@@ -600,52 +588,43 @@ class StageViewModel @Inject constructor(
             names = script.names.map(::convert)
         )
     }
-
     private fun prefetch(index: Int) {
         if (index !in chapters.indices || compiled.containsKey(index)) return
         viewModelScope.launch { runCatching { compile(index) } }
     }
-
     /** 阅读水位以内的拍都算读过：长按快进最远到这里。 */
     private fun readLimit(chapter: StageChapter): Int = when {
         chapter.index < maxReachedChapter -> chapter.beats.size
         chapter.index > maxReachedChapter -> -1
         else -> chapter.beats.indexOfLast { beat -> beat.fullRange?.let { it.end <= maxReachedOffset } ?: true }
     }
-
     fun next() {
         val current = mutableState.value
         val chapter = current.chapter ?: return
         if (current.index < chapter.beats.size) showBeat(current.index + 1)
         else nextChapter()
     }
-
     fun previous() {
         val current = mutableState.value
         val chapter = current.chapter ?: return
         if (current.index > 0) showBeat(current.index - 1)
         else if (chapter.index > 0) openChapter(chapter.index - 1, fromEnd = true)
     }
-
     fun jumpTo(index: Int) {
         val chapter = mutableState.value.chapter ?: return
         showBeat(index.coerceIn(0, chapter.beats.size))
     }
-
     fun nextChapter() {
         val chapter = mutableState.value.chapter ?: return
         if (chapter.index < chapters.lastIndex) openChapter(chapter.index + 1, fromEnd = false)
     }
-
     /** 从目录直接切章；与「下一章」走同一条编译与进度保存路径。 */
     fun jumpChapter(index: Int) {
         val current = mutableState.value.chapter ?: return
         if (index == current.index || index !in chapters.indices) return
         openChapter(index, fromEnd = false)
     }
-
     val hasNextChapter: Boolean get() = (mutableState.value.chapter?.index ?: Int.MAX_VALUE) < chapters.lastIndex
-
     private fun openChapter(index: Int, fromEnd: Boolean) {
         viewModelScope.launch {
             novelStageRepository.onChapterEntered(bookId, index, NovelStageRepository.OWNER_STAGE)
@@ -663,14 +642,12 @@ class StageViewModel @Inject constructor(
             prefetch(index + 1)
         }
     }
-
     private fun showBeat(index: Int) {
         mutableState.update { it.copy(index = index, skipLimit = maxOf(it.skipLimit, index)) }
         onBeatShown()
         val chapter = mutableState.value.chapter ?: return
         if (index >= chapter.beats.size * PREFETCH_FRACTION) prefetch(chapter.index + 1)
     }
-
     /** 换拍后去抖保存续读位置（拍起点），与阅读页同轨。 */
     private fun onBeatShown() {
         progressJob?.cancel()
@@ -680,7 +657,6 @@ class StageViewModel @Inject constructor(
             saveProgress(event)
         }
     }
-
     /** 一拍完整显示后才推进阅读水位（防剧透边界只算真正看到的字）。 */
     fun onBeatRevealed(index: Int) {
         val chapter = mutableState.value.chapter ?: return
@@ -691,7 +667,6 @@ class StageViewModel @Inject constructor(
         mutableState.update { it.copy(readThroughChapter = chapter.index) }
         viewModelScope.launch { runCatching { library.markVisibleReadEnd(bookId, chapter.index, end) } }
     }
-
     private suspend fun saveProgress(event: com.mozhi.reader.core.library.ProgressEvent = library.readingProgress.event(progressSession)) {
         val current = mutableState.value
         val chapter = current.chapter ?: return
@@ -702,18 +677,15 @@ class StageViewModel @Inject constructor(
         )
         runCatching { library.readingProgress.saveShared(event, locator, chapter.index, offset) }
     }
-
     fun flushProgress() {
         progressJob?.cancel()
         val event = library.readingProgress.event(progressSession)
         viewModelScope.launch(kotlinx.coroutines.NonCancellable) { saveProgress(event) }
     }
-
     fun onResumed() {
         progressSession = library.readingProgress.begin(bookId, com.mozhi.reader.core.library.ReadingProgressType.Shared)
         if (resumedAt == null) resumedAt = System.currentTimeMillis()
     }
-
     fun onPaused() {
         val start = resumedAt ?: return
         resumedAt = null
@@ -721,7 +693,6 @@ class StageViewModel @Inject constructor(
         viewModelScope.launch { runCatching { library.recordReadingDuration(bookId, (now - start).coerceAtLeast(0), now) } }
         flushProgress()
     }
-
     /** 退出时把当前拍（含提示语）的原文范围交回阅读页定位并短亮。 */
     fun exitRequest(): ReaderLocateRequest? {
         val current = mutableState.value
@@ -731,7 +702,6 @@ class StageViewModel @Inject constructor(
         val anchor = ReaderTextAnchors.create(chapter.body, range.start, range.end, ChineseConversionMode.OFF)
         return ReaderLocateRequest(chapter.index, range.start, range.end, ReaderTextAnchorCodec.encode(anchor))
     }
-
     /**
      * 当前屏的原文：舞台上这一镜已经出现的几拍，加上前面一小段语境。
      * 只取已经显示过的字，避免把还没演到的情节带进生图提示词。
@@ -763,7 +733,6 @@ class StageViewModel @Inject constructor(
             contextText = context
         )
     }
-
     /** 从系统选图导入图片库（背景图用途），并设为演出背景。 */
     fun importBackground(uri: Uri) {
         viewModelScope.launch {
@@ -771,13 +740,11 @@ class StageViewModel @Inject constructor(
             updateSettings { it.copy(backgroundImageId = asset.id) }
         }
     }
-
     fun updateSettings(transform: (StageSettings) -> StageSettings) {
         viewModelScope.launch {
             settingsRepository.setStageSettings(transform(stageSettings.value).normalized())
         }
     }
-
     override fun onCleared() {
         novelStageRepository.stop(bookId, NovelStageRepository.OWNER_STAGE)
         val start = resumedAt
@@ -792,7 +759,6 @@ class StageViewModel @Inject constructor(
         }
         super.onCleared()
     }
-
     companion object {
         const val ARG_CHAPTER = "chapter"
         const val ARG_OFFSET = "offset"

@@ -17,6 +17,18 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PortraitCutoutTest {
+    @Test fun openHairlinePreservesFaceWithoutPaintingEmptyCanvas() {
+        val source = bitmap(100, 140)
+        source.rect(31, 12, 67, 112, Color.DKGRAY)
+        source.rect(36, 21, 62, 49, Color.rgb(255, 242, 236))
+        source.rect(48, 11, 50, 23, Color.WHITE)
+        val result = PortraitCutout.removePlainBackground(source)
+        assertTrue(result.applied)
+        assertEquals(source.getPixel(49, 30), result.bitmap.getPixel(49, 30))
+        assertEquals(0, Color.alpha(result.bitmap.getPixel(49, 8)))
+        assertEquals(0, Color.alpha(result.bitmap.getPixel(15, 32)))
+    }
+
     private fun bitmap(width: Int, height: Int, fill: Int = Color.WHITE): Bitmap =
         Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(fill) }
 

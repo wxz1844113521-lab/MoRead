@@ -20,9 +20,10 @@ data class BookCharacter(val name: String, val evidence: List<CharacterEvidence>
     val dossier: CharacterDossier? = null,
     val role: CharacterRole? = null,
     /** 称呼在提取范围内出现的次数，用于排序与关系图节点大小。 */
-    val mentions: Int = 0) {
+    val mentions: Int = 0,
+    val manualAliases: List<String> = emptyList()) {
     val identity: String get() = sourceName ?: name
-    val aliases: List<String> get() = attributes.filter { it.kind == CharacterAttributeKind.ALIAS }.map { it.value }.distinct()
+    val aliases: List<String> get() = (manualAliases + attributes.filter { it.kind == CharacterAttributeKind.ALIAS }.map { it.value }).distinct()
 }
 @Serializable
 data class BookCharacterGuide(

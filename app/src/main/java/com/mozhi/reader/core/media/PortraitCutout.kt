@@ -5,7 +5,7 @@ import kotlin.math.roundToInt
 
 /** Non-destructive sprite cutout, adapted from CicaTavern (AGPL-3.0; THIRD_PARTY_NOTICES.md). */
 object PortraitCutout {
-    const val ALGORITHM_VERSION = 2
+    const val ALGORITHM_VERSION = 3
     const val DEFAULT_TOLERANCE = 28
 
     enum class Status { APPLIED, ALREADY_TRANSPARENT, REJECTED }
@@ -36,6 +36,7 @@ object PortraitCutout {
         val background = CutoutRegions.edgeColour(pixels, width, height, bars)
             ?: return CutoutResult(bitmap, Status.REJECTED, rejectReason = RejectReason.COMPLEX_BACKGROUND)
         val clear = CutoutRegions.backgroundMask(pixels, width, height, bars, background, tolerance)
+        protectPaleFeatures(clear, pixels, width, height, background, tolerance)
         // Closed white patches are deliberately retained: they can be a collar, blouse or highlight.
         val output = pixels.copyOf()
         for (index in pixels.indices) {
@@ -61,6 +62,27 @@ object PortraitCutout {
         result.setPixels(output, 0, width, 0, 0, width, height)
         result.setHasAlpha(true)
         return CutoutResult(result, Status.APPLIED, removed)
+    }
+
+    // A small opening in a hairline can connect the whole face to a white backdrop.
+    // Only restore runs bounded by foreground on both sides and under a visible contour.
+    // A fixed opaque oval would leave white patches above a short or off-centre figure.
+    private fun protectPaleFeatures(mask: BooleanArray, pixels: IntArray, w: Int, h: Int, bg: Int, tolerance: Int) {
+        if (minOf(bg shr 16 and 255, bg shr 8 and 255, bg and 255) < 210) return
+        // Pale skin can be within the background tolerance, so connectivity alone may erase
+        // the whole face when hair has a small gap. Restore skin-coloured pixels in the head
+        // region while leaving neutral white hair highlights/background untouched.
+        val upper = (h * .55f).toInt().coerceAtLeast(1)
+        for (y in 0 until upper) for (x in 0 until w) {
+            val index = y * w + x
+            val pixel = pixels[index]
+            if (pixel ushr 24 < 128) continue
+            val red = pixel shr 16 and 255
+            val green = pixel shr 8 and 255
+            val blue = pixel and 255
+            val warmSkin = red >= 190 && green >= 125 && red >= green && green >= blue + 5 && red - blue in 12..110
+            if (warmSkin) mask[index] = false
+        }
     }
 
     /** Remove the sampled matte from antialias pixels, without imposing an opaque white alpha floor. */

@@ -28,10 +28,11 @@ object TapSentenceVoiceResolver {
     fun resolve(
         speaker: String?,
         roles: List<AudiobookRoleEntity>,
-        settings: TtsSettings
+        settings: TtsSettings,
+        characterKey: String? = null
     ): TapVoiceSelection {
-        val character = speaker
-            ?.let { name -> resolveAudiobookRole(roles, name) }
+        val explicitlyBound = characterKey?.let { key -> roles.singleOrNull { it.characterKey == key } }
+        val character = (explicitlyBound ?: speaker?.let { name -> resolveAudiobookRole(roles, name) })
             ?.takeIf { it.kind == AudiobookRoleKind.CHARACTER.name }
             ?.takeIf { it.voiceId.isNotBlank() }
         if (character != null) {

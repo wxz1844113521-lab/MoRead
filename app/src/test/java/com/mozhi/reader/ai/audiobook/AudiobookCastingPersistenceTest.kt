@@ -17,6 +17,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class AudiobookCastingPersistenceTest {
+    @Test fun characterVoiceBindingReassignsOnlyMetadataAndKeepsRenderedAudio() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), MoReadDatabase::class.java).build()
+        try {
+            val dao = db.audiobookDao()
+            val repo = AudiobookRepository(db, dao, db.ttsVoiceDao())
+            val first = repo.addRole(AudiobookRoleEntity(bookId = 1, name = "旧人物名", kind = "CHARACTER", voiceId = "voice-a"))
+            val second = repo.addRole(AudiobookRoleEntity(bookId = 1, name = "林玄言", kind = "CHARACTER", voiceId = "voice-b"))
+            dao.upsertSegments(listOf(AudiobookSegmentEntity(bookId = 1, chapterIndex = 0, startCharOffset = 0, endCharOffset = 10, roleId = first.id, audioPath = "kept.wav", audioMillis = 600)))
+            repo.bindRoleToCharacter(1, first.id, "lin-key")
+            repo.bindRoleToCharacter(1, second.id, "lin-key")
+
+            assertNull(repo.getRoles(1).first { it.id == first.id }.characterKey)
+            assertEquals("lin-key", repo.getRoles(1).first { it.id == second.id }.characterKey)
+            assertEquals("kept.wav", repo.getSegments(1, 0).single().audioPath)
+            assertEquals(600, repo.getSegments(1, 0).single().audioMillis)
+            try {
+                repo.bindRoleToCharacter(2, first.id, "other-book-key")
+                fail("cross-book role binding should be rejected")
+            } catch (_: IllegalArgumentException) { }
+        } finally { db.close() }
+    }
+
     @Test fun novelMergeMapsVoiceEngineAndDeduplicatesAliasesWithoutOverwritingCasting() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), MoReadDatabase::class.java).build()
         try {

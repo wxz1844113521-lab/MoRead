@@ -122,6 +122,6 @@ abstract class MoReadDatabase : RoomDatabase() {
     abstract fun workbenchRefinementDao(): com.mozhi.reader.core.database.dao.WorkbenchRefinementDao
 
     companion object {
-        const val VERSION = 43
+        const val VERSION = 44
     }
 }

@@ -79,7 +79,8 @@ object StorageModule {
                 DatabaseMigrations.Migration38To39,
                 DatabaseMigrations.Migration39To40,
                 DatabaseMigrations.Migration40To41,
-                DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43
+                DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43,
+                DatabaseMigrations.Migration43To44
             )
             .addCallback(PersonaSeeds.onCreate)
             .build()

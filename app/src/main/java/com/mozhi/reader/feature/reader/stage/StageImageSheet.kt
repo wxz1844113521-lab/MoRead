@@ -40,7 +40,8 @@ internal fun StageImageSheet(
     var detailId by remember { mutableStateOf<String?>(null) }
     val tasks = state.imageProgress.imageGenerationTasks(state.isImageWorking, state.imagePrompt.orEmpty(),
         state.imageGeneration?.imageEditAdvice.orEmpty(), state.imageGeneration?.inputImagePath, state.imagePath)
-    MoReadBottomSheet(onDismissRequest = onDismiss, containerColor = palette.slip, contentColor = palette.ink) {
+    StageSurfaceTheme(palette) {
+    MoReadBottomSheet(onDismissRequest = onDismiss, containerColor = palette.slip.copy(alpha = 1f), contentColor = palette.ink) {
         Column(Modifier.fillMaxWidth().heightIn(max = 720.dp).padding(horizontal = MoReadSpacing.xl)) {
             Text(stringResource(R.string.stage_image_title), color = palette.ink,
                 fontFamily = fonts.brush ?: fonts.body,
@@ -76,4 +77,5 @@ internal fun StageImageSheet(
     if (details) ImageGenerationTaskDetails(tasks, detailId, { details = false },
         onCancel = if (state.isImageWorking) onCancel else null,
         onRetry = { onRetry() }, onRegenerate = { details = false; onRegenerate() })
+}
 }

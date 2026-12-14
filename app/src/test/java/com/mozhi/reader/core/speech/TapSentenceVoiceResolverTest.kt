@@ -51,6 +51,15 @@ class TapSentenceVoiceResolverTest {
     }
 
     @Test
+    fun `显式绑定的人物身份优先于相同称呼`() {
+        val bound = roles[1].copy(id = 4, name = "林玄言", voiceId = "voice-linked", characterKey = "lin-key")
+        val otherNameMatch = roles[2].copy(id = 5, name = "林玄言", voiceId = "voice-name")
+        val picked = TapSentenceVoiceResolver.resolve("林玄言", roles + bound + otherNameMatch, TtsSettings(), "lin-key")
+        assertEquals(4L, picked.roleId)
+        assertEquals("voice-linked", picked.voiceId)
+    }
+
+    @Test
     fun `角色未绑定音色时回落旁白`() {
         val picked = TapSentenceVoiceResolver.resolve("李四", roles, TtsSettings())
         assertEquals(1L, picked.roleId)

@@ -4,7 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "audiobook_roles", indices = [Index("bookId")])
+@Entity(tableName = "audiobook_roles", indices = [Index("bookId"), Index(value = ["bookId", "characterKey"], unique = true)])
 data class AudiobookRoleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val bookId: Long,
@@ -17,7 +17,9 @@ data class AudiobookRoleEntity(
     val extraJson: String = "",
     val color: String = "",
     val sortOrder: Int = 0,
-    val source: String = "AI"
+    val source: String = "AI",
+    /** Explicit link to the stable character identity in the book character guide. */
+    val characterKey: String? = null
 )
 
 @Entity(

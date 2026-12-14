@@ -27,6 +27,7 @@ class AudiobookRepository @Inject constructor(
     fun observeRoles(bookId: Long) = dao.observeRoles(bookId)
     fun observeSegments(bookId: Long, chapterIndex: Int) = dao.observeSegments(bookId, chapterIndex)
     fun observeChapters(bookId: Long) = dao.observeChapters(bookId)
+    fun observeVoices() = ttsVoiceDao.observeVoices()
 
     suspend fun getRoles(bookId: Long) = dao.getRoles(bookId)
     suspend fun getSegments(bookId: Long, chapterIndex: Int) = dao.getSegments(bookId, chapterIndex)
@@ -139,6 +140,21 @@ class AudiobookRepository @Inject constructor(
                 dao.invalidateAudioForRole(current.bookId, current.id)
                 dao.updateRole(current.copy(engine = proposed.engine, voiceId = proposed.voiceId, source = "USER"))
             }
+        }
+    }
+
+    /** Character links are metadata only; keep existing segment audio and chapter readiness. */
+    suspend fun bindRoleToCharacter(bookId: Long, roleId: Long?, characterKey: String) {
+        require(characterKey.isNotBlank())
+        database.withTransaction {
+            if (roleId == null) {
+                dao.clearCharacterBinding(bookId, characterKey, exceptRoleId = -1L)
+                return@withTransaction
+            }
+            val role = dao.getRolesForId(roleId) ?: return@withTransaction
+            require(role.bookId == bookId && role.kind == AudiobookRoleKind.CHARACTER.name)
+            dao.clearCharacterBinding(bookId, characterKey, roleId)
+            dao.bindRoleToCharacter(bookId, roleId, characterKey)
         }
     }
 

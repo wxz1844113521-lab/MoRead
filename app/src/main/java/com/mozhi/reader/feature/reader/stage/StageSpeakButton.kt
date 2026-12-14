@@ -28,10 +28,10 @@ import com.mozhi.reader.R
 import kotlin.math.sin
 
 /** 五根声波占的可见宽度：贴着句尾，不抢对白的字。 */
-private val SpeakButtonSize = 34.dp
-/** 看得见的是 34dp，真正接手指的是 46dp，短句读完后也不至于点空。 */
-private val SpeakButtonTouchSize = 46.dp
-private val SpeakBarWidth = 1.7.dp
+private val SpeakButtonSize = 24.dp
+/** 声波旁保留 40dp 点击区；文字排版只为图标留紧凑宽度。 */
+private val SpeakButtonTouchSize = 40.dp
+private val SpeakBarWidth = 2.4.dp
 
 /**
  * 对白气泡上的「读这一句」键：五根细声波，平时是淡墨；正在读这一句时染朱砂并错峰起伏。
@@ -69,9 +69,10 @@ internal fun StageSpeakButton(
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.size(SpeakButtonSize)) {
-            val tint = if (speaking) palette.accent else palette.inkFaint
+            // 墨夜里的淡墨只适合装饰，缩小后几乎不可辨认；静止时也用正文次级色。
+            val tint = if (speaking) palette.accent else palette.ink
             val w = SpeakBarWidth.toPx()
-            val gap = size.width * 0.155f
+            val gap = size.width * 0.17f
             val mid = size.width / 2f
             val cy = size.height / 2f
             // 五根竖条：中间最高、两侧渐矮；朗读时按相位错开起伏，像一小段正在走的声音。

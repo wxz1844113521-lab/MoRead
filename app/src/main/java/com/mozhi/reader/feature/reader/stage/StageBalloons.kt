@@ -86,8 +86,6 @@ internal fun balloonForm(beat: StageBeat, presentation: StagePresentation?): Bal
 private val TailHeight = 7.dp
 /** 爆炸边向外突出的幅度。 */
 private val BurstAmplitude = 5.dp
-/** 句尾朗读键占的横向留白：让最后一行的字不会钻到波纹底下。 */
-private val SpeakReserve = 32.dp
 
 // 普通对白是平整的圆角块（不画尾巴，更像书页上的排版而不是漫画）；只有喊叫与发抖保留尾巴强调说话人。
 private fun BalloonForm.hasTail() = this == BalloonForm.SHOUT || this == BalloonForm.TREMBLE
@@ -119,7 +117,8 @@ internal fun StageBalloon(
     /** 点这句的声波键；旁白与系统提示不传，就不显示。 */
     onSpeak: (() -> Unit)? = null,
     /** 正在读这一句：声波键染朱砂并起伏。 */
-    speaking: Boolean = false
+    speaking: Boolean = false,
+    onCharacterTap: () -> Unit = {}
 ) {
     val form = remember(beat, presentation) { balloonForm(beat, presentation) }
     val align = when (side) {
@@ -148,7 +147,8 @@ internal fun StageBalloon(
                 StageNameTag(
                     speaker, speaker.label in names, palette, fonts, stamp = animate && !reduceMotion,
                     mirrored = side == StageSide.RIGHT,
-                    modifier = Modifier.padding(horizontal = 6.dp).padding(bottom = 6.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp).padding(bottom = 6.dp),
+                    onTap = onCharacterTap
                 )
             }
             if (showAsides) beat.asideBefore?.let {
@@ -323,22 +323,15 @@ private fun BalloonBody(
                 palette = palette,
                 reveal = reveal,
                 motion = StageTextMotion(expression?.tremble == true || form == BalloonForm.TREMBLE, expression?.pop == true, reduceMotion),
-                modifier = if (onSpeak != null) Modifier.padding(end = SpeakReserve) else Modifier,
                 fonts = fonts,
                 // 有朗读键时，句末朱砂点让位给波纹，避免两个提示挤在一起。
-                cue = cue && onSpeak == null
+                cue = cue && onSpeak == null,
+                trailing = if (onSpeak == null) null else { buttonModifier ->
+                    StageSpeakButton(speaking, palette, onSpeak, buttonModifier)
+                }
             )
         }
-        if (onSpeak != null) {
-            StageSpeakButton(
-                speaking = speaking,
-                palette = palette,
-                onClick = onSpeak,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(x = (-4).dp, y = (-4).dp)
-            )
-        }
+
     }
 }
 
@@ -404,60 +397,4 @@ private inline fun perimeter(shape: Path, step: Float, offset: (Int, Float) -> F
     }
     out.close()
     return out
-}
-
-/** 名牌：一方小印加称呼；称呼是原文此处的写法。主角在右侧时印在名字右边。 */
-@Composable
-internal fun StageNameTag(
-    speaker: StageSpeaker,
-    knownName: Boolean,
-    palette: StagePalette,
-    fonts: StageFonts,
-    stamp: Boolean,
-    mirrored: Boolean = false,
-    modifier: Modifier = Modifier
-) {
-    val color = when {
-        speaker.unknown -> palette.inkSoft
-        speaker.isProtagonist -> palette.accent
-        else -> palette.roleColor(speaker.label)
-    }
-    val portrait = LocalStagePortraits.current[speaker.label].takeUnless { speaker.unknown }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Start) {
-        val seal: @Composable () -> Unit = {
-            val stampSeal: @Composable (Dp) -> Unit = { size ->
-                StageSeal(
-                    text = if (speaker.unknown) "?" else sealText(speaker.label, knownName),
-                    color = color,
-                    paper = palette.background,
-                    fonts = fonts,
-                    size = size,
-                    stamp = stamp,
-                    key = speaker.label,
-                    outline = speaker.unknown
-                )
-            }
-            // 有定妆图的人物：小像为主，印缩小压在角上；没有的仍是一方印。
-            if (portrait != null) {
-                StagePortraitMedallion(portrait, color, palette.background, key = speaker.label, animate = stamp) { stampSeal(14.dp) }
-            } else stampSeal(19.dp)
-        }
-        if (!mirrored) {
-            seal()
-            Spacer(Modifier.width(MoReadSpacing.xs + 3.dp))
-        }
-        Text(
-            speaker.label,
-            color = color,
-            fontFamily = fonts.body,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.12.em,
-            maxLines = 1
-        )
-        if (mirrored) {
-            Spacer(Modifier.width(MoReadSpacing.xs + 3.dp))
-            seal()
-        }
-    }
 }

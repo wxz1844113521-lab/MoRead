@@ -685,10 +685,7 @@ fun MoReadApp(
                             onOpenCompanionChat = { bookId ->
                                 navController.navigate("companion-chat/$bookId")
                             },
-                            onOpenListenPlayer = { bookId -> navController.navigate("listen/$bookId") },
-                            onOpenAudiobookRoles = { bookId, focusName ->
-                                navController.navigate("audiobook-roles/$bookId?source=reader&focus=${Uri.encode(focusName)}")
-                            },
+                            onOpenListenPlayer = { bookId -> navController.navigate("listen/$bookId") }, onOpenAudiobookRoles = { bookId, focusName -> navController.navigate("audiobook-roles/$bookId?source=reader&focus=${Uri.encode(focusName)}") },
                             onOpenStage = { bookId, chapterIndex, offset ->
                                 navController.navigate("stage/$bookId?chapter=$chapterIndex&offset=$offset")
                             },
@@ -723,6 +720,7 @@ fun MoReadApp(
                 ) {
                     ReaderAppearanceScope {
                         StageScreen(
+                            onOpenAudiobookRoles = { bookId, focus -> navController.navigate("audiobook-roles/$bookId?source=reader&focus=${Uri.encode(focus)}") },
                             onExit = { request ->
                                 // 交回阅读页：定位到演出停下的那一拍并短亮；直接打开的演出就只是返回。
                                 if (request != null) navController.previousBackStackEntry?.savedStateHandle?.requestReaderLocate(request)

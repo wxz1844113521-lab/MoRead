@@ -191,13 +191,14 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         bookId: Long,
         chapterIndex: Int,
         text: String,
-        speaker: String?
+        speaker: String?,
+        characterKey: String? = null
     ) {
         val spoken = text.trim().take(MAX_TTS_CHARS)
         if (spoken.isEmpty()) return
         operationJob?.cancel()
         stopAudio()
-        operationJob = viewModelScope.launch { speakOne(bookId, chapterIndex, spoken, speaker) }
+        operationJob = viewModelScope.launch { speakOne(bookId, chapterIndex, spoken, speaker, characterKey) }
     }
 
     /**
@@ -344,11 +345,12 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         bookId: Long,
         chapterIndex: Int,
         text: String,
-        speaker: String?
+        speaker: String?,
+        characterKey: String? = null
     ): Boolean {
         val settings = ttsSettingsStore.current()
         val roles = runCatching { audiobookRepository.getRoles(bookId) }.getOrDefault(emptyList())
-        val picked = TapSentenceVoiceResolver.resolve(speaker, roles, settings)
+        val picked = TapSentenceVoiceResolver.resolve(speaker, roles, settings, characterKey)
         val state = TapSpeakState(
             bookId = bookId,
             chapterIndex = chapterIndex,

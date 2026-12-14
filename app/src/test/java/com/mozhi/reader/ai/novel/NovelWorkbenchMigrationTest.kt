@@ -28,7 +28,7 @@ class NovelWorkbenchMigrationTest {
         override fun getDatabasePath(name: String) = File(temporary.root, name)
     }
     private fun open() = Room.databaseBuilder(context, MoReadDatabase::class.java, "workbench.db")
-        .addMigrations(DatabaseMigrations.Migration40To41, DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43).build()
+        .addMigrations(DatabaseMigrations.Migration40To41, DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44).build()
 
     @Test fun upgradeKeepsBooksReadingPositionVoiceAndStageAndReopensWorkInProgress() = runBlocking {
         val relative = "schemas/com.mozhi.reader.core.database.MoReadDatabase/40.json"

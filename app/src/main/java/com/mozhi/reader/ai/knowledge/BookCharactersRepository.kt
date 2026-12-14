@@ -290,13 +290,22 @@ class BookCharactersRepository @Inject constructor(
         finally { generating.remove(bookId) }
     }
 
-    suspend fun saveCharacter(bookId: Long, originalIdentity: String?, name: String, description: String) = withContext(Dispatchers.IO) {
+    suspend fun saveCharacter(bookId: Long, originalIdentity: String?, name: String, description: String,
+        alias: String? = null) = withContext(Dispatchers.IO) {
         BookContentMutation.withBook(bookId) {
             library.getBook(bookId)?.takeIf { it.removedAt == 0L } ?: error("书籍已移除")
             val revision = library.bookTextRevision(bookId)
             val previous = dao.getGuide(bookId)
             val guide = BookCharactersCodec.visible(previous, revision)?.guide ?: BookCharacterGuide(emptyList(), 0, 0, true)
-            val edited = BookCharactersCodec.edit(guide, originalIdentity, name, description)
+            val edited = BookCharactersCodec.edit(guide, originalIdentity, name, description).let { changed ->
+                val clean = alias?.trim()?.takeIf { it.isNotEmpty() && it != name }
+                if (clean == null) changed else {
+                    require(changed.characters.none { it.identity != originalIdentity && (it.name == clean || clean in it.aliases) })
+                    changed.copy(characters = changed.characters.map { person ->
+                        if (person.identity == originalIdentity) person.copy(manualAliases = (person.manualAliases + clean).distinct()) else person
+                    })
+                }
+            }
             val entry = previous?.copy(sourceRevision = revision, promptVersion = BookCharactersCodec.PROMPT_VERSION,
                 contentJson = AiJson.encodeToString(edited), createdAt = System.currentTimeMillis())
                 ?: BookCharacterGuideEntity(bookId, UUID.randomUUID().toString(), revision, "manual", "手动整理",

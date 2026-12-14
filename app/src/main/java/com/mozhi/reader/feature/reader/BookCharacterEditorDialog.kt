@@ -15,8 +15,9 @@ import com.mozhi.reader.ai.knowledge.BookCharacter
 
 @Composable
 internal fun BookCharacterEditorDialog(person: BookCharacter?, people: List<BookCharacter>, onDismiss: () -> Unit,
+    initialName: String = "", saving: Boolean = false, error: String? = null,
     onSave: (String?, String, String) -> Unit) {
-    var name by rememberSaveable(person?.identity) { mutableStateOf(person?.name.orEmpty()) }
+    var name by rememberSaveable(person?.identity) { mutableStateOf(person?.name ?: initialName) }
     var description by rememberSaveable(person?.identity) {
         mutableStateOf(person?.manualDescription ?: person?.evidence?.joinToString("\n") { it.fact.text }.orEmpty())
     }
@@ -34,9 +35,10 @@ internal fun BookCharacterEditorDialog(person: BookCharacter?, people: List<Book
                     Text("手动整理的资料会保留，后续 AI 提取不会覆盖。原文依据单独保存，可回到正文核对。", style = MaterialTheme.typography.bodySmall)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("取消") }
-                    Button(enabled = name.isNotBlank() && !duplicate, onClick = { onSave(person?.identity, name.trim(), description.trim()) }) { Text("保存人物") }
+                    TextButton(enabled = !saving, onClick = onDismiss) { Text("取消") }
+                    Button(enabled = !saving && name.isNotBlank() && !duplicate, onClick = { onSave(person?.identity, name.trim(), description.trim()) }) { Text("保存人物") }
                 }
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
             }
         }
     }

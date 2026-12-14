@@ -4,6 +4,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 object DatabaseMigrations {
+    val Migration43To44: Migration = AudiobookCharacterMigration
     val Migration42To43 = object : Migration(42, 43) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE illustrations ADD COLUMN displayName TEXT NOT NULL DEFAULT ''")
@@ -1270,5 +1271,4 @@ object DatabaseMigrations {
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_proactive_annotation_jobs_bookId_chapterIndex_personaId_sourceRevision` ON `proactive_annotation_jobs` (`bookId`, `chapterIndex`, `personaId`, `sourceRevision`)")
         }
     }
-
 }

@@ -135,7 +135,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
-
 /** 全屏演出时工具栏呼出后，多久不碰就自己淡出。 */
 private const val CHROME_HIDE_MILLIS = 3_000L
 /** 舞台上的临时状态：自动、快进、弹层、提示与下一拍的出场方式。都不落盘。 */
@@ -166,7 +165,6 @@ private class StageControls {
     /** 本次进入演出是否已经收起过手势引导。 */
     var guideOpen by mutableStateOf(false)
 }
-
 /**
  * 演出模式：一屏一拍，点一下走一拍。屏幕上的字逐字来自原文，效果只是场记里的元数据。
  * 退出时把当前拍的原文范围交给 [onExit]，阅读页据此定位并短亮。
@@ -174,6 +172,7 @@ private class StageControls {
 @Composable
 fun StageScreen(
     onExit: (ReaderLocateRequest?) -> Unit,
+    onOpenAudiobookRoles: (Long, String) -> Unit = { _, _ -> },
     viewModel: StageViewModel = hiltViewModel(),
     /** 复用阅读页的点句朗读：按「这句话是谁说的」解析音色、合成并播放。 */
     speechViewModel: ReaderSelectionMediaViewModel = hiltViewModel()
@@ -267,7 +266,6 @@ fun StageScreen(
             controls.imageOpen = true
         }
     }
-
     StageSystemBars()
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -306,7 +304,6 @@ fun StageScreen(
             else -> exit()
         }
     }
-
     Box(
         Modifier
             .fillMaxSize()
@@ -322,6 +319,8 @@ fun StageScreen(
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalStagePortraits provides if (settings.showPortraits) portraits else emptyMap()
             ) {
+                StageCharacterHost(viewModel, palette, onOpen = { controls.auto = false; controls.skipping = false; voice?.stop(); speechViewModel.stopAudio() },
+                    onOpenAudiobookRoles = onOpenAudiobookRoles) {
                 StageStage(
                     chapter, state, settings, readerSettings, palette, fonts, reduceMotion, controls, viewModel, exit,
                     onToggleSound = {
@@ -346,17 +345,20 @@ fun StageScreen(
                         else {
                             // 手动读这一句时先让出声道，免得和「配音跟读」叠在一起。
                             voice?.stop()
-                            speechViewModel.speakSentence(viewModel.bookId, chapter.index, beat.text, speaker)
+                            speechViewModel.speakSentence(
+                                viewModel.bookId, chapter.index, beat.text, speaker,
+                                speaker?.let(viewModel::characterKeyForSpeaker)
+                            )
                         }
                     }
                 )
+            }
             }
             StageSoundBinding(sound, settings, chapter, state.index)
         }
         StageLightsUp()
     }
 }
-
 @Composable
 private fun StageLoading(failed: Boolean, palette: StagePalette, onExit: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -374,7 +376,6 @@ private fun StageLoading(failed: Boolean, palette: StagePalette, onExit: () -> U
         }
     }
 }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BoxScope.StageStage(
@@ -416,7 +417,6 @@ private fun BoxScope.StageStage(
     val beatKey = "${state.chapterGeneration}:$index"
     val names = remember(chapter.script) { chapter.script.names.toSet() }
     val imageEmptyText = stringResource(R.string.stage_image_empty)
-
     // —— 揭示时钟：每拍一个；后退、跳转、快进时直接整句出现 ——
     val instant = remember(beatKey) { controls.nextInstant || controls.skipping }
     val schedule = remember(beatKey, settings.typingSpeed, settings.textReveal) {
@@ -467,7 +467,6 @@ private fun BoxScope.StageStage(
         }
     }
     val chromeAlpha by animateFloatAsState(if (!settings.fullscreen || controls.chromeShown) 1f else 0f, tween(260), label = "stage-chrome")
-
     // —— 屏幕效果 ——
     val effect = presentation?.screen.takeIf { !instant }
     val dim by animateFloatAsState(if (presentation?.screen == ScreenEffect.DIM) palette.dimScrim else 0f, tween(800), label = "dim")
@@ -601,7 +600,6 @@ private fun BoxScope.StageStage(
         }
     }
     LaunchedEffect(controls.toast) { if (controls.toast != null) { delay(1_800); controls.toast = null } }
-
     val single = settings.layout == StageLayoutMode.SINGLE
     val typography = remember(readerSettings.fontScale, readerSettings.lineHeight, readerSettings.paragraphSpacingEm, readerSettings.firstLineIndentEm, readerSettings.letterSpacingEm) {
         stageTypography(readerSettings)
@@ -611,7 +609,6 @@ private fun BoxScope.StageStage(
         if (uri != null) viewModel.importBackground(uri)
     }
     val finishedClock = remember { StageRevealClock(StageReveal.schedule("", emptyList(), typing = false).copy(totalMillis = 0), instant = true) }
-
     // —— 背景层：背景图、光晕、质感、泛黄、按原文的天气与气氛 ——
     val scene = remember(chapter.script, index) { StageAtmosphere.sceneAt(chapter.script.scenes, index) }
     val backgroundPath = remember(settings.backgroundImageId, readerSettings.imageLibrary) {
@@ -628,7 +625,6 @@ private fun BoxScope.StageStage(
         weather = stageWeather(settings, scene, settings.intensity, reduceMotion),
         animate = sceneryAnimates
     )
-
     // —— 内容层：手势与按键 ——
     val focus = remember { FocusRequester() }
     val keys = remember { ReaderHardwareKeyDispatcher() }
@@ -702,7 +698,12 @@ private fun BoxScope.StageStage(
                     }
                 }
                 val shotIndex = if (index >= beats.size) -1 else plan.shotIndex(index)
-                AnimatedContent(
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalStageAdvance provides {
+                        controls.auto = false
+                        advance()
+                    }
+                ) { AnimatedContent(
                     targetState = shotIndex,
                     transitionSpec = {
                         val toTitle = targetState >= 0 && plan.shots.getOrNull(targetState)?.let { beats[it.first].kind == BeatKind.TITLE } == true
@@ -737,7 +738,8 @@ private fun BoxScope.StageStage(
                             shot, plan, beats, presentations, upTo, shotClock, still, settings, palette, fonts, names, typography, reduceMotion,
                             cue = live && revealed && !controls.auto && !controls.skipping,
                             onSpeak = onSpeak,
-                            speakingKey = speakingKey
+                            speakingKey = speakingKey,
+                            onAdvance = advance
                         )
                         StageShotKind.FIGURE -> StageViewport {
                             if (beats[shot.first].figure == StageFigure.LADDER) {
@@ -768,11 +770,10 @@ private fun BoxScope.StageStage(
                             )
                         }
                     }
-                }
+                } }
             }
         }
     }
-
     // —— 遮罩层 ——
     // 压暗：四周的墨向中间收拢（不再是整屏灰罩），中间的字仍然清楚。
     if (dim > 0f) {
@@ -819,7 +820,6 @@ private fun BoxScope.StageStage(
             }
         }
     }
-
     // —— 界面层 ——
     val directing by viewModel.directorBusy.collectAsStateWithLifecycle()
     if (chromeAlpha > 0.01f) StageTopBar(
@@ -936,22 +936,17 @@ private fun BoxScope.StageStage(
         )
     }
 }
-
 /** 自动跨过的拍：场景分隔，以及没有可显示图片的插图占位。 */
 /** 配音念完到下一拍之间的停顿。 */
 private const val VOICE_TAIL_MS = 350L
-
 private fun StageBeat.isSkipped(): Boolean = kind == BeatKind.BREAK || (kind == BeatKind.IMAGE && image == null)
-
 private fun StageBeat.isLine(): Boolean =
     containerId == null && overlayOn == null && (kind == BeatKind.NARRATION || kind == BeatKind.DIALOGUE || kind == BeatKind.THOUGHT)
-
 /** 心跳：两组双跳，第二下弱一些。 */
 private fun heartbeatPulse(t: Float): Float {
     fun bump(center: Float, width: Float) = (1f - abs(t - center) / width).coerceAtLeast(0f)
     return maxOf(bump(0.14f, 0.12f), bump(0.42f, 0.12f) * 0.7f, bump(0.64f, 0.12f) * 0.9f, bump(0.90f, 0.10f) * 0.6f)
 }
-
 /** 当前拍的揭示时间表：设置为逐字时打字型逐字出，否则整句淡入或逐行浮现；容器只算最新一项。 */
 private fun revealSchedule(beat: StageBeat?, presentation: StagePresentation?, settings: StageSettings, instant: Boolean): RevealSchedule {
     val empty = StageReveal.schedule("", emptyList(), typing = false)
@@ -1002,7 +997,6 @@ private fun revealSchedule(beat: StageBeat?, presentation: StagePresentation?, s
     } else 0
     return schedule.copy(totalMillis = maxOf(schedule.totalMillis, floor, lines, ink))
 }
-
 /** 舞台的排版参数跟随阅读页：字号倍率、行高、首行缩进与字距。 */
 internal fun stageTypography(settings: ReaderSettings): StageTypography {
     val scale = settings.fontScale.takeIf { it.isFinite() }?.coerceIn(0.8f, 1.5f) ?: 1f
@@ -1015,7 +1009,6 @@ internal fun stageTypography(settings: ReaderSettings): StageTypography {
         letterSpacingEm = (settings.letterSpacingEm + 0.02f).coerceIn(0f, 0.2f)
     )
 }
-
 /** 版式容器镜头：容器里已出场的项，外加夹在里面的旁白或盖在上面的系统提示。 */
 @Composable
 private fun StageContainerShot(
@@ -1062,7 +1055,6 @@ private fun StageContainerShot(
         }
     }
 }
-
 /** 单拍特写：章名卡、插图、时空字幕、拟声、系统面板、小字注。 */
 @Composable
 private fun StageSoloBeat(
@@ -1102,7 +1094,6 @@ private fun StageSoloBeat(
         }
     }
 }
-
 @Composable
 private fun StageGhost(ghost: StageBeat?, palette: StagePalette, fonts: StageFonts) {
     val alpha by animateFloatAsState(if (ghost != null) 0.28f else 0f, tween(450), label = "ghost")
@@ -1126,7 +1117,6 @@ private fun StageGhost(ghost: StageBeat?, palette: StagePalette, fonts: StageFon
             .graphicsLayer { this.alpha = alpha }
     )
 }
-
 /** 章末：一道细墨线、行书「本章完」、章名，下面三个按钮（下一章是实心墨色，目录与回到阅读是描边）。 */
 @Composable
 private fun StageEndCard(
@@ -1160,7 +1150,6 @@ private fun StageEndCard(
         }
     }
 }
-
 @Composable
 private fun StagePillButton(text: String, palette: StagePalette, fonts: StageFonts, primary: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
@@ -1176,7 +1165,6 @@ private fun StagePillButton(text: String, palette: StagePalette, fonts: StageFon
         Text(text, color = if (primary) palette.background else palette.ink, fontFamily = fonts.body, fontSize = 13.5.sp, letterSpacing = 0.18.em)
     }
 }
-
 /** 顶栏：左边收起，中间章名（宋体、疏朗字距），章名下一道细墨线标进度，朱砂一点是当前位置。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1247,7 +1235,6 @@ private fun BoxScope.StageTopBar(title: String, progress: Float, auto: Boolean, 
         }
     }
 }
-
 /** 底栏：六个低对比的小按钮（回看、自动、快进、生图、声景、设置），开着的那项染朱砂、下方一点；底下一层纸色渐隐，压在布景上也看得清。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1297,7 +1284,6 @@ private fun StageToolbar(
         }
     }
 }
-
 @Composable
 private fun StageToolButton(
     icon: ImageVector,
@@ -1327,7 +1313,6 @@ private fun StageToolButton(
         Box(Modifier.size(3.dp).clip(CircleShape).background(if (active) palette.accent else Color.Transparent))
     }
 }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StageToast(message: String, palette: StagePalette, modifier: Modifier = Modifier) {
@@ -1345,7 +1330,6 @@ private fun StageToast(message: String, palette: StagePalette, modifier: Modifie
             .padding(horizontal = MoReadSpacing.l, vertical = MoReadSpacing.s)
     )
 }
-
 /** 熄灯开场：先是一片黑，舞台随后亮起。 */
 @Composable
 private fun StageLightsUp() {
@@ -1356,7 +1340,6 @@ private fun StageLightsUp() {
     }
     if (lights.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = lights.value }.background(Color.Black))
 }
-
 /**
  * 演出期间隐藏状态栏与导航栏，从边缘滑动可临时唤出；离开时只把导航栏交还（状态栏由阅读页自己管）。
  * 阅读页在转场结束离开组合时会还原状态栏，所以转场后与每次回到前台时再隐藏一次。
@@ -1384,7 +1367,6 @@ private fun StageSystemBars() {
         }
     }
 }
-
 /**
  * 第一次进演出时的一次性手势引导：一张压在舞台上的小笺，四行说清点、长按、上滑与下滑。
  * 点「知道了」或点旁边都收起，收起后写回 guideSeen，之后不再打扰。
