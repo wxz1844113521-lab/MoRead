@@ -10,6 +10,10 @@ import com.mozhi.reader.core.speech.SentenceSegmenter
  */
 enum class StudioSelectMode { CHARACTER, SEGMENT }
 
+/** 选段展开后超过场景整理上限；长度与上限由调用层映射成本地化提示，避免在纯逻辑层硬编码界面文案。 */
+internal class SourceBudgetExceededException(val length: Int, val limit: Int) :
+    IllegalArgumentException("source budget exceeded: $length/$limit")
+
 /**
  * 段落选择的纯逻辑：不改原文、不依赖分页与字号，只按章节正文的 UTF-16 区间取文本。
  * 选中集合使用段落序号，拼接时按原文顺序排序，因此连续/非连续多选都得到同样的结果。
@@ -32,9 +36,7 @@ object StudioSegmentSelection {
             body.substring(from, to).trim().takeIf(String::isNotEmpty)
         }.distinct()
         val assembled = parts.joinToString("\n")
-        require(assembled.length <= limit) {
-            "所选正文为 ${assembled.length} 字符，超过当前场景整理上限 $limit。请缩小选区后重试。"
-        }
+        if (assembled.length > limit) throw SourceBudgetExceededException(assembled.length, limit)
         return assembled
     }
 

@@ -1214,6 +1214,11 @@
     <string name="image_planning_failed_body">The scene planner did not return a usable result. No image generation request has been sent. Retry preparation or improve the scene manually.</string>
     <string name="image_planning_retry">Retry preparation</string>
     <string name="image_planning_edit">Improve scene manually</string>
+    <string name="image_studio_source_too_long">Selected text is %1$d characters, over the current scene-planning limit of %2$d. Select a smaller range and retry.</string>
+    <string name="model_group_creation">Creation</string>
+    <string name="model_role_image_prompt">Image prompt</string>
+    <string name="model_role_image_prompt_unassigned">Follow batch task, then chat model</string>
+    <string name="model_role_image_prompt_purpose">Scene planning and image-prompt conversion; falls back to the batch task, then the chat model</string>
     <string name="wb_organize_confirm">Only this chapter is sent to the configured AI service. Results await review; existing results and images remain until adoption.</string>
     <string name="wb_chapter_already_queued">This chapter already has queued, running or review work. Handle that task first.</string>
     <string name="wb_result_changed">Text or results changed. Reopen before editing.</string>

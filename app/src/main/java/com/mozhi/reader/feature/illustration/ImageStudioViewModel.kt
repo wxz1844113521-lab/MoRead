@@ -397,7 +397,12 @@ class ImageStudioViewModel @Inject constructor(
             }
         } else {
             // 选段 → 选字：把已选段落合并成一段精确选区，不静默丢弃。
-            val assembled = s.selectedSource
+            val assembled = try {
+                s.selectedSource
+            } catch (overflow: SourceBudgetExceededException) {
+                mutable.update { it.copy(error = UiText.of(R.string.image_studio_source_too_long, overflow.length, overflow.limit)) }
+                return
+            }
             if (assembled.isNotBlank() && assembled != s.source) {
                 val range = StudioSegmentSelection.range(s.paragraphs, s.selectedParagraphs)
                 mutable.update { it.copy(selectMode = mode, source = assembled,
@@ -411,7 +416,12 @@ class ImageStudioViewModel @Inject constructor(
         val s = state.value
         if (index !in s.paragraphs.indices) return
         val selected = if (index in s.selectedParagraphs) s.selectedParagraphs - index else s.selectedParagraphs + index
-        val assembled = StudioSegmentSelection.assemble(s.chapterBody, s.paragraphs, selected)
+        val assembled = try {
+            StudioSegmentSelection.assemble(s.chapterBody, s.paragraphs, selected)
+        } catch (overflow: SourceBudgetExceededException) {
+            mutable.update { it.copy(error = UiText.of(R.string.image_studio_source_too_long, overflow.length, overflow.limit)) }
+            return
+        }
         val range = StudioSegmentSelection.range(s.paragraphs, selected)
         mutable.update { it.copy(selectedParagraphs = selected, source = assembled,
             charOffset = range?.first ?: it.charOffset,

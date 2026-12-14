@@ -24,8 +24,9 @@ internal class StudioGenerationRunner(
         val start = state.value
         var recipe = buildRecipe().copy(editSourceVersion = null)
         if (recipe.planStatus == ImagePlanStatus.DEGRADED_FALLBACK) state.update { it.copy(recipe = recipe) }
-        check(recipe.planStatus != ImagePlanStatus.DEGRADED_FALLBACK) {
-            "场景整理失败，尚未向生图服务发送请求。请检查提示词模型配置后重试整理，或手动完善场景描述。"
+        if (recipe.planStatus == ImagePlanStatus.DEGRADED_FALLBACK) {
+            failPreparation(UiText.of(R.string.image_planning_failed_body))
+            return@execute
         }
         if (reroll && start.capabilities.seed) recipe = recipe.copy(seed = randomImageSeed())
         val dispatch = settings.currentGenerationDispatchSettings().normalized()

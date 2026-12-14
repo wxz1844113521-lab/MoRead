@@ -44,10 +44,11 @@ class StudioPromptDraftTest {
     fun `assemble rejects source over the limit instead of silently dropping its ending`() {
         val long = "一二三四五\n六七八九十"
         val spans = StudioSegmentSelection.paragraphs(long)
-        val error = assertThrows(IllegalArgumentException::class.java) {
+        val error = assertThrows(SourceBudgetExceededException::class.java) {
             StudioSegmentSelection.assemble(long, spans, spans.indices.toSet(), limit = 5)
         }
-        assertTrue(error.message.orEmpty().contains("超过当前场景整理上限 5"))
+        assertEquals(5, error.limit)
+        assertTrue(error.length > error.limit)
     }
 
     @Test

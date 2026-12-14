@@ -32,10 +32,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mozhi.reader.R
 import com.mozhi.reader.ai.embedding.EmbeddingIndexStage
 import com.mozhi.reader.ai.embedding.LibraryEmbeddingProgress
 import com.mozhi.reader.ai.provider.ProviderProtocolPolicy
@@ -131,7 +133,7 @@ internal fun ModelAssignmentCard(providers: List<AiProviderEntity>, models: List
     val providersById = providers.associateBy { it.id }
     val groups = listOf(
         "阅读与伴读" to listOf(ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.PROACTIVE_ANNOTATION, ModelRole.SUGGESTION),
-        "创作" to listOf(ModelRole.IMAGE_PROMPT),
+        stringResource(R.string.model_group_creation) to listOf(ModelRole.IMAGE_PROMPT),
         "检索与媒体" to listOf(ModelRole.EMBEDDING, ModelRole.RERANK, ModelRole.TTS, ModelRole.IMAGE)
     )
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -189,9 +191,10 @@ internal fun ModelAssignmentRow(role: ModelRole, models: List<AiModelEntity>, pr
     }
 }
 
+@Composable
 private fun ModelRole.unassignedLabel(): String = when (this) {
     ModelRole.TRANSLATION -> "跟随主对话模型"
-    ModelRole.IMAGE_PROMPT -> "跟随批量任务或主对话模型"
+    ModelRole.IMAGE_PROMPT -> stringResource(R.string.model_role_image_prompt_unassigned)
     ModelRole.PROACTIVE_ANNOTATION -> "跟随批量任务（cheap）"
     ModelRole.SUGGESTION -> "跟随默认模型"
     ModelRole.RERANK -> "使用本地排序"
@@ -285,9 +288,10 @@ private fun EmbeddingLibraryStatusCard(
     }
 }
 
+@Composable
 internal fun ModelRole.label(): String = when (this) {
     ModelRole.TRANSLATION -> "阅读翻译"
-    ModelRole.IMAGE_PROMPT -> "生图提示词"
+    ModelRole.IMAGE_PROMPT -> stringResource(R.string.model_role_image_prompt)
     ModelRole.CHAT -> "主对话"
     ModelRole.CHEAP -> "批量任务"
     ModelRole.SUGGESTION -> "建议回复"
@@ -298,9 +302,10 @@ internal fun ModelRole.label(): String = when (this) {
     ModelRole.IMAGE -> "生图"
 }
 
+@Composable
 private fun ModelRole.purpose(): String = when (this) {
     ModelRole.TRANSLATION -> "中英对照与选文翻译；未分配时使用主对话模型"
-    ModelRole.IMAGE_PROMPT -> "场景整理与生图提示词转换；未分配时使用批量任务，再回落主对话模型"
+    ModelRole.IMAGE_PROMPT -> stringResource(R.string.model_role_image_prompt_purpose)
     ModelRole.CHAT -> "角色对话与问答"
     ModelRole.CHEAP -> "摘要、索引等后台任务"
     ModelRole.SUGGESTION -> "输入框上方的快捷回复，不选就用批量任务模型"
