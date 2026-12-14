@@ -130,6 +130,28 @@ class ImagePromptQualityTest {
     }
 
     @Test
+    fun mergeCharacterDescriptionDropsConflictingArchivePoseAndFraming() {
+        val look = LookSpec(
+            id = "alice-1",
+            characterKey = "alice",
+            name = "Alice",
+            tags = "silver hair, blue eyes, standing, upper body, portrait"
+        )
+        val slot = CharacterSlot(
+            characterKey = "alice",
+            pose = "sitting on wooden chair, full body",
+            expression = "smiling"
+        )
+        val merged = ImagePromptQuality.mergeCharacterDescription(look, slot, tags = true)
+        assertTrue(merged.contains("silver hair"))
+        assertTrue(merged.contains("sitting on wooden chair"))
+        assertTrue(merged.contains("full body"))
+        assertFalse("Conflicting archive standing pose should be dropped", merged.contains("standing"))
+        assertFalse("Conflicting archive upper body framing should be dropped", merged.contains("upper body"))
+        assertFalse("Conflicting archive portrait framing should be dropped", merged.contains("portrait"))
+    }
+
+    @Test
     fun plannerInstructionUsesCharacterSlotSchema() {
         val instruction = plannerInstruction(custom = "", tags = true, perCharacter = true)
         assertTrue(instruction.contains("characterSlots"))

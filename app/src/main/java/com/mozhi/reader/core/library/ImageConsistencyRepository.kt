@@ -402,32 +402,16 @@ class ImageConsistencyRepository @Inject constructor(
             }
         }
         val requiresEnglish = !caps.multilingual
-        val converted = !recipe.exactRequest && requiresEnglish && (listOf(prompt, negative) + characterPrompts).any(String::containsHan)
-        if (converted) {
-            val format = if (caps.tags) {
-                ImagePromptFormat.NOVELAI_DANBOORU
-            } else {
-                ImagePromptFormat.NATURAL_LANGUAGE
-            }
-            val conversionSettings = (planSettings ?: imageApiSettings.current()).copy(
-                promptAssistant = recipe.style.conversionInstruction,
-                systemPrompt = recipe.style.legacySystemInstruction)
-            if (prompt.containsHan()) prompt = promptComposer.compose(prompt, format, planSettings = conversionSettings)
-            characterPrompts = characterPrompts.map { text ->
-                if (text.containsHan()) promptComposer.compose(text, format, planSettings = conversionSettings) else text
-            }
-            if (negative.containsHan()) {
-                negative = promptComposer.compose(negative, format, negative = true, planSettings = conversionSettings)
-            }
-        }
+        // 已关闭二次盲翻：不再对已组装的 prompt / 角色词 / 负向词逐段调用 promptComposer.compose()，
+        // 避免破坏 NovelAI 权重语法（::）、词序并额外消耗多轮模型费用。残留汉字时直接明确拦截。
+        val converted = false
         if (requiresEnglish) {
             ImageClientSupport.requireEnglishTags(prompt)
             ImageClientSupport.requireEnglishTags(negative, "负面提示词")
             characterPrompts.forEach { ImageClientSupport.requireEnglishTags(it, "人物提示词") }
         }
         require(!requiresEnglish || (listOf(prompt, negative) + characterPrompts).none(String::containsHan)) {
-            "当前 NovelAI 模型需要英文标签。请到「设置 → AI 服务 → 模型分配 → 生图提示词」分配提示词模型用于转换，" +
-                "或手动填写英文镜头与外貌标签"
+            "当前模型要求英文提示词，但最终请求中仍有中文；已停止发送且未做二次改写。请重新整理场景或手动编辑英文提示词后重试。"
         }
         requireImagePromptWithinBudget("主提示词", prompt, caps.maxPromptChars, caps.promptCharLimitsAreEstimates)
         requireImagePromptWithinBudget("负面提示词", negative, caps.maxNegativePromptChars, caps.promptCharLimitsAreEstimates)

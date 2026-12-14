@@ -108,7 +108,7 @@ class ImagePromptPlanTest {
     }
 
     @Test
-    fun illustrationRequestKeepsSelectedPlanForSceneCharacterAndNegativeConversion() = runTest {
+    fun illustrationRequestRejectsChineseWithoutSecondaryBlindRewrite() = runTest {
         val readerSettings = mockk<ReaderSettingsRepository> {
             every { settings } returns flowOf(ReaderSettings())
         }
@@ -124,14 +124,12 @@ class ImagePromptPlanTest {
             style = StyleSpec(negative = "文字和水印", conversionInstruction = "SELECTED_ASSISTANT", legacySystemInstruction = "SELECTED_SYSTEM")
         )
 
-        val request = repository.request(recipe, client, planSettings = selectedPlan)
+        val error = runCatching {
+            repository.request(recipe, client, planSettings = selectedPlan)
+        }.exceptionOrNull()
 
-        assertEquals("1girl, rain", request.prompt)
-        assertEquals(listOf("1girl, rain"), request.characterPrompts)
-        assertEquals("watermark, text", request.negative)
-        assertEquals(3, instructions.size)
-        assertEquals(1, instructions.count { it.contains("negative tags") })
-        assertSelectedPlanUsed()
+        assertTrue(error is com.mozhi.reader.ai.client.AiClientException.Unsupported)
+        assertTrue(instructions.isEmpty())
     }
 
     private fun assertSelectedPlanUsed() {

@@ -103,12 +103,17 @@ object ImagePromptQuality {
         if (slot == null) return baseRaw.trim()
         val hasSceneWardrobe = slot.wardrobe.isNotBlank()
         val hasSceneHairState = hairStateHints.any { slot.appearanceDelta.contains(it, ignoreCase = true) }
-        val filteredBase = if (tags && (hasSceneWardrobe || hasSceneHairState)) {
+        val poseAndAction = "${slot.pose} ${slot.action}"
+        val hasScenePose = poseKeywords.any { poseAndAction.contains(it, ignoreCase = true) }
+        val hasSceneFraming = framingKeywords.any { poseAndAction.contains(it, ignoreCase = true) }
+        val filteredBase = if (tags && (hasSceneWardrobe || hasSceneHairState || hasScenePose || hasSceneFraming)) {
             promptWords(baseRaw)
                 .map { it.value }
                 .filterNot { token ->
                     (hasSceneWardrobe && isWardrobeToken(token)) ||
-                        (hasSceneHairState && isHairStateToken(token))
+                        (hasSceneHairState && isHairStateToken(token)) ||
+                        (hasScenePose && isPoseToken(token)) ||
+                        (hasSceneFraming && isFramingToken(token))
                 }
                 .joinToString(", ")
         } else {
@@ -156,6 +161,29 @@ object ImagePromptQuality {
         val lower = token.lowercase()
         return hairStateHints.any { lower.contains(it) }
     }
+
+    private fun isPoseToken(token: String): Boolean {
+        val lower = token.lowercase()
+        return poseKeywords.any { lower.contains(it) }
+    }
+
+    private fun isFramingToken(token: String): Boolean {
+        val lower = token.lowercase()
+        return framingKeywords.any { lower.contains(it) }
+    }
+
+    private val poseKeywords = listOf(
+        "standing", "sitting", "seated", "lying", "reclining", "kneeling", "crouching",
+        "squatting", "running", "walking", "jumping", "leaning", "bending", "sleeping",
+        "floating", "falling", "flying", "fighting", "aiming", "hugging", "looking back",
+        "站立", "坐着", "躺着", "跪着", "蹲着", "奔跑", "行走", "倚靠", "睡着"
+    )
+
+    private val framingKeywords = listOf(
+        "full body", "upper body", "cowboy shot", "close-up", "closeup", "portrait",
+        "headshot", "face focus", "wide shot", "long shot", "medium shot", "from above",
+        "from below", "from behind", "from side", "全身", "半身", "特写", "肖像", "远景", "近景"
+    )
 
     private val wardrobeKeywords = listOf(
         "dress", "gown", "skirt", "shirt", "blouse", "coat", "jacket", "cloak", "cape",

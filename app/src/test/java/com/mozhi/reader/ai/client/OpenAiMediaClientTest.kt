@@ -472,7 +472,7 @@ class OpenAiMediaClientTest {
     }
 
     @Test
-    fun imageGenerationEndpointAddsConfiguredInstructionsAndUserOpeningToPrompt() = runBlocking {
+    fun imageGenerationEndpointAddsUserOpeningWithoutMetaInstructionPrefix() = runBlocking {
         var capturedBody = ""
         val image = Base64.getEncoder().encodeToString(byteArrayOf(4, 5, 6))
         val media = OpenAiMediaClient(
@@ -491,11 +491,7 @@ class OpenAiMediaClientTest {
 
         val prompt = Json.parseToJsonElement(capturedBody).jsonObject
             .getValue("prompt").jsonPrimitive.contentOrNull
-        assertEquals(
-            "Global image instructions:\nUse a muted palette.\n\n" +
-                "Image prompt:\nEditorial illustration.\n\nA reader in a quiet library",
-            prompt
-        )
+        assertEquals("Editorial illustration.\n\nA reader in a quiet library", prompt)
     }
 
     @Test

@@ -194,11 +194,8 @@ class OpenAiMediaClient(
         return parseImageResponse(body)
     }
 
-    /** Images endpoints accept a single prompt rather than message roles. */
+    /** Images endpoints accept a single prompt rather than message roles; omit meta-instruction wrappers. */
     private fun imageEndpointPrompt(prompt: String): String = buildString {
-        systemPrompt.trim().takeIf(String::isNotBlank)?.let {
-            append("Global image instructions:\n").append(it).append("\n\nImage prompt:\n")
-        }
         userMessagePrefix.trim().takeIf(String::isNotBlank)?.let { append(it).append("\n\n") }
         append(prompt.trim())
     }
