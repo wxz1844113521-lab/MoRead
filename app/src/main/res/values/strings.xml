@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">墨知</string>
+    <string name="app_name">墨知·智绘实验版</string>
     <!-- Language names are shown in their own language in every locale. -->
     <string name="language_name_simplified_chinese" translatable="false">简体中文</string>
     <string name="language_name_english" translatable="false">English</string>

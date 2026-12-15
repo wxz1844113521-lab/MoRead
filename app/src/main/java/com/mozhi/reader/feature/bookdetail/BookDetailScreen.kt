@@ -160,6 +160,8 @@ fun BookDetailScreen(
     onOpenAudiobookProduction: (Long) -> Unit = {},
     onOpenAnnotationLimits: (Long) -> Unit = {},
     onOpenWorkbench: (Long) -> Unit = {},
+    /** 统一智绘中心（图库区）。 */
+    onOpenIllustrationCenter: (Long) -> Unit = {},
     onLocateAnnotation: (AnnotationEntity) -> Unit = {},
     /** 书架长按菜单的深链动作：edit = 直接开信息编辑，cover = 直接开封面选择。 */
     initialAction: String? = null,
@@ -182,7 +184,6 @@ fun BookDetailScreen(
     var selectedNote by remember { mutableStateOf<NoteEntity?>(null) }
     var showAllNotes by remember { mutableStateOf(false) }
     var showAnnotations by remember { mutableStateOf(false) }
-    var showGallery by remember { mutableStateOf(false) }
     var showMoreInfo by remember { mutableStateOf(false) }
     var showNoteEditor by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<NoteEntity?>(null) }
@@ -326,7 +327,7 @@ fun BookDetailScreen(
                         bookmarkCount = state.bookmarks.size,
                         onNotes = { showAllNotes = true },
                         onAnnotations = { showAnnotations = true },
-                        onGallery = { showGallery = true },
+                        onGallery = { onOpenIllustrationCenter(bookId) },
                         onBookmarks = { showBookmarks = true },
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
@@ -672,17 +673,6 @@ fun BookDetailScreen(
                 showAnnotations = false
                 onLocateAnnotation(annotation)
             }) else null
-        )
-    }
-
-    if (showGallery) {
-        com.mozhi.reader.feature.illustration.ImageStudio(
-            bookId = bookId,
-            onDismiss = { showGallery = false },
-            onOpenWorkbench = {
-                showGallery = false
-                onOpenWorkbench(bookId)
-            }
         )
     }
 

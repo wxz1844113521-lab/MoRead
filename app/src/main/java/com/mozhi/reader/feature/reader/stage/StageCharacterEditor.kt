@@ -35,20 +35,14 @@ internal fun stageCharacterFor(label: String, people: List<BookCharacter>): Book
 
 @Composable
 internal fun StageCharacterHost(viewModel: StageViewModel, palette: StagePalette, onOpen: () -> Unit,
-    onOpenAudiobookRoles: (Long, String) -> Unit = { _, _ -> }, content: @Composable () -> Unit) {
+    onOpenAudiobookRoles: (Long, String) -> Unit = { _, _ -> },
+    onOpenIllustrationCenter: (Long, String) -> Unit = { _, _ -> }, content: @Composable () -> Unit) {
     val people by viewModel.characterPeople.collectAsStateWithLifecycle()
     val roles by viewModel.audiobookRoles.collectAsStateWithLifecycle()
     val voices by viewModel.availableTtsVoices.collectAsStateWithLifecycle()
     val looks by viewModel.characterLooks.collectAsStateWithLifecycle()
     val stage by viewModel.state.collectAsStateWithLifecycle()
     var label by remember { mutableStateOf<String?>(null) }
-    var openLook by remember { mutableStateOf<String?>(null) }
-    openLook?.let { key ->
-        com.mozhi.reader.feature.illustration.ImageStudio(viewModel.bookId,
-            com.mozhi.reader.feature.illustration.StudioEntry(
-                page = com.mozhi.reader.feature.illustration.StudioPage.LOOK, characterKey = key),
-            onDismiss = { openLook = null })
-    }
     CompositionLocalProvider(LocalStageCharacterEdit provides { onOpen(); label = it }) { content() }
     label?.let { name ->
         StageCharacterEditor(
@@ -62,7 +56,7 @@ internal fun StageCharacterHost(viewModel: StageViewModel, palette: StagePalette
             roles = roles,
             voices = voices,
             onBindRole = { characterKey, roleId -> viewModel.bindStageVoice(characterKey, roleId) },
-            onOpenLook = { openLook = it },
+            onOpenLook = { onOpenIllustrationCenter(viewModel.bookId, "characters") },
             onOpenAudiobookRoles = { key, name -> onOpenAudiobookRoles(viewModel.bookId, name.ifBlank { key }) }
         )
     }

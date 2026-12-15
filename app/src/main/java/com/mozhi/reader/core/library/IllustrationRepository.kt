@@ -38,6 +38,17 @@ class IllustrationRepository @Inject constructor(
 
     suspend fun get(id: Long): IllustrationEntity? = dao.get(id)
 
+    suspend fun switchReaderReference(previous: IllustrationEntity, existingAssetId: Long): IllustrationEntity {
+        val target = dao.get(existingAssetId) ?: error("历史正式资产不存在。")
+        require(target.bookId == previous.bookId)
+        withContext(Dispatchers.IO) {
+            require(File(target.imagePath).let { it.isFile && it.length() > 0 }) { "历史版本图片不存在。" }
+        }
+        val saved = dao.switchReaderReference(previous, existingAssetId)
+        settingsRepository.setArtEmbedded(saved.bookId, true)
+        return saved
+    }
+
     /** v13 之前选区生图只有文件没有元数据；首次进书籍详情时补进插图廊。 */
     suspend fun backfillLegacyFiles(bookId: Long) {
         val known = dao.getForBook(bookId).mapTo(hashSetOf()) { File(it.imagePath).canonicalPath }

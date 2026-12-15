@@ -95,6 +95,18 @@ internal fun ImageSchemePicker(state: StudioState, onDismiss: () -> Unit,
 }
 
 @Composable
+private fun Hint(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun styleName(id: String): String = stringResource(when (id) {
+    "watercolor" -> R.string.image_style_watercolor; "painting" -> R.string.image_style_painting
+    "cel" -> R.string.image_style_cel; "ink" -> R.string.image_style_ink; "pencil" -> R.string.image_style_pencil
+    "storybook" -> R.string.image_style_storybook; else -> R.string.image_style_custom
+})
+
+@Composable
 private fun SchemeOption(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).defaultMinSize(minHeight = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {

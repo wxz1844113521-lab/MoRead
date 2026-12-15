@@ -1,0 +1,497 @@
+package com.mozhi.reader.feature.illustrationv2.center
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.mozhi.reader.R
+import com.mozhi.reader.ai.illustrationv2.PromptControls
+import com.mozhi.reader.ai.illustrationv2.SessionStatus
+import com.mozhi.reader.ai.illustrationv2.ShotRuleOverride
+import com.mozhi.reader.ai.illustrationv2.ShotStatus as SessionShotStatus
+import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
+import com.mozhi.reader.feature.illustrationv2.IllustrationCandidateUi
+import com.mozhi.reader.feature.illustrationv2.IllustrationImage
+import com.mozhi.reader.feature.illustrationv2.IllustrationNotice
+import com.mozhi.reader.feature.illustrationv2.IllustrationNotices
+import com.mozhi.reader.feature.illustrationv2.IllustrationShotUi
+import com.mozhi.reader.feature.illustrationv2.host.IllustrationPromptEditor
+import com.mozhi.reader.feature.illustrationv2.IllustrationStatus
+import com.mozhi.reader.feature.illustrationv2.IllustrationVersionUi
+import com.mozhi.reader.feature.illustrationv2.ReviewStatus
+import com.mozhi.reader.feature.illustrationv2.ShotStatus
+import com.mozhi.reader.feature.illustrationv2.SplitProposalUi
+import com.mozhi.reader.feature.illustrationv2.controlOptionLabel
+import com.mozhi.reader.feature.illustrationv2.host.IllustrationHostState
+import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
+import com.mozhi.reader.feature.illustrationv2.host.needsSnapshotUpdate
+import com.mozhi.reader.feature.illustrationv2.host.toIllustrationUi
+import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
+
+internal data class CenterConfirmation(
+    val message: Int,
+    val unknown: Boolean = false,
+    val generation: CenterGenerationPlan? = null,
+    val action: () -> Unit
+)
+
+@Composable
+internal fun IllustrationCenterCreateSection(
+    center: IllustrationCenterState,
+    state: IllustrationHostState,
+    viewModel: NovelAiIllustrationViewModel,
+    characterViewModel: ReaderCharacterLibraryViewModel,
+    chapterDialog: Boolean,
+    onChapterDialog: (Boolean) -> Unit,
+    onOpenSection: (IllustrationCenterSection) -> Unit
+) {
+    val context = LocalContext.current
+    val session = state.session
+    val changed = state.needsSnapshotUpdate()
+    var selectedVersions by remember { mutableStateOf(emptyMap<String, String>()) }
+    val uiShots = session?.shots?.sortedBy { it.order }?.map { shot ->
+        val passage = session.input.passages.firstOrNull { it.id in shot.passageIds }
+        shot.toIllustrationUi(session, selectedVersions[shot.id], state.liveInput.takeUnless { changed }, state.busy,
+            context.getString(R.string.iv2_host_shot_number, shot.order + 1),
+            context.getString(R.string.iv2_host_anchor, passage?.startOffset ?: 0, passage?.endOffset ?: 0),
+            candidateLabel = { number -> context.getString(R.string.iv2_candidate_label, number) }).let {
+            val notices = if (shot.status == SessionShotStatus.PAUSED) {
+                it.notices.map { notice -> notice.copy(blocking = false) }
+            } else it.notices
+            it.copy(notices = notices + listOfNotNull(state.error?.let { error -> IllustrationNotice(error) }))
+        }
+    }.orEmpty()
+    val running = session?.status == SessionStatus.RUNNING
+    val hasCandidates = uiShots.any { it.status == ShotStatus.CANDIDATE || it.status == ShotStatus.ADOPTED }
+    val hasPendingReview = uiShots.any { it.status in setOf(ShotStatus.NOT_STARTED, ShotStatus.ANALYZING, ShotStatus.NEEDS_REVIEW) }
+    val hasApproved = uiShots.any { it.status == ShotStatus.REVIEWED }
+    val derivedStage = when {
+        session == null -> if (state.splitProposals.isNotEmpty()) 1 else 0
+        running || uiShots.any { it.status == ShotStatus.GENERATING } -> 3
+        hasPendingReview -> 2
+        hasApproved && !hasCandidates -> 3
+        hasCandidates -> 4
+        else -> 2
+    }
+    var stageOverride by remember(session?.id) { mutableStateOf<Int?>(null) }
+    val stage = stageOverride ?: derivedStage
+    var activeShotId by remember { mutableStateOf<String?>(null) }
+    var confirmation by remember(session?.id) { mutableStateOf<CenterConfirmation?>(null) }
+    val generation = centerGenerationPlan(session, uiShots, state.candidateCount)
+    fun confirmGeneration(plan: CenterGenerationPlan?, refill: Boolean = false) {
+        if (plan == null || plan.total == 0) return
+        confirmation = CenterConfirmation(
+            if (refill) R.string.iv2_refill_confirm else R.string.iv2_generation_confirm, generation = plan
+        ) {
+            if (refill) stageOverride = 3
+            viewModel.generate(plan.ids)
+        }
+    }
+    var editingShotId by remember { mutableStateOf<String?>(null) }
+    var reconcilingShotId by remember { mutableStateOf<String?>(null) }
+    var ruleOverrideShotId by remember { mutableStateOf<String?>(null) }
+    var showCast by remember { mutableStateOf(false) }
+    var selectedShotIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    if (!center.hasBook) {
+        CenterNeedBook(onOpenSection)
+        return
+    }
+    LaunchedEffect(stage, session?.id) {
+        if (stage == 3) selectedShotIds = uiShots.filter { it.canGenerate }.map { it.id }.toSet()
+    }
+    val chapter = state.chapter
+    val scheme = chapter?.schemes?.firstOrNull { it.id == state.schemeId }
+    val blockers = chapter?.rules?.blockers.orEmpty()
+    val canAnalyze = !state.busy && state.drafts.isNotEmpty() && scheme != null &&
+        chapter?.rules != null && blockers.isEmpty() && state.splitProposals.isEmpty()
+    val castSummary = state.selections.mapNotNull { selected ->
+        chapter?.characters?.firstOrNull { it.key == selected.characterKey }?.name
+    }.joinToString(" · ").ifBlank { stringResource(R.string.iv2_host_no_cast) }
+    val splitUi = state.splitProposals.mapIndexed { index, proposal ->
+        SplitProposalUi(
+            id = "split-$index-${proposal.passageIds.joinToString("-")}",
+            passageIds = proposal.passageIds,
+            passagePreview = proposal.passageIds.mapNotNull { id -> state.drafts.firstOrNull { it.id == id }?.text }
+                .joinToString(" … ").take(160),
+            summary = proposal.summary,
+            suggestedFraming = proposal.suggestedFraming,
+            characterNames = proposal.characterKeys.mapNotNull { key ->
+                session?.input?.characterSnapshot?.firstOrNull { it.key == key }?.name
+                    ?: chapter?.characters?.firstOrNull { it.key == key }?.name
+            }.joinToString(" · ")
+        )
+    }
+    val topNotices = (listOfNotNull(state.error) + state.warnings + chapter?.notices.orEmpty()).distinct()
+    if (chapterDialog) ChapterPlanDialog(state, onDismiss = { onChapterDialog(false) },
+        onStart = { limit, prepare ->
+            activeShotId = null
+            stageOverride = 0
+            onChapterDialog(false)
+            viewModel.pickChapter(limit, prepare)
+        })
+    LaunchedEffect(state.splitInput) {
+        if (state.splitInput != null) stageOverride = 1
+    }
+
+    activeShotId?.let { id ->
+        val shot = uiShots.firstOrNull { it.id == id }
+        if (shot == null) {
+            activeShotId = null
+        } else {
+            BackHandler { activeShotId = null }
+            IllustrationCenterShotDetail(
+                shot = shot, busy = state.busy,
+                onBack = { activeShotId = null },
+                onSelectVersion = { versionId -> selectedVersions = selectedVersions + (id to versionId) },
+                onCandidateSelected = { versionId, index -> viewModel.selectCandidate(id, versionId, index) },
+                onControlsChanged = { controls -> viewModel.updateControls(id, controls) },
+                onOpenRuleOverride = { ruleOverrideShotId = id },
+                onAnalyze = { confirmation = CenterConfirmation(R.string.iv2_host_analysis_cost) { viewModel.analyzeShot(id) } },
+                onRedraw = { confirmation = CenterConfirmation(R.string.iv2_host_analysis_cost) { viewModel.analyzeShot(id, true) } },
+                onApprove = { viewModel.approve(id) },
+                onEditPrompt = { editingShotId = id },
+                onGenerate = { confirmGeneration(generation?.selected(setOf(id))) },
+                onAdopt = { versionId, candidateIndex -> viewModel.adopt(id, versionId, candidateIndex) },
+                onResolveUnknown = { confirmation = CenterConfirmation(R.string.iv2_host_unknown_note, true) { viewModel.clearUnknown(id) } },
+                onResolvePending = { reconcilingShotId = id; viewModel.inspectPending(id) }
+            )
+            CenterShotDialogs(state, uiShots, viewModel, confirmation, { confirmation = null },
+                editingShotId, { editingShotId = null }, reconcilingShotId, { reconcilingShotId = null },
+                ruleOverrideShotId, { ruleOverrideShotId = null }, chapter?.rules?.rules.orEmpty())
+            return
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        CenterStageRail(stage, session != null, state.splitProposals.isNotEmpty()) { target ->
+            stageOverride = target
+            activeShotId = null
+        }
+        if (stage >= 2 && generation?.refill == true) {
+            OutlinedButton(onClick = { confirmGeneration(generation, refill = true) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("center-refill")) {
+                Text(stringResource(R.string.iv2_refill_all, generation.ids.size, generation.total))
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            when (stage) {
+                0 -> DraftStage(state, splitUi, castSummary, scheme?.let { "${it.name} · ${it.model}" }.orEmpty(),
+                    chapter?.mountedWorldbookTitle.orEmpty(), topNotices, blockers, canAnalyze,
+                    onChapter = { onChapterDialog(true) }, onEdit = viewModel::instruction,
+                    onRemove = viewModel::removeDraft, onMoveUp = viewModel::moveDraftUp,
+                    onOpenCast = { showCast = true }, onOpenSection = onOpenSection,
+                    onSelectSession = { viewModel.selectSession(it); stageOverride = null },
+                    onAnalyze = { confirmation = CenterConfirmation(R.string.iv2_host_split_cost) { viewModel.splitDrafts(); stageOverride = 1 } },
+                    onGoSplit = { stageOverride = 1 })
+                1 -> SplitStage(splitUi, state.busy, state.error,
+                    onMoveUp = viewModel::splitMoveUp, onMerge = viewModel::splitMergePrevious,
+                    onRemove = viewModel::splitRemove,
+                    onConfirm = { confirmation = CenterConfirmation(R.string.iv2_host_analysis_cost) { viewModel.confirmSplit(); stageOverride = 2 } },
+                    onDiscard = { viewModel.discardSplit(); stageOverride = 0 },
+                    onBack = { stageOverride = 0 })
+                2 -> ReviewStage(uiShots, state, changed, running,
+                    onOpen = { activeShotId = it }, onApprove = { viewModel.approve(it); stageOverride = null },
+                    onAnalyze = { confirmation = CenterConfirmation(R.string.iv2_host_analysis_cost) { viewModel.analyzeShot(it) } },
+                    onApproveAll = { viewModel.approveAll(); stageOverride = null },
+                    onUpdateSnapshot = { confirmation = CenterConfirmation(R.string.iv2_host_update_note) { viewModel.updateSnapshot() } },
+                    onNext = { stageOverride = 3 })
+                3 -> GenerateStage(uiShots, state, running, selectedShotIds,
+                    onToggle = { id -> selectedShotIds = if (id in selectedShotIds) selectedShotIds - id else selectedShotIds + id },
+                    onCount = viewModel::setCandidateCount,
+                    onGenerate = { ids -> confirmGeneration(generation?.selected(ids.toSet())) },
+                    onPause = viewModel::pause,
+                    onUpdateSnapshot = { confirmation = CenterConfirmation(R.string.iv2_host_update_note) { viewModel.updateSnapshot() } },
+                    onNext = { stageOverride = 4 })
+                else -> AdoptStage(uiShots, state,
+                    onOpen = { activeShotId = it },
+                    onCandidate = { shotId, versionId, index -> viewModel.selectCandidate(shotId, versionId, index) },
+                    onAdoptSelected = { confirmation = CenterConfirmation(R.string.iv2_host_adopt_selected_confirm) { viewModel.adoptSelected() } })
+            }
+        }
+    }
+    if (showCast) {
+        CastDialog(chapter, state.selections,
+            onToggle = viewModel::chooseCharacter,
+            onAppearance = viewModel::appearance, onOutfit = viewModel::outfit,
+            onDismiss = { showCast = false })
+    }
+    CenterShotDialogs(state, uiShots, viewModel, confirmation, { confirmation = null },
+        editingShotId, { editingShotId = null }, reconcilingShotId, { reconcilingShotId = null },
+        ruleOverrideShotId, { ruleOverrideShotId = null }, chapter?.rules?.rules.orEmpty())
+}
+
+@Composable
+internal fun CenterNeedBook(onOpenSection: (IllustrationCenterSection) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(stringResource(R.string.iv2_center_need_book), style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { onOpenSection(IllustrationCenterSection.GALLERY) }) {
+                Text(stringResource(R.string.iv2_center_go_gallery))
+            }
+            OutlinedButton(onClick = { onOpenSection(IllustrationCenterSection.SETTINGS) }) {
+                Text(stringResource(R.string.iv2_center_go_settings))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CenterStageRail(stage: Int, hasSession: Boolean, hasSplit: Boolean, onSelect: (Int) -> Unit) {
+    val labels = listOf(R.string.iv2_stage_select, R.string.iv2_stage_split, R.string.iv2_stage_review,
+        R.string.iv2_stage_generate, R.string.iv2_stage_adopt)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        labels.forEachIndexed { index, label ->
+            val enabled = index == 0 || (index == 1 && (hasSplit || hasSession)) || (index >= 2 && hasSession)
+            val active = index == stage
+            val background = if (active) MaterialTheme.colorScheme.secondaryContainer
+            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+            val tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(background)
+                .clickable(enabled = enabled) { onSelect(index) }.padding(vertical = 6.dp)
+                .testTag("center-stage-$index"), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("${index + 1}", style = MaterialTheme.typography.labelSmall, color = tint,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = tint,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DraftStage(
+    state: IllustrationHostState,
+    splitUi: List<SplitProposalUi>,
+    castSummary: String,
+    schemeSummary: String,
+    rulesTitle: String,
+    notices: List<String>,
+    blockers: List<String>,
+    canAnalyze: Boolean,
+    onChapter: () -> Unit,
+    onEdit: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onMoveUp: (String) -> Unit,
+    onOpenCast: () -> Unit,
+    onOpenSection: (IllustrationCenterSection) -> Unit,
+    onSelectSession: (String) -> Unit,
+    onAnalyze: () -> Unit,
+    onGoSplit: () -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { ChapterPlanButton(state, onChapter) }
+            item { CenterStageHeader(stringResource(R.string.iv2_center_drafts_title), state.drafts.size) }
+            if (state.drafts.isEmpty()) item {
+                Text(stringResource(R.string.iv2_center_drafts_empty), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            itemsIndexed(state.drafts, key = { _, passage -> passage.id }) { index, passage ->
+                Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.iv2_host_shot_number, index + 1),
+                                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            TextButton(enabled = index > 0 && !state.busy, onClick = { onMoveUp(passage.id) }) {
+                                Text(stringResource(R.string.iv2_host_reorder_up))
+                            }
+                            TextButton(enabled = !state.busy, onClick = { onRemove(passage.id) }) {
+                                Text(stringResource(R.string.iv2_host_remove_draft))
+                            }
+                        }
+                        Text(passage.text, style = MaterialTheme.typography.bodyMedium, maxLines = 3,
+                            overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            item {
+                OutlinedTextField(value = state.instruction, onValueChange = onEdit,
+                    label = { Text(stringResource(R.string.iv2_instruction)) }, enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().testTag("center-instruction"), minLines = 2)
+            }
+            item {
+                Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
+                    Column(Modifier.fillMaxWidth().padding(4.dp)) {
+                        CenterSummaryRow(stringResource(R.string.iv2_center_summary_scheme),
+                            schemeSummary.ifBlank { stringResource(R.string.iv2_not_configured) }) {
+                            onOpenSection(IllustrationCenterSection.SETTINGS)
+                        }
+                        CenterSummaryRow(stringResource(R.string.iv2_center_summary_rules),
+                            rulesTitle.ifBlank { stringResource(R.string.iv2_rules_missing) }) {
+                            onOpenSection(IllustrationCenterSection.WORLDBOOK)
+                        }
+                        CenterSummaryRow(stringResource(R.string.iv2_center_summary_characters), castSummary) { onOpenCast() }
+                    }
+                }
+            }
+            if (blockers.isNotEmpty()) item { CenterBanner(blockers.joinToString("\n"), error = true) }
+            if (notices.isNotEmpty()) item { CenterBanner(notices.joinToString("\n"), error = false) }
+            if (state.pendingSuggestions > 0) item {
+                Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(12.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.iv2_pending_suggestions_banner, state.pendingSuggestions),
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton({ onOpenSection(IllustrationCenterSection.CHARACTERS) }) {
+                            Text(stringResource(R.string.iv2_pending_suggestions_action))
+                        }
+                    }
+                }
+            }
+            if (splitUi.isNotEmpty()) item {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.iv2_split_title), Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall)
+                        TextButton(onClick = onGoSplit) { Text(stringResource(R.string.iv2_split_confirm)) }
+                    }
+                }
+            }
+            if (state.sessions.isNotEmpty()) item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.iv2_center_sessions_title), style = MaterialTheme.typography.titleMedium)
+                    state.sessions.forEachIndexed { index, saved ->
+                        TextButton(enabled = !state.busy, onClick = { onSelectSession(saved.id) },
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.iv2_center_session_open, index + 1, saved.shots.size))
+                        }
+                    }
+                }
+            }
+        }
+        CenterBottomBar {
+            if (splitUi.isNotEmpty()) {
+                Button(onClick = onGoSplit, enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("center-go-split")) {
+                    Text(stringResource(R.string.iv2_split_title))
+                }
+            } else {
+                Button(onClick = onAnalyze, enabled = canAnalyze,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("iv2-analyze")) {
+                    Text(stringResource(R.string.iv2_analyze))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SplitStage(
+    proposals: List<SplitProposalUi>,
+    busy: Boolean,
+    error: String? = null,
+    onMoveUp: (Int) -> Unit,
+    onMerge: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onConfirm: () -> Unit,
+    onDiscard: () -> Unit,
+    onBack: () -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Text(stringResource(R.string.iv2_split_hint), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (error != null) item { CenterBanner(error, error = true) }
+            if (proposals.isEmpty()) item {
+                Text(stringResource(R.string.iv2_center_drafts_empty), style = MaterialTheme.typography.bodyMedium)
+            }
+            itemsIndexed(proposals, key = { _, item -> item.id }) { index, proposal ->
+                Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth().testTag("iv2-split-$index")) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.iv2_split_proposal_item, index + 1),
+                                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            if (proposal.suggestedFraming.isNotBlank()) {
+                                Text(controlOptionLabel("framing", proposal.suggestedFraming),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.tertiary)
+                            }
+                        }
+                        if (proposal.summary.isNotBlank()) Text(proposal.summary,
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text(proposal.passagePreview, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (proposal.characterNames.isNotBlank()) Text(proposal.characterNames,
+                            style = MaterialTheme.typography.labelSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(enabled = index > 0 && !busy, onClick = { onMoveUp(index) }) {
+                                Text(stringResource(R.string.iv2_split_move_up))
+                            }
+                            TextButton(enabled = index > 0 && !busy, onClick = { onMerge(index) }) {
+                                Text(stringResource(R.string.iv2_split_merge_prev))
+                            }
+                            TextButton(enabled = !busy, onClick = { onRemove(index) }) {
+                                Text(stringResource(R.string.iv2_split_remove))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        CenterBottomBar {
+            Button(onClick = onConfirm, enabled = proposals.isNotEmpty() && !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("iv2-confirm-split")) {
+                Text(stringResource(R.string.iv2_split_confirm))
+            }
+            TextButton(onClick = onDiscard, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.iv2_split_discard))
+            }
+            TextButton(onClick = onBack, enabled = !busy) { Text(stringResource(R.string.iv2_center_step_prev)) }
+        }
+    }
+}

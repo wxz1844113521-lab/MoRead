@@ -1,0 +1,8 @@
+<resources>
+    <string name="iv2_refill_all">Fill all gaps · %1$d shots, %2$d images left</string>
+    <string name="iv2_refill_note">Paused shots keep their original target and only generate missing candidates. The multiplier applies to new shots.</string>
+    <string name="iv2_refill_confirm">Finish all %1$d eligible approved shots in this session (%2$d images), regardless of selection. Uncertain results, pending adoptions and outdated approvals are skipped. NovelAI may charge for each request. Images stay as candidates. Sent requests may not be cancelable.</string>
+    <string name="iv2_generation_selected">Generate selection · %1$d shots, %2$d images</string>
+    <string name="iv2_generation_confirm">Generate %2$d candidate images across %1$d selected shots. NovelAI may charge for each request. Reader images will not change automatically. Sent requests may not be cancelable.</string>
+    <string name="iv2_generation_changed">Eligible shots or image counts changed. Cancel and select again.</string>
+</resources>

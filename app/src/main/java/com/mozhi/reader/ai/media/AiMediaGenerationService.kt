@@ -246,7 +246,7 @@ class AiMediaGenerationService @Inject constructor(
         var sent = audit
         val generatedPrompt = request.prompt
         check(beforePaidRequest()) { "生成条件已改变" }
-        val bytes = ImageGenerationLanes.withLane(resolved) {
+        val bytes = ImageGenerationSerialGate.withPermit { ImageGenerationLanes.withLane(resolved) {
             check(beforePaidRequest()) { "生成条件已改变" }
             val latestDispatch = imageApiSettings.currentGenerationDispatchSettings()
             check(!automaticDispatch || latestDispatch.enabled) {
@@ -268,7 +268,7 @@ class AiMediaGenerationService @Inject constructor(
                     wireProvider = wire.provider, wireFields = wire.fields) }) { resolved.client.generateImages(request).first() }
                 resolved.client.materializeImage(generated)
             }
-        }
+        } }
         require(bytes.size <= MAX_MEDIA_BYTES) { "生成图片超过 30 MB，已取消保存" }
         val storage = storageSettings.current()
         observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Persisting))

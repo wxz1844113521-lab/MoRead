@@ -373,8 +373,10 @@ class ImageGenSettingsViewModel @Inject constructor(
                 } else {
                     TEST_PROMPT
                 }
-                val generated = resolved.client.generateImages(prompt, size = billing.effectiveSize).first()
-                val bytes = resolved.client.materializeImage(generated)
+                val bytes = com.mozhi.reader.ai.media.ImageGenerationSerialGate.withPermit {
+                    val generated = resolved.client.generateImages(prompt, size = billing.effectiveSize).first()
+                    resolved.client.materializeImage(generated)
+                }
                 val path = withContext(Dispatchers.IO) {
                     val directory = File(context.cacheDir, "image-api-test").apply { mkdirs() }
                     directory.listFiles()?.forEach(File::delete)

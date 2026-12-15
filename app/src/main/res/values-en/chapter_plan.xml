@@ -1,0 +1,16 @@
+<resources>
+    <string name="chapter_plan_title">Illustrate this chapter</string>
+    <string name="chapter_plan_progress">Choosing scenes…</string>
+    <string name="chapter_plan_full">Choose highlights in story order from the full chapter (%1$d characters).</string>
+    <string name="chapter_plan_partial">Only the first %1$d characters you have read will be analyzed to avoid spoilers.</string>
+    <string name="chapter_plan_empty">Read a few paragraphs first.</string>
+    <string name="chapter_plan_scheme">Configure a NovelAI preset in Settings first.</string>
+    <string name="chapter_plan_mount">Mount a worldbook for this book first.</string>
+    <string name="chapter_plan_limit">Maximum shots. Similar scenes may be skipped.</string>
+    <string name="chapter_plan_count">%1$d shots</string>
+    <string name="chapter_plan_prepare">Prepare prompts and go straight to review</string>
+    <string name="chapter_plan_cost">Text will be sent to the language model for up to %1$d potentially billable analyses. No automatic image generation or insertion.</string>
+    <string name="chapter_plan_replace">New scenes replace draft selections and shots. Saved work stays intact.</string>
+    <string name="chapter_plan_start">Analyze</string>
+    <string name="chapter_plan_changed">The draft or settings changed during analysis. Your current draft was kept.</string>
+</resources>

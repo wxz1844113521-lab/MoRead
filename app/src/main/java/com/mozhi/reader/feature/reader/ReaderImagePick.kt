@@ -37,7 +37,7 @@ internal class ReaderImagePickState {
         val previous = ranges.takeIf { this.chapter == chapter }.orEmpty()
         ranges = if (paragraph) {
             if (range in previous) previous.filterNot { it == range }
-            else previous.toMutableList().apply { add(range) }.sortedBy { it.first }
+            else previous + listOf(range)
         } else {
             val existing = previous.singleOrNull()
             listOf(if (existing == null) range else
@@ -59,7 +59,7 @@ internal class ReaderImagePickState {
         val selected = ranges.takeIf { it.isNotEmpty() } ?: return null
         val chapterIndex = chapter
         val selectionSession = session
-        val sources = selected.map { viewModel.sourceSelectionForDisplayed(chapterIndex, it) ?: return null }
+        val sources = selected.sortedBy { it.first }.map { viewModel.sourceSelectionForDisplayed(chapterIndex, it) ?: return null }
         if (!active || session != selectionSession || chapter != chapterIndex || ranges != selected) return null
         val first = sources.first()
         cancel()
@@ -72,15 +72,17 @@ internal class ReaderImagePickState {
 }
 
 @Composable
-internal fun ReaderImagePickOverlay(state: ReaderImagePickState, palette: ReaderPalette, complete: () -> Unit) {
+internal fun ReaderImagePickOverlay(state: ReaderImagePickState, palette: ReaderPalette,
+    onIllustrateChapter: () -> Unit, complete: () -> Unit) {
     BackHandler(enabled = state.active) { state.cancel() }
     if (state.active) Box(Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-        contentAlignment = Alignment.BottomCenter) { ReaderImagePickBar(state, complete, palette) }
+        contentAlignment = Alignment.BottomCenter) { ReaderImagePickBar(state, complete, palette, onIllustrateChapter) }
 }
 
 @Composable
 internal fun ReaderImagePickBar(state: ReaderImagePickState, complete: () -> Unit,
-    palette: ReaderPalette = readerPalette(com.mozhi.reader.core.datastore.ReaderTheme.SYSTEM, false, MaterialTheme.colorScheme.primary)) {
+    palette: ReaderPalette = readerPalette(com.mozhi.reader.core.datastore.ReaderTheme.SYSTEM, false, MaterialTheme.colorScheme.primary),
+    onIllustrateChapter: (() -> Unit)? = null) {
     Surface(color = palette.glassStrong, contentColor = palette.onBackground, shape = MaterialTheme.shapes.large) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = state::cancel) { Icon(androidx.compose.material.icons.Icons.Outlined.Close,
@@ -91,7 +93,9 @@ internal fun ReaderImagePickBar(state: ReaderImagePickState, complete: () -> Uni
             Text(stringResource(if (state.paragraph) R.string.ex_selected_paragraphs else R.string.ex_selected_characters,
                 if (state.paragraph) state.ranges.size else state.ranges.sumOf { it.last - it.first + 1 }),
                 Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.labelMedium, color = palette.muted)
-            TextButton(onClick = complete, enabled = state.ranges.isNotEmpty()) {
+            if (state.ranges.isEmpty() && onIllustrateChapter != null) TextButton(onClick = onIllustrateChapter) {
+                Text(stringResource(R.string.reader_illustrate_chapter), color = palette.accent)
+            } else TextButton(onClick = complete, enabled = state.ranges.isNotEmpty()) {
                 Text(stringResource(R.string.selection_image), color = if (state.ranges.isEmpty()) palette.muted else palette.accent)
             }
         }

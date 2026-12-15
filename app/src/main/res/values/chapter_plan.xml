@@ -1,0 +1,16 @@
+<resources>
+    <string name="chapter_plan_title">本章智能配图</string>
+    <string name="chapter_plan_progress">正在挑选画面…</string>
+    <string name="chapter_plan_full">分析本章全文（%1$d 字符），按剧情顺序挑选精彩画面。</string>
+    <string name="chapter_plan_partial">本章尚未读完。只分析已读的前 %1$d 个字符，避免剧透。</string>
+    <string name="chapter_plan_empty">请先阅读几段正文。</string>
+    <string name="chapter_plan_scheme">请先在设置中配置 NovelAI 方案。</string>
+    <string name="chapter_plan_mount">请先在世界书分区为本书挂载规则。</string>
+    <string name="chapter_plan_limit">最多选几镜？相似画面会尽量合并。</string>
+    <string name="chapter_plan_count">%1$d 镜</string>
+    <string name="chapter_plan_prepare">同时准备提示词，直接进入审核</string>
+    <string name="chapter_plan_cost">正文会发送给文本模型，预计最多 %1$d 次分析，可能收费。不会自动生图或修改正文。</string>
+    <string name="chapter_plan_replace">选景成功后替换未保存的选段和分镜，历史作品保留。</string>
+    <string name="chapter_plan_start">开始分析</string>
+    <string name="chapter_plan_changed">分析期间选段或设置发生变化，保留当前草稿。</string>
+</resources>

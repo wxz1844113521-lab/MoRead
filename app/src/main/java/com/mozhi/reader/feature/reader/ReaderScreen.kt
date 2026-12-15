@@ -129,6 +129,9 @@ fun ReaderScreen(
     onOpenAiServices: () -> Unit = {},
     onOpenImageGenSettings: () -> Unit = {},
     onOpenWorkbench: (Long) -> Unit = {},
+    onOpenIllustration: (ReaderIllustrationRequest) -> Unit = {},
+    /** 统一智绘中心：按书籍、章节、分区（create/gallery/characters/worldbook/settings）打开。 */
+    onOpenIllustrationSection: (Long, Int, String) -> Unit = { _, _, _ -> },
     /** 详情批注、回顾或聊天「跳到原文」的位置；完成后只清空对应请求。 */
     pendingLocate: ReaderLocateRequest? = null,
     onPendingLocateConsumed: (ReaderLocateRequest) -> Unit = {},
@@ -136,15 +139,13 @@ fun ReaderScreen(
     aiViewModel: ReaderAiViewModel = hiltViewModel(),
     companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
     selectionMediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel(),
-    listenViewModel: ReaderListenViewModel = hiltViewModel(),
-    imageStudioViewModel: com.mozhi.reader.feature.illustration.ImageStudioViewModel = hiltViewModel(key = "image-studio-$bookId")
+    listenViewModel: ReaderListenViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val aiState by aiViewModel.uiState.collectAsStateWithLifecycle()
     val companionState by companionViewModel.uiState.collectAsStateWithLifecycle()
     val selectionMediaState by selectionMediaViewModel.uiState.collectAsStateWithLifecycle()
     val listenState by listenViewModel.state.collectAsStateWithLifecycle()
-    val imageStudioState by imageStudioViewModel.state.collectAsStateWithLifecycle()
     val sleepTimer by listenViewModel.sleepTimer.collectAsStateWithLifecycle()
     val stageSettings by viewModel.stageSettings.collectAsStateWithLifecycle()
     val novelStageStatus by viewModel.novelStageStatus.collectAsStateWithLifecycle()
@@ -159,7 +160,6 @@ fun ReaderScreen(
         else onOpenCompanionChat(bookId)
     }
     val snackbarHostState = remember { SnackbarHostState() }
-    var imageStudioEntry by remember(bookId) { mutableStateOf<com.mozhi.reader.feature.illustration.StudioEntry?>(null) }
     val screenState = rememberReaderScreenState(bookId)
     val autoRead = remember(bookId) { AutoReadSession() }
     var hardwarePageTurnRequest by remember { mutableStateOf<ReaderPageTurnRequest?>(null) }
@@ -721,6 +721,7 @@ fun ReaderScreen(
                 onClose = { viewModel.setCompanionSidePaneEnabled(false) },
                 companionViewModel = companionViewModel,
                 mediaViewModel = selectionMediaViewModel,
+                onOpenIllustrationCenter = { onOpenIllustrationSection(bookId, state.currentChapterIndex, "create") },
                 onLocateInBook = { chapter, start, end, anchor ->
                     coroutineScope.launch {
                         val range = viewModel.resolveSourceRange(chapter, start, end, anchor)
@@ -915,18 +916,11 @@ fun ReaderScreen(
                         null
                     }
                 val paneImageAction: (String, String, IntRange) -> Unit =
-                    { _, contextText, range ->
+                    { _, _, range ->
                         val chapterIndex = state.currentChapterIndex
                         coroutineScope.launch {
-                            val source = viewModel.sourceSelectionForDisplayed(chapterIndex, range)
-                                ?: return@launch
-                            imageStudioEntry = com.mozhi.reader.feature.illustration.StudioEntry(
-                                page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE,
-                                source = source.text,
-                                chapterIndex = chapterIndex,
-                                charOffset = source.start,
-                                anchor = source.textAnchorJson
-                            )
+                            viewModel.illustrationRequestForDisplayed(bookId, chapterIndex, listOf(range))
+                                ?.let(onOpenIllustration)
                         }
                     }
                 if (scrollMode) {
@@ -1035,8 +1029,17 @@ fun ReaderScreen(
             }
         }
         LaunchedEffect(readerSettings.imagePickParagraph) { screenState.imagePick.mode(readerSettings.imagePickParagraph) }
-        ReaderImagePickOverlay(screenState.imagePick, palette) {
-            coroutineScope.launch { screenState.imagePick.complete(viewModel)?.let { imageStudioEntry = it } }
+        val illustrateChapter: () -> Unit = {
+            screenState.imagePick.cancel()
+            screenState.chromeVisible = false
+            onOpenIllustration(ReaderIllustrationRequest(bookId, state.currentChapterIndex, emptyList(), chapterMode = true))
+        }
+        ReaderImagePickOverlay(screenState.imagePick, palette, illustrateChapter) {
+            coroutineScope.launch {
+                screenState.imagePick.completeIllustration(bookId) { chapter, ranges ->
+                    viewModel.illustrationRequestForDisplayed(bookId, chapter, ranges)
+                }?.let(onOpenIllustration)
+            }
         }
         if (!screenState.detailsVisible) {
             if (autoRead.running && scrollMode && autoRead.settings.showGuide) AutoReadGuide(palette)
@@ -1088,6 +1091,7 @@ fun ReaderScreen(
                 onCompanion = openCompanion,
                 imagePick = screenState.imagePick,
                 onImagePickClick = { screenState.imagePick.start(); screenState.chromeVisible = false },
+                onIllustrateChapter = illustrateChapter,
                 onImagePickModeChange = { screenState.imagePick.mode(it); viewModel.setImagePickParagraph(it) },
                 bottomBarIds = readerSettings.readerBottomBarIds, onSaveBottomBar = viewModel::setReaderBottomBar,
                 onSearch = { screenState.activeSheet = ReaderSheet.SEARCH },
@@ -1208,19 +1212,6 @@ fun ReaderScreen(
                 screenState.closeBookDetails()
             }
         )
-        imageStudioEntry?.let { entry ->
-            com.mozhi.reader.feature.illustration.ImageStudio(
-                bookId,
-                entry,
-                onDismiss = { imageStudioEntry = null },
-                onOpenWorkbench = {
-                    imageStudioEntry = null
-                    onOpenWorkbench(bookId)
-                },
-                onResultSaved = { imageStudioEntry = null },
-                viewModel = imageStudioViewModel
-            )
-        }
         ReaderSelectionMediaStatus(
             state = selectionMediaState,
             palette = palette,
@@ -1398,14 +1389,6 @@ fun ReaderScreen(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = if (screenState.chromeVisible && !screenState.detailsVisible) 152.dp else 24.dp)
         )
-        if (imageStudioEntry != null && imageStudioState.generationPanelMinimized) {
-            com.mozhi.reader.feature.illustration.ImageGenerationResumeBar(
-                busy = imageStudioState.busy,
-                onResume = imageStudioViewModel::resumeGenerationPanel,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = if (screenState.chromeVisible && !screenState.detailsVisible) 145.dp else 12.dp)
-            )
-        }
     }
     when (screenState.activeSheet) {
         ReaderSheet.AUTO_READ -> ReaderAutoReadSheet(
@@ -1475,6 +1458,10 @@ fun ReaderScreen(
                     screenState.activeSheet = null
                     onOpenAudiobookRoles(id, focus)
                 },
+                onOpenIllustrationCenter = { id, section ->
+                    screenState.activeSheet = null
+                    onOpenIllustrationSection(id, state.currentChapterIndex, section)
+                },
                 onChapterClick = { index, href ->
                     screenState.activeSheet = null
                     viewModel.goToTocEntry(index, href)
@@ -1520,10 +1507,7 @@ fun ReaderScreen(
                 novelArt = novelOperation.art,
                 onOpenImageStudio = {
                     screenState.activeSheet = null
-                    imageStudioEntry = com.mozhi.reader.feature.illustration.StudioEntry(
-                        page = com.mozhi.reader.feature.illustration.StudioPage.GALLERY,
-                        chapterIndex = state.currentChapterIndex
-                    )
+                    onOpenIllustration(ReaderIllustrationRequest(bookId, state.currentChapterIndex, emptyList()))
                 },
                 onOpenAiServices = {
                     screenState.activeSheet = null
@@ -1702,9 +1686,7 @@ fun ReaderScreen(
                     it.charOffset == image.sourceOffset && it.imagePath == image.imagePath }?.let { art ->
                     ReaderArtTools(onEdit = {
                         screenState.epubImage = null
-                        imageStudioEntry = com.mozhi.reader.feature.illustration.StudioEntry(
-                            page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE, chapterIndex = art.chapterIndex,
-                            illustration = art, editInline = true)
+                        onOpenIllustration(ReaderIllustrationRequest(bookId, art.chapterIndex ?: state.currentChapterIndex, emptyList()))
                     }, onRemove = { delete ->
                         viewModel.removeReaderArt(art, delete)
                         screenState.epubImage = null
@@ -1725,25 +1707,13 @@ fun ReaderScreen(
         )
     }
     if (generatedImageVisible) {
-        if (selectionMediaState.imageGeneration != null || selectionMediaState.isImageWorking) {
-            ReaderGeneratedImageDialog(
-                state = selectionMediaState, palette = palette,
-                onDismiss = selectionMediaViewModel::dismissImage,
-                onReroll = selectionMediaViewModel::rerollImage, onRewrite = selectionMediaViewModel::previewImagePrompt,
-                onRetry = selectionMediaViewModel::retryImage, onRegenerate = selectionMediaViewModel::regenerateImage, onCancel = selectionMediaViewModel::cancelOperation,
-                onKeep = selectionMediaViewModel::keepCurrentImage
-            )
-        } else selectionMediaState.imagePath?.let { path ->
-            com.mozhi.reader.feature.illustration.ImageStudio(
-                bookId,
-                com.mozhi.reader.feature.illustration.StudioEntry(page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE, imagePath = path),
-                onDismiss = selectionMediaViewModel::dismissImage,
-                onOpenWorkbench = {
-                    selectionMediaViewModel.dismissImage()
-                    onOpenWorkbench(bookId)
-                }
-            )
-        }
+        ReaderGeneratedImageDialog(
+            state = selectionMediaState, palette = palette,
+            onDismiss = selectionMediaViewModel::dismissImage,
+            onReroll = selectionMediaViewModel::rerollImage, onRewrite = selectionMediaViewModel::previewImagePrompt,
+            onRetry = selectionMediaViewModel::retryImage, onRegenerate = selectionMediaViewModel::regenerateImage, onCancel = selectionMediaViewModel::cancelOperation,
+            onKeep = selectionMediaViewModel::keepCurrentImage
+        )
     }
     ReaderTextEditDialog(
         draft = screenState.textEditDraft,

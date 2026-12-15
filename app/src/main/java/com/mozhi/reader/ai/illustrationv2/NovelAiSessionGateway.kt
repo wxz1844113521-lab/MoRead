@@ -1,0 +1,234 @@
+package com.mozhi.reader.ai.illustrationv2
+
+import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.client.ChatMessage
+import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.ResolvedImageGeneration
+import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.core.database.entity.ModelRole
+import kotlinx.serialization.Serializable
+import com.mozhi.reader.ai.media.ImageGenerationEvent
+import com.mozhi.reader.ai.media.ImageGenerationPhase
+import com.mozhi.reader.ai.media.ImageRecipe
+import com.mozhi.reader.ai.media.RecipeGenerationParameters
+import com.mozhi.reader.ai.media.configurationHash
+import com.mozhi.reader.ai.media.withImageGenerationObserver
+import com.mozhi.reader.ai.novel.GenerationRequestSnapshot
+import com.mozhi.reader.ai.novel.workbenchSize
+import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.library.IllustrationRepository
+import com.mozhi.reader.core.media.ImageApiProvider
+import com.mozhi.reader.core.media.isNovelAiDialectModel
+import com.mozhi.reader.core.retrieval.ReadingScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.random.Random
+
+class NovelAiSessionGateway(
+    private val clients: AiClientFactory,
+    private val media: AiMediaGenerationService,
+    private val illustrations: IllustrationRepository,
+    private val planner: SessionPlanner = NovelAiSessionPlanner(clients)
+) : SessionGateway {
+    suspend fun configurationFingerprint(schemeId: String): String {
+        val resolved = clients.imageGeneration(schemeId)
+        val api = resolved.settings ?: error("方案缺少有效配置。")
+        require(api.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(api.model))
+        return resolved.configurationHash()
+    }
+
+    private suspend fun resolve(input: GenerationSessionInput): ResolvedImageGeneration {
+        val resolved = clients.imageGeneration(input.schemeId)
+        val api = resolved.settings ?: error("方案缺少有效配置，请重新选择 NovelAI 方案。")
+        require(api.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(api.model)) {
+            "首版仅支持 NovelAI 原生协议方案，不支持 ComfyUI 或通用中转参数适配。"
+        }
+        require(resolved.configurationHash() == input.configFingerprint) { "NovelAI 配置已变化，请重新分析审核。" }
+        return resolved
+    }
+
+    override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): FrozenPrompt {
+        val resolved = resolve(input)
+        val planned = planner.analyze(input, shot)
+        val api = resolved.settings!!
+        val requested = api.workbenchSize(planned.size ?: api.effectiveSize)
+        require(requested.isNotBlank()) { "尺寸无效，请重新选择尺寸。" }
+        val size = media.authorizeImageRequest(requested, resolved = resolved).effectiveSize
+        val source = planned.generation
+        val effective = api.copy(steps = source?.steps ?: api.steps, scale = source?.scale ?: api.scale,
+            sampler = source?.sampler ?: api.sampler, aspectRatio = source?.aspectRatio ?: api.aspectRatio,
+            resolution = source?.resolution ?: api.resolution)
+        val recipe = planned.copy(size = size, backend = resolved.label,
+            seed = (planned.seed ?: Random.nextLong(0x100000000L)) and 0xffffffffL, seedIsAutomatic = false,
+            generation = RecipeGenerationParameters(effective.effectiveSteps(), effective.sampler.trim().ifBlank { "k_euler_ancestral" },
+                effective.scale.coerceIn(0f, 10f), effective.aspectRatio.takeIf(String::isNotBlank),
+                effective.resolution.takeIf(String::isNotBlank)),
+            generationChannelBound = true, generationChannelPresetId = input.schemeId,
+            generationChannelConfigHash = input.configFingerprint)
+        resolve(input)
+        return freezePrompt(input, recipe, resolved.client.capabilities)
+    }
+
+    override suspend fun applyControls(input: GenerationSessionInput, prompt: FrozenPrompt, controls: PromptControls): FrozenPrompt {
+        val resolved = resolve(input)
+        val base = prompt.baseRecipe ?: prompt.recipe.copy(promptOverride = "", exactRequest = false,
+            frozenCharacterPrompts = null, savedAudit = null)
+        val controlled = applyPromptControls(base, controls)
+        resolve(input)
+        return freezePrompt(input, controlled, resolved.client.capabilities, baseRecipe = base)
+    }
+
+    override suspend fun split(input: GenerationSessionInput, passages: List<SelectedPassage>): List<ProposedShot> {
+        require(inputIssues(input).none { it.code != "STAGE_UNSUPPORTED" }) { "输入存在阻断项，请先修复。" }
+        require(passages.isNotEmpty() && passages.all { passage -> input.passages.any { it.id == passage.id } }) {
+            "请先选择有效的正文选段。"
+        }
+        val system = "You split user-selected novel excerpts into storyboard illustration shots. " +
+            "Return only JSON: {\"shots\":[{\"passageIds\":[\"supplied id\"],\"summary\":\"short Chinese scene summary\"," +
+            "\"framing\":\"close_up|upper_body|full_body|wide_shot\",\"characters\":[\"supplied key\"]}]}. " +
+            "Always return at least one shot and cover every supplied excerpt exactly once; when only one excerpt is supplied, return exactly one shot. " +
+            "Splitting a single passage into multiple shots is not supported in this version. " +
+            "If no character keys are supplied, characters must be an empty array; never invent a character key. " +
+            "Never invent events, characters or facts not in the supplied excerpts. " +
+            "framing must be one of the four English keys; characters may only use supplied keys."
+        val user = "Character keys: " + input.characterSnapshot.joinToString { "${it.key}=${it.name}" } +
+            "\nExcerpts:\n" + passages.joinToString("\n\n") { "Excerpt ${it.id}:\n${it.text}" }
+        val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
+        val result = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, system), ChatMessage(ChatRole.USER, user)),
+            chat.options.copy(reasoning = null))
+        return parseSplitProposals(input, passages, result)
+    }
+
+    override suspend fun validateReview(input: GenerationSessionInput, prompt: FrozenPrompt) {
+        val resolved = resolve(input)
+        require(prompt.approvedInputFingerprint == sessionFingerprint(input)) { "审核快照已变化。" }
+        validateFrozenFields(prompt.positive, prompt.negative, prompt.character, resolved.client.capabilities)
+        require(prompt.recipe.exactRequest && prompt.recipe.promptOverride == prompt.positive &&
+            prompt.recipe.style.negative == prompt.negative && prompt.recipe.frozenCharacterPrompts == prompt.character)
+    }
+
+    override suspend fun generate(input: GenerationSessionInput, shot: PlannedShot, prompt: FrozenPrompt,
+        beforeSend: suspend () -> Unit, onSending: suspend () -> Unit): SessionAsset {
+        beforeSend()
+        validateReview(input, prompt)
+        val original = resolve(input)
+        val parameters = prompt.recipe.generation ?: error("配方尚未冻结参数。")
+        val snapshot = GenerationRequestSnapshot(prompt.recipe, emptyList(), parameters.steps ?: error("缺少步数"),
+            parameters.sampler.orEmpty(), parameters.scale ?: error("缺少 scale"), parameters.aspectRatio.orEmpty(),
+            parameters.resolution.orEmpty(), billingConfirmed = true)
+        val exact = clients.imageGenerationForRequest(input.schemeId, snapshot)
+            .copy(settings = original.settings, configurationIdentity = original.configurationIdentity)
+        val passages = input.passages.filter { it.id in shot.passageIds }
+        val first = passages.minBy { it.startOffset }
+        var checked = false
+        val entity = withImageGenerationObserver({ event ->
+            when (event) {
+                is ImageGenerationEvent.Request -> {
+                    val actual = event.frozenRecipe ?: error("底层未返回冻结请求。")
+                    require(event.audit.prompt == prompt.positive && event.audit.negative == prompt.negative &&
+                        event.audit.characterPrompts == prompt.character && event.audit.size == prompt.recipe.size &&
+                        event.audit.seed == prompt.recipe.seed && actual.generation == prompt.recipe.generation &&
+                        actual.characterCenters == prompt.recipe.characterCenters && event.audit.references.isEmpty()) {
+                        "底层请求与审核配方不同，已阻止发送，请重新分析。"
+                    }
+                    checked = true
+                }
+                is ImageGenerationEvent.Phase -> if (event.phase == ImageGenerationPhase.Requesting) {
+                    check(checked) { "请求尚未核对，已阻止发送。" }
+                    beforeSend()
+                    resolve(input)
+                    onSending()
+                }
+                else -> Unit
+            }
+        }) {
+            media.generateIllustration(input.bookId, input.chapterIndex, first.startOffset,
+                passages.joinToString("\n…\n") { it.text }, prompt.positive, null,
+                textAnchorJson = shotAnchor(input, shot), persist = false,
+                beforePaidRequest = { beforeSend(); resolve(input); true }, recipe = prompt.recipe,
+                size = prompt.recipe.size, castKeys = prompt.recipe.cast.map { it.characterKey }, resolvedClient = exact,
+                authorizedScope = ReadingScope.upto(input.chapterIndex, input.authorizedEndOffsets.getValue(input.chapterIndex)),
+                allowPaidRequest = true)
+        }
+        return entity.toSessionAsset()
+    }
+
+    override suspend fun adopt(input: GenerationSessionInput, shot: PlannedShot, asset: SessionAsset,
+        replaceAssetId: Long?): SessionAsset {
+        val passages = input.passages.filter { it.id in shot.passageIds }
+        val offset = passages.minOf { it.startOffset }
+        val replace = replaceAssetId?.let { id ->
+            illustrations.observeForReader(input.bookId).first().firstOrNull {
+                it.id == id && it.chapterIndex == input.chapterIndex && it.charOffset == offset &&
+                    it.textAnchorJson == shotAnchor(input, shot)
+            } ?: error("正文引用已变化，请重新核对替换位置。")
+        }
+        if (asset.assetId != null) {
+            val formal = illustrations.get(asset.assetId) ?: error("历史正式资产不存在。")
+            require(formal.bookId == input.bookId && formal.imagePath == asset.path && formal.recipeJson == asset.recipeJson) {
+                "历史版本资产已变化，请重新核对。"
+            }
+            requireNotNull(replace) { "当前采用引用不存在，不能切换历史版本。" }
+            return illustrations.switchReaderReference(replace, formal.id).toSessionAsset()
+        }
+        val recipe = com.mozhi.reader.ai.media.ImageRecipeCodec.decode(asset.recipeJson) ?: error("候选配方不可读取。")
+        val candidate = IllustrationEntity(bookId = input.bookId, chapterIndex = input.chapterIndex,
+            charOffset = offset, textAnchorJson = shotAnchor(input, shot), sourceText = passages.joinToString("\n…\n") { it.text },
+            prompt = recipe.promptOverride, castKeys = sessionJson.encodeToString(recipe.cast.map { it.characterKey }),
+            imagePath = asset.path, mediaType = asset.mediaType, pixelWidth = asset.width, pixelHeight = asset.height,
+            recipeJson = asset.recipeJson, createdAt = asset.createdAt)
+        return illustrations.keepStudioCandidate(candidate, replace = replace).toSessionAsset()
+    }
+
+    override suspend fun assetExists(asset: SessionAsset): Boolean = withContext(Dispatchers.IO) {
+        File(asset.path).let { it.isFile && it.length() > 0 }
+    }
+
+    override suspend fun confirmAdoption(input: GenerationSessionInput, shot: PlannedShot, asset: SessionAsset): Boolean {
+        val entity = asset.assetId?.let { illustrations.get(it) } ?: return false
+        val offset = input.passages.filter { it.id in shot.passageIds }.minOf { it.startOffset }
+        val readerImages = illustrations.observeForReader(input.bookId).first()
+        return entity.bookId == input.bookId && entity.imagePath == asset.path &&
+            entity.recipeJson == asset.recipeJson && readerImages.any {
+                it.id == entity.id &&
+                it.chapterIndex == input.chapterIndex && it.charOffset == offset && it.textAnchorJson == shotAnchor(input, shot)
+            }
+    }
+}
+
+@Serializable
+private data class SplitResponse(val shots: List<SplitShot> = emptyList())
+@Serializable
+private data class SplitShot(val passageIds: List<String> = emptyList(), val summary: String = "",
+    val framing: String = "", val characters: List<String> = emptyList())
+
+internal fun parseSplitProposals(input: GenerationSessionInput, passages: List<SelectedPassage>, result: String): List<ProposedShot> {
+    val raw = extractJsonPayload(result)
+    val shots = runCatching { sessionJson.decodeFromString<SplitResponse>(raw) }.getOrNull()?.shots?.takeIf { it.isNotEmpty() }
+        ?: runCatching { sessionJson.decodeFromString<List<SplitShot>>(raw) }.getOrNull()
+        ?: emptyList()
+    require(shots.isNotEmpty() && shots.size <= 16) { "分镜结果为空或过多，请重试。" }
+    val passageIds = passages.map { it.id }.toSet()
+    val characterKeys = input.characterSnapshot.map { it.key }.toSet()
+    val proposals = shots.map { shot ->
+        require(shot.passageIds.isNotEmpty() && shot.passageIds.all { it in passageIds }) { "分镜引用了未选择的选段，请重试。" }
+        require(shot.characters.all { it in characterKeys }) { "分镜包含未绑定角色，请重试。" }
+        val framing = shot.framing.takeIf { it in PromptControlOptions.framing }.orEmpty()
+        ProposedShot(shot.passageIds.distinct(), shot.summary.trim().take(200), framing, shot.characters.distinct())
+    }
+    require(proposals.flatMap { it.passageIds }.toSet() == passageIds) { "分镜没有覆盖全部选段，请重试。" }
+    require(proposals.sumOf { it.passageIds.size } == passageIds.size) { "首版不支持把同一选段拆进多个镜头，请调整选段后重试。" }
+    return proposals
+}
+
+internal fun shotAnchor(input: GenerationSessionInput, shot: PlannedShot): String {
+    val passages = input.passages.filter { it.id in shot.passageIds }
+    val first = passages.minBy { it.startOffset }
+    require(input.passages.size == 1 || first.stableAnchor.isNotBlank()) { "多选段镜头须由总控传入各选段稳定锚点。" }
+    return first.stableAnchor.ifBlank { input.stableAnchor }
+}
+
+private fun IllustrationEntity.toSessionAsset() = SessionAsset(imagePath, id.takeIf { it > 0 }, mediaType,
+    pixelWidth, pixelHeight, recipeJson, createdAt)

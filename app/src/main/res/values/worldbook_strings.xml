@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="worldbook_title">世界书规则</string>
+    <string name="worldbook_subtitle">原文、开关、变量绑定与本地生效预览</string>
+    <string name="worldbook_import">导入规则集</string>
+    <string name="worldbook_empty">尚未导入世界书。导入不会自动挂载到当前书籍。</string>
+    <string name="worldbook_mount">挂载到本书</string>
+    <string name="worldbook_unmount">取消本书挂载</string>
+    <string name="worldbook_refresh_preview">刷新生效预览</string>
+    <string name="worldbook_effective_preview">生效预览</string>
+    <string name="worldbook_source_switch">启用</string>
+    <string name="worldbook_stage">映射阶段：%1$s</string>
+    <string name="worldbook_bind_variable">绑定 {{%1$s}}</string>
+    <string name="worldbook_unresolved">未解析变量：%1$s</string>
+    <string name="worldbook_fingerprint">规则指纹：%1$s</string>
+    <string name="worldbook_stage_planning">规划指导</string>
+    <string name="worldbook_stage_positive">正向提示</string>
+    <string name="worldbook_stage_negative">负向提示</string>
+    <string name="worldbook_stage_character">角色指导</string>
+    <string name="worldbook_stage_unsupported">未支持</string>
+    <string name="worldbook_recover">从上次成功保存的备份恢复</string>
+    <string name="worldbook_edit_rules">返回规则编辑</string>
+    <string name="worldbook_original_enabled">源文件：启用</string>
+    <string name="worldbook_original_disabled">源文件：禁用</string>
+    <string name="worldbook_original_fields">查看原始字段</string>
+    <string name="worldbook_constant_confirmation">条件触发尚未支持；明确同意作为常驻规则</string>
+    <string name="worldbook_clear_binding">清除绑定</string>
+    <string name="worldbook_full_text">展开 / 收起全文</string>
+</resources>

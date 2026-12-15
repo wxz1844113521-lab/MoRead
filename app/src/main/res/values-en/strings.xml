@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MoRead</string>
+    <string name="app_name">MoRead NAI Preview</string>
     <string name="book_action_unfinish">Unmark as finished</string>
     <string name="book_action_finish">Mark as finished</string>
     <string name="book_action_unread">Mark as unread</string>

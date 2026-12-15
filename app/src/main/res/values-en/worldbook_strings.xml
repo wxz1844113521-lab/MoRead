@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="worldbook_title">Worldbook rules</string>
+    <string name="worldbook_subtitle">Original text, switches, variable bindings, and local preview</string>
+    <string name="worldbook_import">Import ruleset</string>
+    <string name="worldbook_empty">No worldbooks imported. Importing does not mount one to this book.</string>
+    <string name="worldbook_mount">Mount to this book</string>
+    <string name="worldbook_unmount">Unmount from this book</string>
+    <string name="worldbook_refresh_preview">Refresh preview</string>
+    <string name="worldbook_effective_preview">Effective preview</string>
+    <string name="worldbook_source_switch">Enabled</string>
+    <string name="worldbook_stage">Map stage: %1$s</string>
+    <string name="worldbook_bind_variable">Bind {{%1$s}}</string>
+    <string name="worldbook_unresolved">Unresolved variables: %1$s</string>
+    <string name="worldbook_fingerprint">Rules fingerprint: %1$s</string>
+    <string name="worldbook_stage_planning">Planning guidance</string>
+    <string name="worldbook_stage_positive">Positive prompt</string>
+    <string name="worldbook_stage_negative">Negative prompt</string>
+    <string name="worldbook_stage_character">Character guidance</string>
+    <string name="worldbook_stage_unsupported">Unsupported</string>
+    <string name="worldbook_recover">Restore the last saved backup</string>
+    <string name="worldbook_edit_rules">Return to rule editing</string>
+    <string name="worldbook_original_enabled">Source file: enabled</string>
+    <string name="worldbook_original_disabled">Source file: disabled</string>
+    <string name="worldbook_original_fields">View original fields</string>
+    <string name="worldbook_constant_confirmation">Conditional triggering is unsupported; explicitly use as a constant rule</string>
+    <string name="worldbook_clear_binding">Clear binding</string>
+    <string name="worldbook_full_text">Expand / collapse full text</string>
+</resources>

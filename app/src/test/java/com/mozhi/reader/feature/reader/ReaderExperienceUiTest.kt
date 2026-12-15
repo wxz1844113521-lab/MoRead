@@ -53,9 +53,36 @@ class ReaderExperienceUiTest {
         assertFalse(pick.active)
     }
 
-    private fun bar(ids: List<String> = ReaderBottomBarItems.DEFAULT, imageClick: () -> Unit = {}, search: () -> Unit = {}) {
+    @Test fun emptyPickOffersWholeChapterAndSelectionRestoresManualAction() {
+        pick.start(true)
+        var chapters = 0
+        var selections = 0
+        render { ReaderImagePickBar(pick, { selections++ }, palette) { chapters++ } }
+        compose.onNodeWithText("整章配图").assertIsDisplayed().performClick()
+        assertEquals(1, chapters)
+        assertEquals(0, selections)
+        compose.runOnIdle { pick.select(2, 3..9) }
+        compose.onNodeWithText("整章配图").assertDoesNotExist()
+        compose.onNodeWithText("生图").performClick()
+        assertEquals(1, selections)
+        assertEquals(1, chapters)
+    }
+
+    private fun bar(ids: List<String> = ReaderBottomBarItems.DEFAULT, imageClick: () -> Unit = {}, search: () -> Unit = {},
+        chapter: (() -> Unit)? = null) {
         render { ReaderBottomBar(.26f, "12 / 42 页", palette, {}, {}, {}, {}, {}, {}, {}, {},
-            pick, imageClick, { pick.mode(it) }, ids = ids, onSearch = search) }
+            pick, imageClick, { pick.mode(it) }, ids = ids, onSearch = search, onIllustrateChapter = chapter) }
+    }
+
+    @Test fun imageMenuLaunchesWholeChapterWithoutStartingManualSelection() {
+        pick.cancel()
+        var chapters = 0
+        bar(imageClick = { pick.start() }, chapter = { chapters++ })
+        compose.onNodeWithTag("reader-image-button").performTouchInput { longClick() }
+        compose.onNodeWithTag("reader-image-chapter").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("reader-image-mode-menu").assertDoesNotExist()
+        assertEquals(1, chapters)
+        assertFalse(pick.active)
     }
 
     @Test fun hiddenActionsRemainInMoreAndDarkSurfacesAreOpaque() {

@@ -54,6 +54,7 @@ import com.mozhi.reader.core.library.ReaderTextAnchor
 import com.mozhi.reader.core.library.ReaderTextAnchorCodec
 import com.mozhi.reader.core.library.ReaderTextAnchors
 import com.mozhi.reader.core.library.ResolvedTextAnchor
+import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.novel.NovelStagePresentation
 import com.mozhi.reader.core.text.ChineseTextConverter
 import com.mozhi.reader.feature.importer.TxtChapterSplitter
@@ -120,7 +121,8 @@ class ReaderViewModel @Inject constructor(
     private val paragraphTranslations: ParagraphTranslationRepository,
     private val novelStageRepository: NovelStageRepository,
     private val translationClients: AiClientFactory,
-    private val importCoordinator: dagger.Lazy<com.mozhi.reader.feature.importer.ImportCoordinator>
+    private val importCoordinator: dagger.Lazy<com.mozhi.reader.feature.importer.ImportCoordinator>,
+    private val novelAiRuntime: NovelAiIllustrationRuntime
 ) : ViewModel(), ReaderContentController.Listener {
     private val bookId: Long = savedStateHandle.requireBookId()
     private var progressSession = libraryRepository.readingProgress.begin(bookId, com.mozhi.reader.core.library.ReadingProgressType.Shared)
@@ -238,6 +240,7 @@ class ReaderViewModel @Inject constructor(
     private var readerVisibilityEpoch = 0L
     private var enqueuedReadyChapter: Int? = null
     private var visibleReadJob: Job? = null
+    private var characterAnalysisChapter = -1
     /** 用户已看到书末；只改完成度，不改变保存的续读锚点。 */
     private var reachedEnd = false
     private data class PendingAnchorJump(
@@ -1139,6 +1142,18 @@ class ReaderViewModel @Inject constructor(
             val sourceEnd = sourceOffsetForCapturedPresentation(point, anchor, source) ?: return@launch
             if (readerVisible && readerVisibilityEpoch == epoch && mode == conversionMode && isCurrent()) {
                 libraryRepository.markVisibleReadEnd(bookId, chapterIndex, sourceEnd)
+                maybeAnalyzeCharacters(chapterIndex)
+            }
+        }
+    }
+
+    /** Advances the five-chapter character analysis whenever the reader enters a new furthest chapter. */
+    private fun maybeAnalyzeCharacters(chapterIndex: Int) {
+        if (chapterIndex <= characterAnalysisChapter) return
+        characterAnalysisChapter = chapterIndex
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                novelAiRuntime.checkCharacterAnalysis(bookId, novelAiRuntime.networkAllowsAutoAnalysis())
             }
         }
     }

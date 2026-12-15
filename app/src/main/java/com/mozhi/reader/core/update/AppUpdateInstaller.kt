@@ -5,11 +5,13 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.mozhi.reader.BuildConfig
 import java.io.File
 
 object AppUpdateInstaller {
     /** 返回 false 表示已打开授权页；授权后再次点安装即可。 */
     fun launch(context: Context, apk: File): Boolean {
+        if (BuildConfig.APPLICATION_ID != "com.mozhi.reader") return false
         if (!context.packageManager.canRequestPackageInstalls()) {
             context.startActivity(
                 Intent(

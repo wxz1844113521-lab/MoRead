@@ -1,5 +1,30 @@
 # MoRead AI 交接文档
 
+## 当前状态（2026-12-15 · 整章配图快捷流验证中）
+
+- 分支 `feature/novelai-worldbook-rebuild`，HEAD `f5ba94c`；原版工作树未改。正文无选段整章配图、已读范围选景（最多 2/5/10 镜）、可编辑分镜/提示词准备、按真实缺失数确认的一键补画已实现。
+- APK：`dist/verification/nai-chapter-flow-20261215/MoRead-NAI-Chapter-Flow-1.29.0.apk`，SHA-256 `DEA31A27C1C1BA61E500BFB9D369FD721ECE73FC616ABD9CEAE1B1C638F8420E`。未安装、发布或调用真实收费服务。
+- 续轮重跑 `ChapterIllustrationViewModelTest` 两次，3/4 通过；`failedSnapshotKeepsManualSelectionAndSavedDraft` 在 setup 的 `idle()` 等待超时 10 秒。先定位测试调度/夹具，不改业务流程迎合测试。
+- 下一步修复该测试阻塞，再跑整章选景/补画/阅读入口定向回归；生产代码改动后重建 APK。长章节仍为单次模型请求，有上下文限制；仅 NovelAI，不适配 ComfyUI。
+- 本地检查点提交后未推送；不得清理或重置。历史全量回归另有 5 项旧失败、19 项跳过。
+
+## 当前状态（2026-12-15 · 智绘三路整合与实验 APK 已交付）
+
+- 本工作树为 `MoRead-worktrees/novelai-worldbook`，分支 `feature/novelai-worldbook-rebuild`，HEAD `f5ba94cf1930be57cd8f69f937891039b8b7061c`。A/B/C 已交付文件按各自明确路径复制到总控；所有整合保持未提交。原版主目录和三路来源工作树未改。
+- 世界书导入/挂载/阶段与变量预览、真实角色/外貌/本场服装、原文离散选段、NovelAI 原生方案与生成会话已接到纸墨宿主页。新增独立纯角色/服装档案页，不引入旧生图面板。正式采用沿用已有图库与正文引用；全应用真实生图经过同一串行门。
+- 分镜先显式付费文本分析，再审核冻结的发送字段，再串行生成候选和显式采用；多镜头和重画历史分开保存。配置变化使审核失效。未知生成结果不能自动重发；采用中断使用正式图库与正文引用核对，匹配为空保留记录。
+- 目标模式已激活，本对话夜间接手自动化已删除以避免重复。后续只按 [冻结契约](plans/nai-parallel/CONTRACT.md) 完成真实验证与独立实验包，不适配 ComfyUI，不调用收费服务，不安装设备，不提交/推送/发布。
+- 验证发现并修复：已审核/暂停镜头恢复条件、待采用点击忙碌竞态、待采用错误入口、角色编辑历史保护、窄屏滚动定位、角色档案直接入口和参数/配置失效展示。最终新功能定向回归 **30 套 121 项全部通过，0 失败/错误/跳过**；实际两份私人世界书附件兼容测试已执行，未复制附件内容进仓库。
+- 新增真实链路集成测试通过：真实 `AiClientFactory → NovelAiImageClient → AiMediaGenerationService → Room IllustrationRepository → Gateway/SessionService`，本地 HTTP 拦截返回合成 ZIP，核对冻结字段/参数/人物坐标实际发出、候选不进正文、显式采用后替换、两次重画请求与历史切回无第三次请求、两个正式版本及配方文件仍在。文本规划使用本地测试替身，未调用真实服务。
+- 最终完整回归 **613 套 3377 项：3352 通过、6 失败、19 跳过、0 错误**；`:app:assemblePerformance` 成功，整条命令因测试失败退出 1。五项旧断言与既有默认负向/规划/高级规则/设置提示行为不一致，相关旧生产和测试文件未改；另一个旧 `WorkbenchGenerationIntegrationTest` 出现 `SQLiteCantOpenDatabaseException` code 14，定向仍复现，原因未确认。不能称完整回归已通过。完整失败名称和原始证据见 [验收记录](releases/nai-experiment-20261215.md)。
+- APK：`dist/verification/nai-experiment/20261215/MoRead-NovelAI-Preview-1.29.0-20261215.apk`，30,806,967 字节；SHA-256 `22D2FD994213A5A9BCCAC8AA4A6DD1B7B1B116E2A7EEB9CDF2BDC53BF319A8AA`。实际包名 `com.mozhi.reader.novelai`，1.29.0/vc126，中英文名称“墨知·智绘实验版”/“MoRead NAI Preview”；两个 Provider 均以实验包名开头，v2 Android Debug 签名验证通过。最后追加的链路测试和文档没有改生产代码，APK 无需重建。
+- 实际 Compose/Robolectric 界面截图、全量与定向 JUnit、日志/退出码、包名/Provider/签名/哈希证据保存在 `dist/verification/nai-experiment/20261215/`；截图使用合成数据，不是真实手机或供应商成图。治理检查仅报既有 `ImageStudioVisualTest.kt` 564 行超过基线 524，本任务未改此文件；差异空白检查通过。
+- 未做实体安装/长期后台/真实付费文本与生图；独立包首次是空书库和独立凭据，不能把静态包隔离检查当作实体共存验收。世界书需要手动阶段映射，不执行 Tavern JS。自动整章拆镜、跨章 DNA、EPUB、封面和参考图/Vibe 属于冻结后置范围。
+- 本轮达到本地实验包可交付状态，全部实现与文档仍未提交，未推送、发布或安装。下一步请按验收记录完成短书两镜头试用，优先依据真实反馈修复安装/交互阻塞、旧工作台 SQLite 问题和恢复体验；没有新证据时不继续堆功能。后文为旧主分支历史，不能替代本次验证结果。
+- 续轮恢复验收：真实 NovelAI 链路用例改为磁盘 Room 数据库，关闭并重开数据库、重建会话仓库后，正式图片、两个历史版本、配方和阅读授权位置仍在；恢复没有新增请求。另模拟持久化的 REQUESTING 状态，重建服务后变为 UNKNOWN/INTERRUPTED，禁止直接生成和重画，保留原已采用正文图，总计仍只有两次本地模拟请求。最新集中新功能回归仍为 30 套 121 项全过，证据在 `recovery-feature-validation.log`、`recovery-feature-junit/`、`recovery-feature-summary.txt`。这证明新路径的磁盘重开流程，但不证明旧工作台 SQLite 失败已经解决，也不等于真实 Android 杀进程验收；本轮仅测试/文档变化，APK 哈希不变。
+
+---
+
 > 用途：把本仓库当前状态完整移交给下一个 AI agent 继续开发。
 > 最新核验时间：2026-12-14（生图与正文插图痛点修复及提示词链路升级完成；587套3257项全量测试、Performance构建和治理检查通过；未安装设备、未调用真实收费/NSFW模型）。
 > 交接对象：具备 Android / Kotlin / Jetpack Compose 能力的编码 agent。
