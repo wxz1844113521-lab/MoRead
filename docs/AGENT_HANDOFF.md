@@ -4,8 +4,8 @@
 
 - 分支 `feature/novelai-worldbook-rebuild`，HEAD `f5ba94c`；原版工作树未改。正文无选段整章配图、已读范围选景（最多 2/5/10 镜）、可编辑分镜/提示词准备、按真实缺失数确认的一键补画已实现。
 - APK：`dist/verification/nai-chapter-flow-20261215/MoRead-NAI-Chapter-Flow-1.29.0.apk`，SHA-256 `DEA31A27C1C1BA61E500BFB9D369FD721ECE73FC616ABD9CEAE1B1C638F8420E`。未安装、发布或调用真实收费服务。
-- `ChapterIllustrationViewModelTest` 夹具改用 Mock 世界书仓库移除无关磁盘 IO；该类单跑通过。组合回归在单进程（`-PmoreadTestForks=1 --max-workers=1`）下 **52 项通过、0 失败**；4 fork 并发时仍偶发 10 秒等待超时，不能宣称完全稳定。
-- 下一步提交夹具隔离与这组验证证据，并继续评估全量测试的并发策略；本轮仅测试/文档改动，无需重建 APK。长章节仍为单次模型请求，有上下文限制；仅 NovelAI，不适配 ComfyUI。
+- `ChapterIllustrationViewModelTest` 夹具改用 Mock 世界书仓库移除无关磁盘 IO；整类通过。扩展单进程回归 **33 套 132 项通过、0 失败/错误/跳过**，包含真实 NovelAI 客户端经本地合成 HTTP 响应、Room 会话和正式图库采用的链路测试。4 fork 并发时曾偶发 10 秒等待超时，单进程下通过，仍需在后续全量运行留意。
+- 测试修复已提交 `478202e`（前一功能检查点 `7c932f8`）；本轮未改生产代码，APK 哈希不变。下一步是用户真机验证整章已读边界、费用确认和补画恢复；长章节仍为单次模型请求，有上下文限制；仅 NovelAI，不适配 ComfyUI。
 - 本地检查点提交后未推送；不得清理或重置。历史全量回归另有 5 项旧失败、19 项跳过。
 
 ## 当前状态（2026-12-15 · 智绘三路整合与实验 APK 已交付）
