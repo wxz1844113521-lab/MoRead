@@ -9,6 +9,7 @@ import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.core.illustrationv2.host.HostChapterContext
 import com.mozhi.reader.core.illustrationv2.host.HostScheme
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
+import com.mozhi.reader.core.worldbook.WorldbookLibrary
 import com.mozhi.reader.core.worldbook.WorldbookRepository
 import com.mozhi.reader.feature.reader.ReaderIllustrationPassage
 import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
@@ -54,7 +55,8 @@ class ChapterIllustrationViewModelTest {
         val chapter = HostChapterContext("雨夜", "雨停了。她回头。", 40, emptyList(), emptyList(),
             listOf(HostScheme("scheme", "方案", "nai-diffusion-4-5-full", "832x1216", 23, "k_euler", 5f)),
             mockk(relaxed = true), "规则", emptyList())
-        val worldbooks = WorldbookRepository(temporary.newFolder("rules"))
+        val worldbooks = mockk<WorldbookRepository>()
+        every { worldbooks.list() } returns WorldbookLibrary()
         every { runtime.worldbooks } returns worldbooks
         every { runtime.sessions } returns fixture.repository
         every { runtime.service } returns fixture.service
