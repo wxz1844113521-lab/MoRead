@@ -1,0 +1,8 @@
+<resources>
+    <string name="character_quiet_auto_apply_title">Quietly maintain profiles (never interrupt reading)</string>
+    <string name="character_quiet_auto_apply_desc">Filters walk-on characters and quietly updates routine details; locked appearances are never overwritten</string>
+    <string name="character_quiet_analysis_pending_summary">%1$d suggestions awaiting review</string>
+    <string name="character_quiet_analysis_pending_hint">%1$d lead appearance suggestions await review; later chapters keep analyzing</string>
+    <string name="character_quiet_analysis_strict_paused">%1$d suggestions pending; further analysis is paused and the backlog resumes after review</string>
+    <string name="character_quiet_analysis_result_pending">Checked: %1$d lead appearance suggestions await review; analysis continues.</string>
+</resources>

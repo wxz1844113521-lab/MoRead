@@ -39,6 +39,7 @@ class CharacterAutoAnalysisCoordinatorTest {
         }
         val coordinator = CharacterAutoAnalysisCoordinator(store, analyzer, gateway,
             clock = { 100 }, idFactory = { "s-${ids++}" })
+        coordinator.updateSettings(autoApplyNonCriticalSuggestions = false)
 
         val notYetComplete = coordinator.onProgress(1, completedChapters = 0, networkAllowed = true)
         assertTrue(notYetComplete.ranChapters.isEmpty())
@@ -94,6 +95,7 @@ class CharacterAutoAnalysisCoordinatorTest {
             runs++
             CharacterAnalysisResult(suggestions = listOf(RawCharacterSuggestion(null, "新角色", SuggestionFields.DESCRIPTION, "", "描述")))
         }, gateway, clock = { 10 }, idFactory = { "id-$runs-${System.nanoTime()}" })
+        coordinator.updateSettings(autoApplyNonCriticalSuggestions = false)
 
         // 即使旧设置里写着“仅 Wi-Fi / 不允许移动网络”，也不再因网络类型推迟；首次分析从第 1 章开始。
         coordinator.updateSettings(global = AutoAnalysisSettings(enabled = true, allowMobileNetwork = false))
@@ -200,8 +202,107 @@ class CharacterAutoAnalysisCoordinatorTest {
                 roles = listOf(CharacterRoleAssignment("沈棠", CharacterRole.PROTAGONIST))
             )
         }, gateway)
+        coordinator.updateSettings(autoApplyNonCriticalSuggestions = false)
         coordinator.onProgress(1, completedChapters = 1, networkAllowed = true)
         assertEquals(CharacterRole.PROTAGONIST, store.load().rolesFor(1)["沈棠"])
         assertEquals(1, store.load().pendingFor(1).size)
+    }
+
+    @Test fun quietAutoApplyDefaultsOnForLegacyDocumentsAndPersistsExplicitStrictMode() = runBlocking {
+        val file = File(temporary.root, "legacy.json")
+        file.writeText("""{"schemaVersion":1,"settings":{"enabled":true,"allowMobileNetwork":true}}""")
+        val store = CharacterAnalysisStore(file)
+        assertTrue(store.load().autoApplyNonCriticalSuggestions())
+        val coordinator = CharacterAutoAnalysisCoordinator(store, CharacterAnalyzer { _, _ ->
+            CharacterAnalysisResult()
+        }, FakeGateway())
+        assertTrue(coordinator.autoApplyNonCriticalSuggestions())
+        coordinator.updateSettings(autoApplyNonCriticalSuggestions = false)
+        assertFalse(store.load().autoApplyNonCriticalSuggestions())
+        assertEquals(AutoAnalysisSettings(), store.load().settings)
+        coordinator.updateSettings(global = AutoAnalysisSettings(enabled = false, allowMobileNetwork = false))
+        assertFalse(store.load().autoApplyNonCriticalSuggestions())
+        assertEquals(AutoAnalysisSettings(enabled = false, allowMobileNetwork = false), store.load().settings)
+    }
+
+    @Test fun quietModeSilentlyAppliesPasserbyAndDescriptionButNeverLockedAppearance() = runBlocking {
+        val store = CharacterAnalysisStore(File(temporary.root, "quiet-pass.json"))
+        val existing = CharacterProfile("hero", "沈棠", "旧描述", "已锁定黑发", appearanceLocked = true)
+        val gateway = FakeGateway().apply {
+            profiles += existing
+            chapters[0] = AnalysisChapter(0, "第一章", "正文")
+        }
+        val coordinator = CharacterAutoAnalysisCoordinator(store, CharacterAnalyzer { _, _ ->
+            CharacterAnalysisResult(
+                suggestions = listOf(
+                    RawCharacterSuggestion("hero", "沈棠", SuggestionFields.APPEARANCE, "已锁定黑发", "擅自改外貌"),
+                    RawCharacterSuggestion("hero", "沈棠", SuggestionFields.DESCRIPTION, "旧描述", "新描述"),
+                    RawCharacterSuggestion(null, "王岩", SuggestionFields.APPEARANCE, "", "灰布弟子服"),
+                    RawCharacterSuggestion(null, "无名守卫", SuggestionFields.DESCRIPTION, "", "守在山门")
+                ),
+                roles = listOf(
+                    CharacterRoleAssignment("沈棠", CharacterRole.PROTAGONIST, "hero"),
+                    CharacterRoleAssignment("王岩", CharacterRole.SUPPORTING),
+                    CharacterRoleAssignment("无名守卫", CharacterRole.SUPPORTING)
+                )
+            )
+        }, gateway, clock = { 100 }, idFactory = { "q-${System.nanoTime()}" })
+
+        val outcome = coordinator.onProgress(1, completedChapters = 1, networkAllowed = true)
+        assertEquals(listOf(0), outcome.ranChapters)
+        assertFalse(outcome.paused)
+        assertEquals(3, outcome.autoAppliedCount)
+        assertTrue(store.load().pendingFor(1).isEmpty())
+        assertFalse(store.load().stateFor(1).paused)
+        assertTrue(gateway.accepted.none { it.field == SuggestionFields.APPEARANCE && it.characterKey == "hero" })
+        assertEquals(listOf(
+            Triple("hero", SuggestionFields.DESCRIPTION, "新描述"),
+            Triple(null, SuggestionFields.APPEARANCE, "灰布弟子服"),
+            Triple(null, SuggestionFields.DESCRIPTION, "守在山门")
+        ), gateway.accepted.map { Triple(it.characterKey, it.field, it.newValue) })
+    }
+
+    @Test fun quietModeKeepsProtagonistAppearancePendingWithoutBlockingLaterChapters() = runBlocking {
+        val store = CharacterAnalysisStore(File(temporary.root, "quiet-pending.json"))
+        val gateway = FakeGateway().apply {
+            (0..2).forEach { chapters[it] = AnalysisChapter(it, "第${it + 1}章", "正文$it") }
+        }
+        var batches = 0
+        val coordinator = CharacterAutoAnalysisCoordinator(store, CharacterAnalyzer { chapters, _ ->
+            batches++
+            CharacterAnalysisResult(
+                suggestions = listOf(RawCharacterSuggestion(null, "沈棠", SuggestionFields.APPEARANCE,
+                    "", "外貌-${chapters.first().index}")),
+                roles = listOf(CharacterRoleAssignment("沈棠", CharacterRole.PROTAGONIST))
+            )
+        }, gateway, clock = { 100 }, idFactory = { "p-${batches}-${System.nanoTime()}" })
+
+        val first = coordinator.onProgress(1, completedChapters = 2, networkAllowed = true)
+        assertEquals(listOf(0, 1), first.ranChapters)
+        assertFalse(first.paused)
+        assertEquals(2, batches)
+        assertEquals(2, first.pendingCount)
+        assertTrue(first.autoAppliedCount == 0)
+        assertTrue(gateway.accepted.isEmpty())
+        val afterFirst = store.load()
+        assertEquals(2, afterFirst.pendingFor(1).size)
+        assertFalse(afterFirst.stateFor(1).paused)
+
+        // 仍有未审的主角外貌建议时，新章节继续分析，不再强阻塞。
+        val next = coordinator.onProgress(1, completedChapters = 3, networkAllowed = true)
+        assertEquals(listOf(2), next.ranChapters)
+        assertFalse(next.paused)
+        assertEquals(3, batches)
+        assertEquals(3, store.load().pendingFor(1).size)
+        assertFalse(store.load().stateFor(1).paused)
+
+        // 用户主动切回严格逐条审批模式后，恢复“有待审建议就暂停”的行为。
+        coordinator.updateSettings(autoApplyNonCriticalSuggestions = false)
+        gateway.chapters[3] = AnalysisChapter(3, "第4章", "正文3")
+        val strict = coordinator.onProgress(1, completedChapters = 4, networkAllowed = true)
+        assertTrue(strict.paused)
+        assertEquals(3, strict.pendingCount)
+        assertTrue(store.load().stateFor(1).paused)
+        assertEquals(3, batches)
     }
 }

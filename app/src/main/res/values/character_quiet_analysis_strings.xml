@@ -1,0 +1,8 @@
+<resources>
+    <string name="character_quiet_auto_apply_title">静默自动维护档案（不打断阅读）</string>
+    <string name="character_quiet_auto_apply_desc">自动过滤路人并静默更新常规资料，已锁定外貌永不被覆盖</string>
+    <string name="character_quiet_analysis_pending_summary">%1$d 条待确认建议</string>
+    <string name="character_quiet_analysis_pending_hint">有 %1$d 条主角外貌建议待确认，不影响后续章节分析</string>
+    <string name="character_quiet_analysis_strict_paused">有 %1$d 条待确认建议，后续分析已暂停；审完后自动补跑积压章节</string>
+    <string name="character_quiet_analysis_result_pending">已检查：有 %1$d 条主角外貌建议待确认，分析不会中断。</string>
+</resources>

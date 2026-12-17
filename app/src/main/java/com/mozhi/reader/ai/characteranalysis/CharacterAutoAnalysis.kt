@@ -54,9 +54,13 @@ class NovelAiCharacterAnalyzer(private val clients: AiClientFactory) : Character
             "Only use facts explicitly present in the supplied chapters; never invent or infer from missing text. " +
             "Use an existing key when the character matches a supplied profile, otherwise an empty key for a new character. " +
             "Never suggest appearance changes for a profile marked locked=true. " +
+            "Ignore one-off passersby, unnamed guards, and minor cameo characters: only extract a character when the chapters give " +
+            "explicit appearance or clothing details, or the character has a continuing role in the plot. " +
+            "For characters that already have a profile, report only substantive appearance or clothing changes; " +
+            "do not repeatedly push description updates for ordinary plot progress or minor realm/level fluctuations. " +
             "Only suggest fields whose value actually changes or is newly learned. Return an empty suggestions list when nothing is new. " +
-            "For roles, classify every character that appears in the supplied chapters and every existing profile by narrative importance: " +
-            "protagonist for main characters who drive the plot, supporting for secondary or background characters. " +
+            "For roles, classify each recurring or important character that appears in the supplied chapters and every existing profile by narrative importance: " +
+            "protagonist for main characters who drive the plot, supporting for secondary characters; omit one-off walk-ons. " +
             "Include each character once in roles; return an empty roles list only when no character is found."
         val user = buildString {
             appendLine("Existing profiles:")
