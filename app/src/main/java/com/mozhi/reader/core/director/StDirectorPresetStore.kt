@@ -1,10 +1,9 @@
 package com.mozhi.reader.core.director
 
 import com.mozhi.reader.ai.stpreset.StPresetDocument
+import com.mozhi.reader.core.illustrationv2.AtomicFileStore
+import com.mozhi.reader.core.illustrationv2.IllustrationAuditLog
 import java.io.File
-import java.io.FileOutputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -29,7 +28,10 @@ class StDirectorPresetStore(private val directory: File) {
     private val lock = locks.computeIfAbsent(stateFile.canonicalPath) { ReentrantLock() }
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true; prettyPrint = true }
 
-    /** Warning recorded from the most recent parse failure; null when the last load succeeded. */
+    /** Local ring audit log recording destructive operations on this store. */
+    val auditLog: IllustrationAuditLog = IllustrationAuditLog(File(directory, "st-director-audit.jsonl"))
+
+    /** Warning recorded from the most recent parse or backup-recovery event; null when the last load was clean. */
     var lastLoadWarning: String? = null
         private set
 
@@ -47,7 +49,7 @@ class StDirectorPresetStore(private val directory: File) {
             presets = presets,
             activePresetId = current.activePresetId ?: doc.id
         )
-        write(updated)
+        write(updated, doc.id, "StDirectorPresetStore.savePreset")
         updated
     }
 
@@ -58,7 +60,13 @@ class StDirectorPresetStore(private val directory: File) {
             presets = current.presets.filterNot { it.id == id },
             activePresetId = current.activePresetId.takeUnless { it == id }
         )
-        write(updated)
+        write(updated, id, "StDirectorPresetStore.deletePreset")
+        auditLog.record(
+            action = IllustrationAuditLog.ACTION_DELETE_PRESET,
+            targetId = id,
+            sourceTag = "StDirectorPresetStore.deletePreset",
+            remainingCount = updated.presets.size
+        )
         updated
     }
 
@@ -66,7 +74,7 @@ class StDirectorPresetStore(private val directory: File) {
         val current = read()
         require(id == null || current.presets.any { it.id == id }) { "ST 导演预设不存在" }
         val updated = current.copy(activePresetId = id)
-        write(updated)
+        write(updated, id ?: "none", "StDirectorPresetStore.setActivePreset")
         updated
     }
 
@@ -93,7 +101,7 @@ class StDirectorPresetStore(private val directory: File) {
             ?: throw IllegalArgumentException("ST 导演预设不存在")
         val renamed = target.copy(name = trimmed)
         val presets = current.presets.map { if (it.id == id) renamed else it }
-        write(current.copy(presets = presets))
+        write(current.copy(presets = presets), id, "StDirectorPresetStore.renamePreset")
         renamed
     }
 
@@ -107,13 +115,25 @@ class StDirectorPresetStore(private val directory: File) {
     }
 
     private fun read(): StDirectorPresetFile {
-        if (!stateFile.exists()) return StDirectorPresetFile()
-        val parsed = runCatching { decode(stateFile) }.getOrElse { error ->
+        val result = try {
+            AtomicFileStore.readWithRecovery(stateFile, backupFile) { source -> decode(source) }
+        } catch (error: Exception) {
             lastLoadWarning = error.message ?: "ST 导演预设文件解析失败"
             return StDirectorPresetFile()
         }
-        lastLoadWarning = null
-        return parsed
+        if (result == null) return StDirectorPresetFile()
+        if (result.fromBackup) {
+            lastLoadWarning = result.warning ?: "ST 导演预设文件已从备份恢复"
+            auditLog.record(
+                action = IllustrationAuditLog.ACTION_RECOVER_BACKUP,
+                targetId = stateFile.name,
+                sourceTag = "StDirectorPresetStore.read",
+                remainingCount = result.value.presets.size
+            )
+        } else {
+            lastLoadWarning = null
+        }
+        return result.value
     }
 
     private fun decode(source: File): StDirectorPresetFile {
@@ -123,19 +143,20 @@ class StDirectorPresetStore(private val directory: File) {
         return parsed
     }
 
-    private fun write(file: StDirectorPresetFile) {
+    private fun write(file: StDirectorPresetFile, targetId: String, sourceTag: String) {
         check(directory.isDirectory || directory.mkdirs()) { "无法创建 ST 导演预设目录" }
-        if (stateFile.exists()) runCatching { stateFile.copyTo(backupFile, overwrite = true) }
-        val temporary = File(directory, "st-director-presets-v1.json.tmp")
-        FileOutputStream(temporary).use { output ->
-            output.write(json.encodeToString(StDirectorPresetFile.serializer(), file).toByteArray(Charsets.UTF_8))
-            output.fd.sync()
-        }
-        Files.move(
-            temporary.toPath(),
-            stateFile.toPath(),
-            StandardCopyOption.ATOMIC_MOVE,
-            StandardCopyOption.REPLACE_EXISTING
+        val text = json.encodeToString(StDirectorPresetFile.serializer(), file)
+        AtomicFileStore.writeText(
+            target = stateFile,
+            text = text,
+            backupFile = backupFile,
+            shouldBackup = { existing -> runCatching { decode(existing) }.isSuccess }
+        )
+        auditLog.record(
+            action = IllustrationAuditLog.ACTION_OVERWRITE_STORE,
+            targetId = targetId,
+            sourceTag = sourceTag,
+            remainingCount = file.presets.size
         )
     }
 
