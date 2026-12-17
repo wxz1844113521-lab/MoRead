@@ -14,7 +14,7 @@
     <string name="book_export_failed">Export failed: %1$s</string>
     <string name="book_export_preview_success">Validated %1$s: %2$d illustrations and %3$d resources. Preview only; nothing is added to your library.</string>
     <string name="book_export_preview_failed">Portable archive validation failed: %1$s</string>
-    <string name="app_name">MoRead NAI Preview</string>
+    <string name="app_name">MoRead</string>
     <string name="book_action_unfinish">Unmark as finished</string>
     <string name="book_action_finish">Mark as finished</string>
     <string name="book_action_unread">Mark as unread</string>

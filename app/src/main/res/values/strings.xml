@@ -14,7 +14,7 @@
     <string name="book_export_failed">导出失败：%1$s</string>
     <string name="book_export_preview_success">校验通过：%1$s，%2$d 张插图、%3$d 项资源。仅预览，不会写入书架。</string>
     <string name="book_export_preview_failed">迁移包校验失败：%1$s</string>
-    <string name="app_name">墨知·智绘实验版</string>
+    <string name="app_name">墨知</string>
     <!-- Language names are shown in their own language in every locale. -->
     <string name="language_name_simplified_chinese" translatable="false">简体中文</string>
     <string name="language_name_english" translatable="false">English</string>
