@@ -74,7 +74,7 @@ internal fun CharacterCard(
                 Box {
                     TextButton(enabled = !busy, onClick = { menuOpen = true },
                         modifier = Modifier.testTag("center-character-menu-${character.characterKey}")) {
-                        Text("管理 ▾")
+                        Text(stringResource(R.string.i18n_cleanup_manage_menu))
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.iv2_center_characters_edit)) },
@@ -82,14 +82,14 @@ internal fun CharacterCard(
                                 menuOpen = false
                                 onEdit()
                             })
-                        DropdownMenuItem(text = { Text("添加造型") },
+                        DropdownMenuItem(text = { Text(stringResource(R.string.i18n_cleanup_add_look)) },
                             onClick = {
                                 menuOpen = false
                                 onAddLook()
                             },
                             modifier = Modifier.testTag("center-character-add-look-${character.characterKey}"))
                         DropdownMenuItem(
-                            text = { Text("删除角色", color = MaterialTheme.colorScheme.error) },
+                            text = { Text(stringResource(R.string.i18n_cleanup_delete_character), color = MaterialTheme.colorScheme.error) },
                             onClick = {
                                 menuOpen = false
                                 onDelete()
@@ -99,29 +99,31 @@ internal fun CharacterCard(
                 }
             }
             val aliases = aliasTokens(character.aliases)
-            if (aliases.isNotEmpty()) Text("别名：${aliases.joinToString("、")}",
+            if (aliases.isNotEmpty()) Text(stringResource(R.string.i18n_cleanup_aliases_line, aliases.joinToString("、")),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
             Text(character.appearance.ifBlank { stringResource(R.string.nai_library_no_appearance) },
                 style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
             val timeline = lookTimeline(looks, character.characterKey)
             if (timeline.isNotEmpty()) {
-                Text("造型时间线", style = MaterialTheme.typography.labelMedium,
+                Text(stringResource(R.string.i18n_cleanup_look_timeline), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.tertiary)
                 timeline.forEach { point ->
                     val lookSpec = looks.firstOrNull { it.id == point.id }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("第 ${point.sinceChapter + 1} 章起 · ${point.natural.ifBlank { "（未填写）" }}" +
-                            if (point.referenceCount > 0) " · 参考图 ${point.referenceCount}" else "",
+                        val naturalText = point.natural.ifBlank { stringResource(R.string.i18n_cleanup_not_filled) }
+                        val referenceText = if (point.referenceCount > 0) " · " +
+                            stringResource(R.string.i18n_cleanup_character_look_reference_images, point.referenceCount) else ""
+                        Text(stringResource(R.string.i18n_cleanup_character_look_range, point.sinceChapter + 1, naturalText) + referenceText,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                         if (lookSpec != null) TextButton(enabled = !busy,
                             onClick = { onEditLook(lookSpec) },
                             contentPadding = PaddingValues(horizontal = 6.dp),
-                            modifier = Modifier.testTag("character-look-edit-${point.id}")) { Text("编辑") }
+                            modifier = Modifier.testTag("character-look-edit-${point.id}")) { Text(stringResource(R.string.i18n_cleanup_edit)) }
                         TextButton(enabled = !busy && point.id.isNotBlank(),
                             onClick = { onDeleteLook(point.id) },
                             contentPadding = PaddingValues(horizontal = 6.dp),
-                            modifier = Modifier.testTag("character-look-delete-${point.id}")) { Text("删除") }
+                            modifier = Modifier.testTag("character-look-delete-${point.id}")) { Text(stringResource(R.string.i18n_cleanup_delete)) }
                     }
                 }
             }

@@ -916,7 +916,7 @@ fun ReaderScreen(
                 val paneLinkAction: (com.mozhi.reader.feature.reader.engine.ReaderPageLink) -> Unit = { link ->
                     coroutineScope.launch {
                         val preview = viewModel.previewEpubLink(link)
-                        if (preview == null) snackbarHostState.showSnackbar("无法解析这个书内链接")
+                        if (preview == null) snackbarHostState.showSnackbar(context.getString(R.string.i18n_cleanup_reader_inbook_link_parse_failed))
                         else screenState.linkPreview = preview
                     }
                 }
@@ -1061,7 +1061,7 @@ fun ReaderScreen(
                 CircularProgressIndicator(color = palette.accent)
                 if (state.isPreparingText) {
                     Text(
-                        text = "正在准备正文…",
+                        text = stringResource(R.string.i18n_cleanup_reader_preparing_content),
                         color = palette.muted,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -1118,7 +1118,7 @@ fun ReaderScreen(
                 // 排版悬浮卡片浮出时收起上下工具栏：这一类设置就是要看正文，栏子占着两头没意义。
                 visible = screenState.chromeVisible && !screenState.typographyCardVisible && !screenState.imagePick.active,
                 bookTitle = state.book?.title ?: stringResource(R.string.app_name),
-                chapterTitle = chapterTitle.ifBlank { "正在载入" },
+                chapterTitle = chapterTitle.ifBlank { stringResource(R.string.i18n_cleanup_reader_loading) },
                 chapterProgress = state.chapterProgress,
                 pageLabel = if (spreadActive && !scrollMode) {
                     com.mozhi.reader.feature.reader.engine.spreadPageLabel(state.pageIndex, state.pageCount)
@@ -1389,7 +1389,7 @@ fun ReaderScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        preview.label.ifBlank { "书内链接" },
+                        preview.label.ifBlank { stringResource(R.string.i18n_cleanup_reader_inbook_link) },
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.accent
                     )
@@ -1409,7 +1409,7 @@ fun ReaderScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        TextButton(onClick = { screenState.linkPreview = null }) { Text("关闭") }
+                        TextButton(onClick = { screenState.linkPreview = null }) { Text(stringResource(R.string.i18n_cleanup_close)) }
                         TextButton(onClick = {
                             val externalUrl = preview.externalUrl
                             val targetChapter = preview.targetChapterIndex
@@ -1427,7 +1427,7 @@ fun ReaderScreen(
                                 )
                                 viewModel.goToEpubLink(preview)
                             }
-                        }) { Text("跳转") }
+                        }) { Text(stringResource(R.string.i18n_cleanup_reader_jump)) }
                     }
                 }
             }
@@ -1448,13 +1448,13 @@ fun ReaderScreen(
                     TextButton(onClick = {
                         viewModel.goToPosition(origin.chapterIndex, origin.charOffset)
                         screenState.returnPosition = null
-                    }) { Text("返回原进度") }
+                    }) { Text(stringResource(R.string.i18n_cleanup_reader_return_to_progress)) }
                     Box(
                         modifier = Modifier
                             .size(width = 1.dp, height = 22.dp)
                             .background(palette.glassBorder)
                     )
-                    TextButton(onClick = { screenState.returnPosition = null }) { Text("关闭") }
+                    TextButton(onClick = { screenState.returnPosition = null }) { Text(stringResource(R.string.i18n_cleanup_close)) }
                 }
             }
         }
@@ -1483,7 +1483,7 @@ fun ReaderScreen(
                         throw cancelled
                     } catch (_: Exception) {
                         autoRead.pause(AutoReadPauseReason.ERROR)
-                        snackbarHostState.showSnackbar("无法保存自动阅读设置")
+                        snackbarHostState.showSnackbar(context.getString(R.string.i18n_cleanup_reader_auto_read_save_failed))
                     }
                 }
             },
@@ -1782,7 +1782,7 @@ fun ReaderScreen(
                                 illustrationViewer = ReaderIllustrationViewerState(
                                     chapterImages, art.id.toString(), art.id.toString())
                             }
-                        }, modifier = Modifier.testTag("reader-art-open-viewer")) { Text("全屏查看本章插图") }
+                        }, modifier = Modifier.testTag("reader-art-open-viewer")) { Text(stringResource(R.string.i18n_cleanup_reader_fullscreen_chapter_art)) }
                         ReaderArtTools(onEdit = {
                             screenState.epubImage = null
                             onOpenIllustration(ReaderIllustrationRequest(bookId, art.chapterIndex ?: state.currentChapterIndex, emptyList()))
@@ -1804,7 +1804,7 @@ fun ReaderScreen(
                     if (sourceOffset != null) {
                         screenState.epubImage = null
                         viewModel.goToPosition(image.chapterIndex, sourceOffset)
-                    } else snackbarHostState.showSnackbar("原文位置暂不可用")
+                    } else snackbarHostState.showSnackbar(context.getString(R.string.i18n_cleanup_reader_source_position_unavailable))
                 }
             }
         )
@@ -1824,17 +1824,17 @@ fun ReaderScreen(
                 artQuickSheet = null
                 art?.let { openIllustrationViewer(it.id) }
             },
-            onQuickEdit = { label ->
+            onQuickEdit = { hint ->
                 artQuickSheet = null
                 val chapter = art?.chapterIndex ?: image.chapterIndex
                 onOpenIllustration(ReaderIllustrationRequest(bookId, chapter, emptyList(),
-                    editHint = quickEditHint(label)))
+                    editHint = hint))
             },
             onLocate = {
                 coroutineScope.launch {
                     val sourceOffset = viewModel.sourceOffsetForDisplayed(image.chapterIndex, image.charOffset)
                     if (sourceOffset != null) viewModel.goToPosition(image.chapterIndex, sourceOffset)
-                    else snackbarHostState.showSnackbar("原文位置暂不可用")
+                    else snackbarHostState.showSnackbar(context.getString(R.string.i18n_cleanup_reader_source_position_unavailable))
                 }
             },
             onRemove = { delete ->
@@ -1891,7 +1891,7 @@ fun ReaderScreen(
                     clipboardManager.setText(
                         androidx.compose.ui.text.AnnotatedString(text)
                     )
-                    coroutineScope.launch { snackbarHostState.showSnackbar("已复制回答") }
+                    coroutineScope.launch { snackbarHostState.showSnackbar(context.getString(R.string.i18n_cleanup_reader_answer_copied)) }
                 }
             )
         }
@@ -1914,15 +1914,4 @@ private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (
     is ComponentActivity -> this
     is ContextWrapper -> baseContext.findComponentActivity()
     else -> null
-}
-
-/** 长按插图轻量菜单的修改意图，带入智绘中心「补充说明」，避免所有快捷入口都变成无差别打开创作页。 */
-internal fun quickEditHint(label: String): String = when (label) {
-    "再画一张" -> "再画一张：保持原文场景、角色与画风一致，重新设计构图与姿态，避免与当前插图雷同。"
-    "换个构图" -> "换个构图：保持原文场景与角色设定，改用不同的景别、视角与人物布局。"
-    "换个表情" -> "换个表情：保持原文场景、服装与画风，调整角色的表情与情绪表现。"
-    "修改服装" -> "修改服装：按当前章节原文调整角色服装与配饰，保持人物外貌与画风一致。"
-    "修改画风" -> "修改画风：保留原文场景与人物特征，换用不同的绘画风格表现。"
-    "局部重绘" -> "局部重绘：仅调整当前插图的局部细节（脸部、手部或服饰），保持其余构图与人物一致。"
-    else -> label
 }

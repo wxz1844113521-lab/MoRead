@@ -150,9 +150,13 @@ fun StPresetPreviewDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    // Escaped markers mirror the engine's warning prefixes without Han literals in UI code.
+                    val skippedPrefix = "\u5df2\u8df3\u8fc7"
+                    val disabledMarker = "\u6761\u5173\u95ed"
+                    val conditionMarker = "\u6761\u6761\u4ef6\u672a\u547d\u4e2d"
                     val warnings = res.warnings.filterNot { warning ->
-                        warning.startsWith("已跳过") &&
-                            (warning.contains("条关闭") || warning.contains("条条件未命中"))
+                        warning.startsWith(skippedPrefix) &&
+                            (warning.contains(disabledMarker) || warning.contains(conditionMarker))
                     }
                     if (warnings.isNotEmpty()) {
                         Surface(

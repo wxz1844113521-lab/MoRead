@@ -93,8 +93,8 @@ data class BookDetailUiState(
         shelfTags.filter { it.id in ids }
     }
 
-    val selectedGroupName: String
-        get() = shelfGroups.firstOrNull { it.id == book?.groupId }?.name ?: "未分组"
+    val selectedGroupName: String?
+        get() = shelfGroups.firstOrNull { it.id == book?.groupId }?.name
 }
 
 sealed interface BookDetailEvent {

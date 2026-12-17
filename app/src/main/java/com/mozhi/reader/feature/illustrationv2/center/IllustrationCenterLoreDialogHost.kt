@@ -47,8 +47,8 @@ internal fun LoreSectionDialogs(
     pendingDeletePreset?.let { preset ->
         AlertDialog(
             onDismissRequest = { if (!busy) onDismissDeletePreset() },
-            title = { Text("删除导演预设「${preset.name}」？") },
-            text = { Text("删除后无法恢复；若它是当前预设，将改为跟随模型自动选择。") },
+            title = { Text(stringResource(R.string.i18n_cleanup_delete_director_preset_title, preset.name)) },
+            text = { Text(stringResource(R.string.i18n_cleanup_delete_director_preset_message)) },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = { onConfirmDeletePreset(preset) },
                     modifier = Modifier.testTag("director-preset-delete-confirm")) {

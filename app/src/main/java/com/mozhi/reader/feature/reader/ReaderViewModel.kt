@@ -347,9 +347,14 @@ class ReaderViewModel @Inject constructor(
             runCatching {
                 illustrationAutomationRepository.cancelTask(taskId, System.currentTimeMillis())
             }.onSuccess { cancelled ->
-                if (cancelled) eventChannel.send(ReaderEvent.ShowMessage("已取消该配图任务"))
+                if (cancelled) eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(
+                    R.string.i18n_cleanup_reader_task_cancelled
+                )))
             }.onFailure { error ->
-                eventChannel.send(ReaderEvent.ShowMessage(error.message ?: "取消任务失败"))
+                eventChannel.send(
+                    error.message?.let { ReaderEvent.ShowMessage(it) }
+                        ?: ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_task_cancel_failed))
+                )
             }
         }
     }
@@ -1067,7 +1072,7 @@ class ReaderViewModel @Inject constructor(
                     }
                     is com.mozhi.reader.ai.novel.NovelMarkOutcome.Success,
                     com.mozhi.reader.ai.novel.NovelMarkOutcome.Unchanged -> {
-                        eventChannel.send(ReaderEvent.ShowMessage("本章重新整理完成"))
+                        eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_chapter_reorganized)))
                     }
                 }
             } catch (error: CancellationException) {
@@ -1278,19 +1283,16 @@ class ReaderViewModel @Inject constructor(
     }
     fun onBoundaryHit(direction: PageTurnDirection) {
         viewModelScope.launch {
-            eventChannel.send(
-                ReaderEvent.ShowMessage(
-                    when {
-                        !contentController.isReady -> "正文尚未加载完成，请稍后重试"
-                        direction == PageTurnDirection.NEXT && contentController.chapterIndex < contentController.chapterCount - 1 ->
-                            "下一章尚未加载完成，请稍后重试"
-                        direction == PageTurnDirection.PREVIOUS && contentController.chapterIndex > 0 ->
-                            "上一章尚未加载完成，请稍后重试"
-                        direction == PageTurnDirection.NEXT -> "已经是最后一页"
-                        else -> "已经是第一页"
-                    }
-                )
-            )
+            val messageRes = when {
+                !contentController.isReady -> R.string.i18n_cleanup_reader_content_loading
+                direction == PageTurnDirection.NEXT && contentController.chapterIndex < contentController.chapterCount - 1 ->
+                    R.string.i18n_cleanup_reader_next_chapter_loading
+                direction == PageTurnDirection.PREVIOUS && contentController.chapterIndex > 0 ->
+                    R.string.i18n_cleanup_reader_prev_chapter_loading
+                direction == PageTurnDirection.NEXT -> R.string.i18n_cleanup_reader_last_page
+                else -> R.string.i18n_cleanup_reader_first_page
+            }
+            eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(messageRes)))
         }
     }
     /**
@@ -1796,7 +1798,7 @@ class ReaderViewModel @Inject constructor(
                 )
                 refreshTextWindow(chapterIndex, cursor)
             }.onSuccess {
-                eventChannel.send(ReaderEvent.ShowMessage("正文已修改"))
+                eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_content_modified)))
             }.onFailure { error ->
                 eventChannel.send(
                     ReaderEvent.ShowMessage("修改正文失败：${error.message ?: "未知错误"}")
@@ -1849,7 +1851,7 @@ class ReaderViewModel @Inject constructor(
                 return@launch
             }
             runCatching { settingsRepository.saveTextReplacementRule(rule) }
-                .onSuccess { eventChannel.send(ReaderEvent.ShowMessage("已保存清洗规则")) }
+                .onSuccess { eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_cleanup_rule_saved))) }
                 .onFailure { error ->
                     eventChannel.send(
                         ReaderEvent.ShowMessage("保存规则失败：${error.message ?: "未知错误"}")
@@ -1920,7 +1922,7 @@ class ReaderViewModel @Inject constructor(
     private fun sourceEditAllowed(): Boolean {
         if (conversionMode == ChineseConversionMode.OFF) return true
         viewModelScope.launch {
-            eventChannel.send(ReaderEvent.ShowMessage("请先在排版中关闭繁简转换"))
+            eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_disable_conversion_first)))
         }
         return false
     }
@@ -2026,7 +2028,7 @@ class ReaderViewModel @Inject constructor(
     fun importTitleImage(uri: Uri) {
         viewModelScope.launch {
             runCatching { imageImporter.importImage(uri, selectAsBackground = false) }
-                .onSuccess { eventChannel.send(ReaderEvent.ShowMessage("图片已加入图片库，可在样式编辑器中选择")) }
+                .onSuccess { eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_image_added_to_library))) }
                 .onFailure { eventChannel.send(ReaderEvent.ShowMessage("图片导入失败：${it.message}")) }
         }
     }
@@ -2042,7 +2044,7 @@ class ReaderViewModel @Inject constructor(
                 val pending = fontImporter.prepare(uri)
                 try { fontImporter.confirm(pending, pending.detectedName, selectForReading = false) }
                 finally { fontImporter.discard(pending) }
-            }.onSuccess { eventChannel.send(ReaderEvent.ShowMessage("字体已入库，请在标题样式中选择")) }
+            }.onSuccess { eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_font_stored))) }
                 .onFailure { eventChannel.send(ReaderEvent.ShowMessage("字体导入失败：${it.message}")) }
         }
     }
@@ -2064,7 +2066,7 @@ class ReaderViewModel @Inject constructor(
                 if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(font = ReaderFont.CUSTOM,
                     customFontId = asset.id, customFontPath = asset.filePath, customFontName = asset.displayName) })
                     settingsRepository.selectCustomFont(asset.id)
-                eventChannel.send(ReaderEvent.ShowMessage("字体已导入并应用"))
+                eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_font_imported_applied)))
             } catch (error: Throwable) {
                 eventChannel.send(
                     ReaderEvent.ShowMessage("字体导入失败：${error.message ?: "文件格式不受支持"}")
@@ -2271,7 +2273,7 @@ class ReaderViewModel @Inject constructor(
                 purpose = com.mozhi.reader.core.datastore.ReaderImagePurpose.BACKGROUND) }
                 .onSuccess { asset ->
                     settingsRepository.selectBackgroundImage(asset.id, slot)
-                    eventChannel.send(ReaderEvent.ShowMessage("已加入图片库并设为阅读背景"))
+                    eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_background_set)))
                 }
                 .onFailure { error ->
                     eventChannel.send(

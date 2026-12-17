@@ -181,7 +181,7 @@ internal fun EntryRow(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp)) {
                 val preview = cleanPreview(entry.content)
                 Text(
-                    preview.ifBlank { "（空条目）" },
+                    preview.ifBlank { stringResource(R.string.i18n_cleanup_empty_entry_placeholder) },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -202,7 +202,7 @@ internal fun EntryRow(
                         onClick = { menu = true },
                         modifier = Modifier.size(32.dp).testTag("st-editor-entry-more-$index")
                     ) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "条目操作",
+                        Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.i18n_cleanup_entry_actions),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

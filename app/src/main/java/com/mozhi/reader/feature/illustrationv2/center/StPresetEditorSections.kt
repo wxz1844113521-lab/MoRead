@@ -121,7 +121,7 @@ internal fun ActionRow(
             enabled = !busy,
             contentPadding = PaddingValues(horizontal = 8.dp),
             modifier = Modifier.testTag("st-editor-import")
-        ) { Text("导入", style = MaterialTheme.typography.labelMedium) }
+        ) { Text(stringResource(R.string.i18n_cleanup_import), style = MaterialTheme.typography.labelMedium) }
         Spacer(Modifier.weight(1f))
         FilledTonalButton(
             onClick = onActivate,
@@ -135,7 +135,7 @@ internal fun ActionRow(
                 enabled = !busy && working != null,
                 modifier = Modifier.size(34.dp).testTag("st-editor-more")
             ) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = "预设操作",
+                Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.i18n_cleanup_preset_actions),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -169,7 +169,7 @@ internal fun VariableSection(
     }
     FoldSection(
         title = stringResource(R.string.st_editor_vars_title),
-        summary = if (vars.isEmpty()) stringResource(R.string.st_editor_vars_empty) else "${vars.size} 个变量",
+        summary = if (vars.isEmpty()) stringResource(R.string.st_editor_vars_empty) else stringResource(R.string.i18n_cleanup_variables_count, vars.size),
         bordered = false,
         testTag = "st-editor-vars-section"
     ) {

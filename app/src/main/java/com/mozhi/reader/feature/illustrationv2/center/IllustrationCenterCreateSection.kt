@@ -465,7 +465,7 @@ private fun DraftStage(
             if (state.sessions.isNotEmpty()) item {
                 FoldSection(
                     title = stringResource(R.string.iv2_center_sessions_title),
-                    summary = "${state.sessions.size} 个会话",
+                    summary = stringResource(R.string.i18n_cleanup_sessions_count, state.sessions.size),
                     count = state.sessions.size,
                     initiallyExpanded = state.sessions.size <= 2,
                     testTag = "center-sessions-section"
@@ -489,7 +489,7 @@ private fun DraftStage(
                                             modifier = Modifier.weight(1f))
                                         if (current) {
                                             Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary) {
-                                                Text("使用中", style = MaterialTheme.typography.labelSmall,
+                                                Text(stringResource(R.string.i18n_cleanup_session_in_use), style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onPrimary,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                             }
@@ -501,7 +501,7 @@ private fun DraftStage(
                                     onClick = { pendingDeleteSession = saved },
                                     contentPadding = PaddingValues(horizontal = 6.dp),
                                     modifier = Modifier.testTag("center-session-delete-$index")) {
-                                    Text("删除", style = MaterialTheme.typography.labelMedium,
+                                    Text(stringResource(R.string.i18n_cleanup_delete), style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.error)
                                 }
                             }
@@ -526,17 +526,17 @@ private fun DraftStage(
     }
     pendingDeleteSession?.let { saved ->
         AlertDialog(onDismissRequest = { pendingDeleteSession = null },
-            title = { Text("删除这个历史会话？") },
-            text = { Text("仅删除会话记录；已生成的插图、已采用到正文的配图与图库内容不受影响，且无法恢复。") },
+            title = { Text(stringResource(R.string.i18n_cleanup_delete_session_title)) },
+            text = { Text(stringResource(R.string.i18n_cleanup_delete_session_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     onDeleteSession(saved.id); pendingDeleteSession = null
                 }, modifier = Modifier.testTag("center-session-delete-confirm")) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.i18n_cleanup_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteSession = null }) { Text("取消") }
+                TextButton(onClick = { pendingDeleteSession = null }) { Text(stringResource(R.string.i18n_cleanup_cancel)) }
             })
     }
 }
@@ -567,12 +567,12 @@ private fun SplitStage(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        if (existingShotCount > 0) "当前没有待确认的拆分" else "还没有分镜提案",
+                        if (existingShotCount > 0) stringResource(R.string.i18n_cleanup_no_pending_split) else stringResource(R.string.i18n_cleanup_no_split_proposal),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        if (existingShotCount > 0) "当前会话已有 $existingShotCount 个镜头，可在「审核」查看；如需重新拆分，请回到「选段」重新选择正文。"
-                        else "回到「选段」选择正文后，点击底部按钮生成分镜提案。",
+                        if (existingShotCount > 0) stringResource(R.string.i18n_cleanup_existing_shots_notice, existingShotCount)
+                        else stringResource(R.string.i18n_cleanup_split_proposal_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center

@@ -1,6 +1,7 @@
 package com.mozhi.reader.feature.reader
 
 import com.mozhi.reader.ai.lorebook.LoreMatcher
+import com.mozhi.reader.core.epub.EpubTextExtractor
 import com.mozhi.reader.ai.lorebook.VisualLoreInput
 
 /**
@@ -24,8 +25,8 @@ internal fun buildVisualLoreSelectionInput(
         ""
     }
     return VisualLoreInput(
-        selection = rawSelection.replace('\uFFFC'.toString(), "［图片］").trim(),
-        window = window.replace('\uFFFC'.toString(), "［图片］").trim()
+        selection = rawSelection.replace('\uFFFC'.toString(), EpubTextExtractor.IMAGE_PLACEHOLDER).trim(),
+        window = window.replace('\uFFFC'.toString(), EpubTextExtractor.IMAGE_PLACEHOLDER).trim()
     )
 }
 

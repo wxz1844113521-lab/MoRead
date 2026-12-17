@@ -93,7 +93,7 @@ internal fun IllustrationCenterCharacterSection(
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("角色" to state.characters.size, "服装" to state.outfits.size, "视觉记忆" to memory.entries.size)
+                listOf(stringResource(R.string.i18n_cleanup_tab_characters) to state.characters.size, stringResource(R.string.i18n_cleanup_tab_outfits) to state.outfits.size, stringResource(R.string.i18n_cleanup_tab_visual_memory) to memory.entries.size)
                     .forEachIndexed { index, (label, count) ->
                         FilterChip(selected = subTab == index, onClick = {
                             subTab = index
@@ -109,9 +109,14 @@ internal fun IllustrationCenterCharacterSection(
             var confirmAcceptAll by remember { mutableStateOf(false) }
             var lockAcceptedAppearance by remember { mutableStateOf(true) }
             val analysisSummary = buildString {
-                append(if (state.analysis.analyzedThroughChapter >= 0) "已分析至第 ${state.analysis.analyzedThroughChapter + 1} 章" else "尚未分析")
-                if (state.pendingCount > 0) append(" · 分析已暂停")
-                else if (state.analysis.backlogChapters.isNotEmpty()) append(" · 积压 ${state.analysis.backlogChapters.size} 章")
+                append(if (state.analysis.analyzedThroughChapter >= 0) stringResource(R.string.i18n_cleanup_character_analyzed_through, state.analysis.analyzedThroughChapter + 1) else stringResource(R.string.i18n_cleanup_character_not_analyzed))
+                if (state.pendingCount > 0) {
+                    append(" · ")
+                    append(stringResource(R.string.i18n_cleanup_character_analysis_paused))
+                } else if (state.analysis.backlogChapters.isNotEmpty()) {
+                    append(" · ")
+                    append(stringResource(R.string.i18n_cleanup_character_analysis_backlog, state.analysis.backlogChapters.size))
+                }
             }
             FoldSection(title = stringResource(R.string.nai_analysis_title), summary = analysisSummary,
                 count = state.pendingCount.takeIf { it > 0 }, initiallyExpanded = false,
@@ -145,7 +150,7 @@ internal fun IllustrationCenterCharacterSection(
                             TextButton(enabled = !state.busy, onClick = { viewModel.reviewAllSuggestions(false) },
                                 contentPadding = PaddingValues(horizontal = 6.dp),
                                 modifier = Modifier.testTag("nai-suggestions-reject-all")) {
-                                Text("全部忽略", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.i18n_cleanup_ignore_all), style = MaterialTheme.typography.labelMedium)
                             }
                             FilledTonalButton(enabled = !state.busy,
                                 onClick = {
@@ -239,17 +244,17 @@ internal fun IllustrationCenterCharacterSection(
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
                 modifier = Modifier.fillMaxWidth().testTag("character-dna-suggestions")) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("角色 DNA 一致性", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.i18n_cleanup_character_dna_consistency), style = MaterialTheme.typography.titleSmall)
                     conflicts.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error) }
                     merges.forEach { suggestion ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("将「${suggestion.alias}」并入「${suggestion.canonicalName}」的别名",
+                            Text(stringResource(R.string.i18n_cleanup_character_merge_alias, suggestion.alias, suggestion.canonicalName),
                                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                             TextButton(enabled = !state.busy,
                                 onClick = { viewModel.addAlias(suggestion.canonicalKey, suggestion.alias) },
                                 modifier = Modifier.testTag("character-alias-merge-${suggestion.canonicalKey}-${suggestion.alias}")) {
-                                Text("合并")
+                                Text(stringResource(R.string.i18n_cleanup_merge))
                             }
                         }
                     }
@@ -365,20 +370,20 @@ internal fun IllustrationCenterCharacterSection(
     }
     deletingLookId?.let { lookId ->
         AlertDialog(onDismissRequest = { deletingLookId = null },
-            title = { Text("删除这段造型") },
-            text = { Text("删除后该章节起的服装/外貌设定将不再用于生图，且无法恢复。") },
+            title = { Text(stringResource(R.string.i18n_cleanup_delete_look)) },
+            text = { Text(stringResource(R.string.i18n_cleanup_delete_look_message)) },
             confirmButton = {
                 TextButton(onClick = { viewModel.deleteLook(lookId); deletingLookId = null },
                     modifier = Modifier.testTag("character-look-delete-confirm")) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.i18n_cleanup_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { deletingLookId = null }) { Text("取消") } })
+            dismissButton = { TextButton(onClick = { deletingLookId = null }) { Text(stringResource(R.string.i18n_cleanup_cancel)) } })
     }
     deletingMemories.takeIf { it.isNotEmpty() }?.let { targets ->
         AlertDialog(onDismissRequest = { deletingMemories = emptyList() },
-            title = { Text("删除选中的 ${targets.size} 条视觉记忆？") },
-            text = { Text("删除后这些记忆将不再作为世界书规则注入提示词，且无法恢复。") },
+            title = { Text(stringResource(R.string.i18n_cleanup_delete_selected_memories_title, targets.size)) },
+            text = { Text(stringResource(R.string.i18n_cleanup_delete_selected_memories_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     memoryViewModel?.delete(targets)
@@ -388,13 +393,13 @@ internal fun IllustrationCenterCharacterSection(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingMemories = emptyList() }) { Text("取消") }
+                TextButton(onClick = { deletingMemories = emptyList() }) { Text(stringResource(R.string.i18n_cleanup_cancel)) }
             })
     }
     deletingOutfit?.let { target ->
         AlertDialog(onDismissRequest = { deletingOutfit = null },
-            title = { Text("删除服装「${target.name}」？") },
-            text = { Text("删除后该服装不再用于后续生图，且无法恢复。") },
+            title = { Text(stringResource(R.string.i18n_cleanup_delete_outfit_title, target.name)) },
+            text = { Text(stringResource(R.string.i18n_cleanup_delete_outfit_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deleteOutfit(target.id); deletingOutfit = null
@@ -402,12 +407,12 @@ internal fun IllustrationCenterCharacterSection(
                     Text(stringResource(R.string.vision_memory_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { deletingOutfit = null }) { Text("取消") } })
+            dismissButton = { TextButton(onClick = { deletingOutfit = null }) { Text(stringResource(R.string.i18n_cleanup_cancel)) } })
     }
     deletingCharacter?.let { (key, name) ->
         AlertDialog(onDismissRequest = { deletingCharacter = null },
-            title = { Text("删除角色「$name」？") },
-            text = { Text("将同时移除该角色的造型时间线；已采用的插图与视觉记忆不受影响，且无法恢复。") },
+            title = { Text(stringResource(R.string.i18n_cleanup_delete_character_title, name)) },
+            text = { Text(stringResource(R.string.i18n_cleanup_delete_character_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deleteCharacter(key); deletingCharacter = null
@@ -415,7 +420,7 @@ internal fun IllustrationCenterCharacterSection(
                     Text(stringResource(R.string.vision_memory_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { deletingCharacter = null }) { Text("取消") } })
+            dismissButton = { TextButton(onClick = { deletingCharacter = null }) { Text(stringResource(R.string.i18n_cleanup_cancel)) } })
     }
     lookEdit?.let { selected ->
         LookEditDialog(selected, state.busy, state.error,

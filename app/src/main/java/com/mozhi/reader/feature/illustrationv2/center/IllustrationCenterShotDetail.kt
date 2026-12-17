@@ -90,7 +90,7 @@ internal fun IllustrationCenterShotDetail(
                     IllustrationImage(shot.selectedVersion, Modifier.fillMaxWidth().height(220.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         IllustrationStatus(shot)
-                        if (shot.candidates.isNotEmpty()) Text("候选 ${shot.candidates.size} 张",
+                        if (shot.candidates.isNotEmpty()) Text(stringResource(R.string.i18n_cleanup_shot_candidates_count, shot.candidates.size),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -171,21 +171,25 @@ internal fun IllustrationCenterShotDetail(
                     if (shot.review != ReviewStatus.CURRENT) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             when {
-                                shot.review == ReviewStatus.STALE && !shot.canAnalyze -> "审核已失效（已采用的插图仍可正常使用）。"
+                                shot.review == ReviewStatus.STALE && !shot.canAnalyze -> stringResource(R.string.i18n_cleanup_shot_review_stale)
                                 shot.review == ReviewStatus.STALE -> stringResource(R.string.iv2_review_stale)
                                 else -> stringResource(R.string.iv2_review_missing)
                             },
                             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f))
                         if (shot.canAnalyze) TextButton(onClick = onAnalyze, enabled = !busy,
-                            modifier = Modifier.testTag("iv2-review-stale-analyze")) { Text("重新分析") }
+                            modifier = Modifier.testTag("iv2-review-stale-analyze")) { Text(stringResource(R.string.i18n_cleanup_reanalyze)) }
                     }
                     FoldSection(
-                        title = "实际发送内容",
+                        title = stringResource(R.string.i18n_cleanup_actual_sent_content),
                         summary = buildString {
-                            append("正向 · 负向")
-                            if (shot.characterFields.isNotEmpty()) append(" · 角色字段 ${shot.characterFields.size}")
-                            append(" · 指纹 ${shot.recipeFingerprint.take(8)}")
+                            append(stringResource(R.string.i18n_cleanup_shot_send_directions))
+                            if (shot.characterFields.isNotEmpty()) {
+                                append(" · ")
+                                append(stringResource(R.string.i18n_cleanup_shot_send_character_fields, shot.characterFields.size))
+                            }
+                            append(" · ")
+                            append(stringResource(R.string.i18n_cleanup_shot_send_fingerprint, shot.recipeFingerprint.take(8)))
                         },
                         initiallyExpanded = false,
                         testTag = "shot-send-content"
@@ -196,7 +200,7 @@ internal fun IllustrationCenterShotDetail(
                             if (shot.characterFields.isEmpty()) Text(stringResource(R.string.iv2_no_character_fields),
                                 style = MaterialTheme.typography.bodySmall)
                             shot.characterFields.forEach { (name, value) -> DetailField(name, value) }
-                            Text("配方指纹 ${shot.recipeFingerprint.take(8)}…",
+                            Text(stringResource(R.string.i18n_cleanup_recipe_fingerprint, shot.recipeFingerprint.take(8)),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -210,7 +214,7 @@ internal fun IllustrationCenterShotDetail(
                         title = stringResource(R.string.iv2_host_frozen_parameters),
                         summary = listOf(
                             parameters.dimensions?.takeIf(String::isNotBlank) ?: missing,
-                            "步数 ${parameters.steps?.toString() ?: missing}",
+                            stringResource(R.string.i18n_cleanup_shot_steps, parameters.steps?.toString() ?: missing),
                             parameters.sampler?.takeIf(String::isNotBlank) ?: missing
                         ).joinToString(" · "),
                         initiallyExpanded = false,
@@ -398,7 +402,7 @@ private fun PromptSourcesCard(shot: IllustrationShotUi) {
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
                             }
-                            Text(source.label.removePrefix("导演预设：").trim(),
+                            Text(source.label.removePrefix(stringResource(R.string.i18n_cleanup_director_preset_colon)).trim(),
                                 style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         }
@@ -416,7 +420,8 @@ private fun PromptSourcesCard(shot: IllustrationShotUi) {
                 if (shot.promptSources.size > 2) {
                     TextButton(onClick = { expanded = !expanded },
                         modifier = Modifier.testTag("center-prompt-sources-toggle")) {
-                        Text((if (expanded) "收起提示词来源" else "展开全部 ${shot.promptSources.size} 条来源") +
+                        Text((if (expanded) stringResource(R.string.i18n_cleanup_prompt_sources_collapse)
+                            else stringResource(R.string.i18n_cleanup_prompt_sources_expand, shot.promptSources.size)) +
                             if (expanded) " ▴" else " ▾")
                     }
                 }

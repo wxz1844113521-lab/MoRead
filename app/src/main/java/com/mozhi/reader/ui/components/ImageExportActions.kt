@@ -39,9 +39,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.mozhi.reader.R
 import com.mozhi.reader.core.media.LocalImageExporter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -79,9 +81,9 @@ fun ImageExportActions(
             working = true
             try {
                 LocalImageExporter.saveToDocument(context, source, uri)
-                message = "图片已导出，应用内原图保留"
+                message = context.getString(R.string.i18n_cleanup_export_image_done)
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { message = error.message ?: "导出失败，请重试" }
+            catch (error: Exception) { message = error.message ?: context.getString(R.string.i18n_cleanup_export_failed_retry) }
             finally { working = false }
         }
     }
@@ -99,9 +101,9 @@ fun ImageExportActions(
             scope.launch {
                 try {
                     LocalImageExporter.saveToGallery(context, selected)
-                    message = "已保存到相册 Pictures/MoRead"
+                    message = context.getString(R.string.i18n_cleanup_save_to_gallery_done)
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { message = error.message ?: "保存失败，请重试" }
+                catch (error: Exception) { message = error.message ?: context.getString(R.string.i18n_cleanup_save_failed_retry) }
                 finally { working = false }
             }
         }
@@ -117,7 +119,7 @@ fun ImageExportActions(
                     documentSource = selected
                     document.launch(ImageDocumentRequest(source.suggestedName, source.mimeType))
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { documentSource = null; message = error.message ?: "无法导出图片" }
+                catch (error: Exception) { documentSource = null; message = error.message ?: context.getString(R.string.i18n_cleanup_cannot_export_image) }
                 finally { working = false }
             }
         }
@@ -131,7 +133,7 @@ fun ImageExportActions(
                 try {
                     val uri = withContext(Dispatchers.IO) {
                         val sourceFile = File(selected)
-                        require(sourceFile.isFile) { "图片文件不存在" }
+                        require(sourceFile.isFile) { context.getString(R.string.i18n_cleanup_image_file_missing) }
                         val dir = File(context.cacheDir, "export").apply { mkdirs() }
                         val suffix = sourceFile.extension.takeIf { it.isNotBlank() } ?: "png"
                         val shared = File(dir, "moread-share-${System.currentTimeMillis()}.$suffix")
@@ -143,10 +145,10 @@ fun ImageExportActions(
                         putExtra(Intent.EXTRA_STREAM, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    context.startActivity(Intent.createChooser(send, "分享插图"))
-                    message = "已准备分享"
+                    context.startActivity(Intent.createChooser(send, context.getString(R.string.i18n_cleanup_share_illustration)))
+                    message = context.getString(R.string.i18n_cleanup_share_ready)
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { message = error.message ?: "分享失败，请重试" }
+                catch (error: Exception) { message = error.message ?: context.getString(R.string.i18n_cleanup_share_failed_retry) }
                 finally { working = false }
             }
         }
@@ -156,11 +158,11 @@ fun ImageExportActions(
         Box(modifier) {
             menuTrigger(enabled, working) { menuExpanded = true }
             MoReadDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                if (Build.VERSION.SDK_INT >= 29) MoReadMenuItem(text = "保存到相册",
+                if (Build.VERSION.SDK_INT >= 29) MoReadMenuItem(text = stringResource(R.string.i18n_cleanup_save_to_gallery),
                     icon = Icons.Outlined.PhotoLibrary, enabled = enabled, onClick = saveGallery)
-                MoReadMenuItem(text = "导出文件", icon = Icons.Outlined.FolderOpen,
+                MoReadMenuItem(text = stringResource(R.string.i18n_cleanup_export_file), icon = Icons.Outlined.FolderOpen,
                     enabled = enabled, onClick = saveDocument)
-                MoReadMenuItem(text = "分享", icon = Icons.Outlined.PhotoLibrary,
+                MoReadMenuItem(text = stringResource(R.string.i18n_cleanup_share), icon = Icons.Outlined.PhotoLibrary,
                     enabled = enabled, onClick = shareImage)
             }
         }
@@ -175,28 +177,28 @@ fun ImageExportActions(
                 if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = enabled, onClick = saveGallery,
                     colors = colors, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-                    Text("保存到相册", maxLines = 1)
+                    Text(stringResource(R.string.i18n_cleanup_save_to_gallery), maxLines = 1)
                 }
                 TextButton(enabled = enabled, onClick = saveDocument, colors = colors, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Outlined.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-                    Text("导出文件", maxLines = 1)
+                    Text(stringResource(R.string.i18n_cleanup_export_file), maxLines = 1)
                 }
                 TextButton(enabled = enabled, onClick = shareImage, colors = colors, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Outlined.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
-                    Text("分享", maxLines = 1)
+                    Text(stringResource(R.string.i18n_cleanup_share), maxLines = 1)
                 }
             }
         } else {
             FlowRow {
                 if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = enabled, onClick = saveGallery, colors = colors) {
-                    Text("保存到相册")
+                    Text(stringResource(R.string.i18n_cleanup_save_to_gallery))
                 }
-                TextButton(enabled = enabled, onClick = saveDocument, colors = colors) { Text("导出文件") }
-                TextButton(enabled = enabled, onClick = shareImage, colors = colors) { Text("分享") }
+                TextButton(enabled = enabled, onClick = saveDocument, colors = colors) { Text(stringResource(R.string.i18n_cleanup_export_file)) }
+                TextButton(enabled = enabled, onClick = shareImage, colors = colors) { Text(stringResource(R.string.i18n_cleanup_share)) }
             }
         }
         val labelColor = if (contentColor == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else contentColor
-        if (working) Text("正在保存…", style = MaterialTheme.typography.labelSmall, color = labelColor)
+        if (working) Text(stringResource(R.string.i18n_cleanup_saving), style = MaterialTheme.typography.labelSmall, color = labelColor)
         message?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = labelColor,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
     }

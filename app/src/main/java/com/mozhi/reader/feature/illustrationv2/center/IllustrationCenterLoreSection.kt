@@ -288,14 +288,14 @@ internal fun IllustrationCenterLoreSection(
                         worldbookPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
                     }, enabled = !state.busy, contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier.testTag("center-lore-import")) {
-                        Text("导入", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.i18n_cleanup_import), style = MaterialTheme.typography.labelMedium)
                     }
                     TextButton(onClick = {
                         loreSaveError = null
                         editingLore = newLoreEntry(center.bookId)
                     }, enabled = !state.busy, contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier.testTag("center-lore-add")) {
-                        Text("＋ 添加", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.i18n_cleanup_add_item), style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 IllustrationCenterRulePanel(center, entries, loreState.directorName)
@@ -305,11 +305,11 @@ internal fun IllustrationCenterLoreSection(
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     textStyle = MaterialTheme.typography.bodyMedium,
-                    placeholder = { Text("搜索标题、触发词或正文", style = MaterialTheme.typography.bodyMedium) },
+                    placeholder = { Text(stringResource(R.string.i18n_cleanup_lore_search_hint), style = MaterialTheme.typography.bodyMedium) },
                     modifier = Modifier.fillMaxWidth().testTag("center-lore-search")
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("all" to "全部", "enabled" to "已启用", "disabled" to "已停用").forEach { (key, label) ->
+                    listOf("all" to stringResource(R.string.i18n_cleanup_all), "enabled" to stringResource(R.string.i18n_cleanup_enabled), "disabled" to stringResource(R.string.i18n_cleanup_disabled)).forEach { (key, label) ->
                         FilterChip(selected = loreFilter == key, onClick = { loreFilter = key },
                             label = { Text(label) }, modifier = Modifier.testTag("center-lore-filter-$key"))
                     }
@@ -319,7 +319,7 @@ internal fun IllustrationCenterLoreSection(
         if (visibleBookEntries.isEmpty() && visibleGlobalEntries.isEmpty()) {
             item {
                 Text(
-                    if (entries.isEmpty()) stringResource(R.string.visual_lore_empty) else "没有匹配的条目，试试调整搜索或筛选。",
+                    if (entries.isEmpty()) stringResource(R.string.visual_lore_empty) else stringResource(R.string.i18n_cleanup_lore_no_filter_results),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

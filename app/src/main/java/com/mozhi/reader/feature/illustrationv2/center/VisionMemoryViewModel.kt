@@ -1,14 +1,17 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.core.illustration.vision.VisionMemoryEntry
 import com.mozhi.reader.core.illustration.vision.extractInferredMemories
 import com.mozhi.reader.core.illustration.vision.extractVisionMemories
 import com.mozhi.reader.core.illustration.vision.extractedToEntries
+import com.mozhi.reader.R
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.library.LibraryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +30,8 @@ data class VisionMemoryState(
 @HiltViewModel
 class VisionMemoryViewModel @Inject constructor(
     private val runtime: NovelAiIllustrationRuntime,
-    private val library: LibraryRepository
+    private val library: LibraryRepository,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
     private val mutable = MutableStateFlow(VisionMemoryState())
     val state = mutable.asStateFlow()
@@ -101,7 +105,7 @@ class VisionMemoryViewModel @Inject constructor(
             }.onSuccess { added ->
                 mutable.value = mutable.value.copy(
                     extracting = false,
-                    extractNote = if (added > 0) "从当前阅读进度附近提取了 $added 条视觉记忆" else "当前阅读进度附近没有新的视觉记忆")
+                    extractNote = if (added > 0) context.getString(R.string.i18n_cleanup_vision_memory_extracted_count, added) else context.getString(R.string.i18n_cleanup_vision_memory_none))
             }.onFailure { error ->
                 mutable.value = mutable.value.copy(extracting = false, error = error.message)
             }

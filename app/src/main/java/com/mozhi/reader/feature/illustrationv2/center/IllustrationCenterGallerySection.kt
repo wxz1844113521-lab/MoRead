@@ -93,8 +93,8 @@ internal fun IllustrationCenterGallerySection(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(if (filtered.size == center.gallery.size) "${center.gallery.size} 张插图"
-                else "${filtered.size} / ${center.gallery.size} 张插图",
+            Text(if (filtered.size == center.gallery.size) stringResource(R.string.i18n_cleanup_gallery_count, center.gallery.size)
+                else stringResource(R.string.i18n_cleanup_gallery_filtered_count, filtered.size, center.gallery.size),
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f))
             if (center.gallery.isNotEmpty()) {
@@ -103,7 +103,7 @@ internal fun IllustrationCenterGallerySection(
                     selectedIds = emptySet()
                 }, contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.testTag("gallery-manage-toggle")) {
-                    Text(if (manageMode) "完成" else "管理", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(if (manageMode) R.string.i18n_cleanup_done else R.string.i18n_cleanup_manage), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -118,7 +118,7 @@ internal fun IllustrationCenterGallerySection(
                     Text(notice, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
                         color = if (center.galleryNoticeIsError) MaterialTheme.colorScheme.onErrorContainer
                         else MaterialTheme.colorScheme.onSecondaryContainer)
-                    TextButton(onClick = viewModel::clearGalleryNotice) { Text("知道了") }
+                    TextButton(onClick = viewModel::clearGalleryNotice) { Text(stringResource(R.string.i18n_cleanup_got_it)) }
                 }
             }
         }
@@ -126,22 +126,22 @@ internal fun IllustrationCenterGallerySection(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                GalleryChip("全部", selectedChapter == null && !favoritesOnly, "gallery-filter-all") {
+                GalleryChip(stringResource(R.string.i18n_cleanup_all), selectedChapter == null && !favoritesOnly, "gallery-filter-all") {
                     selectedChapter = null; favoritesOnly = false
                 }
-                GalleryChip("收藏", favoritesOnly, "gallery-filter-favorite") { favoritesOnly = !favoritesOnly }
+                GalleryChip(stringResource(R.string.i18n_cleanup_gallery_filter_favorites), favoritesOnly, "gallery-filter-favorite") { favoritesOnly = !favoritesOnly }
                 Box {
                     GalleryChip(
-                        label = selectedChapter?.let { "第 ${it + 1} 章 ▾" } ?: "全部章节 ▾",
+                        label = selectedChapter?.let { stringResource(R.string.i18n_cleanup_chapter_option, it + 1) } ?: stringResource(R.string.i18n_cleanup_all_chapters_option),
                         selected = selectedChapter != null,
                         tag = "gallery-filter-chapter-menu"
                     ) { chapterMenu = true }
                     DropdownMenu(expanded = chapterMenu, onDismissRequest = { chapterMenu = false }) {
-                        DropdownMenuItem(text = { Text("全部章节") }, onClick = {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.i18n_cleanup_all_chapters)) }, onClick = {
                             selectedChapter = null; chapterMenu = false
                         })
                         chapters.forEach { chapter ->
-                            DropdownMenuItem(text = { Text("第 ${chapter + 1} 章") }, onClick = {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.i18n_cleanup_chapter_number, chapter + 1)) }, onClick = {
                                 selectedChapter = chapter; chapterMenu = false
                             }, modifier = Modifier.testTag("gallery-filter-chapter-$chapter"))
                         }
@@ -150,10 +150,10 @@ internal fun IllustrationCenterGallerySection(
             }
             if (casts.size > 1) {
                 Box {
-                    GalleryChip(label = selectedCast?.let { "$it ▾" } ?: "全部角色 ▾",
+                    GalleryChip(label = selectedCast?.let { "$it ▾" } ?: stringResource(R.string.i18n_cleanup_all_characters_option),
                         selected = selectedCast != null, tag = "gallery-cast-menu") { castMenu = true }
                     DropdownMenu(expanded = castMenu, onDismissRequest = { castMenu = false }) {
-                        DropdownMenuItem(text = { Text("全部角色") }, onClick = {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.i18n_cleanup_all_characters)) }, onClick = {
                             selectedCast = null; castMenu = false
                         }, modifier = Modifier.testTag("gallery-cast-all"))
                         casts.forEach { cast ->
@@ -167,7 +167,7 @@ internal fun IllustrationCenterGallerySection(
         }
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (center.gallery.isEmpty()) stringResource(R.string.iv2_center_gallery_empty) else "没有符合当前筛选的插图",
+                Text(if (center.gallery.isEmpty()) stringResource(R.string.iv2_center_gallery_empty) else stringResource(R.string.i18n_cleanup_gallery_empty_filtered),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
             }
@@ -197,20 +197,20 @@ internal fun IllustrationCenterGallerySection(
                         .padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("已选 ${selectedIds.size}", style = MaterialTheme.typography.labelMedium,
+                        Text(stringResource(R.string.i18n_cleanup_selected_count, selectedIds.size), style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.weight(1f))
                         TextButton(enabled = targets.isNotEmpty(), onClick = {
                             viewModel.batchSetGalleryFavorite(targets, true); selectedIds = emptySet()
                         }, contentPadding = PaddingValues(horizontal = 6.dp),
-                            modifier = Modifier.testTag("gallery-batch-favorite")) { Text("收藏") }
+                            modifier = Modifier.testTag("gallery-batch-favorite")) { Text(stringResource(R.string.i18n_cleanup_gallery_action_favorite)) }
                         TextButton(enabled = targets.isNotEmpty(), onClick = {
                             viewModel.batchSetGalleryFavorite(targets, false); selectedIds = emptySet()
                         }, contentPadding = PaddingValues(horizontal = 6.dp),
-                            modifier = Modifier.testTag("gallery-batch-unfavorite")) { Text("取消收藏") }
+                            modifier = Modifier.testTag("gallery-batch-unfavorite")) { Text(stringResource(R.string.i18n_cleanup_gallery_action_unfavorite)) }
                         TextButton(enabled = targets.isNotEmpty(), onClick = { pendingBatchDelete = true },
                             contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.testTag("gallery-batch-delete")) {
-                            Text("删除", color = MaterialTheme.colorScheme.error)
+                            Text(stringResource(R.string.i18n_cleanup_delete), color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -220,18 +220,18 @@ internal fun IllustrationCenterGallerySection(
     if (pendingBatchDelete) {
         val targets = center.gallery.filter { it.id in selectedIds }
         AlertDialog(onDismissRequest = { pendingBatchDelete = false },
-            title = { Text("删除选中的 ${targets.size} 张插图？") },
-            text = { Text("删除后无法恢复；正文中已引用的位置会保留占位。") },
+            title = { Text(stringResource(R.string.i18n_cleanup_gallery_delete_selected_title, targets.size)) },
+            text = { Text(stringResource(R.string.i18n_cleanup_gallery_delete_selected_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.batchDeleteGalleryItems(targets)
                     pendingBatchDelete = false; selectedIds = emptySet(); manageMode = false
                 }, modifier = Modifier.testTag("gallery-batch-delete-confirm")) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.i18n_cleanup_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingBatchDelete = false }) { Text("取消") }
+                TextButton(onClick = { pendingBatchDelete = false }) { Text(stringResource(R.string.i18n_cleanup_cancel)) }
             })
     }
     detailId?.let { id ->
@@ -261,7 +261,7 @@ private fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> 
     val summary = item.displayName.trim().takeIf { it.isNotEmpty() }
         ?: item.sourceText.trim().take(24).takeIf { it.isNotEmpty() }
         ?: item.prompt.trim().take(24).takeIf { it.isNotEmpty() }
-        ?: "插图"
+        ?: stringResource(R.string.i18n_cleanup_label_illustration)
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(if (selected) 2.dp else 1.dp,
             if (selected) MaterialTheme.colorScheme.primary
@@ -296,7 +296,7 @@ private fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> 
                 }
             }
             Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val chapter = item.chapterIndex?.let { "第 ${it + 1} 章" } ?: stringResource(R.string.iv2_center_no_book)
+                val chapter = item.chapterIndex?.let { stringResource(R.string.i18n_cleanup_chapter_number, it + 1) } ?: stringResource(R.string.iv2_center_no_book)
                 Text(chapter, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Text(summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
@@ -317,38 +317,38 @@ private fun GalleryDetailDialog(
     var confirmDelete by remember { mutableStateOf(false) }
     if (confirmRepaint) {
         AlertDialog(onDismissRequest = { if (!busy) confirmRepaint = false },
-            title = { Text("局部重绘") },
-            text = { Text("将调用一次生图服务，以这张图为原图重绘（若在设置页保存了蒙版则按蒙版局部重绘），结果作为新插图保存。") },
+            title = { Text(stringResource(R.string.i18n_cleanup_redraw_local)) },
+            text = { Text(stringResource(R.string.i18n_cleanup_gallery_redraw_confirm_message)) },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     confirmRepaint = false
                     viewModel.repaintGalleryItem(item)
                     onDismiss()
-                }) { Text("开始重绘") }
+                }) { Text(stringResource(R.string.i18n_cleanup_start_redraw)) }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { confirmRepaint = false }) { Text("取消") } })
+            dismissButton = { TextButton(enabled = !busy, onClick = { confirmRepaint = false }) { Text(stringResource(R.string.i18n_cleanup_cancel)) } })
     }
     if (confirmDelete) {
         AlertDialog(onDismissRequest = { confirmDelete = false },
-            title = { Text("删除插图") },
-            text = { Text("删除后这张插图及其文件将从图库和正文中永久移除，且无法恢复。") },
+            title = { Text(stringResource(R.string.i18n_cleanup_delete_illustration)) },
+            text = { Text(stringResource(R.string.i18n_cleanup_gallery_delete_one_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     viewModel.deleteGalleryItem(item)
                     onDismiss()
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.i18n_cleanup_delete), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } })
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.i18n_cleanup_cancel)) } })
     }
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
         title = {
             Column {
-                Text(item.displayName.ifBlank { "第 ${(item.chapterIndex ?: 0) + 1} 章插图" },
+                Text(item.displayName.ifBlank { stringResource(R.string.i18n_cleanup_gallery_item_chapter_illustration, (item.chapterIndex ?: 0) + 1) },
                     style = MaterialTheme.typography.titleMedium)
                 if (item.displayName.isNotBlank()) {
                     item.chapterIndex?.let {
-                        Text("第 ${it + 1} 章", style = MaterialTheme.typography.labelSmall,
+                        Text(stringResource(R.string.i18n_cleanup_chapter_number, it + 1), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -359,29 +359,29 @@ private fun GalleryDetailDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val file = File(item.imagePath)
                 if (file.isFile) {
-                    AsyncImage(model = file, contentDescription = item.displayName.ifBlank { "插图" },
+                    AsyncImage(model = file, contentDescription = item.displayName.ifBlank { stringResource(R.string.i18n_cleanup_label_illustration) },
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)))
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DetailActionButton(
-                            label = if (item.favorite) "★ 已收藏" else "☆ 收藏",
+                            label = stringResource(if (item.favorite) R.string.i18n_cleanup_gallery_favorited_badge else R.string.i18n_cleanup_gallery_favorite_badge),
                             selected = item.favorite,
                             modifier = Modifier.weight(1f).testTag("gallery-detail-favorite")
                         ) { viewModel.toggleGalleryFavorite(item) }
                         DetailActionButton(
-                            label = "设为封面",
+                            label = stringResource(R.string.i18n_cleanup_set_as_cover),
                             modifier = Modifier.weight(1f).testTag("gallery-detail-cover")
                         ) { viewModel.setGalleryCover(item); onDismiss() }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DetailActionButton(
-                            label = if (busy) "重绘中…" else "局部重绘",
+                            label = stringResource(if (busy) R.string.i18n_cleanup_redrawing else R.string.i18n_cleanup_redraw_local),
                             modifier = Modifier.weight(1f).testTag("gallery-detail-repaint")
                         ) { if (!busy) confirmRepaint = true }
                         DetailActionButton(
-                            label = "删除",
+                            label = stringResource(R.string.i18n_cleanup_delete),
                             danger = true,
                             modifier = Modifier.weight(1f).testTag("gallery-detail-delete")
                         ) { confirmDelete = true }
@@ -389,7 +389,7 @@ private fun GalleryDetailDialog(
                 }
                 val cast = castLabels(item)
                 if (cast.isNotEmpty()) {
-                    Text("出场角色：${cast.joinToString("、")}", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.i18n_cleanup_gallery_cast_line, cast.joinToString("、")), style = MaterialTheme.typography.bodySmall)
                 }
                 if (item.sourceText.isNotBlank()) {
                     Text(stringResource(R.string.iv2_center_gallery_source), style = MaterialTheme.typography.titleSmall)
