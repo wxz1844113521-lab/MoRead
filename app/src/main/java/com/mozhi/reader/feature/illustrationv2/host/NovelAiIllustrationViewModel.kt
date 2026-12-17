@@ -184,7 +184,8 @@ class NovelAiIllustrationViewModel @Inject constructor(
 
     fun duplicateDirectorPreset(preset: DirectorPreset) = loreAction {
         val file = runtime.directorPresets.load()
-        val base = preset.name.substringBefore(" 副本").trim() + " 副本"
+        val copySuffix = context.getString(R.string.nai_copy_suffix)
+        val base = preset.name.substringBefore(copySuffix).trim() + copySuffix
         var name = base
         var index = 2
         while (file.presets.any { it.name == name }) { name = "$base $index"; index++ }
@@ -195,8 +196,9 @@ class NovelAiIllustrationViewModel @Inject constructor(
 
     fun deleteDirectorPreset(id: String) = loreAction {
         val file = runtime.directorPresets.load()
-        val target = file.presets.firstOrNull { it.id == id } ?: error("导演预设不存在")
-        require(!target.builtIn) { "内置导演预设不可删除" }
+        val target = file.presets.firstOrNull { it.id == id }
+            ?: error(context.getString(R.string.nai_error_director_preset_missing))
+        require(!target.builtIn) { context.getString(R.string.nai_error_builtin_director_not_deletable) }
         runtime.directorPresets.deletePreset(id)
         if (file.activePresetId == id) runtime.directorPresets.setFollowModelType(true)
     }
@@ -211,16 +213,19 @@ class NovelAiIllustrationViewModel @Inject constructor(
 
     fun duplicateLore(entry: LoreEntry, order: Int) = loreAction {
         runtime.lore.upsert(entry.copy(id = UUID.randomUUID().toString(),
-            title = entry.title.trim().ifBlank { "条目" } + " 副本", order = order))
+            title = entry.title.trim().ifBlank { context.getString(R.string.nai_lore_default_title) } +
+            context.getString(R.string.nai_copy_suffix), order = order))
     }
 
     fun deleteSession(id: String) = execute {
         val current = mutable.value
         val target = current.sessions.firstOrNull { it.id == id }
         if (target != null) {
-            require(target.status != SessionStatus.RUNNING) { "会话正在生成中，请等待结束或取消后再删除" }
+            require(target.status != SessionStatus.RUNNING) {
+                context.getString(R.string.nai_error_session_running_delete)
+            }
             require(target.shots.none { it.status in setOf(ShotStatus.REQUESTING, ShotStatus.QUEUED, ShotStatus.ADOPTING) }) {
-                "会话仍有未完成的请求，请稍后再删除"
+                context.getString(R.string.nai_error_session_pending_delete)
             }
             runtime.sessions.delete(id)
             if (saved.get<String>("nai-session") == id) saved.remove<String>("nai-session")
@@ -242,7 +247,8 @@ class NovelAiIllustrationViewModel @Inject constructor(
     private suspend fun announceStDirectorImport(document: StPresetDocument) {
         refreshLore()
         mutable.value = mutable.value.copy(warnings = (mutable.value.warnings +
-            "已导入 ST 多图导演预设：${document.name}（启用 ${document.enabledEntries.size}/${document.entries.size} 条）").distinct())
+            context.getString(R.string.nai_warning_st_director_imported, document.name,
+                document.enabledEntries.size, document.entries.size)).distinct())
     }
 
     /** Imports a lightweight chat-completion preset and makes it the active director preset. */

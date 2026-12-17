@@ -5,8 +5,8 @@ feature/bookdetail/BookDetailAssets.kt	26
 feature/bookdetail/BookDetailContent.kt	37
 feature/bookdetail/BookDetailCover.kt	42
 feature/bookdetail/BookDetailMetadata.kt	20
-feature/bookdetail/BookDetailScreen.kt	31
-feature/bookdetail/BookDetailViewModel.kt	41
+feature/bookdetail/BookDetailScreen.kt	29
+feature/bookdetail/BookDetailViewModel.kt	40
 feature/bookshelf/BookCollectionComponents.kt	18
 feature/bookshelf/BookCovers.kt	1
 feature/bookshelf/BookshelfHeader.kt	31
@@ -34,12 +34,13 @@ feature/companion/PersonaEditorViewModel.kt	19
 feature/companion/PersonaMemoryScreen.kt	24
 feature/companion/PersonaMemoryViewModel.kt	7
 feature/companion/TabletCompanionHome.kt	18
+feature/illustrationexport/EpubExportSizeEstimator.kt	4
 feature/importer/AiChapterRuleAgent.kt	30
 feature/importer/BatchImportRequestStore.kt	2
 feature/importer/BatchImportWorker.kt	8
 feature/importer/BookEmbeddingWorker.kt	4
 feature/importer/EpubArchiveNormalizer.kt	3
-feature/importer/EpubGenerator.kt	7
+feature/importer/EpubGenerator.kt	3
 feature/importer/EpubMetadataResolver.kt	7
 feature/importer/EpubTocMapper.kt	14
 feature/importer/ImportCoordinator.kt	25
@@ -103,7 +104,6 @@ feature/reader/ReaderListenOrb.kt	13
 feature/reader/ReaderNavigationSheets.kt	9
 feature/reader/ReaderPane.kt	2
 feature/reader/ReaderPhysicalKeysSheet.kt	35
-feature/reader/ReaderScreen.kt	11
 feature/reader/ReaderScrollPane.kt	2
 feature/reader/ReaderSearch.kt	10
 feature/reader/ReaderSelectionController.kt	1
@@ -127,7 +127,7 @@ feature/reader/ReaderTypographyMainPanel.kt	19
 feature/reader/ReaderTypographySheet.kt	8
 feature/reader/ReaderTypographyStepper.kt	3
 feature/reader/ReaderTypographyThemePage.kt	25
-feature/reader/ReaderViewModel.kt	102
+feature/reader/ReaderViewModel.kt	89
 feature/reader/ScrollPaneHolder.kt	1
 feature/reader/ScrollSelectionController.kt	1
 feature/reader/TextCleanupPreviewDialog.kt	10
@@ -155,7 +155,7 @@ feature/review/ReviewExporter.kt	11
 feature/review/ReviewOptionsMenu.kt	25
 feature/review/ReviewTemplateEditor.kt	24
 feature/review/ReviewTypography.kt	5
-feature/settings/AiServiceScreen.kt	55
+feature/settings/AiServiceScreen.kt	54
 feature/settings/AiSettingsComponents.kt	10
 feature/settings/AnnotationPromptSettingsScreen.kt	9
 feature/settings/ApiLogScreen.kt	31
@@ -199,7 +199,6 @@ feature/stats/StatsWidgetsSheet.kt	6
 ui/BookNavigation.kt	1
 ui/components/FontPreviewChoice.kt	1
 ui/components/GeminiVoicePicker.kt	2
-ui/components/ImageExportActions.kt	10
 ui/components/MoReadControls.kt	2
 ui/components/MoReadPage.kt	1
 ui/components/MoReadSearchCapsule.kt	1

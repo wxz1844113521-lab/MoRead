@@ -42,4 +42,10 @@
     <string name="advanced_vibe_selected_badge">已选</string>
     <string name="advanced_vibe_add_desc">添加为 Vibe 参考图</string>
     <string name="advanced_vibe_close">完成</string>
+    <string name="advanced_weight_summary">%1$d 个标签 · %2$s</string>
+    <string name="advanced_preview_subtitle">当前章节的提示词合成结果</string>
+    <string name="advanced_preview_conflicts_chip">冲突 %1$d 处</string>
+    <string name="advanced_preview_unresolved_chip">未解析变量 %1$d 个</string>
+    <string name="advanced_preview_conflict_line">冲突：%1$s</string>
+    <string name="advanced_preview_final_heading">最终合成文本（正向/负向提示词 + 规则原文）</string>
 </resources>

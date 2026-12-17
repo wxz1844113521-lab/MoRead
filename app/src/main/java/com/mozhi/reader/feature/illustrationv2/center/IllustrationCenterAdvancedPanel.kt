@@ -283,7 +283,8 @@ internal fun IllustrationCenterAdvancedPanel(
         FoldSection(
             title = stringResource(R.string.advanced_weight_heading),
             summary = if (state.weights.isEmpty()) stringResource(R.string.advanced_weight_note)
-            else "${state.weights.size} 个标签 · ${PromptWeightStore.render(state.weights)}",
+            else stringResource(R.string.advanced_weight_summary, state.weights.size,
+                PromptWeightStore.render(state.weights)),
             initiallyExpanded = false,
             testTag = "advanced-section-weights"
         ) {
@@ -383,7 +384,7 @@ internal fun IllustrationCenterAdvancedPanel(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("当前章节的提示词合成结果", style = MaterialTheme.typography.bodySmall,
+                    Text(stringResource(R.string.advanced_preview_subtitle), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     TextButton(onClick = { viewModel.refreshPreview() },
                         modifier = Modifier.testTag("advanced-preview-refresh")) {
@@ -401,8 +402,10 @@ internal fun IllustrationCenterAdvancedPanel(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             PreviewMetaChip(stringResource(R.string.advanced_preview_meta, preview.layers.size,
                                 preview.conflicts.size, preview.unresolvedVariables.size).substringBefore("·").trim())
-                            PreviewMetaChip("冲突 ${preview.conflicts.size} 处")
-                            PreviewMetaChip("未解析变量 ${preview.unresolvedVariables.size} 个")
+                            PreviewMetaChip(stringResource(R.string.advanced_preview_conflicts_chip,
+                                preview.conflicts.size))
+                            PreviewMetaChip(stringResource(R.string.advanced_preview_unresolved_chip,
+                                preview.unresolvedVariables.size))
                         }
                         preview.layers.forEach { layer ->
                             Surface(shape = RoundedCornerShape(10.dp),
@@ -420,7 +423,8 @@ internal fun IllustrationCenterAdvancedPanel(
                         }
                         if (preview.conflicts.isNotEmpty()) {
                             preview.conflicts.forEach { conflict ->
-                                Text("冲突：${conflict.description}", style = MaterialTheme.typography.labelSmall,
+                                Text(stringResource(R.string.advanced_preview_conflict_line, conflict.description),
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -434,7 +438,8 @@ internal fun IllustrationCenterAdvancedPanel(
                             border = androidx.compose.foundation.BorderStroke(1.dp,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("最终合成文本（正向/负向提示词 + 规则原文）", style = MaterialTheme.typography.labelMedium,
+                                Text(stringResource(R.string.advanced_preview_final_heading),
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Medium)
                                 Text(
                                     preview.resolvedPrompt.replace(Regex("(?m)^#{1,6}\\s*"), ""),

@@ -42,4 +42,10 @@
     <string name="advanced_vibe_selected_badge">Selected</string>
     <string name="advanced_vibe_add_desc">Add as Vibe reference</string>
     <string name="advanced_vibe_close">Done</string>
+    <string name="advanced_weight_summary">%1$d tags · %2$s</string>
+    <string name="advanced_preview_subtitle">Composed prompt preview for this chapter</string>
+    <string name="advanced_preview_conflicts_chip">%1$d conflicts</string>
+    <string name="advanced_preview_unresolved_chip">%1$d unresolved variables</string>
+    <string name="advanced_preview_conflict_line">Conflict: %1$s</string>
+    <string name="advanced_preview_final_heading">Final composed text (positive/negative prompt + rule text)</string>
 </resources>

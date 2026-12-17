@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nai_copy_suffix">" copy"</string>
+    <string name="nai_lore_default_title">Entry</string>
+    <string name="nai_error_director_preset_missing">Director preset not found</string>
+    <string name="nai_error_builtin_director_not_deletable">Built-in director presets cannot be deleted</string>
+    <string name="nai_error_session_running_delete">The session is still generating; wait for it to finish or cancel before deleting</string>
+    <string name="nai_error_session_pending_delete">The session still has unfinished requests; try deleting again later</string>
+    <string name="nai_warning_st_director_imported">Imported ST multi-image director preset: %1$s (%2$d/%3$d entries enabled)</string>
+</resources>

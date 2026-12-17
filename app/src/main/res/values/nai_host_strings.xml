@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nai_copy_suffix">" 副本"</string>
+    <string name="nai_lore_default_title">条目</string>
+    <string name="nai_error_director_preset_missing">导演预设不存在</string>
+    <string name="nai_error_builtin_director_not_deletable">内置导演预设不可删除</string>
+    <string name="nai_error_session_running_delete">会话正在生成中，请等待结束或取消后再删除</string>
+    <string name="nai_error_session_pending_delete">会话仍有未完成的请求，请稍后再删除</string>
+    <string name="nai_warning_st_director_imported">已导入 ST 多图导演预设：%1$s（启用 %2$d/%3$d 条）</string>
+</resources>

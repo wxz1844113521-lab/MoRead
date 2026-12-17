@@ -58,7 +58,11 @@ class AtomicFileStoreTest {
         backup.writeText("good-backup")
         target.writeText("corrupt")
 
-        val result = AtomicFileStore.readWithRecovery(target, backup) { it.readText() }
+        val result = AtomicFileStore.readWithRecovery(target, backup) { source ->
+            val text = source.readText()
+            require(text != "corrupt") { "corrupt-primary" }
+            text
+        }
 
         assertNotNull(result)
         assertEquals("good-backup", result!!.value)

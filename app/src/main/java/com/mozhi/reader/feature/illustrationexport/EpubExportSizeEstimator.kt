@@ -70,7 +70,7 @@ object EpubExportSizeEstimator {
             val raw = chapter.charCount.coerceAtLeast(0).toLong() * UTF8_BYTES_PER_CHAR
             (raw * MARKUP_OVERHEAD).roundToLong() + CHAPTER_FIXED_BYTES
         }
-        val coverBytes = if (options.includeCoverAndTitlePage) {
+        val coverBytes = if (options.includeCoverAndTitlePage && chapters.isNotEmpty()) {
             (source.coverSizeBytes ?: 0L).coerceAtLeast(0L)
         } else {
             0L
