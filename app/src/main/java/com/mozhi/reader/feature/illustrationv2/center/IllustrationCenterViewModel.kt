@@ -46,7 +46,7 @@ data class IllustrationCenterState(
     val chapterTitles: Map<Int, String> = emptyMap(),
     val gallery: List<IllustrationEntity> = emptyList(),
     val error: String? = null,
-    /** False until the book completed (or dismissed) the 「智绘阅读」 onboarding wizard. */
+    /** True by default; false only while the manually reopened 「智绘阅读」 onboarding wizard is open. */
     val visionSetupDone: Boolean = true,
     val visionSetupSaving: Boolean = false,
     val automationPolicy: IllustrationAutomationPolicy? = null,
@@ -112,7 +112,7 @@ class IllustrationCenterViewModel @Inject constructor(
         }
     }
 
-    /** Reads the persisted automation policy, presets, lore and character counts for the setup wizard. */
+    /** Reads the persisted automation policy, presets, lore and character counts for the settings overview. */
     fun loadVisionOverview(bookId: Long = mutable.value.bookId) {
         if (bookId <= 0L) return
         viewModelScope.launch {
@@ -124,9 +124,8 @@ class IllustrationCenterViewModel @Inject constructor(
                         it.enabled && (it.scope == LoreScope.GLOBAL || it.bookId == bookId)
                     }
                     val locked = runtime.lockedCharacterCount(bookId)
-                    val initialized = setupStore.isInitialized(bookId)
                     VisionOverview(policy, presetFile.presets.map { it.id to it.name },
-                        presetFile.activePresetId, presetFile.followModelType, loreCount, locked, initialized)
+                        presetFile.activePresetId, presetFile.followModelType, loreCount, locked)
                 }.getOrNull()
             } ?: return@launch
             if (mutable.value.bookId == bookId) {
@@ -137,7 +136,8 @@ class IllustrationCenterViewModel @Inject constructor(
                     directorFollowModel = overview.followModel,
                     loreActiveCount = overview.loreCount,
                     lockedCharacterCount = overview.lockedCount,
-                    visionSetupDone = overview.initialized
+                    // The onboarding wizard is manual-only now: never auto-open it on first entry.
+                    visionSetupDone = true
                 )
             }
         }
@@ -188,8 +188,9 @@ class IllustrationCenterViewModel @Inject constructor(
         mutable.value = mutable.value.copy(visionSetupDone = false, error = null)
     }
 
-    fun dismissVisionError() {
-        mutable.value = mutable.value.copy(error = null)
+    /** Closes the manually opened onboarding wizard without discarding current settings. */
+    fun dismissVisionSetup() {
+        mutable.value = mutable.value.copy(visionSetupDone = true, error = null)
     }
 
     fun clearGalleryNotice() {
@@ -322,7 +323,6 @@ class IllustrationCenterViewModel @Inject constructor(
         val activePresetId: String?,
         val followModel: Boolean,
         val loreCount: Int,
-        val lockedCount: Int,
-        val initialized: Boolean
+        val lockedCount: Int
     )
 }

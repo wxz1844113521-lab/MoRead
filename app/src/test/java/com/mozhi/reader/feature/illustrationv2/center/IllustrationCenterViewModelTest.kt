@@ -68,4 +68,13 @@ class IllustrationCenterViewModelTest {
         assertFalse(state.hasBook)
         assertEquals(context.getString(com.mozhi.reader.R.string.iv2_center_book_missing), state.error)
     }
+
+    @Test fun setupWizardStaysClosedUntilManuallyReopenedAndDismissRestoresDone() = runTest {
+        val vm = IllustrationCenterViewModel(library, illustrations, automation, scheduler, runtime, media, context)
+        assertTrue(vm.state.value.visionSetupDone)
+        vm.reopenVisionSetup()
+        assertFalse(vm.state.value.visionSetupDone)
+        vm.dismissVisionSetup()
+        assertTrue(vm.state.value.visionSetupDone)
+    }
 }
