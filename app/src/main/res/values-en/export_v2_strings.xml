@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="portable_config_import_title">Import portable configuration</string>
+    <string name="portable_config_import_entry_summary">Restore automation, visual lore, character looks, and director presets from a portable book package.</string>
+    <string name="portable_config_import_description">Review what will be restored and how many conflicts exist, then choose how conflicts are handled. Nothing changes before you confirm.</string>
+    <string name="portable_config_import_loading">Parsing and preparing preview…</string>
+    <string name="portable_config_import_source">Source: %1$s (Schema v%2$d)</string>
+    <string name="portable_config_import_automation">Automation: %1$s · %2$s</string>
+    <string name="portable_config_import_style_tags">Style tags: %1$d</string>
+    <string name="portable_config_import_lore">Visual lore entries: %1$d</string>
+    <string name="portable_config_import_director">Director presets: %1$d</string>
+    <string name="portable_config_import_characters">Character profiles: %1$d · looks: %2$d</string>
+    <string name="portable_config_import_changes">New: %1$d · Conflicts: %2$d (will overwrite: %3$d)</string>
+    <string name="portable_config_import_no_changes">Matches local configuration; nothing to write.</string>
+    <string name="portable_config_strategy_merge">Keep existing (add missing only)</string>
+    <string name="portable_config_strategy_merge_desc">Conflicting items keep the local version; only items missing locally are added.</string>
+    <string name="portable_config_strategy_overwrite">Overwrite matching items</string>
+    <string name="portable_config_strategy_overwrite_desc">Overwrite local items matched by ID or name. Built-in presets are never overwritten.</string>
+    <string name="portable_config_import_confirm">Import</string>
+    <string name="portable_config_import_busy">Importing…</string>
+    <string name="portable_config_import_cancel">Cancel</string>
+    <string name="portable_config_import_failed">Import failed: %1$s</string>
+    <string name="portable_config_import_success">Restored %1$d configuration items</string>
+    <string name="portable_config_error_malformed">The configuration JSON is corrupted or malformed.</string>
+    <string name="portable_config_error_invalid_content">The configuration content is incomplete or invalid.</string>
+    <string name="portable_config_error_unsupported_schema">Unsupported configuration schema version (%1$d).</string>
+</resources>

@@ -1,5 +1,7 @@
 package com.mozhi.reader.feature.illustrationexport
 
+import com.mozhi.reader.ai.director.DirectorPreset
+import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.media.LookSpec
 import com.mozhi.reader.ai.media.StyleSpec
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
@@ -12,24 +14,56 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
+data class PortableLoreEntry(
+    val portableId: String,
+    val title: String = "",
+    val content: String = "",
+    val keys: List<String> = emptyList(),
+    val secondaryKeys: List<String> = emptyList(),
+    val isConstant: Boolean = false,
+    val enabled: Boolean = true,
+    val order: Int = 100,
+    val selectiveLogic: String = "AND_ANY",
+    val useRegex: Boolean = false,
+    val source: String = "MANUAL"
+)
+
+@Serializable
+data class PortableDirectorPreset(
+    val id: String,
+    val name: String,
+    val targetModelType: String = "TAG",
+    val systemPrompt: String = "",
+    val prefill: String = "",
+    val temperature: Float? = null,
+    val topP: Float? = null,
+    val maxTokens: Int? = null,
+    val qualityPrefix: String = "",
+    val negativePrompt: String = "",
+    val version: Int = 1
+)
+
+@Serializable
 data class PortableBookConfigurationSnapshot(
     val schemaVersion: Int = SCHEMA_VERSION,
     val book: PortableBookConfiguration,
     val characters: List<PortableCharacter> = emptyList(),
-    val automation: PortableAutomationPolicy
+    val automation: PortableAutomationPolicy = PortableAutomationPolicy(),
+    val loreEntries: List<PortableLoreEntry> = emptyList(),
+    val directorPresets: List<PortableDirectorPreset> = emptyList()
 ) {
     companion object {
-        // 3：移除已取消的每日图片上限字段（dailyImageLimit）。
+        // 3：移除已取消的每日图片上限字段（dailyImageLimit）；可选附带视觉设定与导演预设。
         const val SCHEMA_VERSION = 3
     }
 }
 
 @Serializable
 data class PortableAutomationPolicy(
-    val mode: String,
-    val density: String,
-    val customImageCount: Int,
-    val preGenerateChapters: Int
+    val mode: String = "MANUAL",
+    val density: String = "ADAPTIVE",
+    val customImageCount: Int = 4,
+    val preGenerateChapters: Int = 1
 )
 
 object PortableBookConfigurationMapper {
@@ -43,7 +77,9 @@ object PortableBookConfigurationMapper {
         title: String,
         style: StyleSpec,
         looks: List<LookSpec>,
-        policy: IllustrationAutomationPolicy
+        policy: IllustrationAutomationPolicy,
+        loreEntries: List<LoreEntry> = emptyList(),
+        directorPresets: List<DirectorPreset> = emptyList()
     ): String {
         policy.validate()
         val snapshot = PortableBookConfigurationSnapshot(
@@ -60,10 +96,45 @@ object PortableBookConfigurationMapper {
                 density = policy.density.name,
                 customImageCount = policy.customImageCount,
                 preGenerateChapters = policy.preGenerateChapters
-            )
+            ),
+            loreEntries = loreEntries
+                .sortedWith(compareBy({ it.order }, { it.id }))
+                .map(::toPortableLoreEntry),
+            directorPresets = directorPresets
+                .filterNot(DirectorPreset::builtIn)
+                .sortedBy(DirectorPreset::id)
+                .map(::toPortableDirectorPreset)
         )
         return json.encodeToString(snapshot)
     }
+
+    private fun toPortableLoreEntry(entry: LoreEntry) = PortableLoreEntry(
+        portableId = safeText(entry.id),
+        title = safeText(entry.title),
+        content = safeText(entry.content),
+        keys = entry.keys.map(::safeText).filter(String::isNotBlank),
+        secondaryKeys = entry.secondaryKeys.map(::safeText).filter(String::isNotBlank),
+        isConstant = entry.isConstant,
+        enabled = entry.enabled,
+        order = entry.order,
+        selectiveLogic = entry.selectiveLogic.name,
+        useRegex = entry.useRegex,
+        source = entry.source.name
+    )
+
+    private fun toPortableDirectorPreset(preset: DirectorPreset) = PortableDirectorPreset(
+        id = safeText(preset.id),
+        name = safeText(preset.name),
+        targetModelType = preset.targetModelType.name,
+        systemPrompt = safeText(preset.systemPrompt),
+        prefill = safeText(preset.prefill),
+        temperature = preset.temperature,
+        topP = preset.topP,
+        maxTokens = preset.maxTokens,
+        qualityPrefix = safeText(preset.qualityPrefix),
+        negativePrompt = safeText(preset.negativePrompt),
+        version = preset.version
+    )
 
     private fun StyleSpec.toPortableGenerationPreset(): PortableGenerationPreset? {
         val dimensions = size?.lowercase()?.split('x')?.mapNotNull(String::toIntOrNull)

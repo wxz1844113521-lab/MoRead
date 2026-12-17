@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="portable_config_import_title">导入便携配置包</string>
+    <string name="portable_config_import_entry_summary">从单书迁移包恢复自动化策略、视觉设定、角色造型与导演预设。</string>
+    <string name="portable_config_import_description">先查看将恢复的内容与冲突数量，再选择冲突处理方式。确认前不会改动本地数据。</string>
+    <string name="portable_config_import_loading">正在解析并生成预览…</string>
+    <string name="portable_config_import_source">来源：%1$s（Schema v%2$d）</string>
+    <string name="portable_config_import_automation">自动化策略：%1$s · %2$s</string>
+    <string name="portable_config_import_style_tags">风格标签：%1$d 条</string>
+    <string name="portable_config_import_lore">视觉设定：%1$d 条</string>
+    <string name="portable_config_import_director">导演预设：%1$d 个</string>
+    <string name="portable_config_import_characters">角色档案：%1$d 个 · 造型 %2$d 条</string>
+    <string name="portable_config_import_changes">预计新增 %1$d 项 · 冲突 %2$d 项（将覆盖 %3$d 项）</string>
+    <string name="portable_config_import_no_changes">与本地配置一致，无需写入。</string>
+    <string name="portable_config_strategy_merge">保留本地已有（仅新增缺失项）</string>
+    <string name="portable_config_strategy_merge_desc">冲突项保留本地版本，只写入本地没有的条目。</string>
+    <string name="portable_config_strategy_overwrite">覆盖同名项</string>
+    <string name="portable_config_strategy_overwrite_desc">按 ID 或名称匹配并覆盖本地同名项，内置预设不会被覆盖。</string>
+    <string name="portable_config_import_confirm">确认导入</string>
+    <string name="portable_config_import_busy">正在导入…</string>
+    <string name="portable_config_import_cancel">取消</string>
+    <string name="portable_config_import_failed">导入失败：%1$s</string>
+    <string name="portable_config_import_success">已恢复 %1$d 项配置</string>
+    <string name="portable_config_error_malformed">配置包 JSON 已损坏或格式不受支持。</string>
+    <string name="portable_config_error_invalid_content">配置内容不完整或无效。</string>
+    <string name="portable_config_error_unsupported_schema">不支持的配置版本（schemaVersion=%1$d）。</string>
+</resources>

@@ -46,7 +46,8 @@ fun BookExportDialog(
     onImportPreview: () -> Unit,
     chapterCount: Int = 0,
     range: IntRange? = null,
-    onRangeChange: ((IntRange?) -> Unit)? = null
+    onRangeChange: ((IntRange?) -> Unit)? = null,
+    onImportConfiguration: (() -> Unit)? = null
 ) {
     var startText by remember(range) { mutableStateOf(range?.first?.plus(1)?.toString().orEmpty()) }
     var endText by remember(range) { mutableStateOf(range?.last?.plus(1)?.toString().orEmpty()) }
@@ -117,6 +118,11 @@ fun BookExportDialog(
                 }
                 TextButton(onClick = onImportPreview, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.book_export_preview_import))
+                }
+                if (onImportConfiguration != null) {
+                    TextButton(onClick = onImportConfiguration, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.portable_config_import_title))
+                    }
                 }
             }
         },

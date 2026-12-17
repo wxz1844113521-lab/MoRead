@@ -2,6 +2,7 @@ package com.mozhi.reader.feature.illustrationexport
 
 import android.content.Context
 import android.net.Uri
+import com.mozhi.reader.ai.director.DirectorPresetStore
 import com.mozhi.reader.core.backup.PortableBookArchive
 import com.mozhi.reader.core.backup.PortableBookArchiveInput
 import com.mozhi.reader.core.backup.PortableBookArchiveInputResource
@@ -16,6 +17,8 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepos
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.core.lorebook.LoreRepository
+import com.mozhi.reader.core.lorebook.LoreScope
 import com.mozhi.reader.core.media.AdoptedIllustrationAlbumItem
 import com.mozhi.reader.core.media.IllustrationAlbumExporter
 import com.mozhi.reader.core.media.IllustrationAlbumSelection
@@ -161,7 +164,11 @@ class BookExportCoordinator @Inject constructor(
                     title = snapshot.book.title,
                     style = imageConsistency.style(bookId),
                     looks = imageConsistency.looks(bookId),
-                    policy = automation.policy(bookId)
+                    policy = automation.policy(bookId),
+                    loreEntries = loreRepository().list().entries.filter { entry ->
+                        entry.scope == LoreScope.BOOK && entry.bookId == bookId
+                    },
+                    directorPresets = directorPresetStore().load().presets.filterNot { it.builtIn }
                 )
             ),
             coverResourceId = coverResourceId,
@@ -176,6 +183,76 @@ class BookExportCoordinator @Inject constructor(
         val input = context.contentResolver.openInputStream(source) ?: error("IMPORT_SOURCE_UNAVAILABLE")
         PortableBookImportPreview.from(PortableBookArchive.inspect(input))
     }
+
+    /** Pure preview: parses, validates and plans without writing any bookshelf or configuration state. */
+    suspend fun previewPortableConfiguration(
+        bookId: Long,
+        configurationJson: String,
+        strategy: PortableConfigConflictStrategy = PortableConfigConflictStrategy.MERGE_KEEP_EXISTING
+    ): PortableConfigurationPreviewSummary = withContext(Dispatchers.IO) {
+        val snapshot = PortableBookConfigurationRestorer.parse(configurationJson)
+        val plan = PortableConfigurationMergePlanner.plan(snapshot, localConfiguration(bookId), strategy, bookId)
+        PortableConfigurationMergePlanner.summarize(snapshot, plan)
+    }
+
+    /**
+     * Restores a portable configuration snapshot into [bookId]. Every item is parsed, validated and planned
+     * before the first write; only planned additions (or overwrites under OVERWRITE_MATCHING) are persisted.
+     */
+    suspend fun restorePortableConfiguration(
+        bookId: Long,
+        configurationJson: String,
+        strategy: PortableConfigConflictStrategy = PortableConfigConflictStrategy.MERGE_KEEP_EXISTING,
+        now: Long = System.currentTimeMillis()
+    ): PortableConfigurationRestoreResult = withContext(Dispatchers.IO) {
+        require(bookId > 0) { "RESTORE_BOOK_NOT_FOUND" }
+        val snapshot = PortableBookConfigurationRestorer.parse(configurationJson)
+        val plan = PortableConfigurationMergePlanner.plan(snapshot, localConfiguration(bookId), strategy, bookId)
+        plan.automationToApply?.validate()
+        plan.looksToApply.forEach { look ->
+            require(look.characterKey.isNotBlank() && look.sinceChapter >= 0 &&
+                look.natural.length <= 12_000 && look.tags.length <= 12_000) { "INVALID_RESTORE_LOOK" }
+        }
+        val lore = loreRepository()
+        if (plan.loreEntriesToApply.isNotEmpty()) {
+            val library = lore.list()
+            require(library.warning == null) { library.warning.orEmpty() }
+        }
+        // All validation is complete before the first persistence call.
+        plan.styleToApply?.let { imageConsistency.saveStyle(bookId, it) }
+        plan.looksToApply.forEach { imageConsistency.saveLook(bookId, it) }
+        plan.automationToApply?.let { automation.savePolicy(bookId, it, now) }
+        plan.loreEntriesToApply.forEach { entry ->
+            lore.upsert(entry.copy(scope = LoreScope.BOOK, bookId = bookId))
+        }
+        plan.directorPresetsToApply.forEach { preset ->
+            directorPresetStore().savePreset(preset.copy(builtIn = false))
+        }
+        PortableConfigurationRestoreResult(
+            summary = PortableConfigurationMergePlanner.summarize(snapshot, plan),
+            appliedCount = plan.appliedItemCount
+        )
+    }
+
+    private suspend fun localConfiguration(bookId: Long): PortableLocalConfiguration {
+        val hasStoredStyle = imageConsistency.dao.style(bookId) != null
+        val existingStyle = if (hasStoredStyle) imageConsistency.style(bookId) else null
+        val existingPolicy = automation.policy(bookId).takeIf { it != com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy() }
+        return PortableLocalConfiguration(
+            style = existingStyle,
+            looks = imageConsistency.looks(bookId),
+            automation = existingPolicy,
+            loreEntries = loreRepository().list().entries.filter { entry ->
+                entry.scope == LoreScope.BOOK && entry.bookId == bookId
+            },
+            directorPresets = directorPresetStore().load().presets
+        )
+    }
+
+    private fun loreRepository(): LoreRepository = LoreRepository.privateStorage(context)
+
+    private fun directorPresetStore(): DirectorPresetStore =
+        DirectorPresetStore(File(context.filesDir, "nai-director"))
 
     private suspend fun snapshot(bookId: Long): BookSnapshot {
         val book = library.observeBook(bookId).first() ?: error("EXPORT_BOOK_NOT_FOUND")
