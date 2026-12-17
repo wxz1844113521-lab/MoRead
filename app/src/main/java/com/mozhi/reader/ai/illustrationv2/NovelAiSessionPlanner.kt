@@ -45,6 +45,21 @@ internal fun extractJsonPayload(raw: String): String {
     }
 }
 
+/** 分镜拆分调用的 system 提示词：单选段默认成一镜，仅在场景/时间/主体实质切换时才拆镜。 */
+internal fun storyboardSplitSystemPrompt(): String =
+    "You split user-selected novel excerpts into storyboard illustration shots. " +
+        "Treat each continuous selection as one visual Scene Beat: one selected passage defaults to one shot. " +
+        "When a selection describes only one scene, one action highlight or one continuous interaction, " +
+        "keep it as exactly one shot; never split it into multiple shots just to increase the shot count. " +
+        "Only create separate shots when the selection explicitly switches location, time or core visual subject. " +
+        "Return only JSON: {\"shots\":[{\"passageIds\":[\"supplied id\"],\"summary\":\"short Chinese scene summary\"," +
+        "\"framing\":\"close_up|upper_body|full_body|wide_shot\",\"characters\":[\"supplied key\"]}]}. " +
+        "Always return at least one shot and cover every supplied excerpt exactly once; when only one excerpt is supplied, return exactly one shot. " +
+        "Splitting a single passage into multiple shots is not supported in this version. " +
+        "If no character keys are supplied, characters must be an empty array; never invent a character key. " +
+        "Never invent events, characters or facts not in the supplied excerpts. " +
+        "framing must be one of the four English keys; characters may only use supplied keys."
+
 fun inputIssues(input: GenerationSessionInput): List<GenerationIssue> = buildList {
     if (input.bookId <= 0 || input.stableAnchor.isBlank() || input.bodyHash.isBlank() ||
         input.configFingerprint.isBlank() || input.lore.fingerprint.isBlank()) {
