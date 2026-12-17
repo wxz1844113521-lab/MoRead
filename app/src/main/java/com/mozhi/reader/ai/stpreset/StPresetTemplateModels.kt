@@ -65,3 +65,33 @@ data class StRenderResult(
     val warnings: List<String> = emptyList(),
     val variables: Map<String, String> = emptyMap()
 )
+
+/** 单条预设条目在一次渲染中的最终去向，供预览与审计区分三态（发送 / 条件跳过 / 停用 / 空白）。 */
+enum class StEntryRenderStatus { SENT, DISABLED, SKIPPED_CONDITION, SKIPPED_BLANK }
+
+/** 单条预设条目在一次渲染中的结果。 */
+data class StRenderedEntry(
+    val identifier: String,
+    val name: String,
+    val role: String,
+    val enabled: Boolean,
+    val renderedText: String,
+    val rawLength: Int,
+    val status: StEntryRenderStatus = when {
+        !enabled -> StEntryRenderStatus.DISABLED
+        renderedText.isBlank() -> StEntryRenderStatus.SKIPPED_BLANK
+        else -> StEntryRenderStatus.SENT
+    },
+    /** 条件触发条目实际命中的关键词；无条件条目为空。 */
+    val matchedTriggerWords: List<String> = emptyList(),
+    /** 条件未命中被跳过时，未匹配的关键词（用于解释跳过原因）。 */
+    val skippedTriggerWords: List<String> = emptyList()
+)
+
+/** 按条目渲染后的完整结果。 */
+data class StEntriesRenderResult(
+    val entries: List<StRenderedEntry>,
+    val messages: List<com.mozhi.reader.ai.client.ChatMessage>,
+    val warnings: List<String>,
+    val variables: Map<String, String>
+)

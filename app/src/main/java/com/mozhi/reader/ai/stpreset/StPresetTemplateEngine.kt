@@ -105,43 +105,79 @@ object StPresetTemplateEngine {
         val warnings = mutableListOf<String>()
         val variables = mutableMapOf<String, String>().apply { putAll(initialVariables) }
         val messages = mutableListOf<ChatMessage>()
+        val sentLabels = mutableListOf<String>()
         val renderedEntries = mutableListOf<StRenderedEntry>()
         val usage = StPresetHostPlaceholders.Usage()
+        val triggerSurface = StPresetTriggerMatcher.buildMatchSurface(vars)
         var totalChars = 0
         var skippedDisabled = 0
         var skippedBlank = 0
+        var skippedCondition = 0
 
-        doc.entries.forEachIndexed { index, entry ->
+        doc.entries.forEach { entry ->
+            val label = entry.name.ifBlank { entry.identifier }
             if (!entry.enabled) {
                 skippedDisabled++
-                renderedEntries.add(StRenderedEntry(entry.identifier, entry.name, entry.role, false, "", entry.content.length))
-                return@forEachIndexed
+                renderedEntries.add(StRenderedEntry(entry.identifier, entry.name, entry.role, false, "", entry.content.length,
+                    status = StEntryRenderStatus.DISABLED))
+                return@forEach
             }
             if (entry.content.isBlank()) {
                 skippedBlank++
-                renderedEntries.add(StRenderedEntry(entry.identifier, entry.name, entry.role, true, "", entry.content.length))
-                return@forEachIndexed
+                renderedEntries.add(StRenderedEntry(entry.identifier, entry.name, entry.role, true, "", entry.content.length,
+                    status = StEntryRenderStatus.SKIPPED_BLANK))
+                return@forEach
             }
 
-            if (entry.triggerMode != "always" || entry.triggerWords.isNotEmpty()) {
-                warnings.add("条目「${entry.name.ifBlank { entry.identifier }}」使用条件触发，本引擎按普通文本输出")
+            val match = StPresetTriggerMatcher.evaluate(entry, triggerSurface)
+            if (!match.matched) {
+                skippedCondition++
+                renderedEntries.add(StRenderedEntry(
+                    entry.identifier, entry.name, entry.role, true, "", entry.content.length,
+                    status = StEntryRenderStatus.SKIPPED_CONDITION,
+                    skippedTriggerWords = match.unmatchedWords
+                ))
+                if (entry.content.contains("{@setvar::")) {
+                    warnings.add("条目「$label」因条件未命中被跳过，其中的 setvar 变量赋值不会生效，后续 getvar 可能未定义")
+                }
+                return@forEach
             }
+            match.emptyRuleWarning?.let { warnings.add(it) }
 
             val rendered = renderTemplate(entry.content, variables, random, vars, warnings, initialVariables, usage).trim()
-            renderedEntries.add(StRenderedEntry(entry.identifier, entry.name, entry.role, true, rendered, entry.content.length))
-            if (rendered.isBlank()) return@forEachIndexed
+            if (rendered.isBlank()) {
+                renderedEntries.add(StRenderedEntry(entry.identifier, entry.name, entry.role, true, "", entry.content.length,
+                    status = StEntryRenderStatus.SKIPPED_BLANK,
+                    matchedTriggerWords = match.matchedWords))
+                return@forEach
+            }
             if (rendered.length > MAX_SINGLE_MESSAGE_CHARS) {
                 throw IllegalArgumentException("单条消息超过 120,000 字符上限（条目「${entry.identifier}」）")
             }
+            renderedEntries.add(StRenderedEntry(entry.identifier, entry.name, entry.role, true, rendered, entry.content.length,
+                status = StEntryRenderStatus.SENT,
+                matchedTriggerWords = match.matchedWords))
             totalChars += rendered.length
             if (totalChars > maxTotalChars) {
                 throw IllegalArgumentException("渲染结果超过 $maxTotalChars 字符上限，未做静默截断")
             }
             messages.add(ChatMessage(role = roleOf(entry.role), content = rendered))
+            sentLabels.add(label)
         }
 
         if (skippedDisabled > 0) warnings.add("已跳过 $skippedDisabled 条关闭的条目")
         if (skippedBlank > 0) warnings.add("已跳过 $skippedBlank 条内容为空的条目")
+        if (skippedCondition > 0) warnings.add("已跳过 $skippedCondition 条条件未命中的条目")
+
+        val adjacentPairs = adjacentSameRolePairs(messages, sentLabels)
+        if (adjacentPairs.isNotEmpty()) {
+            val first = adjacentPairs.first()
+            val extra = if (adjacentPairs.size > 1) "等 ${adjacentPairs.size} 处" else ""
+            warnings.add(
+                "条件过滤后出现连续两条 ${first.role.name.lowercase()} 消息" +
+                    "（「${first.firstLabel}」「${first.secondLabel}」$extra），已按原预设顺序保留"
+            )
+        }
 
         // 兜底：仅按本次渲染实际展开的世界书通道判断缺口，避免误判裸文本或未命中的条件分支。
         if (!usage.usedMerged) {
@@ -383,6 +419,19 @@ object StPresetTemplateEngine {
         else -> ChatRole.SYSTEM
     }
 
+    private data class SameRolePair(val role: ChatRole, val firstLabel: String, val secondLabel: String)
+
+    private fun adjacentSameRolePairs(messages: List<ChatMessage>, labels: List<String>): List<SameRolePair> {
+        val pairs = mutableListOf<SameRolePair>()
+        for (i in 1 until messages.size) {
+            val role = messages[i].role
+            if (role == messages[i - 1].role && (role == ChatRole.USER || role == ChatRole.ASSISTANT)) {
+                pairs.add(SameRolePair(role, labels[i - 1], labels[i]))
+            }
+        }
+        return pairs
+    }
+
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
@@ -405,21 +454,3 @@ object StPresetTemplateEngine {
 
 /** 从预设条目中收集到的 setvar 默认值。 */
 data class StSetVarDefault(val key: String, val value: String, val entryIndex: Int, val entryName: String)
-
-/** 单条预设条目在一次渲染中的结果。 */
-data class StRenderedEntry(
-    val identifier: String,
-    val name: String,
-    val role: String,
-    val enabled: Boolean,
-    val renderedText: String,
-    val rawLength: Int
-)
-
-/** 按条目渲染后的完整结果。 */
-data class StEntriesRenderResult(
-    val entries: List<StRenderedEntry>,
-    val messages: List<ChatMessage>,
-    val warnings: List<String>,
-    val variables: Map<String, String>
-)
