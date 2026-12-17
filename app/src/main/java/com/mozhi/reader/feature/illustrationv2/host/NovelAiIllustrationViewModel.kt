@@ -27,46 +27,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-data class IllustrationHostState(
-    val chapter: HostChapterContext? = null,
-    val drafts: List<SelectedPassage> = emptyList(),
-    val selections: List<HostCharacterSelection> = emptyList(),
-    val schemeId: String = "",
-    val instruction: String = "",
-    val sessions: List<GenerationSession> = emptyList(),
-    val session: GenerationSession? = null,
-    val liveInput: GenerationSessionInput? = null,
-    val lore: LoreUiState = LoreUiState(),
-    val busy: Boolean = false,
-    val pickingChapter: Boolean = false,
-    val error: String? = null,
-    val warnings: List<String> = emptyList(),
-    val pendingOptions: List<SessionAsset> = emptyList(),
-    val splitProposals: List<ProposedShot> = emptyList(),
-    val splitInput: GenerationSessionInput? = null,
-    val candidateCount: Int = 1,
-    val pendingSuggestions: Int = 0,
-    val analysisPaused: Boolean = false,
-    val adopting: Boolean = false,
-    val adoptMessage: String? = null
-)
-
-data class LoreUiState(
-    val entries: List<LoreEntry> = emptyList(),
-    val warning: String? = null,
-    val directorName: String = "",
-    val directorPresets: List<DirectorPreset> = emptyList(),
-    val activeDirectorId: String? = null,
-    val followModelType: Boolean = true,
-    val stDirectorPresets: List<com.mozhi.reader.ai.stpreset.StPresetDocument> = emptyList(),
-    val activeStDirectorId: String? = null
-)
-
 @HiltViewModel
 class NovelAiIllustrationViewModel @Inject constructor(
     val runtime: NovelAiIllustrationRuntime,
     private val saved: SavedStateHandle,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    val generateConfirmPolisher: GenerateConfirmPolisher = UnconfiguredGenerateConfirmPolisher
 ) : ViewModel() {
     private val mutable = MutableStateFlow(IllustrationHostState())
     val state = mutable.asStateFlow()
@@ -74,6 +40,16 @@ class NovelAiIllustrationViewModel @Inject constructor(
     private var chapterIndex = -1
     private var pendingEditHint: String? = null
     private val codec = Json { ignoreUnknownKeys = true }
+    private val confirmPreferences = GenerateConfirmPreferences(context)
+
+    init {
+        mutable.value = mutable.value.copy(skipGenerateConfirm = confirmPreferences.skipGenerateConfirm)
+    }
+
+    fun setSkipGenerateConfirm(skip: Boolean) {
+        confirmPreferences.skipGenerateConfirm = skip
+        mutable.value = mutable.value.copy(skipGenerateConfirm = skip)
+    }
 
     fun open(book: Long, chapter: Int) {
         if (bookId == book && chapterIndex == chapter) return
