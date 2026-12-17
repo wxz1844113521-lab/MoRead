@@ -2,7 +2,10 @@ package com.mozhi.reader.core.illustrationv2.host
 
 import android.content.Context
 import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.client.ChatApiClient
+import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ImageGenerationClient
+import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.ResolvedImageGeneration
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
@@ -11,10 +14,15 @@ import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.media.AiMediaGenerationService
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.StyleSpec
+import com.mozhi.reader.ai.stpreset.StPresetDocument
+import com.mozhi.reader.ai.stpreset.StPresetEntry
 import com.mozhi.reader.core.database.MoReadDatabase
+import com.mozhi.reader.core.database.entity.AiProviderEntity
+import com.mozhi.reader.core.database.entity.AiProviderType
 import com.mozhi.reader.core.database.entity.BookEntity
 import com.mozhi.reader.core.database.entity.BookSourceType
 import com.mozhi.reader.core.database.entity.ChapterEntity
+import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
@@ -24,6 +32,7 @@ import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.ImageProviderProfile
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
@@ -113,5 +122,39 @@ class NovelAiIllustrationRuntimeTest {
         assertNotEquals(sessionFingerprint(afterOtherBookEdit), sessionFingerprint(runtime.currentInput(session)))
         val live = runtime.currentInput(session)
         assertTrue(live.lore.entries.none { it.id == "global-sky" || it.id == "other-book" })
+    }
+
+    @Test fun stMultiDirectorChapterRoutesToDedicatedModelRole() = runBlocking {
+        val provider = AiProviderEntity(1, "p", "https://example.test/v1", "k", AiProviderType.CHAT, createdAt = 0)
+        val chat = mockk<ChatApiClient>()
+        coEvery { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) } returns
+            ResolvedChatClient(chat, ChatOptions.Default, provider, "director-model")
+        coEvery { chat.chat(any(), any()) } returns
+            "<images><image><regex>雨停了</regex><title_styled>雨停</title_styled>" +
+                "<prompts><scene_composition>雨后的街道</scene_composition></prompts></image></images>"
+        runtime.importStDirectorPreset(StPresetDocument(
+            id = "st-route", name = "ST 路由",
+            entries = listOf(StPresetEntry("u", "正文", "user", true, "{{正文}}", 0))
+        ))
+
+        val session = runtime.startStDirectorChapter(7, 0, emptyList(), "scheme")
+
+        assertEquals("st-route", session.input.stDirector?.presetId)
+        coVerify(exactly = 1) { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) }
+        coVerify(exactly = 0) { clients.forRole(ModelRole.IMAGE_PROMPT) }
+    }
+
+    @Test fun excerptScenePickingKeepsLightweightImagePromptRole() = runBlocking {
+        val provider = AiProviderEntity(1, "p", "https://example.test/v1", "k", AiProviderType.CHAT, createdAt = 0)
+        val chat = mockk<ChatApiClient>()
+        coEvery { clients.forRole(ModelRole.IMAGE_PROMPT) } returns
+            ResolvedChatClient(chat, ChatOptions.Default, provider, "prompt-model")
+        coEvery { chat.chat(any(), any()) } returns """{"paragraphs":[1]}"""
+
+        val passages = runtime.pickChapter(7, 0, 1)
+
+        assertTrue(passages.isNotEmpty())
+        coVerify(exactly = 1) { clients.forRole(ModelRole.IMAGE_PROMPT) }
+        coVerify(exactly = 0) { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) }
     }
 }

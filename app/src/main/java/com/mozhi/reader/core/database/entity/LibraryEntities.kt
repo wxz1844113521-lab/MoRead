@@ -47,6 +47,8 @@ enum class ModelRole {
     TRANSLATION,
     /** Image scene planning and prompt conversion; falls back to CHEAP, then CHAT. */
     IMAGE_PROMPT,
+    /** Full-chapter multi-image ST template direction; falls back to IMAGE_PROMPT, then CHEAP, then CHAT. */
+    ST_MULTI_DIRECTOR,
     CHEAP,
     /** 伴读输入区的 AI 建议回复；未分配时回落 CHEAP → CHAT。 */
     SUGGESTION,
