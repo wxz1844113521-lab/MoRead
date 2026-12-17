@@ -25,11 +25,12 @@ import com.mozhi.reader.R
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ReaderImageDockButton(palette: ReaderPalette, active: Boolean,
-    onClick: () -> Unit, onModeChange: (Boolean) -> Unit, modifier: Modifier = Modifier, paragraph: Boolean = false) {
+    onClick: () -> Unit, onModeChange: (Boolean) -> Unit, modifier: Modifier = Modifier, paragraph: Boolean = false,
+    onIllustrateChapter: (() -> Unit)? = null, onQuickPanelClick: () -> Unit = onClick) {
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
         Column(Modifier.fillMaxWidth().background(if (active) palette.accentContainer else Color.Transparent,
-            RoundedCornerShape(16.dp)).testTag("reader-image-button").combinedClickable(onClick = onClick, onLongClick = { menu = true })
+            RoundedCornerShape(16.dp)).testTag("reader-image-button").combinedClickable(onClick = onQuickPanelClick, onLongClick = { menu = true })
             .padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.Image, null, tint = if (active) palette.accent else palette.onBackground,
                 modifier = Modifier.size(19.dp))
@@ -41,6 +42,15 @@ internal fun ReaderImageDockButton(palette: ReaderPalette, active: Boolean,
             Surface(Modifier.padding(horizontal = 16.dp).widthIn(max = 280.dp).testTag("reader-image-mode-menu"),
                 color = palette.glassStrong, contentColor = palette.onBackground, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(8.dp)) {
+                    if (onIllustrateChapter != null) {
+                        Column(Modifier.fillMaxWidth().testTag("reader-image-chapter")
+                            .combinedClickable(onClick = { menu = false; onIllustrateChapter() })
+                            .padding(horizontal = 12.dp, vertical = 10.dp)) {
+                            Text(stringResource(R.string.reader_illustrate_chapter), color = palette.accent)
+                            Text(stringResource(R.string.reader_illustrate_chapter_hint),
+                                style = MaterialTheme.typography.bodySmall, color = palette.muted)
+                        }
+                    }
                     listOf(false, true).forEach { mode ->
                         Row(Modifier.fillMaxWidth().testTag("reader-image-mode-$mode").semantics { selected = paragraph == mode }
                             .combinedClickable(onClick = { menu = false; onModeChange(mode) })

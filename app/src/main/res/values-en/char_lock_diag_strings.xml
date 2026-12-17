@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="char_lock_action_lock">Lock</string>
+    <string name="char_lock_action_locked_tap_unlock">Locked (tap to unlock)</string>
+    <string name="char_lock_lock_all">Lock all (%1$d)</string>
+    <string name="char_lock_suggestion_accept_and_lock">Accept &amp; lock</string>
+    <string name="char_lock_accept_all_title">Accept all suggestions?</string>
+    <string name="char_lock_accept_all_message">%1$d suggestions will be accepted and queued chapters will continue analyzing; text-model fees may apply.</string>
+    <string name="char_lock_accept_all_lock_option">Appearance suggestions are confirmed and locked automatically for illustration</string>
+    <string name="char_lock_accept_all_confirm">Accept all</string>
+    <string name="char_lock_cancel">Cancel</string>
+</resources>

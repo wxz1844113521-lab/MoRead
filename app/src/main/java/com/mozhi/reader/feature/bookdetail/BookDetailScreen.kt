@@ -160,6 +160,8 @@ fun BookDetailScreen(
     onOpenAudiobookProduction: (Long) -> Unit = {},
     onOpenAnnotationLimits: (Long) -> Unit = {},
     onOpenWorkbench: (Long) -> Unit = {},
+    /** 统一智绘中心（图库区）。 */
+    onOpenIllustrationCenter: (Long) -> Unit = {},
     onLocateAnnotation: (AnnotationEntity) -> Unit = {},
     /** 书架长按菜单的深链动作：edit = 直接开信息编辑，cover = 直接开封面选择。 */
     initialAction: String? = null,
@@ -182,8 +184,9 @@ fun BookDetailScreen(
     var selectedNote by remember { mutableStateOf<NoteEntity?>(null) }
     var showAllNotes by remember { mutableStateOf(false) }
     var showAnnotations by remember { mutableStateOf(false) }
-    var showGallery by remember { mutableStateOf(false) }
     var showMoreInfo by remember { mutableStateOf(false) }
+    var showBookExport by remember { mutableStateOf(false) }
+    var exportChapterRange by remember { mutableStateOf<IntRange?>(null) }
     var showNoteEditor by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<NoteEntity?>(null) }
     var selectedIllustration by remember { mutableStateOf<IllustrationEntity?>(null) }
@@ -194,6 +197,9 @@ fun BookDetailScreen(
         viewModel.events.collect { event ->
             when (event) {
                 is BookDetailEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is BookDetailEvent.ShowMessageResource -> snackbarHostState.showSnackbar(
+                    context.getString(event.resourceId, *event.arguments.toTypedArray())
+                )
                 is BookDetailEvent.LaunchIntent -> runCatching {
                     context.startActivity(
                         android.content.Intent.createChooser(event.intent, "分享读书笔记")
@@ -206,6 +212,18 @@ fun BookDetailScreen(
     val coverPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> uri?.let(viewModel::prepareCover) }
+    val epubExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/epub+zip")
+    ) { uri -> uri?.let { viewModel.exportIllustratedEpub(it, exportChapterRange) } }
+    val albumExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri -> uri?.let(viewModel::exportIllustrationAlbum) }
+    val portableExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri -> uri?.let(viewModel::exportPortableBook) }
+    val portableImport = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(viewModel::previewPortableBook) }
 
     LaunchedEffect(initialAction) {
         when (initialAction) {
@@ -229,6 +247,7 @@ fun BookDetailScreen(
             ?.title
             .orEmpty()
         val progress = com.mozhi.reader.core.library.readFraction(book, state.readSpan)
+        val selectedGroupName = state.selectedGroupName ?: stringResource(R.string.i18n_cleanup_ungrouped)
         val baseScheme = MaterialTheme.colorScheme
         val dark = com.mozhi.reader.ui.theme.isDarkTheme()
         val coverArt = rememberCoverArt(book.coverPath)
@@ -256,7 +275,7 @@ fun BookDetailScreen(
                     onChangeCover = { showCoverPicker = true },
                     onPickGroup = { showGroupPicker = true },
                     onPickTags = { showTagPicker = true },
-                    groupName = state.selectedGroupName,
+                    groupName = selectedGroupName,
                     tagCount = state.selectedTags.size,
                     onBookmarks = { showBookmarks = true }
                 )
@@ -288,7 +307,7 @@ fun BookDetailScreen(
                     onChangeCover = { showCoverPicker = true },
                     onPickGroup = { showGroupPicker = true },
                     onPickTags = { showTagPicker = true },
-                    groupName = state.selectedGroupName,
+                    groupName = selectedGroupName,
                     tagCount = state.selectedTags.size,
                     onBookmarks = { showBookmarks = true }
                 )
@@ -326,7 +345,7 @@ fun BookDetailScreen(
                         bookmarkCount = state.bookmarks.size,
                         onNotes = { showAllNotes = true },
                         onAnnotations = { showAnnotations = true },
-                        onGallery = { showGallery = true },
+                        onGallery = { onOpenIllustrationCenter(bookId) },
                         onBookmarks = { showBookmarks = true },
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
@@ -368,65 +387,51 @@ fun BookDetailScreen(
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }
+                item(key = "detail-export") {
+                    BookExportEntry(
+                        onClick = { showBookExport = true },
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                }
             }
         }
         }
         }
 
         if (showMoreInfo) {
-            MoReadBottomSheet(
-                onDismissRequest = { showMoreInfo = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxHeight(0.82f),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    item {
-                        Text(
-                            "更多书籍信息",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    item {
-                        AudiobookEntryCard(
-                            readyChapters = state.audiobookReadyChapters,
-                            totalChapters = state.chapters.size,
-                            totalMillis = state.audiobookTotalMillis,
-                            roleNames = state.audiobookRoleNames,
-                            onManage = { onOpenAudiobookRoles(book.id) },
-                            onContinue = {
-                                if (state.audiobookRoleNames.isEmpty()) onOpenAudiobookRoles(book.id)
-                                else onOpenAudiobookProduction(book.id)
-                            },
-                            onPlay = { onPlayAudiobook(book.id) }
-                        )
-                    }
-                    item {
-                        FrostedSurface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(24.dp),
-                            shadowElevation = 6.dp
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "阅读热力",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                ReadingHeatmap(
-                                    durationsByEpochDay = state.durationsByEpochDay,
-                                    todayEpochDay = LocalDate.now().toEpochDay(),
-                                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-                                )
-                            }
-                        }
-                    }
+            BookDetailMoreInfoSheet(
+                state = state,
+                book = book,
+                onDismiss = { showMoreInfo = false },
+                onOpenAudiobookRoles = onOpenAudiobookRoles,
+                onOpenAudiobookProduction = onOpenAudiobookProduction,
+                onPlayAudiobook = onPlayAudiobook
+            )
+        }
+
+        if (showBookExport) {
+            BookExportDialog(
+                onDismiss = { showBookExport = false },
+                onEpub = {
+                    showBookExport = false
+                    epubExport.launch("${book.title.safeExportName()}.epub")
+                },
+                chapterCount = state.chapters.size,
+                range = exportChapterRange,
+                onRangeChange = { exportChapterRange = it },
+                onAlbum = {
+                    showBookExport = false
+                    albumExport.launch("${book.title.safeExportName()}-illustration-album.zip")
+                },
+                onPortable = {
+                    showBookExport = false
+                    portableExport.launch("${book.title.safeExportName()}-portable-book.zip")
+                },
+                onImportPreview = {
+                    showBookExport = false
+                    portableImport.launch(arrayOf("application/zip", "application/octet-stream"))
                 }
-            }
+            )
         }
         SnackbarHost(
             hostState = snackbarHostState,
@@ -672,17 +677,6 @@ fun BookDetailScreen(
                 showAnnotations = false
                 onLocateAnnotation(annotation)
             }) else null
-        )
-    }
-
-    if (showGallery) {
-        com.mozhi.reader.feature.illustration.ImageStudio(
-            bookId = bookId,
-            onDismiss = { showGallery = false },
-            onOpenWorkbench = {
-                showGallery = false
-                onOpenWorkbench(bookId)
-            }
         )
     }
 

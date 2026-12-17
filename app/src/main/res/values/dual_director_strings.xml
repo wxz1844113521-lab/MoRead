@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 双档导演模型角色 -->
+    <string name="dual_director_role_image_prompt_label">选段 / 单图导演提示词</string>
+    <string name="dual_director_role_image_prompt_unassigned">跟随批量任务或主对话模型</string>
+    <string name="dual_director_role_image_prompt_purpose">选段配图与单镜润色（轻量快速）；未分配时回退批量任务，再回落主对话模型</string>
+    <string name="dual_director_role_st_label">整章多图导演模板（ST）</string>
+    <string name="dual_director_role_st_unassigned">跟随单图提示词模型</string>
+    <string name="dual_director_role_st_purpose">整章多图规划（适合长上下文强模型）；未分配时依次沿用单图提示词、批量任务、主对话模型</string>
+    <string name="dual_director_ai_service_footnote">主动段评未单独分配时使用批量任务（cheap）模型。整章多图导演未单独分配时依次沿用单图提示词、批量任务与主对话模型。重排可不配置；失败时沿用本地检索排序。</string>
+
+    <!-- 设定集页 · 导演预设折叠区 -->
+    <string name="dual_director_section_title">导演预设</string>
+    <string name="dual_director_summary_single">单图：%1$s（%2$s）</string>
+    <string name="dual_director_summary_st">整章：%1$s</string>
+    <string name="dual_director_follow_model">跟随模型</string>
+    <string name="dual_director_manual_select">手动选择</string>
+    <string name="dual_director_st_none">未启用</string>
+    <string name="dual_director_import_title">导入预设</string>
+    <string name="dual_director_import_desc">自动识别单图导演或整章多图模板</string>
+    <string name="dual_director_import_action">选择文件</string>
+    <string name="dual_director_single_title">单图 / 选段导演</string>
+    <string name="dual_director_single_desc">选段配图与单镜润色 · 走单图提示词模型</string>
+    <string name="dual_director_st_title">整章多图模板（ST）</string>
+    <string name="dual_director_st_desc">整章规划多张插图 · 可在 AI 服务设置单独指定长上下文模型</string>
+</resources>

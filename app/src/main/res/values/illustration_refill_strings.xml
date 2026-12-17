@@ -1,0 +1,8 @@
+<resources>
+    <string name="iv2_refill_all">一键补画全部 · %1$d 镜还差 %2$d 张</string>
+    <string name="iv2_refill_note">暂停的镜头沿用原定张数，只补缺少的候选。上方倍数仅用于新开始的镜头。</string>
+    <string name="iv2_refill_confirm">确认补齐本次创作中全部已审核、可继续的 %1$d 个镜头，共 %2$d 张，不限当前勾选范围。跳过结果不明、待核对或审核失效的镜头。请求将串行发送，图片先存为候选。</string>
+    <string name="iv2_generation_selected">生成所选 · %1$d 镜共 %2$d 张</string>
+    <string name="iv2_generation_confirm">确认本次范围：所选 %1$d 个镜头，共 %2$d 张候选图。请求将串行发送，生成结果不会自动替换正文。</string>
+    <string name="iv2_generation_changed">可生成的镜头或张数已变化，请取消后重新选择。</string>
+</resources>

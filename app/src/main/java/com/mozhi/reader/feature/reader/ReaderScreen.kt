@@ -5,8 +5,6 @@ import com.mozhi.reader.ui.components.VoiceChoice
 import com.mozhi.reader.ui.components.VoiceChoiceDialog
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
-import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -14,27 +12,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -66,6 +56,8 @@ import com.mozhi.reader.core.datastore.resolveForBook
 import com.mozhi.reader.core.datastore.tapSentenceReadingEnabled
 import com.mozhi.reader.core.datastore.tapSentenceDialogueOnly
 import com.mozhi.reader.core.datastore.withBookThemeSelection
+import com.mozhi.reader.ai.lorebook.VisualLoreInput
+import com.mozhi.reader.core.lorebook.LoreRepository
 import com.mozhi.reader.feature.reader.engine.ReaderIllustrationMark
 import com.mozhi.reader.feature.reader.engine.InlineMarkerKind
 import com.mozhi.reader.feature.reader.engine.InlineMarkerReservation
@@ -128,7 +120,9 @@ fun ReaderScreen(
     /** 从读小说设置直达模型配置；正文模型走 AI 服务，生图走独立生图设置。 */
     onOpenAiServices: () -> Unit = {},
     onOpenImageGenSettings: () -> Unit = {},
-    onOpenWorkbench: (Long) -> Unit = {},
+    onOpenIllustration: (ReaderIllustrationRequest) -> Unit = {},
+    /** 统一智绘中心：按书籍、章节、分区（create/gallery/characters/worldbook/settings）打开。 */
+    onOpenIllustrationSection: (Long, Int, String) -> Unit = { _, _, _ -> },
     /** 详情批注、回顾或聊天「跳到原文」的位置；完成后只清空对应请求。 */
     pendingLocate: ReaderLocateRequest? = null,
     onPendingLocateConsumed: (ReaderLocateRequest) -> Unit = {},
@@ -136,15 +130,13 @@ fun ReaderScreen(
     aiViewModel: ReaderAiViewModel = hiltViewModel(),
     companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
     selectionMediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel(),
-    listenViewModel: ReaderListenViewModel = hiltViewModel(),
-    imageStudioViewModel: com.mozhi.reader.feature.illustration.ImageStudioViewModel = hiltViewModel(key = "image-studio-$bookId")
+    listenViewModel: ReaderListenViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val aiState by aiViewModel.uiState.collectAsStateWithLifecycle()
     val companionState by companionViewModel.uiState.collectAsStateWithLifecycle()
     val selectionMediaState by selectionMediaViewModel.uiState.collectAsStateWithLifecycle()
     val listenState by listenViewModel.state.collectAsStateWithLifecycle()
-    val imageStudioState by imageStudioViewModel.state.collectAsStateWithLifecycle()
     val sleepTimer by listenViewModel.sleepTimer.collectAsStateWithLifecycle()
     val stageSettings by viewModel.stageSettings.collectAsStateWithLifecycle()
     val novelStageStatus by viewModel.novelStageStatus.collectAsStateWithLifecycle()
@@ -159,7 +151,6 @@ fun ReaderScreen(
         else onOpenCompanionChat(bookId)
     }
     val snackbarHostState = remember { SnackbarHostState() }
-    var imageStudioEntry by remember(bookId) { mutableStateOf<com.mozhi.reader.feature.illustration.StudioEntry?>(null) }
     val screenState = rememberReaderScreenState(bookId)
     val autoRead = remember(bookId) { AutoReadSession() }
     var hardwarePageTurnRequest by remember { mutableStateOf<ReaderPageTurnRequest?>(null) }
@@ -168,6 +159,10 @@ fun ReaderScreen(
     var tapVoiceLoading by remember { mutableStateOf(false) }
     val systemDark = com.mozhi.reader.ui.theme.isDarkTheme()
     val context = LocalContext.current
+    val loreRepository = remember(context) { LoreRepository.privateStorage(context) }
+    val loreExtractor = remember(viewModel) { viewModel.visualLoreExtractor() }
+    val loreExtractBridge = remember { LoreExtractActionBridge() }
+    var loreExtractInput by remember(bookId) { mutableStateOf<VisualLoreInput?>(null) }
     val activity = context.findComponentActivity()
     val lifecycleOwner = LocalLifecycleOwner.current
     var readerStarted by remember {
@@ -476,6 +471,24 @@ fun ReaderScreen(
     // 本书选了「插图排进正文」时，插图像出版书那样落在段落之间；眼前这一页和已经读过的位置
     // 不在阅读中途插图（见 EmbeddedArtAdmission），那些图先以按钮的样子留着。
     val artEmbedded = state.settings.isArtEmbedded(bookId)
+    val illustrationPrefs = remember(context) { IllustrationDisplayPrefs.open(context) }
+    var illustrationDisplayMode by remember(illustrationPrefs) { mutableStateOf(illustrationPrefs.load()) }
+    var illustrationViewer by remember { mutableStateOf<ReaderIllustrationViewerState?>(null) }
+    var artQuickSheet by remember { mutableStateOf<com.mozhi.reader.feature.reader.engine.ReaderPageImage?>(null) }
+    val openIllustrationViewer: (Long) -> Unit = { artId ->
+        val chapterImages = visibleIllustrations
+            .filter { it.chapterIndex == state.currentChapterIndex && it.imagePath.isNotBlank() }
+            .sortedWith(compareBy({ it.chapterIndex ?: Int.MAX_VALUE }, { it.charOffset ?: 0 }))
+            .map { item ->
+                val versionId = item.id.toString()
+                ReaderIllustrationViewerImage(versionId,
+                    listOf(ReaderIllustrationViewerVersion(versionId, item.imagePath)))
+            }
+        if (chapterImages.isNotEmpty()) {
+            illustrationViewer = ReaderIllustrationViewerState(
+                chapterImages, artId.toString(), artId.toString())
+        }
+    }
     val artAdmission = remember(bookId, artEmbedded) { EmbeddedArtAdmission() }
     var artFresh by remember(bookId, artEmbedded, state.currentChapterIndex) { mutableStateOf(true) }
     LaunchedEffect(bookId, artEmbedded, state.currentChapterIndex) {
@@ -490,18 +503,23 @@ fun ReaderScreen(
     val artCaption = stringResource(R.string.reader_embedded_art_caption)
     val artCaptionBy = stringResource(R.string.reader_embedded_art_caption_persona)
     // 段评只改变划线上的小点，不参与分页；异步返回时正文和翻页快照保持原位。
-    LaunchedEffect(buttonMarks, embeddedArtIds, visibleIllustrations, companionState.personas) {
+    LaunchedEffect(buttonMarks, embeddedArtIds, visibleIllustrations, companionState.personas, illustrationDisplayMode) {
         val reservations = buttonMarks.map {
             it.chapterIndex to InlineMarkerReservation(it.endCharOffset, InlineMarkerKind.ILLUSTRATION)
         }.distinct().groupBy({ it.first }, { it.second })
         viewModel.contentController.setInlineMarkers(reservations)
-        val art = illustrationMarks.filter { it.id in embeddedArtIds }.mapNotNull { mark ->
+        val art = if (illustrationDisplayMode == IllustrationDisplayMode.TEXT_ONLY) emptyMap() else illustrationMarks.filter { it.id in embeddedArtIds }.mapNotNull { mark ->
             val image = visibleIllustrations.firstOrNull { it.id == mark.id && it.chapterIndex == mark.chapterIndex && viewModel.resolveIllustrationRange(it)?.start == mark.startCharOffset } ?: return@mapNotNull null
             val by = image.createdByPersonaId?.let { id -> companionState.personas.firstOrNull { it.id == id }?.name }
+            val caption = image.displayName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: image.sourceText?.trim()?.take(18)?.takeIf { it.isNotEmpty() }?.let { if (it.length >= 18) "$it…" else it }
+                ?: by?.let { String.format(artCaptionBy, it) } ?: artCaption
             mark.chapterIndex to com.mozhi.reader.feature.reader.engine.EmbeddedArt(
                 anchor = mark.startCharOffset, imagePath = image.imagePath, illustrationId = image.id, sourceOffset = image.charOffset,
                 pixelWidth = image.pixelWidth, pixelHeight = image.pixelHeight,
-                caption = by?.let { String.format(artCaptionBy, it) } ?: artCaption
+                caption = caption,
+                widthFraction = illustrationDisplayMode.widthFraction,
+                heightFraction = illustrationDisplayMode.heightFraction
             )
         }.groupBy({ it.first }, { it.second })
         viewModel.contentController.setEmbeddedArt(art)
@@ -721,6 +739,7 @@ fun ReaderScreen(
                 onClose = { viewModel.setCompanionSidePaneEnabled(false) },
                 companionViewModel = companionViewModel,
                 mediaViewModel = selectionMediaViewModel,
+                onOpenIllustrationCenter = { onOpenIllustrationSection(bookId, state.currentChapterIndex, "create") },
                 onLocateInBook = { chapter, start, end, anchor ->
                     coroutineScope.launch {
                         val range = viewModel.resolveSourceRange(chapter, start, end, anchor)
@@ -878,16 +897,14 @@ fun ReaderScreen(
                     screenState.annotationThread = AnnotationThreadKey(ids.toSet())
                 }
                 val paneIllustrationClick: (List<Long>) -> Unit = { ids ->
-                    visibleIllustrations.firstOrNull { it.id in ids && it.chapterIndex == state.currentChapterIndex }?.let { illustration ->
-                        screenState.epubImage = com.mozhi.reader.feature.reader.engine.ReaderPageImage(illustration.imagePath,
-                            state.currentChapterIndex, viewModel.resolveIllustrationRange(illustration)?.start ?: 0,
-                            illustrationId = illustration.id, sourceOffset = illustration.charOffset)
+                    visibleIllustrations.firstOrNull { it.id in ids && it.chapterIndex == state.currentChapterIndex }?.let { art ->
+                        openIllustrationViewer(art.id)
                     }
                 }
                 val paneLinkAction: (com.mozhi.reader.feature.reader.engine.ReaderPageLink) -> Unit = { link ->
                     coroutineScope.launch {
                         val preview = viewModel.previewEpubLink(link)
-                        if (preview == null) snackbarHostState.showSnackbar("无法解析这个书内链接")
+                        if (preview == null) snackbarHostState.showSnackbar(context.getString(R.string.i18n_cleanup_reader_inbook_link_parse_failed))
                         else screenState.linkPreview = preview
                     }
                 }
@@ -915,20 +932,18 @@ fun ReaderScreen(
                         null
                     }
                 val paneImageAction: (String, String, IntRange) -> Unit =
-                    { _, contextText, range ->
-                        val chapterIndex = state.currentChapterIndex
-                        coroutineScope.launch {
-                            val source = viewModel.sourceSelectionForDisplayed(chapterIndex, range)
-                                ?: return@launch
-                            imageStudioEntry = com.mozhi.reader.feature.illustration.StudioEntry(
-                                page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE,
-                                source = source.text,
-                                chapterIndex = chapterIndex,
-                                charOffset = source.start,
-                                anchor = source.textAnchorJson
-                            )
+                    { text, _, range ->
+                        if (loreExtractBridge.consume()) {
+                            loreExtractInput = viewModel.visualLoreInputForSelection(state.currentChapterIndex, range, text)
+                        } else {
+                            val chapterIndex = state.currentChapterIndex
+                            coroutineScope.launch {
+                                viewModel.illustrationRequestForDisplayed(bookId, chapterIndex, listOf(range))
+                                    ?.let(onOpenIllustration)
+                            }
                         }
                     }
+                CompositionLocalProvider(LocalLoreExtractActionBridge provides loreExtractBridge) {
                 if (scrollMode) {
                     ReaderScrollPane(
                         controller = viewModel.contentController,
@@ -957,7 +972,9 @@ fun ReaderScreen(
                         onAnnotationClick = paneAnnotationClick,
                         onIllustrationClick = paneIllustrationClick,
                         onLinkClick = paneLinkAction,
-                        onEpubImageLongPress = { screenState.epubImage = it },
+                        onEpubImageLongPress = { image ->
+                            if (image.illustrationId != null) artQuickSheet = image else screenState.epubImage = image
+                        },
                         onTtsAction = paneTtsAction,
                         onImageAction = paneImageAction,
                         imagePick = screenState.imagePick,
@@ -969,6 +986,7 @@ fun ReaderScreen(
                         onVisiblePagesDrawn = { snapshot ->
                             if (contentVisible && readerResumed) viewModel.markVisibleScrollRead(snapshot)
                         },
+                        onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -991,7 +1009,9 @@ fun ReaderScreen(
                         onAnnotationClick = paneAnnotationClick,
                         onIllustrationClick = paneIllustrationClick,
                         onLinkClick = paneLinkAction,
-                        onEpubImageLongPress = { screenState.epubImage = it },
+                        onEpubImageLongPress = { image ->
+                            if (image.illustrationId != null) artQuickSheet = image else screenState.epubImage = image
+                        },
                         onTtsAction = paneTtsAction,
                         onImageAction = paneImageAction,
                         imagePick = screenState.imagePick,
@@ -1011,8 +1031,10 @@ fun ReaderScreen(
                         onTranslationLongPress = { screenState.paragraphTranslation = it },
                         onDictionaryLookup = { screenState.dictionaryHit = it; screenState.activeSheet = ReaderSheet.DICTIONARY },
                         onBoundary = viewModel::onBoundaryHit,
+                        onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
                         modifier = Modifier.fillMaxSize()
                     )
+                }
                 }
             }
             else -> Unit // 书籍数据还没到：只画纸色底，转圈交给下面的慢路径提示
@@ -1027,7 +1049,7 @@ fun ReaderScreen(
                 CircularProgressIndicator(color = palette.accent)
                 if (state.isPreparingText) {
                     Text(
-                        text = "正在准备正文…",
+                        text = stringResource(R.string.i18n_cleanup_reader_preparing_content),
                         color = palette.muted,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -1035,8 +1057,48 @@ fun ReaderScreen(
             }
         }
         LaunchedEffect(readerSettings.imagePickParagraph) { screenState.imagePick.mode(readerSettings.imagePickParagraph) }
-        ReaderImagePickOverlay(screenState.imagePick, palette) {
-            coroutineScope.launch { screenState.imagePick.complete(viewModel)?.let { imageStudioEntry = it } }
+        val illustrateChapter: () -> Unit = {
+            screenState.imagePick.cancel()
+            screenState.chromeVisible = false
+            onOpenIllustration(ReaderIllustrationRequest(bookId, state.currentChapterIndex, emptyList(), chapterMode = true))
+        }
+        ReaderImagePickOverlay(screenState.imagePick, palette, illustrateChapter) {
+            coroutineScope.launch {
+                screenState.imagePick.completeIllustration(bookId) { chapter, ranges ->
+                    viewModel.illustrationRequestForDisplayed(bookId, chapter, ranges)
+                }?.let(onOpenIllustration)
+            }
+        }
+        if (screenState.illustrationQuickPanelVisible) {
+            ReaderIllustrationQuickPanel(
+                chapterTitle = chapterTitle,
+                artEmbedded = artEmbedded,
+                onDismiss = { screenState.illustrationQuickPanelVisible = false },
+                onSelectPassage = {
+                    screenState.illustrationQuickPanelVisible = false
+                    screenState.imagePick.start()
+                    screenState.chromeVisible = false
+                },
+                onIllustrateChapter = {
+                    screenState.illustrationQuickPanelVisible = false
+                    illustrateChapter()
+                },
+                onOpenStudio = {
+                    screenState.illustrationQuickPanelVisible = false
+                    screenState.chromeVisible = false
+                    onOpenIllustrationSection(bookId, state.currentChapterIndex, "create")
+                },
+                onArtEmbeddedChange = viewModel::toggleArtEmbedded,
+                policy = state.illustrationAutomationPolicy,
+                onPolicyChange = viewModel::updateIllustrationAutomationPolicy,
+                tasks = state.illustrationAutomationTasks,
+                onCancelTask = { task -> viewModel.cancelIllustrationAutomationTask(task.id) },
+                illustrationDisplayMode = illustrationDisplayMode,
+                onIllustrationDisplayModeChange = { mode ->
+                    illustrationDisplayMode = mode
+                    illustrationPrefs.save(mode)
+                }
+            )
         }
         if (!screenState.detailsVisible) {
             if (autoRead.running && scrollMode && autoRead.settings.showGuide) AutoReadGuide(palette)
@@ -1044,7 +1106,7 @@ fun ReaderScreen(
                 // 排版悬浮卡片浮出时收起上下工具栏：这一类设置就是要看正文，栏子占着两头没意义。
                 visible = screenState.chromeVisible && !screenState.typographyCardVisible && !screenState.imagePick.active,
                 bookTitle = state.book?.title ?: stringResource(R.string.app_name),
-                chapterTitle = chapterTitle.ifBlank { "正在载入" },
+                chapterTitle = chapterTitle.ifBlank { stringResource(R.string.i18n_cleanup_reader_loading) },
                 chapterProgress = state.chapterProgress,
                 pageLabel = if (spreadActive && !scrollMode) {
                     com.mozhi.reader.feature.reader.engine.spreadPageLabel(state.pageIndex, state.pageCount)
@@ -1088,6 +1150,8 @@ fun ReaderScreen(
                 onCompanion = openCompanion,
                 imagePick = screenState.imagePick,
                 onImagePickClick = { screenState.imagePick.start(); screenState.chromeVisible = false },
+                onImageQuickPanelClick = { screenState.illustrationQuickPanelVisible = true },
+                onIllustrateChapter = illustrateChapter,
                 onImagePickModeChange = { screenState.imagePick.mode(it); viewModel.setImagePickParagraph(it) },
                 bottomBarIds = readerSettings.readerBottomBarIds, onSaveBottomBar = viewModel::setReaderBottomBar,
                 onSearch = { screenState.activeSheet = ReaderSheet.SEARCH },
@@ -1118,7 +1182,10 @@ fun ReaderScreen(
                 onBilingual = { screenState.activeSheet = ReaderSheet.BILINGUAL },
                 onEnglishLearning = { screenState.dictionaryHit = null; screenState.activeSheet = ReaderSheet.ENGLISH_LEARNING },
                 onReidentifyChapters = { screenState.activeSheet = ReaderSheet.REIDENTIFY_CHAPTERS },
-                onTextReplacementRules = { screenState.activeSheet = ReaderSheet.TEXT_REPLACEMENT_RULES }
+                onTextReplacementRules = { screenState.activeSheet = ReaderSheet.TEXT_REPLACEMENT_RULES },
+                onExtractLore = {
+                    loreExtractInput = viewModel.visualLoreInputForChapter(state.currentChapterIndex)
+                }
             )
         }
         if (autoRead.phase != AutoReadPhase.OFF && !screenState.chromeVisible && !screenState.detailsVisible && screenState.activeSheet == null) {
@@ -1208,19 +1275,6 @@ fun ReaderScreen(
                 screenState.closeBookDetails()
             }
         )
-        imageStudioEntry?.let { entry ->
-            com.mozhi.reader.feature.illustration.ImageStudio(
-                bookId,
-                entry,
-                onDismiss = { imageStudioEntry = null },
-                onOpenWorkbench = {
-                    imageStudioEntry = null
-                    onOpenWorkbench(bookId)
-                },
-                onResultSaved = { imageStudioEntry = null },
-                viewModel = imageStudioViewModel
-            )
-        }
         ReaderSelectionMediaStatus(
             state = selectionMediaState,
             palette = palette,
@@ -1307,90 +1361,10 @@ fun ReaderScreen(
             )
         }
         screenState.linkPreview?.let { preview ->
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp)
-                    .widthIn(max = 340.dp),
-                shape = RoundedCornerShape(18.dp),
-                color = palette.glassStrong.compositeOver(palette.background),
-                contentColor = palette.onBackground,
-                border = androidx.compose.foundation.BorderStroke(1.dp, palette.glassBorder),
-                shadowElevation = 0.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        preview.label.ifBlank { "书内链接" },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.accent
-                    )
-                    if (preview.targetTitle.isNotBlank()) {
-                        Text(
-                            preview.targetTitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.muted
-                        )
-                    }
-                    Text(
-                        preview.content,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 9
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = { screenState.linkPreview = null }) { Text("关闭") }
-                        TextButton(onClick = {
-                            val externalUrl = preview.externalUrl
-                            val targetChapter = preview.targetChapterIndex
-                            screenState.linkPreview = null
-                            if (externalUrl != null) {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl))
-                                    )
-                                }
-                            } else if (targetChapter != null) {
-                                screenState.returnPosition = ReaderReturnPosition(
-                                    state.currentChapterIndex,
-                                    state.currentCharOffset
-                                )
-                                viewModel.goToEpubLink(preview)
-                            }
-                        }) { Text("跳转") }
-                    }
-                }
-            }
+            ReaderLinkPreviewOverlay(preview, palette, screenState, state, viewModel, context)
         }
         screenState.returnPosition?.let { origin ->
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (screenState.chromeVisible && !screenState.detailsVisible) 150.dp else 20.dp)
-                    .navigationBarsPadding(),
-                shape = RoundedCornerShape(14.dp),
-                color = palette.glassStrong.compositeOver(palette.background),
-                contentColor = palette.onBackground,
-                border = androidx.compose.foundation.BorderStroke(1.dp, palette.glassBorder),
-                shadowElevation = 0.dp
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        viewModel.goToPosition(origin.chapterIndex, origin.charOffset)
-                        screenState.returnPosition = null
-                    }) { Text("返回原进度") }
-                    Box(
-                        modifier = Modifier
-                            .size(width = 1.dp, height = 22.dp)
-                            .background(palette.glassBorder)
-                    )
-                    TextButton(onClick = { screenState.returnPosition = null }) { Text("关闭") }
-                }
-            }
+            ReaderReturnPositionChip(origin, palette, screenState, viewModel)
         }
         SnackbarHost(
             hostState = snackbarHostState,
@@ -1398,14 +1372,6 @@ fun ReaderScreen(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = if (screenState.chromeVisible && !screenState.detailsVisible) 152.dp else 24.dp)
         )
-        if (imageStudioEntry != null && imageStudioState.generationPanelMinimized) {
-            com.mozhi.reader.feature.illustration.ImageGenerationResumeBar(
-                busy = imageStudioState.busy,
-                onResume = imageStudioViewModel::resumeGenerationPanel,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = if (screenState.chromeVisible && !screenState.detailsVisible) 145.dp else 12.dp)
-            )
-        }
     }
     when (screenState.activeSheet) {
         ReaderSheet.AUTO_READ -> ReaderAutoReadSheet(
@@ -1425,7 +1391,7 @@ fun ReaderScreen(
                         throw cancelled
                     } catch (_: Exception) {
                         autoRead.pause(AutoReadPauseReason.ERROR)
-                        snackbarHostState.showSnackbar("无法保存自动阅读设置")
+                        snackbarHostState.showSnackbar(context.getString(R.string.i18n_cleanup_reader_auto_read_save_failed))
                     }
                 }
             },
@@ -1475,6 +1441,10 @@ fun ReaderScreen(
                     screenState.activeSheet = null
                     onOpenAudiobookRoles(id, focus)
                 },
+                onOpenIllustrationCenter = { id, section ->
+                    screenState.activeSheet = null
+                    onOpenIllustrationSection(id, state.currentChapterIndex, section)
+                },
                 onChapterClick = { index, href ->
                     screenState.activeSheet = null
                     viewModel.goToTocEntry(index, href)
@@ -1520,10 +1490,7 @@ fun ReaderScreen(
                 novelArt = novelOperation.art,
                 onOpenImageStudio = {
                     screenState.activeSheet = null
-                    imageStudioEntry = com.mozhi.reader.feature.illustration.StudioEntry(
-                        page = com.mozhi.reader.feature.illustration.StudioPage.GALLERY,
-                        chapterIndex = state.currentChapterIndex
-                    )
+                    onOpenIllustration(ReaderIllustrationRequest(bookId, state.currentChapterIndex, emptyList()))
                 },
                 onOpenAiServices = {
                     screenState.activeSheet = null
@@ -1622,6 +1589,15 @@ fun ReaderScreen(
         }
         null -> Unit
     }
+    loreExtractInput?.let { input ->
+        ExtractLoreDialog(
+            input = input,
+            bookId = bookId,
+            extractor = loreExtractor,
+            repository = loreRepository,
+            onDismiss = { loreExtractInput = null }
+        )
+    }
     state.cleanupPreview?.let { preview ->
         TextCleanupPreviewDialog(preview, viewModel::dismissCleanupPreview, viewModel::applyTextReplacementRules)
     }
@@ -1695,55 +1671,46 @@ fun ReaderScreen(
         }
     }
     screenState.epubImage?.let { image ->
-        ReaderEpubImageDialog(
+        ReaderScreenEpubImageHost(
             image = image,
-            artTools = {
-                visibleIllustrations.firstOrNull { it.id == image.illustrationId && it.chapterIndex == image.chapterIndex &&
-                    it.charOffset == image.sourceOffset && it.imagePath == image.imagePath }?.let { art ->
-                    ReaderArtTools(onEdit = {
-                        screenState.epubImage = null
-                        imageStudioEntry = com.mozhi.reader.feature.illustration.StudioEntry(
-                            page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE, chapterIndex = art.chapterIndex,
-                            illustration = art, editInline = true)
-                    }, onRemove = { delete ->
-                        viewModel.removeReaderArt(art, delete)
-                        screenState.epubImage = null
-                    })
-                }
-            },
-            onDismiss = { screenState.epubImage = null },
-            onLocate = {
-                coroutineScope.launch {
-                    // The layout anchor is in display coordinates (conversion may change length).
-                    val sourceOffset = viewModel.sourceOffsetForDisplayed(image.chapterIndex, image.charOffset)
-                    if (sourceOffset != null) {
-                        screenState.epubImage = null
-                        viewModel.goToPosition(image.chapterIndex, sourceOffset)
-                    } else snackbarHostState.showSnackbar("原文位置暂不可用")
-                }
-            }
+            visibleIllustrations = visibleIllustrations,
+            bookId = bookId,
+            currentChapterIndex = state.currentChapterIndex,
+            viewModel = viewModel,
+            scope = coroutineScope,
+            context = context,
+            snackbarHostState = snackbarHostState,
+            onOpenIllustration = onOpenIllustration,
+            onViewerChange = { illustrationViewer = it },
+            onDismiss = { screenState.epubImage = null }
         )
     }
+    artQuickSheet?.let { image ->
+        ReaderScreenArtQuickSheetHost(
+            image = image,
+            visibleIllustrations = visibleIllustrations,
+            bookId = bookId,
+            palette = palette,
+            viewModel = viewModel,
+            scope = coroutineScope,
+            context = context,
+            snackbarHostState = snackbarHostState,
+            onDismiss = { artQuickSheet = null },
+            onOpenViewer = openIllustrationViewer,
+            onOpenIllustration = onOpenIllustration
+        )
+    }
+    illustrationViewer?.let { viewer ->
+        ReaderIllustrationViewer(state = viewer, onDismiss = { illustrationViewer = null })
+    }
     if (generatedImageVisible) {
-        if (selectionMediaState.imageGeneration != null || selectionMediaState.isImageWorking) {
-            ReaderGeneratedImageDialog(
-                state = selectionMediaState, palette = palette,
-                onDismiss = selectionMediaViewModel::dismissImage,
-                onReroll = selectionMediaViewModel::rerollImage, onRewrite = selectionMediaViewModel::previewImagePrompt,
-                onRetry = selectionMediaViewModel::retryImage, onRegenerate = selectionMediaViewModel::regenerateImage, onCancel = selectionMediaViewModel::cancelOperation,
-                onKeep = selectionMediaViewModel::keepCurrentImage
-            )
-        } else selectionMediaState.imagePath?.let { path ->
-            com.mozhi.reader.feature.illustration.ImageStudio(
-                bookId,
-                com.mozhi.reader.feature.illustration.StudioEntry(page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE, imagePath = path),
-                onDismiss = selectionMediaViewModel::dismissImage,
-                onOpenWorkbench = {
-                    selectionMediaViewModel.dismissImage()
-                    onOpenWorkbench(bookId)
-                }
-            )
-        }
+        ReaderGeneratedImageDialog(
+            state = selectionMediaState, palette = palette,
+            onDismiss = selectionMediaViewModel::dismissImage,
+            onReroll = selectionMediaViewModel::rerollImage, onRewrite = selectionMediaViewModel::previewImagePrompt,
+            onRetry = selectionMediaViewModel::retryImage, onRegenerate = selectionMediaViewModel::regenerateImage, onCancel = selectionMediaViewModel::cancelOperation,
+            onKeep = selectionMediaViewModel::keepCurrentImage
+        )
     }
     ReaderTextEditDialog(
         draft = screenState.textEditDraft,
@@ -1778,7 +1745,7 @@ fun ReaderScreen(
                     clipboardManager.setText(
                         androidx.compose.ui.text.AnnotatedString(text)
                     )
-                    coroutineScope.launch { snackbarHostState.showSnackbar("已复制回答") }
+                    coroutineScope.launch { snackbarHostState.showSnackbar(context.getString(R.string.i18n_cleanup_reader_answer_copied)) }
                 }
             )
         }

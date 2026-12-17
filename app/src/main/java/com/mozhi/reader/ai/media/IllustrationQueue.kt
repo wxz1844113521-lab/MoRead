@@ -80,12 +80,11 @@ class IllustrationQueue @Inject constructor(
     suspend fun prepare(bookId: Long, first: Int, last: Int): List<IllustrationQueueEntity> {
         require(first >= 0 && last >= first && last - first < 100) { "每次请选择 1–100 章" }
         val book = library.getBook(bookId)?.takeIf { it.removedAt == 0L } ?: error("书籍正文已移除")
-        val boundary = ReadingScope.uptoProgress(book)
-        require(last <= boundary.maxChapterIndex) { "只能为已读章节生成插图" }
+        // 允许在阅读前为后续章节提前分析、规划与生成插图，不再按已读进度截断正文。
         val time = System.currentTimeMillis()
         return library.getChapters(bookId).filter { it.chapterIndex in first..last }.mapNotNull { chapter ->
             currentCoroutineContext().ensureActive()
-            val source = boundary.readableText(chapter.chapterIndex, library.readChapterText(bookId, chapter))
+            val source = library.readChapterText(bookId, chapter)
             if (source.isBlank()) null else {
                 try {
                     val recipe = recipes.plan(bookId, chapter.chapterIndex, source, useReferences = true).copy(
@@ -257,11 +256,8 @@ class IllustrationQueue @Inject constructor(
         try {
             val chapter = library.getChapter(bookId, row.chapterIndex)
                 ?: error("原文章节已变化，请重新编排")
-            val readable = ReadingScope.uptoProgress(book).readableText(
-                row.chapterIndex,
-                library.readChapterText(bookId, chapter)
-            )
-            require(readable.startsWith(row.sourceText)) { "正文或已读范围已变化，请重新编排这一章" }
+            val readable = library.readChapterText(bookId, chapter)
+            require(readable.startsWith(row.sourceText)) { "正文已变化，请重新编排这一章" }
             val generated = media.generateIllustration(
                 bookId,
                 row.chapterIndex,
@@ -277,12 +273,8 @@ class IllustrationQueue @Inject constructor(
                 automation = true,
                 beforePaidRequest = {
                     bookId !in stop && library.getBook(bookId)?.let { current ->
-                        current.removedAt == 0L &&
-                            current.textVersion == book.textVersion &&
-                            ReadingScope.uptoProgress(current).allowsPosition(
-                                row.chapterIndex,
-                                row.sourceText.length
-                            )
+                        current.removedAt == 0L && current.textVersion == book.textVersion &&
+                            library.getChapter(bookId, row.chapterIndex) != null
                     } == true
                 }
             )

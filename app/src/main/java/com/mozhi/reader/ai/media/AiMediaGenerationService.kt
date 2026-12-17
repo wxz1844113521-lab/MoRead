@@ -140,7 +140,9 @@ class AiMediaGenerationService @Inject constructor(
         @Suppress("UNUSED_PARAMETER") allowPaidRequest: Boolean = false,
         /** One-shot source image for providers with native image-to-image support. Never added to the image library. */
         inputImagePath: String? = null,
-        imageEditAdvice: String = "", redrawStrength: Float? = null
+        imageEditAdvice: String = "", redrawStrength: Float? = null,
+        /** 局部重绘蒙版（白=重绘）；仅在图生图有原图时生效。 */
+        maskPath: String? = null
     ): IllustrationEntity {
         observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Preparing))
         val cleanPrompt = prompt.trim()
@@ -223,9 +225,15 @@ class AiMediaGenerationService @Inject constructor(
             actualRecipe.copy(cast = emptyList(), references = emptyList())
         }
         var request = imageConsistency.request(requestRecipe, resolved.client, bookId, planSettings = api).copy(generation = actualRecipe.generation, redrawStrength = actualRecipe.editStrength ?: 0.6f)
+        val maskBytes = if (inputImagePath != null && !maskPath.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                File(maskPath).takeIf { it.isFile && it.length() in 1..10L * 1024 * 1024 }?.readBytes()
+            }
+        } else null
         if (inputImagePath != null) request = request.withEditImage(inputImagePath, editInstruction,
             resolved.client.capabilities.tags, actualRecipe.editSourceVersion) { current, advice -> imagePromptComposer.revise(current, advice, api.copy(promptAssistant = actualRecipe.style.conversionInstruction,
                 systemPrompt = actualRecipe.style.legacySystemInstruction)) }
+        if (maskBytes != null) request = request.copy(mask = maskBytes)
         val audit = ImageRequestAudit(
             prompt = request.prompt,
             negative = request.negative,
@@ -246,7 +254,7 @@ class AiMediaGenerationService @Inject constructor(
         var sent = audit
         val generatedPrompt = request.prompt
         check(beforePaidRequest()) { "生成条件已改变" }
-        val bytes = ImageGenerationLanes.withLane(resolved) {
+        val bytes = ImageGenerationSerialGate.withPermit { ImageGenerationLanes.withLane(resolved) {
             check(beforePaidRequest()) { "生成条件已改变" }
             val latestDispatch = imageApiSettings.currentGenerationDispatchSettings()
             check(!automaticDispatch || latestDispatch.enabled) {
@@ -268,7 +276,7 @@ class AiMediaGenerationService @Inject constructor(
                     wireProvider = wire.provider, wireFields = wire.fields) }) { resolved.client.generateImages(request).first() }
                 resolved.client.materializeImage(generated)
             }
-        }
+        } }
         require(bytes.size <= MAX_MEDIA_BYTES) { "生成图片超过 30 MB，已取消保存" }
         val storage = storageSettings.current()
         observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Persisting))

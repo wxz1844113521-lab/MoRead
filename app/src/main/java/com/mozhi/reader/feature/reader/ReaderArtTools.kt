@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
@@ -11,15 +12,24 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ReaderArtTools(onEdit: () -> Unit, onRemove: suspend (Boolean) -> Unit) {
+internal fun ReaderArtTools(onEdit: () -> Unit, onRemove: suspend (Boolean) -> Unit, onSetCover: (() -> Unit)? = null) {
     var delete by remember { mutableStateOf<Boolean?>(null) }
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        TextButton(onClick = onEdit) { Text(stringResource(R.string.inline_edit)) }
-        TextButton(onClick = { delete = false }) { Text(stringResource(R.string.inline_detach)) }
-        TextButton(onClick = { delete = true }) { Text(stringResource(R.string.inline_delete), color = MaterialTheme.colorScheme.error) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            TextButton(onClick = onEdit) { Text(stringResource(R.string.inline_edit)) }
+            TextButton(onClick = { delete = false }) { Text(stringResource(R.string.inline_detach)) }
+            onSetCover?.let { cover ->
+                TextButton(onClick = cover, modifier = Modifier.testTag("reader-art-set-cover")) {
+                    Text(stringResource(R.string.reader_set_as_cover))
+                }
+            }
+        }
+        TextButton(onClick = { delete = true }, modifier = Modifier.testTag("reader-art-delete")) {
+            Text(stringResource(R.string.inline_delete), color = MaterialTheme.colorScheme.error)
+        }
     }
     delete?.let { permanent ->
         val close = { if (!saving) { delete = null; failed = false } }

@@ -15,6 +15,8 @@ interface IllustrationDao {
     fun observeUses(bookId: Long): Flow<List<com.mozhi.reader.core.database.entity.IllustrationUseEntity>>
     @Query("SELECT * FROM illustration_uses WHERE illustrationId = :imageId AND current = 1")
     suspend fun currentUses(imageId: Long): List<com.mozhi.reader.core.database.entity.IllustrationUseEntity>
+    @Query("SELECT COUNT(*) FROM illustration_uses WHERE illustrationId = :imageId")
+    suspend fun countUses(imageId: Long): Int
     @Upsert suspend fun saveUse(use: IllustrationUseEntity)
     @Query("UPDATE illustration_uses SET current = 0 WHERE illustrationId = :id AND bookId = :bookId AND chapterIndex = :chapter AND charOffset = :offset AND current = 1 AND purpose IN ('INLINE','CG')")
     suspend fun retireOccurrence(id: Long, bookId: Long, chapter: Int, offset: Int): Int
@@ -41,6 +43,37 @@ interface IllustrationDao {
             textAnchorJson = previous.textAnchorJson, sourceText = previous.sourceText))
         if (use != null) saveUse(use.copy(illustrationId = id, current = true, updatedAt = System.currentTimeMillis()))
         return id
+    }
+
+    @Transaction suspend fun switchReaderReference(previous: IllustrationEntity, targetId: Long): IllustrationEntity {
+        val source = get(previous.id) ?: error("原正式资产不存在。")
+        val target = get(targetId) ?: error("历史正式资产不存在。")
+        require(source.bookId == previous.bookId && target.bookId == previous.bookId)
+        require(source.imagePath == previous.imagePath && source.recipeJson == previous.recipeJson)
+        val chapter = requireNotNull(previous.chapterIndex)
+        val offset = requireNotNull(previous.charOffset)
+        val matchingUses = currentUses(source.id).filter {
+            it.bookId == previous.bookId && it.chapterIndex == chapter && it.charOffset == offset &&
+                it.anchorJson == previous.textAnchorJson && it.purpose in setOf("INLINE", "CG")
+        }
+        require(matchingUses.size <= 1) { "正文位置有多个引用，请先核对当前插图。" }
+        val time = System.currentTimeMillis()
+        val use = matchingUses.singleOrNull() ?: run {
+            require(countUses(source.id) == 0 && source.chapterIndex == chapter && source.charOffset == offset &&
+                source.textAnchorJson == previous.textAnchorJson) { "正文引用已变化，请重新核对。" }
+            IllustrationUseEntity(previous.bookId, "inline:${source.id}", source.id, chapter, offset,
+                previous.textAnchorJson, "INLINE", "", updatedAt = time)
+        }
+        if (source.id != targetId && countUses(targetId) == 0 && target.chapterIndex != null &&
+            target.charOffset != null && (target.textAnchorJson.isNotBlank() || target.sourceText.isNotBlank())) {
+            saveUse(IllustrationUseEntity(target.bookId, "inline:$targetId", targetId, target.chapterIndex,
+                target.charOffset, target.textAnchorJson, "INLINE", "",
+                current = target.chapterIndex != chapter || target.charOffset != offset, updatedAt = time))
+        }
+        if (source.id != targetId) saveUse(use.copy(current = false, updatedAt = time))
+        saveUse(use.copy(illustrationId = targetId, current = true, updatedAt = time))
+        return target.copy(chapterIndex = chapter, charOffset = offset,
+            textAnchorJson = previous.textAnchorJson, sourceText = previous.sourceText)
     }
 
     @Query("DELETE FROM illustration_uses WHERE illustrationId = :imageId")

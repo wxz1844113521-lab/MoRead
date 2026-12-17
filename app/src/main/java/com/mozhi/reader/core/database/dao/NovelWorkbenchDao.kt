@@ -39,6 +39,8 @@ interface NovelWorkbenchDao {
     @Query("SELECT * FROM novel_workbench_characters WHERE bookId = :bookId ORDER BY sinceChapter, name")
     suspend fun characters(bookId: Long): List<NovelWorkbenchCharacterEntity>
     @Upsert suspend fun saveCharacter(character: NovelWorkbenchCharacterEntity)
+    @Query("DELETE FROM novel_workbench_characters WHERE bookId = :bookId AND characterKey = :characterKey")
+    suspend fun deleteCharacter(bookId: Long, characterKey: String)
 }
 
 data class WorkbenchTaskCount(val batchId: String, val status: String, val count: Int)

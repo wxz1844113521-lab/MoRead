@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_illustration_style_title">插图展示方式</string>
+    <string name="reader_illustration_style_natural">自然</string>
+    <string name="reader_illustration_style_immersive">沉浸</string>
+    <string name="reader_illustration_style_small">小图</string>
+    <string name="reader_illustration_style_collapsible">折叠</string>
+    <string name="reader_illustration_style_fullscreen">全屏</string>
+    <string name="reader_illustration_style_text_only">纯文字</string>
+    <string name="reader_set_as_cover">设为封面</string>
+    <string name="reader_set_cover_done">已设为书籍封面</string>
+    <string name="reader_set_cover_failed">设为封面失败</string>
+</resources>

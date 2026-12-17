@@ -13,7 +13,6 @@ import com.mozhi.reader.core.database.entity.ChapterEntity
 import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.core.novel.NovelVnBeat
 import com.mozhi.reader.feature.reader.ReaderSelectionMediaViewModel
-import com.mozhi.reader.feature.workbench.WorkbenchVisualApplication
 import com.mozhi.reader.ui.theme.MoReadTheme
 import io.mockk.*
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,7 +28,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** Exercises the real screen effects, rather than duplicating the timer's Boolean condition. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = WorkbenchVisualApplication::class)
+@Config(sdk = [35], application = VnVisualTestApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VnScreenPlaybackTest {
     @get:Rule val compose = createComposeRule()

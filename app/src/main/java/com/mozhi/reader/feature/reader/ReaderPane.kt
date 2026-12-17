@@ -17,6 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,7 +110,9 @@ internal fun ReaderPane(
     readTrackingEnabled: Boolean = true,
     modifier: Modifier = Modifier,
     /** 页眉页脚可选显示书名。 */
-    bookTitle: String = ""
+    bookTitle: String = "",
+    /** 双击正文空白处：快速打开配图面板。 */
+    onBlankDoubleTap: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -128,6 +131,8 @@ internal fun ReaderPane(
     val navBarPx = safeInsets.bottomPx
     val windowWidthDp = com.mozhi.reader.ui.LocalMoReadWindowWidthDp.current?.value
         ?: LocalConfiguration.current.screenWidthDp.toFloat()
+    val latestBlankDoubleTap by androidx.compose.runtime.rememberUpdatedState(onBlankDoubleTap)
+    var lastBlankTapAt by remember { mutableLongStateOf(0L) }
 
     var frameTick by remember { mutableIntStateOf(0) }
     var backgroundTick by remember { mutableIntStateOf(0) }
@@ -378,41 +383,11 @@ internal fun ReaderPane(
         }
     }
 
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(receiverContext: Context?, intent: Intent?) {
-                val changed = when (intent?.action) {
-                    Intent.ACTION_TIME_TICK -> holder.updateTime()
-                    Intent.ACTION_BATTERY_CHANGED -> holder.updateBattery(intent)
-                    else -> false
-                }
-                if (changed) refreshSafely(0)
-            }
-        }
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK)
-            addAction(Intent.ACTION_BATTERY_CHANGED)
-        }
-        val sticky = context.registerReceiver(receiver, filter)
-        if (sticky != null) holder.updateBattery(sticky)
-        onDispose { context.unregisterReceiver(receiver) }
-    }
+    PaneClockBatteryEffect(context, holder) { refreshSafely(0) }
 
     Box(modifier = modifier.fillMaxSize()) {
         // 静态背景是独立兄弟层；翻页/滚动帧只让内容层失效，不再重录背景绘制。
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { }
-                .drawBehind {
-                    backgroundTick
-                    holder.drawBackground(
-                        drawContext.canvas.nativeCanvas,
-                        size.width,
-                        size.height
-                    )
-                }
-        )
+        PaneBackgroundLayer({ backgroundTick }, holder)
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
@@ -470,6 +445,11 @@ internal fun ReaderPane(
                         onIllustrationClick(illustrationIds)
                         return@readerPageTouch
                     }
+                    holder.imageAt(position)?.takeIf { it.illustrationId != null }?.let { inlineArt ->
+                        selection.clear()
+                        onIllustrationClick(listOf(inlineArt.illustrationId!!))
+                        return@readerPageTouch
+                    }
                     val annotationIds = holder.annotationIdsAt(position)
                     if (annotationIds.isNotEmpty()) {
                         selection.clear()
@@ -523,7 +503,17 @@ internal fun ReaderPane(
                     if (speakHandled) return@readerPageTouch
                     if (tapDirection != null) driver.turnByTap(tapDirection)
                     // Legado suppresses only the chrome action after an aborted settle.
-                    else if (!fromAbort) onCenterTap()
+                    else if (!fromAbort) {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        val doubleTap = latestBlankDoubleTap
+                        if (doubleTap != null && now - lastBlankTapAt in 0..350) {
+                            lastBlankTapAt = 0L
+                            doubleTap()
+                        } else {
+                            lastBlankTapAt = now
+                            onCenterTap()
+                        }
+                    }
                 }
                 .drawBehind {
                     frameTick // draw-phase read: content/style changes invalidate this scope

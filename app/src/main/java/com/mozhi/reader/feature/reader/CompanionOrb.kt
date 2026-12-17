@@ -187,6 +187,6 @@ private val ORB_SIZE = 46.dp
 private val POP_INSET = 18.dp
 private val TOP_LIMIT = 72.dp
 private val BOTTOM_LIMIT = 48.dp
-private const val COLLAPSE_FRACTION = 0.6f
+private const val COLLAPSE_FRACTION = 0.42f
 private const val COLLAPSED_ALPHA = 0.62f
 private const val AUTO_COLLAPSE_MS = 4_000L

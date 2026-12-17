@@ -110,7 +110,8 @@ class LibraryRepositoryRemovalTest {
                 DatabaseMigrations.Migration38To39,
                 DatabaseMigrations.Migration39To40,
                 DatabaseMigrations.Migration40To41,
-                DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44).build()
+                DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44,
+                DatabaseMigrations.Migration44To45).build()
         try {
             assertEquals("旧版章节资料", migrated.chapterKnowledgeDao().get(1, 0)?.contentJson)
             assertEquals(MoReadDatabase.VERSION, migrated.openHelper.writableDatabase.version)
@@ -144,7 +145,8 @@ class LibraryRepositoryRemovalTest {
                 DatabaseMigrations.Migration38To39,
                 DatabaseMigrations.Migration39To40,
                 DatabaseMigrations.Migration40To41,
-                DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44).build()
+                DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44,
+                DatabaseMigrations.Migration44To45).build()
         try {
             val book = requireNotNull(migrated.bookDao().getBook(1))
             assertEquals("旧书", book.title)

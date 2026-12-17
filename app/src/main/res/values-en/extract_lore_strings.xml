@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="selection_lore_extract">Extract lore</string>
+    <string name="extract_lore_title">Extract visual lore</string>
+    <string name="extract_lore_menu_entry">Extract visual lore</string>
+    <string name="extract_lore_loading">Extracting visual lore for characters, scenes, and items…</string>
+    <string name="extract_lore_loading_hint">Only appearance, clothing, and settings are extracted — not plot.</string>
+    <string name="extract_lore_load_failed">Extraction failed</string>
+    <string name="extract_lore_retry">Retry</string>
+    <string name="extract_lore_close">Close</string>
+    <string name="extract_lore_cancel">Cancel</string>
+    <string name="extract_lore_save">Save to this book</string>
+    <string name="extract_lore_saving">Saving…</string>
+    <string name="extract_lore_done">Done</string>
+    <string name="extract_lore_empty_selection">No text to extract. Select some text or open a chapter first.</string>
+    <string name="extract_lore_empty_result">The model returned no usable visual lore. Please try again.</string>
+    <string name="extract_lore_source_note">Extracted from the text. Review before saving.</string>
+    <string name="extract_lore_count">%1$d entries to review</string>
+    <string name="extract_lore_entry_header">Entry %1$d</string>
+    <string name="extract_lore_field_title">Title</string>
+    <string name="extract_lore_field_keys">Trigger keys</string>
+    <string name="extract_lore_field_keys_hint">Separate with commas; the title is included automatically.</string>
+    <string name="extract_lore_field_content">Visual description</string>
+    <string name="extract_lore_field_content_hint">Visible traits only: appearance, clothing, items, and environment.</string>
+    <string name="extract_lore_field_constant">Always-on (blue light)</string>
+    <string name="extract_lore_field_constant_hint">Always-on entries are always sent to the director prompt.</string>
+    <string name="extract_lore_validation_required">Title and visual description cannot be empty.</string>
+    <string name="extract_lore_invalid_entry">Entry %1$d needs both a title and a description.</string>
+    <string name="extract_lore_save_failed">Save failed: %1$s</string>
+    <string name="extract_lore_saved_feedback">Saved %1$d visual lore entries to this book.</string>
+    <string name="extract_lore_saved_detail">Review or edit them in Illustration Center › Lorebook.</string>
+</resources>

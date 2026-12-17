@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="st_manager_manage">管理预设</string>
+    <string name="st_manager_empty">暂无 ST 多图导演预设。可从 SillyTavern 导入，或在管理面板中新建。</string>
+    <string name="st_manager_export_success">预设已导出到所选文件。</string>
+    <string name="st_manager_export_failed">导出失败：%1$s</string>
+</resources>

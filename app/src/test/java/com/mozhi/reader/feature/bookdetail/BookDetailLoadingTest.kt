@@ -95,7 +95,7 @@ class BookDetailLoadingTest {
 
     private fun model() = BookDetailViewModel(SavedStateHandle(mapOf("bookId" to 1L)),
         library, notes, annotations, illustrations, settings, mockk(), mockk(), mockk(), shelf,
-        audiobook, embedding, personas).also { model = it }
+        audiobook, embedding, personas, mockk()).also { model = it }
 
     private suspend fun awaitDetails(vm: BookDetailViewModel) = withContext(Dispatchers.Default) {
         withTimeout(5_000) { vm.uiState.first { it.book != null && !it.isLoading } }

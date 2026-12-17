@@ -15,6 +15,8 @@ import com.mozhi.reader.core.datastore.PendingReaderFont
 import com.mozhi.reader.core.datastore.ReaderSettings
 import com.mozhi.reader.core.datastore.ReaderTextReplacementRule
 import com.mozhi.reader.core.i18n.UiText
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 
 data class ReaderUiState(
     val book: BookEntity? = null,
@@ -46,6 +48,8 @@ data class ReaderUiState(
     val cleanupPreview: com.mozhi.reader.core.library.TextCleanupPreview? = null,
     val cleanupBusy: Boolean = false,
     val translation: ReaderTranslationState = ReaderTranslationState(),
+    val illustrationAutomationPolicy: IllustrationAutomationPolicy = IllustrationAutomationPolicy(),
+    val illustrationAutomationTasks: List<IllustrationAutomationTask> = emptyList(),
     val errorMessage: String? = null
 )
 

@@ -85,7 +85,7 @@ internal fun ReaderEpubImageDialog(image: ReaderPageImage, onDismiss: () -> Unit
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回阅读", Modifier.size(22.dp))
                         }
                     }
-                    Text("图片编辑", style = MaterialTheme.typography.titleMedium)
+                    Text("查看与保存图片", style = MaterialTheme.typography.titleMedium)
                     TextButton(enabled = bitmap != null, modifier = Modifier.align(Alignment.CenterEnd), onClick = {
                         transform = ReaderImageTransform()
                         quarterTurns = 0

@@ -14,7 +14,11 @@ import com.mozhi.reader.ai.knowledge.*
 import com.mozhi.reader.ai.media.*
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.*
+import androidx.room.withTransaction
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
+import com.mozhi.reader.core.illustration.vision.DnaCharacter
+import com.mozhi.reader.core.illustration.vision.planCharacterMerge
+import com.mozhi.reader.core.illustration.vision.splitAliasTokens
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.MaterialMacros
@@ -40,12 +44,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.Serializable
-
-data class ImageBookContext(val book: BookEntity, val people: List<BookCharacter>, val looks: List<LookSpec>,
-    val style: StyleSpec, val chapterIndex: Int)
-
+data class ImageBookContext(val book: BookEntity, val people: List<BookCharacter>, val looks: List<LookSpec>, val style: StyleSpec, val chapterIndex: Int)
 @Serializable private data class AppearanceDraft(val natural: String = "", val tags: String = "", val attributes: List<LookAttribute> = emptyList())
-
 @Singleton
 class ImageConsistencyRepository @Inject constructor(
     private val database: MoReadDatabase,
@@ -64,21 +64,19 @@ class ImageConsistencyRepository @Inject constructor(
     private val creativePresets = ImageCreativePresets(database, imageApiSettings)
     suspend fun migrateCreativePresets() = creativePresets.migrateLegacy()
     suspend fun resolveStyle(bookId: Long, purpose: com.mozhi.reader.core.media.ImagePurpose, explicit: StyleSpec? = null) =
-        creativePresets.resolveVisible(bookId, purpose, explicit,
-            if (explicit == null) settings.settings.first().hiddenBuiltinStyleIds else emptySet())
-    suspend fun saveStyleDefault(bookId: Long?, purpose: com.mozhi.reader.core.media.ImagePurpose, style: StyleSpec) =
-        creativePresets.saveDefault(bookId, purpose, style)
-
+        creativePresets.resolveVisible(bookId, purpose, explicit, if (explicit == null) settings.settings.first().hiddenBuiltinStyleIds else emptySet())
+    suspend fun saveStyleDefault(bookId: Long?, purpose: com.mozhi.reader.core.media.ImagePurpose, style: StyleSpec) = creativePresets.saveDefault(bookId, purpose, style)
     fun observeStyle(bookId: Long) = dao.observeStyle(bookId).map { decodeStyle(it) }
     fun observeLooks(bookId: Long) = dao.observeLooks(bookId).map { rows -> rows.mapNotNull(::decodeLook) }
     suspend fun style(bookId: Long) = decodeStyle(dao.style(bookId))
     suspend fun looks(bookId: Long) = dao.looks(bookId).mapNotNull(::decodeLook)
     suspend fun validateRecipe(bookId: Long, recipe: ImageRecipe, chapterIndex: Int?, authorizedScope: ReadingScope? = null) {
-        val book = library.getBook(bookId) ?: error("书籍不存在")
-        val scope = authorizedScope ?: ReadingScope.uptoProgress(book)
+        library.getBook(bookId) ?: error("书籍不存在")
+        // 阅读前预生成：不再以已读进度限制章节，只保证人物造型不早于/晚于目标章节时间线。
+        val scope = authorizedScope ?: chapterIndex?.let { ReadingScope.upto(it, Int.MAX_VALUE) } ?: ReadingScope.WholeBook
         val boundary = minOf(chapterIndex ?: scope.maxChapterIndex, scope.maxChapterIndex)
-        require(chapterIndex == null || scope.allowsChapter(chapterIndex)) { "当前已读范围不包含这张插图，请重新选择已读场景" }
-        require(recipe.cast.all { it.sinceChapter <= boundary }) { "配方含后续章节的人物形象，请按当前进度重新调整" }
+        require(chapterIndex == null || scope.allowsChapter(chapterIndex)) { "当前章节不存在或超出范围" }
+        require(recipe.cast.all { it.sinceChapter <= boundary }) { "配方含晚于目标章节的人物形象，请按章节时间线重新调整" }
     }
     suspend fun saveStyle(bookId: Long, style: StyleSpec) {
         validateImageStyle(style)
@@ -89,12 +87,10 @@ class ImageConsistencyRepository @Inject constructor(
         val clean = name.trim()
         require(clean.isNotEmpty() && clean.length <= 80)
         require(dao.observeTemplates().first().none { it.id != id && it.name.equals(clean, ignoreCase = true) }) { "模板名称已存在" }
-        dao.saveTemplate(ImageStyleTemplateEntity(id ?: UUID.randomUUID().toString(), clean,
-            json.encodeToString(style.copy(schemaVersion = 2)), System.currentTimeMillis()))
+        dao.saveTemplate(ImageStyleTemplateEntity(id ?: UUID.randomUUID().toString(), clean, json.encodeToString(style.copy(schemaVersion = 2)), System.currentTimeMillis()))
     }
     suspend fun renameTemplate(id: String, name: String) {
-        val template = dao.template(id) ?: return
-        saveTemplate(name, json.decodeFromString<StyleSpec>(template.specJson), id)
+        val template = dao.template(id) ?: return; saveTemplate(name, json.decodeFromString<StyleSpec>(template.specJson), id)
     }
     suspend fun saveLook(bookId: Long, look: LookSpec) {
         require(look.sinceChapter >= 0 && look.characterKey.isNotBlank() && look.referenceIds.size <= 3)
@@ -103,15 +99,12 @@ class ImageConsistencyRepository @Inject constructor(
         val stable = look.copy(id = existing?.id ?: look.id)
         dao.saveLook(CharacterLookEntity(stable.id, bookId, stable.characterKey, stable.sinceChapter, json.encodeToString(stable)))
     }
-    private fun decodeStyle(row: BookImageStyleEntity?) = row?.let {
-        runCatching { json.decodeFromString<StyleSpec>(it.specJson) }.getOrNull()
-    } ?: StyleSpec()
+    private fun decodeStyle(row: BookImageStyleEntity?) = row?.let { runCatching { json.decodeFromString<StyleSpec>(it.specJson) }.getOrNull() } ?: StyleSpec()
     private fun decodeLook(row: CharacterLookEntity) = runCatching { json.decodeFromString<LookSpec>(row.specJson) }.getOrNull()
-
     suspend fun bookContext(bookId: Long, chapterIndex: Int? = null): ImageBookContext {
         val book = library.getBook(bookId) ?: error("书籍不存在")
         val chapter = (chapterIndex ?: book.maxReachedChapterIndex).coerceIn(0, book.maxReachedChapterIndex.coerceAtLeast(0))
-        val scope = ReadingScope.uptoProgress(book).intersect(ReadingScope.upto(chapter, Int.MAX_VALUE))
+        val scope = ReadingScope.upto(chapter, Int.MAX_VALUE)
         val people = characters.observe(bookId).first().saved?.guide?.characters.orEmpty().mapNotNull { person ->
             val evidence = person.evidence.filter { scope.allowsPosition(it.chapterIndex, it.fact.end) }
             val attributes = person.attributes.filter { scope.allowsPosition(it.evidence.chapterIndex, it.evidence.fact.end) }
@@ -120,7 +113,6 @@ class ImageConsistencyRepository @Inject constructor(
         }
         return ImageBookContext(book, people, looks(bookId), style(bookId), chapter)
     }
-
     fun initialLook(person: BookCharacter, chapterIndex: Int): LookSpec {
         val attributes = person.attributes.filter { it.kind == CharacterAttributeKind.APPEARANCE && it.evidence.chapterIndex <= chapterIndex }
             .map { LookAttribute("", it.value, it.evidence.chapterIndex, it.evidence.fact.start, it.evidence.fact.end, it.evidence.fact.quote) }
@@ -128,7 +120,6 @@ class ImageConsistencyRepository @Inject constructor(
             natural = attributes.joinToString("; ") { it.value }, attributes = attributes,
             source = if (attributes.isEmpty()) "manual" else "text")
     }
-
     suspend fun translateLook(look: LookSpec, subject: String = "appearance"): LookSpec {
         if (look.tags.isNotBlank() || look.natural.isBlank()) return look
         if (look.natural.none { it in '\u3400'..'\u9FFF' }) return look.copy(tags = look.natural)
@@ -148,22 +139,22 @@ class ImageConsistencyRepository @Inject constructor(
         }
         error("无法生成英文外貌标签，请配置生图提示词模型或手动填写 NovelAI 标签")
     }
-
     /** Explicit user action. Every extracted attribute must quote a readable source passage. */
     suspend fun extractLook(bookId: Long, current: LookSpec): LookSpec {
         val book = library.getBook(bookId)?.takeIf { it.removedAt == 0L } ?: error("书籍正文已移除")
-        val scope = ReadingScope.uptoProgress(book)
+        // 允许为未读章节提前建立角色视觉档案。
+        val scope = ReadingScope.WholeBook
         val passages = linkedMapOf<Int, String>()
         var remaining = 20_000
         for (chapter in library.getChapters(bookId).sortedBy { it.chapterIndex }) {
-            if (!scope.allowsChapter(chapter.chapterIndex) || remaining <= 0) break
-            val text = scope.readableText(chapter.chapterIndex, library.readChapterText(bookId, chapter))
+            if (remaining <= 0) break
+            val text = library.readChapterText(bookId, chapter)
             if (current.name !in text && current.characterKey !in text) continue
             // Bounded, literal paragraphs containing the name; no unread text reaches the model.
             val picked = text.lineSequence().filter { current.name in it || current.characterKey in it }.joinToString("\n").take(remaining)
             if (picked.isNotBlank()) { passages[chapter.chapterIndex] = picked; remaining -= picked.length }
         }
-        require(passages.isNotEmpty()) { "已读内容中没有找到这个人物的原文，请手动填写外貌" }
+        require(passages.isNotEmpty()) { "书中没有找到这个人物的原文，请手动填写外貌" }
         val model = try { clients.forRole(ModelRole.CHEAP) } catch (_: Exception) { clients.forRole(ModelRole.CHAT) }
         val response = model.client.chat(listOf(ChatMessage(ChatRole.SYSTEM,
             "Extract ONLY explicit physical appearance of the named character. Return JSON {natural: concise description, tags: English comma-separated appearance tags, attributes:[{label,value,chapterIndex,quote}]}. " +
@@ -175,12 +166,12 @@ class ImageConsistencyRepository @Inject constructor(
             val index = attribute.chapterIndex ?: error("外貌依据缺少章节")
             require(attribute.quote.isNotBlank() && attribute.quote in passages[index].orEmpty()) { "外貌依据未通过原文核对" }
             val chapter = library.getChapter(bookId, index) ?: error("原文章节已变化")
-            val text = scope.readableText(index, library.readChapterText(bookId, chapter))
+            val text = library.readChapterText(bookId, chapter)
             val start = text.indexOf(attribute.quote)
             require(start >= 0)
             attribute.copy(start = start, end = start + attribute.quote.length)
         }
-        require(attributes.isNotEmpty()) { "已读内容中没有明确外貌，请手动填写或上传定妆图" }
+        require(attributes.isNotEmpty()) { "书中没有明确外貌描写，请手动填写或上传定妆图" }
         // Existing manual fields win; extracted evidence stays separately inspectable.
         val keepManual = current.source == "manual" && current.natural.isNotBlank()
         return current.copy(natural = if (keepManual) current.natural else attributes.joinToString("; ") { it.value },
@@ -188,13 +179,11 @@ class ImageConsistencyRepository @Inject constructor(
             tags = if (keepManual) current.tags else draft.tags, attributes = attributes,
             source = if (keepManual) "manual" else "text")
     }
-
     private data class StudioMacroScope(
         val materials: List<MacroMaterial>,
         val characterRules: List<MaterialMacroRule>,
         val outfitRules: List<MaterialMacroRule>
     )
-
     private suspend fun loadStudioMacroScope(bookId: Long?): StudioMacroScope {
         val dao = database.studioLibraryDao()
         val rows = if (bookId != null) dao.observeMaterials(bookId).first() else dao.allMaterials()
@@ -232,7 +221,6 @@ class ImageConsistencyRepository @Inject constructor(
             }.ifEmpty { MaterialMacros.OUTFIT_RULES }
         return StudioMacroScope(macroMaterials, characterRules, outfitRules)
     }
-
     private fun resolveShotMacros(shot: ShotSpec, scope: StudioMacroScope): ShotSpec {
         fun clean(raw: String): String {
             if ('$' !in raw) return raw
@@ -245,7 +233,6 @@ class ImageConsistencyRepository @Inject constructor(
             characterSlots = shot.characterSlots.map { it.copy(appearanceDelta = clean(it.appearanceDelta),
                 wardrobe = clean(it.wardrobe), pose = clean(it.pose), action = clean(it.action), expression = clean(it.expression)) })
     }
-
     /** Planner never sees saved looks or future character attributes. Only a shot is editable by the LLM. */
     suspend fun plan(bookId: Long, chapterIndex: Int?, source: String, castKeys: List<String>? = null,
         useReferences: Boolean = false, size: String? = null, styleOverride: StyleSpec? = null,
@@ -383,12 +370,10 @@ class ImageConsistencyRepository @Inject constructor(
             useAdvancedRules = useAdvancedRules
         )
     }
-
     companion object {
         /** Planner source budget; adapter/model context overhead is measured separately. */
         const val MAX_PLANNER_SOURCE_CHARS = 12_000
     }
-
     suspend fun request(recipe: ImageRecipe, client: ImageGenerationClient, bookId: Long? = null,
         planSettings: ImageApiSettings? = null): ImageRequest {
         require(recipe.planStatus != ImagePlanStatus.DEGRADED_FALLBACK) {
@@ -480,7 +465,6 @@ class ImageConsistencyRepository @Inject constructor(
                 referenceCount = refs.size
             ))
     }
-
     /** Content fingerprints bind queued requests to the exact reference files accepted by the user. */
     suspend fun referenceVersions(recipe: ImageRecipe): Map<String, String> {
         val assets = settings.settings.first().imageLibrary.associateBy { it.id }
@@ -490,5 +474,26 @@ class ImageConsistencyRepository @Inject constructor(
             ref.assetId to MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
         } }
     }
-
+    /** Merges [sourceKey] into [targetKey]: target keeps aliases/appearance, source looks migrate, source row is removed. */
+    suspend fun mergeCharacters(bookId: Long, sourceKey: String, targetKey: String): Boolean {
+        if (sourceKey == targetKey) return false
+        val workbenchDao = database.novelWorkbenchDao(); val rows = workbenchDao.characters(bookId)
+        val source = rows.firstOrNull { it.characterKey == sourceKey } ?: return false
+        val target = rows.firstOrNull { it.characterKey == targetKey } ?: return false
+        val looks = dao.looks(bookId); val plan = planCharacterMerge(
+            DnaCharacter(source.characterKey, source.name, splitAliasTokens(source.aliases), source.appearance, source.appearanceLocked),
+            DnaCharacter(target.characterKey, target.name, splitAliasTokens(target.aliases), target.appearance, target.appearanceLocked))
+        database.withTransaction {
+            workbenchDao.saveCharacter(target.copy(aliases = plan.aliases.joinToString("，"), appearance = plan.appearance, updatedAt = System.currentTimeMillis(),
+                appearanceLocked = plan.appearanceLocked, confirmed = target.confirmed || (plan.inheritedAppearance && plan.appearanceLocked)))
+            val occupied = looks.filter { it.characterKey == targetKey }.mapTo(mutableSetOf()) { it.sinceChapter }
+            looks.filter { it.characterKey == sourceKey }.forEach { row ->
+                val moved = if (row.sinceChapter in occupied) null else decodeLook(row)?.copy(characterKey = targetKey, name = target.name)
+                if (moved == null) dao.deleteLook(row.id)
+                else { dao.saveLook(row.copy(characterKey = targetKey, specJson = json.encodeToString(moved))); occupied += row.sinceChapter }
+            }
+            workbenchDao.deleteCharacter(bookId, sourceKey)
+        }
+        return true
+    }
 }

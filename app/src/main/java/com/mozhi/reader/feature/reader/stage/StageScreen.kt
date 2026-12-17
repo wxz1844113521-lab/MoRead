@@ -173,6 +173,7 @@ private class StageControls {
 fun StageScreen(
     onExit: (ReaderLocateRequest?) -> Unit,
     onOpenAudiobookRoles: (Long, String) -> Unit = { _, _ -> },
+    onOpenIllustrationCenter: (Long, String) -> Unit = { _, _ -> },
     viewModel: StageViewModel = hiltViewModel(),
     /** 复用阅读页的点句朗读：按「这句话是谁说的」解析音色、合成并播放。 */
     speechViewModel: ReaderSelectionMediaViewModel = hiltViewModel()
@@ -320,7 +321,7 @@ fun StageScreen(
                 LocalStagePortraits provides if (settings.showPortraits) portraits else emptyMap()
             ) {
                 StageCharacterHost(viewModel, palette, onOpen = { controls.auto = false; controls.skipping = false; voice?.stop(); speechViewModel.stopAudio() },
-                    onOpenAudiobookRoles = onOpenAudiobookRoles) {
+                    onOpenAudiobookRoles = onOpenAudiobookRoles, onOpenIllustrationCenter = onOpenIllustrationCenter) {
                 StageStage(
                     chapter, state, settings, readerSettings, palette, fonts, reduceMotion, controls, viewModel, exit,
                     onToggleSound = {

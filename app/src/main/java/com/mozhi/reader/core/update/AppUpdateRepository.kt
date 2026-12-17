@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import com.mozhi.reader.BuildConfig
+import com.mozhi.reader.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.security.MessageDigest
@@ -50,11 +51,16 @@ class AppUpdateRepository @Inject constructor(
     private val httpClient: OkHttpClient,
     private val preferences: UpdatePreferencesStore
 ) {
+    private val isNovelAiPreview = BuildConfig.APPLICATION_ID != ORIGINAL_APPLICATION_ID
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow(AppUpdateState())
     val state = mutableState.asStateFlow()
 
     suspend fun check(force: Boolean = false) = mutex.withLock {
+        if (isNovelAiPreview) {
+            mutableState.value = AppUpdateState()
+            return@withLock
+        }
         if (!force && !preferences.shouldCheck()) return@withLock
         mutableState.value = mutableState.value.copy(checking = true, error = null, upToDate = false)
         try {
@@ -80,6 +86,7 @@ class AppUpdateRepository @Inject constructor(
     }
 
     suspend fun download(release: UpdateRelease): File = mutex.withLock {
+        check(!isNovelAiPreview) { context.getString(R.string.nai_update_manual) }
         val existing = mutableState.value.downloadedApk
             ?.takeIf { it.isFile && mutableState.value.available?.tag == release.tag }
         if (existing != null) return@withLock existing
@@ -231,6 +238,7 @@ class AppUpdateRepository @Inject constructor(
     )
 
     private companion object {
+        const val ORIGINAL_APPLICATION_ID = "com.mozhi.reader"
         const val RELEASES_API = "https://api.github.com/repos/ovo066/MoRead/releases?per_page=10"
         val JSON = Json { ignoreUnknownKeys = true }
     }

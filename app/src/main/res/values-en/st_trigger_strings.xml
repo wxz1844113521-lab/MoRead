@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="st_trigger_preview_sent_stats">Sending %1$d messages · ~%2$d chars</string>
+    <string name="st_trigger_preview_skip_summary">Skipped: %1$d disabled · %2$d condition not met</string>
+    <string name="st_trigger_preview_matched_label">Matched: %1$s</string>
+    <string name="st_trigger_preview_skipped_condition_section">Skipped by condition (%1$d)</string>
+    <string name="st_trigger_preview_skipped_trigger_words">Trigger words: %1$s</string>
+    <string name="st_trigger_preview_skipped_no_words">No trigger words configured</string>
+    <string name="st_trigger_list_separator">", "</string>
+    <string name="st_trigger_preview_expand">Expand</string>
+    <string name="st_trigger_preview_collapse">Collapse</string>
+    <string name="st_trigger_preview_expand_full">Show all</string>
+</resources>

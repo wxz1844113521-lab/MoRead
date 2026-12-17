@@ -33,6 +33,7 @@ import com.mozhi.reader.core.library.BookMediaStore
 import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.library.ReaderTextAnchorCodec
 import com.mozhi.reader.core.library.ReaderTextAnchors
+import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.stage.StageAside
 import com.mozhi.reader.core.stage.StageAssetMerger
 import com.mozhi.reader.core.stage.StageBookImageSource
@@ -144,6 +145,7 @@ class StageViewModel @Inject constructor(
     private val illustrations: com.mozhi.reader.core.library.IllustrationRepository,
     private val annotations: com.mozhi.reader.core.library.AnnotationRepository,
     private val novelStageRepository: NovelStageRepository,
+    private val novelAiRuntime: NovelAiIllustrationRuntime,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) : ViewModel() {
     val bookId: Long = savedStateHandle.requireBookId()
@@ -197,6 +199,7 @@ class StageViewModel @Inject constructor(
     private val compiled = HashMap<Int, StageChapter>()
     private val compileLock = Mutex()
     private var maxReachedChapter = 0
+    private var characterAnalysisChapter = -1
     private var maxReachedOffset = 0
     private var progressJob: Job? = null
     private var resumedAt: Long? = null
@@ -665,7 +668,21 @@ class StageViewModel @Inject constructor(
         maxReachedChapter = chapter.index
         maxReachedOffset = end
         mutableState.update { it.copy(readThroughChapter = chapter.index) }
-        viewModelScope.launch { runCatching { library.markVisibleReadEnd(bookId, chapter.index, end) } }
+        viewModelScope.launch {
+            runCatching { library.markVisibleReadEnd(bookId, chapter.index, end) }
+            maybeAnalyzeCharacters(chapter.index)
+        }
+    }
+
+    /** Advances the chapter-by-chapter character analysis whenever the stage reaches a new furthest chapter. */
+    private fun maybeAnalyzeCharacters(chapterIndex: Int) {
+        if (chapterIndex <= characterAnalysisChapter) return
+        characterAnalysisChapter = chapterIndex
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                novelAiRuntime.checkCharacterAnalysis(bookId, novelAiRuntime.networkAllowsAutoAnalysis())
+            }
+        }
     }
     private suspend fun saveProgress(event: com.mozhi.reader.core.library.ProgressEvent = library.readingProgress.event(progressSession)) {
         val current = mutableState.value

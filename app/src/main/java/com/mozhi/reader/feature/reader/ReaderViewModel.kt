@@ -54,6 +54,14 @@ import com.mozhi.reader.core.library.ReaderTextAnchor
 import com.mozhi.reader.core.library.ReaderTextAnchorCodec
 import com.mozhi.reader.core.library.ReaderTextAnchors
 import com.mozhi.reader.core.library.ResolvedTextAnchor
+import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
+import com.mozhi.reader.core.illustrationv2.host.hostHash
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
+import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationScheduler
+import com.mozhi.reader.feature.illustrationautomation.AutomationConfigurationIssue
 import com.mozhi.reader.core.novel.NovelStagePresentation
 import com.mozhi.reader.core.text.ChineseTextConverter
 import com.mozhi.reader.feature.importer.TxtChapterSplitter
@@ -120,7 +128,10 @@ class ReaderViewModel @Inject constructor(
     private val paragraphTranslations: ParagraphTranslationRepository,
     private val novelStageRepository: NovelStageRepository,
     private val translationClients: AiClientFactory,
-    private val importCoordinator: dagger.Lazy<com.mozhi.reader.feature.importer.ImportCoordinator>
+    private val importCoordinator: dagger.Lazy<com.mozhi.reader.feature.importer.ImportCoordinator>,
+    private val novelAiRuntime: NovelAiIllustrationRuntime,
+    private val illustrationAutomationRepository: IllustrationAutomationRepository,
+    private val illustrationAutomationScheduler: IllustrationAutomationScheduler
 ) : ViewModel(), ReaderContentController.Listener {
     private val bookId: Long = savedStateHandle.requireBookId()
     private var progressSession = libraryRepository.readingProgress.begin(bookId, com.mozhi.reader.core.library.ReadingProgressType.Shared)
@@ -224,6 +235,7 @@ class ReaderViewModel @Inject constructor(
     private val scrollPaneHolderDelegate = lazy { ScrollPaneHolder(contentController) }
     internal val scrollPaneHolder: ScrollPaneHolder by scrollPaneHolderDelegate
     private var chapterEntities: List<ChapterEntity> = emptyList()
+    private var lastAutomationChapter = -1
     private var conversionMode = ChineseConversionMode.OFF
     private var titleConversionJob: Job? = null
     private val presentationResolver = ReaderPresentationResolver(::currentPresentation)
@@ -238,6 +250,7 @@ class ReaderViewModel @Inject constructor(
     private var readerVisibilityEpoch = 0L
     private var enqueuedReadyChapter: Int? = null
     private var visibleReadJob: Job? = null
+    private var characterAnalysisChapter = -1
     /** 用户已看到书末；只改完成度，不改变保存的续读锚点。 */
     private var reachedEnd = false
     private data class PendingAnchorJump(
@@ -292,7 +305,115 @@ class ReaderViewModel @Inject constructor(
         observeReadingPreferences()
         observeAnnotationNotices()
         observeNovelStageConfig()
+        observeIllustrationAutomationPolicy()
+        observeIllustrationAutomationTasks()
         loadBook()
+    }
+    private fun observeIllustrationAutomationPolicy() {
+        viewModelScope.launch {
+            mutableState.update { it.copy(illustrationAutomationPolicy = illustrationAutomationRepository.policy(bookId)) }
+        }
+    }
+
+    private fun observeIllustrationAutomationTasks() {
+        viewModelScope.launch {
+            illustrationAutomationRepository.observeTasks(bookId).collect { tasks ->
+                mutableState.update { it.copy(illustrationAutomationTasks = tasks) }
+            }
+        }
+    }
+
+    fun updateIllustrationAutomationPolicy(policy: IllustrationAutomationPolicy) {
+        viewModelScope.launch {
+            runCatching {
+                illustrationAutomationRepository.savePolicy(bookId, policy, System.currentTimeMillis())
+                mutableState.update { it.copy(illustrationAutomationPolicy = policy) }
+                lastAutomationChapter = -1
+                if (policy.mode != IllustrationAutomationMode.MANUAL) {
+                    illustrationAutomationScheduler.scheduleBook(bookId)
+                    queueAutomationFor(contentController.chapterIndex)
+                } else {
+                    illustrationAutomationScheduler.scheduleBook(bookId)
+                }
+            }.onFailure { error ->
+                mutableState.update { it.copy(errorMessage = error.message ?: "Illustration automation settings could not be saved.") }
+            }
+        }
+    }
+
+
+    fun cancelIllustrationAutomationTask(taskId: String) {
+        viewModelScope.launch {
+            runCatching {
+                illustrationAutomationRepository.cancelTask(taskId, System.currentTimeMillis())
+            }.onSuccess { cancelled ->
+                if (cancelled) eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(
+                    R.string.i18n_cleanup_reader_task_cancelled
+                )))
+            }.onFailure { error ->
+                eventChannel.send(
+                    error.message?.let { ReaderEvent.ShowMessage(it) }
+                        ?: ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_task_cancel_failed))
+                )
+            }
+        }
+    }
+
+    private fun queueAutomationFor(chapterIndex: Int) {
+        if (chapterIndex < 0 || chapterIndex == lastAutomationChapter) return
+        lastAutomationChapter = chapterIndex
+        viewModelScope.launch {
+            val policy = illustrationAutomationRepository.policy(bookId)
+            if (policy.mode == IllustrationAutomationMode.MANUAL) return@launch
+            try {
+                val chapter = novelAiRuntime.library.getChapter(bookId, chapterIndex) ?: return@launch
+                val missingConfiguration = illustrationAutomationScheduler.availabilityIssue(bookId, chapterIndex)
+                if (missingConfiguration != null) {
+                    lastAutomationChapter = -1
+                    eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(
+                        missingConfiguration.messageResource()
+                    )))
+                    return@launch
+                }
+                val body = novelAiRuntime.library.readChapterTextStrict(bookId, chapter)
+                val currentTask = illustrationAutomationRepository.enqueueIfAbsent(
+                    bookId = bookId,
+                    chapterIndex = chapterIndex,
+                    sourceFingerprint = hostHash(body),
+                    mode = policy.mode,
+                    origin = IllustrationAutomationTask.Origin.CURRENT,
+                    now = System.currentTimeMillis()
+                )
+                illustrationAutomationScheduler.scheduleTask(currentTask.id)
+                val chapterCount = chapterEntities.size
+                for (ahead in 1..policy.preGenerateChapters) {
+                    val targetChapter = chapterIndex + ahead
+                    if (targetChapter !in 0 until chapterCount) break
+                    val future = novelAiRuntime.library.getChapter(bookId, targetChapter) ?: continue
+                    val futureBody = novelAiRuntime.library.readChapterTextStrict(bookId, future)
+                    val pregen = illustrationAutomationRepository.enqueueIfAbsent(
+                        bookId = bookId,
+                        chapterIndex = targetChapter,
+                        sourceFingerprint = hostHash(futureBody),
+                        mode = policy.mode,
+                        origin = IllustrationAutomationTask.Origin.PREGENERATE,
+                        now = System.currentTimeMillis()
+                    )
+                    illustrationAutomationScheduler.scheduleTask(pregen.id)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.update { it.copy(errorMessage = error.message ?: "Illustration automation task could not be queued.") }
+            }
+        }
+    }
+
+    private fun AutomationConfigurationIssue.messageResource(): Int = when (this) {
+        AutomationConfigurationIssue.NO_ACTIVE_SCHEME -> R.string.illustration_automation_missing_active_scheme
+        AutomationConfigurationIssue.MISSING_CREDENTIAL -> R.string.illustration_automation_missing_credential
+        AutomationConfigurationIssue.NO_NOVELAI_CONFIGURATION -> R.string.illustration_automation_missing_novelai_config
+        AutomationConfigurationIssue.INVALID_CONFIGURATION -> R.string.illustration_automation_invalid_config
     }
     private fun observeLibraryState() {
         viewModelScope.launch {
@@ -854,6 +975,7 @@ class ReaderViewModel @Inject constructor(
                 chapterProgress = contentController.chapterProgress()
             )
         }
+        if (chapterIndex != previous?.chapterIndex) queueAutomationFor(chapterIndex)
         progressSaveJob?.cancel()
         val progressEvent = libraryRepository.readingProgress.event(progressSession)
         progressSaveJob = viewModelScope.launch {
@@ -950,7 +1072,7 @@ class ReaderViewModel @Inject constructor(
                     }
                     is com.mozhi.reader.ai.novel.NovelMarkOutcome.Success,
                     com.mozhi.reader.ai.novel.NovelMarkOutcome.Unchanged -> {
-                        eventChannel.send(ReaderEvent.ShowMessage("本章重新整理完成"))
+                        eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_chapter_reorganized)))
                     }
                 }
             } catch (error: CancellationException) {
@@ -1139,6 +1261,18 @@ class ReaderViewModel @Inject constructor(
             val sourceEnd = sourceOffsetForCapturedPresentation(point, anchor, source) ?: return@launch
             if (readerVisible && readerVisibilityEpoch == epoch && mode == conversionMode && isCurrent()) {
                 libraryRepository.markVisibleReadEnd(bookId, chapterIndex, sourceEnd)
+                maybeAnalyzeCharacters(chapterIndex)
+            }
+        }
+    }
+
+    /** Advances the chapter-by-chapter character analysis whenever the reader enters a new furthest chapter. */
+    private fun maybeAnalyzeCharacters(chapterIndex: Int) {
+        if (chapterIndex <= characterAnalysisChapter) return
+        characterAnalysisChapter = chapterIndex
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                novelAiRuntime.checkCharacterAnalysis(bookId, novelAiRuntime.networkAllowsAutoAnalysis())
             }
         }
     }
@@ -1149,19 +1283,16 @@ class ReaderViewModel @Inject constructor(
     }
     fun onBoundaryHit(direction: PageTurnDirection) {
         viewModelScope.launch {
-            eventChannel.send(
-                ReaderEvent.ShowMessage(
-                    when {
-                        !contentController.isReady -> "正文尚未加载完成，请稍后重试"
-                        direction == PageTurnDirection.NEXT && contentController.chapterIndex < contentController.chapterCount - 1 ->
-                            "下一章尚未加载完成，请稍后重试"
-                        direction == PageTurnDirection.PREVIOUS && contentController.chapterIndex > 0 ->
-                            "上一章尚未加载完成，请稍后重试"
-                        direction == PageTurnDirection.NEXT -> "已经是最后一页"
-                        else -> "已经是第一页"
-                    }
-                )
-            )
+            val messageRes = when {
+                !contentController.isReady -> R.string.i18n_cleanup_reader_content_loading
+                direction == PageTurnDirection.NEXT && contentController.chapterIndex < contentController.chapterCount - 1 ->
+                    R.string.i18n_cleanup_reader_next_chapter_loading
+                direction == PageTurnDirection.PREVIOUS && contentController.chapterIndex > 0 ->
+                    R.string.i18n_cleanup_reader_prev_chapter_loading
+                direction == PageTurnDirection.NEXT -> R.string.i18n_cleanup_reader_last_page
+                else -> R.string.i18n_cleanup_reader_first_page
+            }
+            eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(messageRes)))
         }
     }
     /**
@@ -1404,6 +1535,8 @@ class ReaderViewModel @Inject constructor(
             .filter { it.charLength > 0 && it.inlineImage == null }
             .joinToString(separator = "\n") { it.text }.trim()
     }
+    internal fun visualLoreExtractor(): com.mozhi.reader.ai.lorebook.VisualLoreExtractor =
+        com.mozhi.reader.ai.lorebook.VisualLoreExtractor(translationClients)
     fun toggleBookmark() = updateBookmark(addOnly = false)
     /** Pull gestures only add: repeating one must never remove a bookmark. */
     fun addBookmarkFromPull() {
@@ -1518,6 +1651,16 @@ class ReaderViewModel @Inject constructor(
             anchor
         )
     }
+    /** Uses the current reader illustration as the book cover (kept as its own copy path by the library). */
+    fun setReaderArtAsCover(imagePath: String) {
+        if (imagePath.isBlank()) return
+        viewModelScope.launch {
+            val ok = runCatching { libraryRepository.replaceBookCover(bookId, imagePath) }.isSuccess
+            eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(
+                if (ok) R.string.reader_set_cover_done else R.string.reader_set_cover_failed)))
+        }
+    }
+
     suspend fun removeReaderArt(image: IllustrationEntity, delete: Boolean) {
         require(image.bookId == bookId)
         if (delete) illustrationRepository.delete(image, confirmedUses = true)
@@ -1655,7 +1798,7 @@ class ReaderViewModel @Inject constructor(
                 )
                 refreshTextWindow(chapterIndex, cursor)
             }.onSuccess {
-                eventChannel.send(ReaderEvent.ShowMessage("正文已修改"))
+                eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_content_modified)))
             }.onFailure { error ->
                 eventChannel.send(
                     ReaderEvent.ShowMessage("修改正文失败：${error.message ?: "未知错误"}")
@@ -1708,7 +1851,7 @@ class ReaderViewModel @Inject constructor(
                 return@launch
             }
             runCatching { settingsRepository.saveTextReplacementRule(rule) }
-                .onSuccess { eventChannel.send(ReaderEvent.ShowMessage("已保存清洗规则")) }
+                .onSuccess { eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_cleanup_rule_saved))) }
                 .onFailure { error ->
                     eventChannel.send(
                         ReaderEvent.ShowMessage("保存规则失败：${error.message ?: "未知错误"}")
@@ -1779,7 +1922,7 @@ class ReaderViewModel @Inject constructor(
     private fun sourceEditAllowed(): Boolean {
         if (conversionMode == ChineseConversionMode.OFF) return true
         viewModelScope.launch {
-            eventChannel.send(ReaderEvent.ShowMessage("请先在排版中关闭繁简转换"))
+            eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_disable_conversion_first)))
         }
         return false
     }
@@ -1885,7 +2028,7 @@ class ReaderViewModel @Inject constructor(
     fun importTitleImage(uri: Uri) {
         viewModelScope.launch {
             runCatching { imageImporter.importImage(uri, selectAsBackground = false) }
-                .onSuccess { eventChannel.send(ReaderEvent.ShowMessage("图片已加入图片库，可在样式编辑器中选择")) }
+                .onSuccess { eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_image_added_to_library))) }
                 .onFailure { eventChannel.send(ReaderEvent.ShowMessage("图片导入失败：${it.message}")) }
         }
     }
@@ -1901,7 +2044,7 @@ class ReaderViewModel @Inject constructor(
                 val pending = fontImporter.prepare(uri)
                 try { fontImporter.confirm(pending, pending.detectedName, selectForReading = false) }
                 finally { fontImporter.discard(pending) }
-            }.onSuccess { eventChannel.send(ReaderEvent.ShowMessage("字体已入库，请在标题样式中选择")) }
+            }.onSuccess { eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_font_stored))) }
                 .onFailure { eventChannel.send(ReaderEvent.ShowMessage("字体导入失败：${it.message}")) }
         }
     }
@@ -1923,7 +2066,7 @@ class ReaderViewModel @Inject constructor(
                 if (!settingsRepository.updateBoundTypography(bookId, slot) { it.copy(font = ReaderFont.CUSTOM,
                     customFontId = asset.id, customFontPath = asset.filePath, customFontName = asset.displayName) })
                     settingsRepository.selectCustomFont(asset.id)
-                eventChannel.send(ReaderEvent.ShowMessage("字体已导入并应用"))
+                eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_font_imported_applied)))
             } catch (error: Throwable) {
                 eventChannel.send(
                     ReaderEvent.ShowMessage("字体导入失败：${error.message ?: "文件格式不受支持"}")
@@ -2130,7 +2273,7 @@ class ReaderViewModel @Inject constructor(
                 purpose = com.mozhi.reader.core.datastore.ReaderImagePurpose.BACKGROUND) }
                 .onSuccess { asset ->
                     settingsRepository.selectBackgroundImage(asset.id, slot)
-                    eventChannel.send(ReaderEvent.ShowMessage("已加入图片库并设为阅读背景"))
+                    eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.i18n_cleanup_reader_background_set)))
                 }
                 .onFailure { error ->
                     eventChannel.send(

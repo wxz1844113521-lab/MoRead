@@ -95,6 +95,7 @@ class NovelAiImageClient(
         require(input.prompt.isNotBlank()) { "生图提示词不能为空" }
         val size = input.size ?: defaultSize
         require(!input.imageToImage || isOfficial) { "当前 NovelAI 中转不支持图生图" }
+        require(input.mask == null || isOfficial) { "当前 NovelAI 中转不支持局部重绘" }
         return if (isOfficial) generateViaOfficial(input, size) else generateViaRelay(input, size)
     }
 
@@ -291,12 +292,24 @@ class NovelAiImageClient(
             "negative_prompt" to JsonPrimitive(negative)
         )
         request.seed?.let { parameters["seed"] = JsonPrimitive(it and 0xffffffffL) }
+        request.mask?.let { mask ->
+            require(request.imageToImage) { "局部重绘需要一张原图" }
+            require(mask.isNotEmpty()) { "局部重绘蒙版不能为空" }
+            validateInfillMask(
+                mask = mask,
+                targetWidth = width,
+                targetHeight = height,
+                reference = request.references.singleOrNull()?.bytes
+            )
+        }
         if (request.imageToImage) {
             require(request.references.size == 1) { "图生图需要一张原图" }
             parameters["image"] = JsonPrimitive(Base64.getEncoder().encodeToString(request.references.single().bytes))
             parameters["strength"] = JsonPrimitive(request.redrawStrength.coerceIn(0f, 1f))
             parameters["noise"] = JsonPrimitive(0f)
             parameters["extra_noise_seed"] = JsonPrimitive(request.seed?.and(0xffffffffL) ?: Random.nextLong(0x100000000L))
+            // NovelAI infill: a mask where white pixels are repainted and black pixels stay untouched.
+            request.mask?.let { mask -> parameters["mask"] = JsonPrimitive(Base64.getEncoder().encodeToString(mask)) }
         }
         val referenceInputs = request.references.takeUnless { request.imageToImage }.orEmpty()
         val characterRefs = referenceInputs.filter { it.spec.kind == ReferenceKind.CHARACTER }
@@ -317,6 +330,24 @@ class NovelAiImageClient(
             parameters["reference_image_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(Base64.getEncoder().encodeToString(it.bytes)) })
             parameters["reference_information_extracted_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(1f) })
             parameters["reference_strength_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(it.spec.strength.coerceIn(0f, 1f)) })
+        }
+        if (request.vibeTransfers.isNotEmpty()) {
+            require(capabilities.vibe) { "当前 NovelAI 模型或渠道不支持 Vibe Transfer" }
+            require(request.vibeTransfers.size <= MAX_VIBE_TRANSFERS) {
+                "Vibe Transfer 参考图最多 $MAX_VIBE_TRANSFERS 张"
+            }
+            require(request.vibeTransfers.all { it.bytes.isNotEmpty() }) { "Vibe Transfer 参考图不能为空" }
+            require(characterRefs.isEmpty()) { "角色参考不能与 Vibe 同时使用" }
+            require(styleRefs.isEmpty()) { "Vibe Transfer 不能与风格参考同时提交" }
+            parameters["reference_image_multiple"] = JsonArray(
+                request.vibeTransfers.map { JsonPrimitive(Base64.getEncoder().encodeToString(it.bytes)) }
+            )
+            parameters["reference_information_extracted_multiple"] = JsonArray(
+                request.vibeTransfers.map { JsonPrimitive(clampVibeWeight(it.informationExtracted, 1f)) }
+            )
+            parameters["reference_strength_multiple"] = JsonArray(
+                request.vibeTransfers.map { JsonPrimitive(clampVibeWeight(it.referenceStrength, 0.6f)) }
+            )
         }
         if (isV4) {
             val hasCoords = request.characterCenters.any { it.isNotEmpty() }
@@ -354,7 +385,8 @@ class NovelAiImageClient(
             mapOf(
                 "input" to JsonPrimitive(effectivePrompt),
                 "model" to JsonPrimitive(model),
-                "action" to JsonPrimitive(if (request.imageToImage) "img2img" else "generate"),
+                "action" to JsonPrimitive(if (request.mask != null) "infill"
+                    else if (request.imageToImage) "img2img" else "generate"),
                 "parameters" to JsonObject(parameters)
             )
         )
@@ -366,6 +398,9 @@ class NovelAiImageClient(
             "$label ${value.length} 字符，超过 NovelAI 单字段约 $maxChars 字符的预检预算。提示词未被裁短，也未发送请求；请手动压缩后重试。该预算是 token 限制的保守字符估算，不等同于服务端精确上限。"
         }
     }
+
+    private fun clampVibeWeight(value: Float, fallback: Float): Float =
+        if (value.isFinite()) value.coerceIn(0f, 1f) else fallback
 
     /** Official /ai/encode-vibe returns binary. Caller caches by image hash + model + extraction. */
     suspend fun encodeVibe(bytes: ByteArray, information: Float): ByteArray = withContext(Dispatchers.IO) {
@@ -399,6 +434,7 @@ class NovelAiImageClient(
         /** NovelAI v4.5 的面积上限（1536x2048）。 */
         const val MAX_PIXEL_AREA = 1536L * 2048L
         const val DEFAULT_NEGATIVE_PROMPT = ImagePromptQuality.NEGATIVE_NOVELAI_V4_SAFE
+        const val MAX_VIBE_TRANSFERS = 4
         private const val MAX_ARCHIVE_BYTES = 30 * 1024 * 1024
 
         internal fun mergePositivePrompt(fixed: String, dynamic: String): String =

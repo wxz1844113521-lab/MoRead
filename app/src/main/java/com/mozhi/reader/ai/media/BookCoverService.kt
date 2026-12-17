@@ -295,15 +295,18 @@ class BookCoverService @Inject constructor(
         , useReferences = true, size = billing.effectiveSize)
         val resolved = clientFactory.imageGeneration()
         onProgress(BookCoverGenerationProgress(0.48f, "正在调用 ${resolved.label} · ${billing.summary}"))
-        val generated = resolved.client.generateImages(imageConsistency.request(recipe, resolved.client, planSettings = resolved.settings)).firstOrNull()
-            ?: error("生图 API 已响应，但没有返回可用图片")
-        onProgress(
-            BookCoverGenerationProgress(
-                0.76f,
-                if (generated.url.isNullOrBlank()) "正在接收生成图片" else "正在下载生成结果"
+        val request = imageConsistency.request(recipe, resolved.client, planSettings = resolved.settings)
+        val (generated, bytes) = ImageGenerationSerialGate.withPermit {
+            val generated = resolved.client.generateImages(request).firstOrNull()
+                ?: error("生图 API 已响应，但没有返回可用图片")
+            onProgress(
+                BookCoverGenerationProgress(
+                    0.76f,
+                    if (generated.url.isNullOrBlank()) "正在接收生成图片" else "正在下载生成结果"
+                )
             )
-        )
-        val bytes = resolved.client.materializeImage(generated)
+            generated to resolved.client.materializeImage(generated)
+        }
         require(bytes.isNotEmpty() && bytes.size <= MAX_IMAGE_BYTES) { "生成封面为空或超过 25 MB" }
         onProgress(BookCoverGenerationProgress(0.9f, "正在校验图片并准备裁剪"))
         return withContext(Dispatchers.IO) {

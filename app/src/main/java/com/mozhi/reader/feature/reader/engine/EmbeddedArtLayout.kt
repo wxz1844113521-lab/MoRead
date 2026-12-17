@@ -14,7 +14,11 @@ data class EmbeddedArt(
     val pixelHeight: Int,
     /** 图注：说明这是谁配的图，不让它冒充原书插图。 */
     val caption: String,
-    val illustrationId: Long? = null, val sourceOffset: Int? = null
+    val illustrationId: Long? = null, val sourceOffset: Int? = null,
+    /** Reader illustration display mode: fraction of the content width the image may occupy. */
+    val widthFraction: Float = 1f,
+    /** Reader illustration display mode: max page-height fraction, null = engine defaults. */
+    val heightFraction: Float? = null
 )
 
 /** 这一段（显示正文区间 [[start], [end])）后面该排哪些图；按锚点先后。 */
@@ -34,14 +38,16 @@ internal fun List<TextLine>.blockHeight(): Float = if (isEmpty()) 0f else last()
  * 不会一幅图独占一整页把阅读节奏打断。图注行的下沿多留了一截，当作图块与下一段之间的空。
  */
 internal fun embeddedArtLines(
-    art: EmbeddedArt, left: Float, width: Float, spec: TypesetSpec, measure: TextMeasure, paragraphEnd: Int
+    art: EmbeddedArt, left: Float, width: Float, spec: TypesetSpec, measure: TextMeasure, paragraphEnd: Int,
+    heightLimitPx: Float? = null
 ): List<TextLine> {
     val aspect = if (art.pixelWidth > 0 && art.pixelHeight > 0) {
         (art.pixelWidth.toFloat() / art.pixelHeight).coerceIn(EMBEDDED_ART_MIN_ASPECT, EMBEDDED_ART_MAX_ASPECT)
     } else 1f
-    var imageWidth = width
+    var imageWidth = width * art.widthFraction.coerceIn(0.3f, 1f)
     var imageHeight = imageWidth / aspect
-    val maxHeight = spec.visibleHeight * if (aspect < 0.9f) EMBEDDED_ART_PORTRAIT_HEIGHT else EMBEDDED_ART_LANDSCAPE_HEIGHT
+    val baseMaxHeight = spec.visibleHeight * (art.heightFraction ?: if (aspect < 0.9f) EMBEDDED_ART_PORTRAIT_HEIGHT else EMBEDDED_ART_LANDSCAPE_HEIGHT)
+    val maxHeight = if (heightLimitPx != null && heightLimitPx > 0f) minOf(baseMaxHeight, heightLimitPx) else baseMaxHeight
     if (imageHeight > maxHeight) {
         imageHeight = maxHeight
         imageWidth = imageHeight * aspect
@@ -79,6 +85,29 @@ internal fun embeddedArtLines(
     )
     return listOf(image, captionLine)
 }
+
+/**
+ * 尽量把插图塞进当前页剩余的 [available] 高度：放不下时先把图按比例收矮，
+ * 而非把只剩一小截的页直接结束、留下大片空白。收得太小（不足 [EMBEDDED_ART_MIN_FIT_HEIGHT]）才整块翻页。
+ */
+internal fun fitEmbeddedArtBlock(
+    art: EmbeddedArt, left: Float, width: Float, spec: TypesetSpec, measure: TextMeasure,
+    paragraphEnd: Int, available: Float
+): List<TextLine> {
+    val full = embeddedArtLines(art, left, width, spec, measure, paragraphEnd)
+    if (available <= 0f) return full
+    if (full.blockHeight() <= available + EMBEDDED_ART_FIT_EPSILON) return full
+    val imageHeight = full.firstOrNull()?.inlineImage?.height ?: 0f
+    if (imageHeight <= 0f) return full
+    val extra = (full.blockHeight() - imageHeight).coerceAtLeast(0f)
+    val heightLimit = available - extra
+    if (heightLimit < spec.visibleHeight * EMBEDDED_ART_MIN_FIT_HEIGHT) return full
+    val shrunk = embeddedArtLines(art, left, width, spec, measure, paragraphEnd, heightLimitPx = heightLimit)
+    return if (shrunk.blockHeight() <= available + EMBEDDED_ART_FIT_EPSILON) shrunk else full
+}
+
+private const val EMBEDDED_ART_MIN_FIT_HEIGHT = 0.22f
+private const val EMBEDDED_ART_FIT_EPSILON = 0.5f
 
 private const val EMBEDDED_ART_MIN_ASPECT = 0.45f
 private const val EMBEDDED_ART_MAX_ASPECT = 2.6f

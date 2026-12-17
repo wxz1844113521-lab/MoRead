@@ -36,6 +36,16 @@ data class ImageReferenceInput(
     val encodedVibe: Boolean = false
 )
 
+/**
+ * Optional explicit Vibe Transfer input. [bytes] are base64-encoded verbatim into
+ * `reference_image_multiple`; both weights are clamped to 0..1 before serialization.
+ */
+data class VibeTransferInput(
+    val bytes: ByteArray,
+    val informationExtracted: Float = 1f,
+    val referenceStrength: Float = 0.6f
+)
+
 data class ImageRequest(
     val prompt: String,
     val characterPrompts: List<String> = emptyList(),
@@ -49,7 +59,11 @@ data class ImageRequest(
     val redrawStrength: Float = 0.6f,
     val evidence: List<com.mozhi.reader.ai.media.ImageGenerationEvidence> = emptyList(),
     val preparation: com.mozhi.reader.ai.media.PromptPreparationReport? = null,
-    val characterCenters: List<List<com.mozhi.reader.ai.media.SlotCenter>> = emptyList()
+    val characterCenters: List<List<com.mozhi.reader.ai.media.SlotCenter>> = emptyList(),
+    /** Optional inpainting mask (white = repaint); requires [imageToImage] with exactly one reference image. */
+    val mask: ByteArray? = null,
+    /** Optional Vibe Transfer inputs; empty leaves the legacy reference payload completely untouched. */
+    val vibeTransfers: List<VibeTransferInput> = emptyList()
 )
 
 // Accept known generation fields only. Arbitrary provider overrides can contain private account data.
@@ -59,6 +73,7 @@ private val auditFieldNames = """model input prompt negative_prompt action param
     director_reference_information_extracted director_reference_secondary_strength_values director_reference_strength_values
     information_extracted reference_image_multiple reference_information_extracted_multiple reference_strength_multiple
     response_format n size image image[] image_url init_images contents parts inlineData text role content messages type
+    mask
     generationConfig imageConfig aspectRatio imageSize responseModalities aspect_ratio resolution input_fidelity modalities
     stream batch_size cfg_scale denoising_strength sampler_name n_iter quality output_format background""".split(Regex("\\s+")).toSet()
 
@@ -77,7 +92,7 @@ internal suspend fun observeSerializedImageRequest(provider: String, payload: Js
                 if (key !in auditFieldNames) return@forEach
                 if (key.equals("image", true) || key.equals("init_images", true) || key.equals("inlineData", true) ||
                     key.equals("image_url", true) || key.equals("b64_json", true) || key.equals("image[]", true) || key.equals("reference_image_multiple", true) ||
-                    key.equals("director_reference_images", true)) {
+                    key.equals("director_reference_images", true) || key.equals("mask", true)) {
                     fields[path] = "[image payload omitted]"
                 } else visit(path, child)
             }

@@ -73,3 +73,9 @@ internal fun ImageTaskRevisionControls(
         }
     }
 }
+
+@Composable
+internal fun RedrawStrength(strength: Float, onChange: (Float) -> Unit) {
+    Text(stringResource(R.string.image_redraw_strength, (strength * 100).toInt()))
+    Slider(value = strength, onValueChange = onChange, valueRange = 0f..1f)
+}

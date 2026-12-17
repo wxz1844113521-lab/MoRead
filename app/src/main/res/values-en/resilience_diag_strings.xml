@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="resilience_diag_card_title">Redacted diagnostics</string>
+    <string name="resilience_diag_card_subtitle">Export recent audit entries with API keys, tokens, Base64 and long prose automatically redacted.</string>
+    <string name="resilience_diag_entry_count">Recent audit entries: %1$d</string>
+    <string name="resilience_diag_export_action">Export redacted diagnostic package</string>
+    <string name="resilience_diag_clear_action">Clear log</string>
+    <string name="resilience_diag_export_success">Diagnostic package exported: %1$s</string>
+    <string name="resilience_diag_export_failed">Export failed: %1$s</string>
+    <string name="resilience_diag_clear_success">Audit log cleared</string>
+    <string name="resilience_diag_clear_failed">Failed to clear audit log</string>
+    <string name="resilience_diag_clear_confirm_title">Clear audit log?</string>
+    <string name="resilience_diag_clear_confirm_message">All locally retained audit entries will be deleted and cannot be recovered.</string>
+    <string name="resilience_diag_clear_confirm_action">Clear</string>
+    <string name="resilience_diag_cancel">Cancel</string>
+    <string name="resilience_diag_share_action">Share export path</string>
+    <string name="resilience_diag_share_title">Share redacted diagnostics</string>
+    <string name="resilience_diag_share_text">Redacted diagnostic package exported: %1$s</string>
+</resources>

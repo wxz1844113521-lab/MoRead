@@ -35,6 +35,16 @@ class ReaderScreenStateTest {
         assertTrue(state.blocksAutoRead(false, false))
     }
 
+    @Test fun illustrationQuickPanelBlocksPageInputAndDismissalRestoresIt() {
+        val state = ReaderScreenState(chromeVisible = false)
+        assertTrue(state.allowsPageInput(true, false))
+        state.illustrationQuickPanelVisible = true
+        assertFalse(state.allowsPageInput(true, false))
+        assertTrue(state.blocksAutoRead(false, false))
+        state.illustrationQuickPanelVisible = false
+        assertTrue(state.allowsPageInput(true, false))
+    }
+
     @Test fun everyModalUsesTheSamePageInputAndAutomaticReadingGate() {
         val openers: List<(ReaderScreenState) -> Unit> = ReaderSheet.entries.map { sheet ->
             { state: ReaderScreenState -> state.activeSheet = sheet }

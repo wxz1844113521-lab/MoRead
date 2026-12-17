@@ -24,15 +24,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.BuildConfig
+import com.mozhi.reader.R
 import com.mozhi.reader.core.update.AppUpdateInstaller
 
 @Composable
 fun AppUpdatePrompt(viewModel: AppUpdateViewModel = hiltViewModel()) {
+    if (BuildConfig.APPLICATION_ID != "com.mozhi.reader") return
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var dismissedTag by remember { mutableStateOf<String?>(null) }
@@ -89,6 +92,10 @@ fun AppUpdatePrompt(viewModel: AppUpdateViewModel = hiltViewModel()) {
 
 @Composable
 internal fun AppUpdateCard(viewModel: AppUpdateViewModel = hiltViewModel()) {
+    if (BuildConfig.APPLICATION_ID != "com.mozhi.reader") {
+        NovelAiPreviewUpdateNotice()
+        return
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(viewModel) {
@@ -152,5 +159,20 @@ internal fun AppUpdateCard(viewModel: AppUpdateViewModel = hiltViewModel()) {
             Text("启动时自动检查", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Switch(checked = state.autoCheck, onCheckedChange = viewModel::setAutoCheck)
         }
+    }
+}
+
+@Composable
+internal fun NovelAiPreviewUpdateNotice() {
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(stringResource(R.string.nai_update_title), style = MaterialTheme.typography.titleSmall)
+        Text(
+            stringResource(R.string.nai_update_manual),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

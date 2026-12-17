@@ -463,8 +463,6 @@ class ReaderViewModelPersistenceTest {
         }
     }
 
-    private data class SavedProgress(val locator: String, val offset: Int)
-
     /** Real ViewModel/controller/presenter/repositories; only storage and unrelated services are doubled. */
     private class ReaderFixture(body: String, pageMode: PageMode = PageMode.PAGINATED,
         layout: com.mozhi.reader.core.library.EpubLayoutChapterBundle? = null,
@@ -582,7 +580,8 @@ class ReaderViewModelPersistenceTest {
                         translationCalls++
                         ResolvedChatClient(translationClient, ChatOptions(), mockk(), "translation")
                     }
-                }, importer
+                }, importer, mockk<com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime>(relaxed = true),
+                mockk<com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository>(relaxed = true) { coEvery { policy(any()) } returns com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy() }, mockk(relaxed = true)
             )
             viewModel.contentController.updateEnvironment(
                 TypesetSpec(100f, 200f, 25f, 34f, 9f, 9f, 10f, 25f),

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="director_preset_section_title">LLM director presets</string>
+    <string name="director_preset_intro">A director preset controls how the model turns the excerpt and visual lore into an image prompt.</string>
+    <string name="director_preset_current">Active: %1$s</string>
+    <string name="director_preset_none">None selected</string>
+    <string name="director_preset_follow">Follow the current image model</string>
+    <string name="director_preset_follow_hint">Automatically use the built-in preset that matches the current image model.</string>
+    <string name="director_preset_select">Choose preset</string>
+    <string name="director_preset_edit">Edit</string>
+    <string name="director_preset_edit_title">Edit director preset</string>
+    <string name="director_preset_field_name">Preset name</string>
+    <string name="director_preset_field_type">Target model syntax</string>
+    <string name="director_preset_type_tag">Tag list</string>
+    <string name="director_preset_type_natural">Natural-language sentences</string>
+    <string name="director_preset_field_system">Director instructions</string>
+    <string name="director_preset_field_prefill">Assistant prefill (optional)</string>
+    <string name="director_preset_prefill_hint">Some models reject a trailing Assistant message. The app then falls back to local concatenation automatically.</string>
+    <string name="director_preset_field_temperature">Temperature (0–2, blank follows connection settings)</string>
+    <string name="director_preset_field_top_p">Top P (0–1, blank follows connection settings)</string>
+    <string name="director_preset_field_max_tokens">Max output tokens (blank follows connection settings)</string>
+    <string name="director_preset_field_quality">Fixed positive quality prefix</string>
+    <string name="director_preset_quality_hint">Keep only fixed quality tags; do not repeat clothing or scenery from the excerpt.</string>
+    <string name="director_preset_field_negative">Fixed negative prompt</string>
+    <string name="director_preset_negative_hint">Merged and deduplicated with the model’s default negatives.</string>
+    <string name="director_preset_builtin_badge">Built-in</string>
+    <string name="director_preset_custom_badge">Custom</string>
+    <string name="director_preset_temperature_range">Temperature must be between 0 and 2.</string>
+    <string name="director_preset_top_p_range">Top P must be between 0 and 1.</string>
+    <string name="director_preset_max_tokens_range">Max output tokens must be a positive integer.</string>
+    <string name="director_preset_required">Name and director instructions are required.</string>
+</resources>

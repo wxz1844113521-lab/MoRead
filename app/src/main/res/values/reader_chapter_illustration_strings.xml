@@ -1,0 +1,4 @@
+<resources>
+    <string name="reader_illustrate_chapter">整章配图</string>
+    <string name="reader_illustrate_chapter_hint">由 AI 挑选本章值得画的场景</string>
+</resources>

@@ -329,8 +329,10 @@ internal class EpubBoxLayoutBackend(
         }
         spec.embeddedArt.anchoredIn(start, end).forEach { art ->
             cancellationCheck()
-            val lines = embeddedArtLines(art, geometry.left, geometry.width, spec, measure, end)
             state.addSpacing(embeddedArtGap(spec))
+            val available = if (state.pendingLines.isEmpty()) spec.visibleHeight
+                else (spec.visibleHeight - state.durY).coerceAtLeast(0f)
+            val lines = fitEmbeddedArtBlock(art, geometry.left, geometry.width, spec, measure, end, available)
             state.prepareForLine(lines.blockHeight())
             val origin = state.durY
             lines.forEach { line ->
@@ -1531,27 +1533,6 @@ internal class EpubBoxLayoutBackend(
         decorationStyle = decorationStyle,
         decorationColorArgb = decorationColorArgb,
         linkUnderlineOverride = linkUnderlineOverride
-    )
-
-    private data class BlockGeometry(
-        val left: Float,
-        val right: Float,
-        val boxLeft: Float,
-        val boxRight: Float
-    ) {
-        val width: Float get() = (right - left).coerceAtLeast(1f)
-    }
-
-    private data class BlockContext(
-        val block: EpubLayoutBlock,
-        val parents: List<EpubLayoutBlock>
-    )
-
-    private data class ResolvedLineMetrics(
-        val ascent: Float,
-        val textHeight: Float,
-        val lineStep: Float,
-        val rubyBaseline: Float?
     )
 
     private data class PlacedLine(

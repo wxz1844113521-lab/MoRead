@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="st_trigger_preview_sent_stats">本次实际发送 %1$d 条 · 约 %2$d 字</string>
+    <string name="st_trigger_preview_skip_summary">跳过统计：已停用 %1$d 条 · 条件未命中 %2$d 条</string>
+    <string name="st_trigger_preview_matched_label">命中：%1$s</string>
+    <string name="st_trigger_preview_skipped_condition_section">条件未命中已跳过（%1$d 条）</string>
+    <string name="st_trigger_preview_skipped_trigger_words">触发词：%1$s</string>
+    <string name="st_trigger_preview_skipped_no_words">未配置触发词</string>
+    <string name="st_trigger_list_separator">、</string>
+    <string name="st_trigger_preview_expand">展开</string>
+    <string name="st_trigger_preview_collapse">收起</string>
+    <string name="st_trigger_preview_expand_full">展开全文</string>
+</resources>

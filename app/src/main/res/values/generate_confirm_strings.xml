@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="generate_confirm_title">生图前确认</string>
+    <string name="generate_confirm_scope">本次将生成 %1$d 个镜头，共 %2$d 张候选图。请求将串行发送，结果不会自动替换正文图片。</string>
+    <string name="generate_confirm_target_title">选择要调整的镜头</string>
+    <string name="generate_confirm_preset_title">导演预设</string>
+    <string name="generate_confirm_repolish_needed">预设或视觉设定已改动，请点击「重新润色」刷新提示词。</string>
+    <string name="generate_confirm_repolished">已按当前预设与视觉设定重新润色。</string>
+    <string name="generate_confirm_lore_title">视觉设定（已选 %1$d / 共 %2$d 条）</string>
+    <string name="generate_confirm_lore_empty">当前没有可用的视觉设定。</string>
+    <string name="generate_confirm_chip_constant">蓝灯常驻 · %1$s</string>
+    <string name="generate_confirm_chip_triggered">绿灯触发 · %1$s</string>
+    <string name="generate_confirm_chip_constant_manual">蓝灯常驻（未命中·可选）· %1$s</string>
+    <string name="generate_confirm_chip_triggered_manual">绿灯触发（未命中·可选）· %1$s</string>
+    <string name="generate_confirm_prompt_title">最终提示词预览（可手动编辑）</string>
+    <string name="generate_confirm_prompt_changed">提示词已改动，确认生成时会先保存并重新审核。</string>
+    <string name="generate_confirm_positive">最终正向提示词</string>
+    <string name="generate_confirm_negative">最终负向提示词</string>
+    <string name="generate_confirm_repolish">重新润色</string>
+    <string name="generate_confirm_repolishing">正在重新润色…</string>
+    <string name="generate_confirm_submit">确认生成</string>
+    <string name="generate_confirm_submitting">正在确认…</string>
+    <string name="generate_confirm_skip_next">下次不再弹出（跳过确认）</string>
+    <string name="generate_confirm_close">关闭</string>
+    <string name="generate_confirm_chapter_plan_subtitle">自动选段并走完整流程</string>
+</resources>

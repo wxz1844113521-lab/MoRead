@@ -15,8 +15,7 @@ import io.mockk.*
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.*
@@ -35,7 +34,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ImageRoutingIntegrationTest {
-    @Test fun threeDifferentModelsReceiveOverlappingRequestsAndSfwChannelsRejectNsfwBeforeSending() = runBlocking {
+    @Test fun threeDifferentModelsReceiveSerializedRequestsAndSfwChannelsRejectNsfwBeforeSending() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, MoReadDatabase::class.java).build()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -69,15 +68,17 @@ class ImageRoutingIntegrationTest {
                 }
             }.toByteArray()
             val received = CopyOnWriteArrayList<Pair<String, JsonObject>>()
-            var allThreeEntered = CountDownLatch(3)
+            val inFlight = AtomicInteger()
+            val peakInFlight = AtomicInteger()
             val http = OkHttpClient.Builder().addInterceptor { chain ->
                 val request = chain.request()
-                received += request.url.encodedPath to Json.parseToJsonElement(Buffer().also { request.body!!.writeTo(it) }.readUtf8()).jsonObject
-                val overlapGate = allThreeEntered
-                overlapGate.countDown()
-                check(overlapGate.await(10, TimeUnit.SECONDS)) { "Three actual client calls did not overlap" }
-                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                    .body("""{"data":[{"b64_json":"${Base64.getEncoder().encodeToString(png)}"}]}""".toResponseBody("application/json".toMediaType())).build()
+                peakInFlight.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
+                try {
+                    received += request.url.encodedPath to Json.parseToJsonElement(Buffer().also { request.body!!.writeTo(it) }.readUtf8()).jsonObject
+                    Thread.sleep(40)
+                    Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body("""{"data":[{"b64_json":"${Base64.getEncoder().encodeToString(png)}"}]}""".toResponseBody("application/json".toMediaType())).build()
+                } finally { inFlight.decrementAndGet() }
             }.build()
             val clients = AiClientFactory(mockk(), mockk(), mockk(), settings, keys, http, mockk())
             val readerSettings = mockk<ReaderSettingsRepository>(relaxed = true)
@@ -99,6 +100,7 @@ class ImageRoutingIntegrationTest {
             val tasks = db.novelWorkbenchDao().tasks(7)
             assertEquals(listOf("REVIEW", "REVIEW", "REVIEW"), tasks.map { it.status })
             assertEquals(3, received.size)
+            assertEquals(1, peakInFlight.get())
             assertEquals(setOf("xiadeng-image-1", null, "gpt-image-2.6-flare"), received.map { it.second["model"]?.jsonPrimitive?.content }.toSet())
             assertEquals(setOf("/draw-api/v1/images/generations", "/draw/api/v1/images/generations", "/v1/images/generations"), received.map { it.first }.toSet())
             received.forEach { (_, body) ->
@@ -194,7 +196,6 @@ class ImageRoutingIntegrationTest {
                 ).encode())
             )
             legacyTasks.forEach { db.novelWorkbenchDao().saveTask(it) }
-            allThreeEntered = CountDownLatch(3)
             repository.run(7)
             val legacyRows = db.novelWorkbenchDao().tasks(7).filter { it.id.startsWith("legacy-") }
             assertEquals(listOf("REVIEW", "REVIEW", "REVIEW"), legacyRows.map { it.status })
@@ -223,12 +224,13 @@ class ImageRoutingIntegrationTest {
             // global switch is turned off after the row was created. Keep the old preset as
             // its fallback and verify the media service does not re-expand the pool.
             dispatch = dispatch.copy(enabled = false)
-            allThreeEntered = CountDownLatch(1)
             repeat(2) {
                 media.generateIllustration(7, null, null, "", "ordinary landscape", null,
                     persist = false, recipe = autoBound, automation = true)
             }
             assertEquals(12, received.size)
+            assertEquals(1, peakInFlight.get())
+            assertEquals(0, inFlight.get())
             assertEquals(setOf("xiadeng-image-1"), received.takeLast(2)
                 .map { it.second["model"]?.jsonPrimitive?.content }.toSet())
             (actual.map { it.imagePath } + restored.imagePath).forEach { path ->

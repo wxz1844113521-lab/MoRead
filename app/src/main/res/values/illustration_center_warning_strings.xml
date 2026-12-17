@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="iv2_center_unmapped_warnings_summary">有 %1$d 条规则未映射阶段，暂不参与生图。</string>
+    <string name="iv2_center_unmapped_warnings_expand">查看原因</string>
+    <string name="iv2_center_unmapped_warnings_collapse">收起原因</string>
+</resources>

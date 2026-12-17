@@ -44,7 +44,7 @@ class ImageConsistencyStorageTest {
             old.execSQL("INSERT INTO illustrations (id,bookId,chapterIndex,charOffset,sourceText,prompt,imagePath,mediaType,pixelWidth,pixelHeight,createdByPersonaId,textAnchorJson,createdAt) VALUES (1,1,0,5,'source','prompt','old.png','image/png',100,200,NULL,'anchor',123)")
             old.version = 31
         }
-        val db = Room.databaseBuilder(context, MoReadDatabase::class.java, "migration.db").addMigrations(DatabaseMigrations.Migration31To32, DatabaseMigrations.Migration32To33, DatabaseMigrations.Migration33To34, DatabaseMigrations.Migration34To35, DatabaseMigrations.Migration35To36, DatabaseMigrations.Migration36To37, DatabaseMigrations.Migration37To38, DatabaseMigrations.Migration38To39, DatabaseMigrations.Migration39To40, DatabaseMigrations.Migration40To41, DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44).build()
+        val db = Room.databaseBuilder(context, MoReadDatabase::class.java, "migration.db").addMigrations(DatabaseMigrations.Migration31To32, DatabaseMigrations.Migration32To33, DatabaseMigrations.Migration33To34, DatabaseMigrations.Migration34To35, DatabaseMigrations.Migration35To36, DatabaseMigrations.Migration36To37, DatabaseMigrations.Migration37To38, DatabaseMigrations.Migration38To39, DatabaseMigrations.Migration39To40, DatabaseMigrations.Migration40To41, DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44, DatabaseMigrations.Migration44To45).build()
         try {
             val old = db.illustrationDao().get(1)!!
             assertEquals("old.png", old.imagePath)

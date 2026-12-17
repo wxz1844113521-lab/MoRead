@@ -1,0 +1,80 @@
+package com.mozhi.reader.ai.lorebook
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+
+@Serializable
+enum class LoreScope { GLOBAL, BOOK }
+
+/** Mirrors SillyTavern selectiveLogic (0..3) so imported worldbooks keep their secondary-key semantics. */
+@Serializable
+enum class SelectiveLogic { AND_ANY, AND_ALL, NOT_ANY, NOT_ALL }
+
+@Serializable
+enum class LoreSource { MANUAL, ST_IMPORT, AI_EXTRACT }
+
+/**
+ * One entry of the Visual Lorebook (replaces the removed stage-mapped worldbook feature).
+ * Constants ("蓝灯", [isConstant]) are always injected; green-light entries ("绿灯") are injected when
+ * one of [keys] matches the selection or its sliding context window and [secondaryKeys] pass [selectiveLogic].
+ */
+@Serializable
+data class LoreEntry(
+    val id: String,
+    val title: String = "",
+    val scope: LoreScope = LoreScope.BOOK,
+    val bookId: Long? = null,
+    val isConstant: Boolean = false,
+    val enabled: Boolean = true,
+    val keys: List<String> = emptyList(),
+    val secondaryKeys: List<String> = emptyList(),
+    val selectiveLogic: SelectiveLogic = SelectiveLogic.AND_ANY,
+    val useRegex: Boolean = false,
+    val order: Int = 100,
+    val content: String,
+    val source: LoreSource = LoreSource.MANUAL,
+    val macroWarnings: List<String> = emptyList(),
+    val sourceMetadata: Map<String, JsonElement> = emptyMap(),
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0
+)
+
+@Serializable
+data class LoreLibrary(
+    val schemaVersion: Int = 1,
+    val entries: List<LoreEntry> = emptyList(),
+    val version: Long = 0,
+    val warning: String? = null
+)
+
+/** A lorebook entry that will be injected into the director prompt for one shot. */
+@Serializable
+data class ActiveLore(
+    val id: String,
+    val title: String,
+    val order: Int,
+    val content: String,
+    val constant: Boolean,
+    val matchedKeys: List<String> = emptyList(),
+    val matchedInWindow: Boolean = false
+)
+
+/** Frozen lorebook context for one generation session (global + book-scoped enabled entries). */
+@Serializable
+data class LoreSnapshot(
+    val bookId: Long = 0,
+    val libraryVersion: Long = 0,
+    val fingerprint: String = "no-lore",
+    val entries: List<LoreEntry> = emptyList(),
+    val warnings: List<String> = emptyList()
+) {
+    companion object {
+        val EMPTY = LoreSnapshot()
+    }
+}
+
+data class LoreHits(
+    val constant: List<ActiveLore> = emptyList(),
+    val triggered: List<ActiveLore> = emptyList(),
+    val warnings: List<String> = emptyList()
+)

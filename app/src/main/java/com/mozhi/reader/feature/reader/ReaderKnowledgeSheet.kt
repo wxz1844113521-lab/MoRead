@@ -68,6 +68,7 @@ internal fun ReaderKnowledgeContentsSheet(
     onBookmarkClick: (com.mozhi.reader.core.database.entity.BookmarkEntity) -> Unit = {},
     onDeleteBookmark: (Long) -> Unit = {},
     onOpenAudiobookRoles: (Long, String) -> Unit = { _, _ -> },
+    onOpenIllustrationCenter: (Long, String) -> Unit = { _, _ -> },
     viewModel: ReaderKnowledgeViewModel = hiltViewModel()
 ) {
     val observed by viewModel.state.collectAsStateWithLifecycle()
@@ -76,22 +77,12 @@ internal fun ReaderKnowledgeContentsSheet(
     LaunchedEffect(bookId) { previews.bind(bookId) }
     val state = observed.takeIf { it.bookId == bookId } ?: KnowledgeUiState(bookId)
     val locate by rememberUpdatedState(onLocate)
-    var imageCharacter by remember(bookId) { mutableStateOf<String?>(null) }
-    imageCharacter?.let { key ->
-        com.mozhi.reader.feature.illustration.ImageStudio(bookId,
-            com.mozhi.reader.feature.illustration.StudioEntry(page = com.mozhi.reader.feature.illustration.StudioPage.LOOK, characterKey = key),
-            onDismiss = { imageCharacter = null }, onEvidence = { evidence ->
-                if (evidence.chapterIndex != null && evidence.start != null) {
-                    imageCharacter = null; onLocate(evidence.chapterIndex, evidence.start)
-                }
-            })
-    }
     LaunchedEffect(bookId, contentRevision) { viewModel.bind(bookId) }
     LaunchedEffect(viewModel) { viewModel.locateEvents.collect { (chapter, offset) -> locate(chapter, offset) } }
     ReaderKnowledgePages(state.copy(lookThumbnails = thumbnails), chapters, tocEntries, currentChapterIndex, palette, onChapterClick, onDismiss,
         ReaderKnowledgeActions(viewModel::preview, viewModel::cancel, viewModel::delete, viewModel::locate,
             viewModel::previewCharacters, viewModel::cancelCharacters, viewModel::deleteCharacters, viewModel::locateCharacter,
-            viewModel::saveCharacterCard, viewModel::saveCharacter, openLook = { imageCharacter = it },
+            viewModel::saveCharacterCard, viewModel::saveCharacter, openLook = { onOpenIllustrationCenter(bookId, "characters") },
             locateAnchor = viewModel::locateAnchor, syncCharacters = viewModel::syncCharactersToAudiobook,
             bindVoice = { person -> onOpenAudiobookRoles(bookId, person.name) }), initialTab = initialTab,
         bookmarks = bookmarks, onBookmarkClick = onBookmarkClick, onDeleteBookmark = onDeleteBookmark)

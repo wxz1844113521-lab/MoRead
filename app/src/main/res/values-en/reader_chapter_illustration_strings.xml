@@ -1,0 +1,4 @@
+<resources>
+    <string name="reader_illustrate_chapter">Illustrate chapter</string>
+    <string name="reader_illustrate_chapter_hint">Let AI pick scenes from this chapter</string>
+</resources>

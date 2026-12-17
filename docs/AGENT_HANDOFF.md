@@ -1,5 +1,186 @@
 # MoRead AI 交接文档
 
+## 当前状态（2026-12-17 11:05 · 第五轮：真机推送测试并修复 5 个实测问题；已重编/安装/复验；未真机付费、未提交）
+
+- 已把第四轮 APK 安装到 6e2aaa98 真机复测（adb），并将发现的问题当场修复、重建、覆盖安装、复验。详见 `docs/design/vision-20261217-phone-test-report.md` 第六节与 `PROGRESS.md` 顶部 11:05 条。
+- 修复项：
+  1. `ReaderScreen.openIllustrationViewer` 增 `chapterIndex == state.currentChapterIndex` 过滤（查看器由 6/6 变为本章 4/4）。
+  2. `IllustrationCenterCharacterSection` 新增造型默认章改为 `latest + 2`（无造型用 `character.sinceChapter + 1`），不再默认撞已有造型章。
+  3. `IllustrationCenterShotDetail` 审核失效但 `!canAnalyze` 时改文案为“审核已失效（已采用的插图仍可正常使用）”。
+  4. `IllustrationCenterGallerySection` 筛选时头部数量显示 `filtered / total 张`。
+  5. 长按快捷修改透传意图：`ReaderIllustrationRequest.editHint` → `SavedStateHandle` Bundle 字段 → `NovelAiIllustrationViewModel.accept` 写补充说明（`pendingEditHint` 防 `restoreSelection` 覆盖）→ `IllustrationCenterScreen` 设 `focusSelectionKey` 强制创作分区选段步骤（`IllustrationCenterCreateSection` 等 `session != null` 后 `stageOverride=0`）；`ReaderScreen.quickEditHint(label)` 提供 6 种说明。
+- 复验：单击正文插图查看器 4/4；造型新增默认第 4 章且无红字警告；长按「换个表情」落「选段」且输入框显示「换个表情：保持原文场景、服装与画风，调整角色的表情与情绪表现。」；快速面板、分享、双击空白、长按菜单、图库收藏筛选均正常。
+- 已知边界/未改：视觉记忆旧错误条目不会自动清理（新提取已过滤误判）；当前章源标题“第2章”与内部第 3 章错位（数据原因）；正文长按“局部重绘”仅把意图带入补充说明，真正蒙版重绘仍在图库详情（512×512 蒙版待真机/付费验证）；未 commit/push。
+- 最新 APK：`app/build/outputs/apk/performance/app-performance.apk`，2026-12-17 11:03:06，28,462,547 字节，SHA-256 `6723B02731033479B90E1392E45337F43BC7046F92142D172F160478D17DF54F`，已安装在手机。
+
+## 当前状态（2026-12-17 10:10 · 第四轮整改：去剧透限制 / 取消省电与网络限制 / 设置页重写 / 修 A1–A8 与不顺手项；编译/定向单测/APK 通过；未真机、未提交）
+
+- 工作树 `MoRead-worktrees/novelai-worldbook`，分支 `feature/novelai-worldbook-rebuild`，HEAD `c5089f7`；**未 git commit/push**，既有未提交改动保留。用户本轮要求：① 删除剧透式设计风险限制（阅读前即可分析、设计、生成章节配图）；② 取消所有省电模式/Wi‑Fi/移动网络限制设置；③ 重做智绘中心设置页 UI；④ 修 A1–A8 明显错误；⑤ 包括不顺手的地方也要修改。用户明确本轮不做真机测试，起床后自测；未触发真实付费请求。
+- 逐项对应与改动清单见 `PROGRESS.md` 顶部 2026-12-17 10:10 条及 `docs/design/vision-20261217-phone-test-report.md` 第四节。要点：
+  - 去剧透：`NovelAiIllustrationRuntime.context()/snapshot()` scope 统一 `ReadingScope.upto(chapterIndex, Int.MAX_VALUE)`，删除已读范围报错，`networkAllowsAutoAnalysis()` 恒 true；`ReaderCharacterLibraryViewModel.scope()`、`CharacterAutoAnalysisCoordinator`、`IllustrationQueue`、`NovelAiIllustrationAutomationProcessor`、`ImageConsistencyRepository` 去掉已读/预生成等待限制。
+  - 去限制：`IllustrationAutomationPolicy` 删 `wifiOnly/pauseOnLowBattery`，Repository/Entities/Dao/Mapper/向导/Worker/Scheduler（仅 `NetworkType.CONNECTED`）及角色分析设置同步移除；`IllustrationAutomationRepository` 新增 `cancelTask(taskId, now)`。
+  - 设置页：`IllustrationCenterSettingsSection.kt` 重写为统一卡片流；`IllustrationCenterAdvancedPanel.kt` 重写为真实六层预览 `runtime.previewPromptLayers` + 权重编辑 + 持久化蒙版 `runtime.maskFile(bookId)`（512×512 PNG）；`AiMediaGenerationService.generateIllustration` 新增 `maskPath` 随图生图附 mask。
+  - A1 查看器避让状态栏/导航栏、白色按钮、新增分享；A2 单击正文插图直达全屏查看器；A8 双击正文空白打开快速配图面板 + 新文件 `ReaderArtQuickSheet.kt` 长按轻量菜单；A3/A7 图库重写（筛选/相册卡/详情设封面·收藏·重绘·删除）+ 蒙版重绘入 `IllustrationCenterViewModel`；A5 视觉记忆人名过滤/短 traits/按当前阅读进度附近取 5 章；A6 `EmbeddedArtLayout.fitEmbeddedArtBlock` 收矮图片避免半页空白 + 图注优先 `displayName`/原文摘要。
+  - 不顺手项：快速面板关闭按钮/紧凑头/FlowRow/重排 + 任务排序与取消；规则面板去重；导演预设去重复 chip、FlowRow；造型参考图改图库多选 + 同章覆盖警告 + 删除确认；提示词来源折叠 + 失效重新分析直达；导出范围校验与实时区间提示。
+- 验证：`:app:compileDebugKotlin` / `:app:compileDebugUnitTestKotlin` 通过；定向单测第一批 10 类 64 项、第二批 6 类 13 项全部通过（`ReaderIllustrationQuickPanelTest` 曾因布局顺序失败，调整后单独重跑通过）；`:app:assemblePerformance` 成功（6m44s）。
+- **最新 APK**：`app/build/outputs/apk/performance/app-performance.apk`，2026-12-17 10:10:07，28,462,547 字节，SHA-256 `E32AB68DCC7AEF323B812CF0C48C36A2DAC41FF4BD9D4C204C4D5CC2FF23AE22`（未安装到手机）。
+- 仍为已知边界：蒙版固定 512×512 方形 PNG，与 NovelAI 原图/蒙版尺寸匹配未真机/付费验证；图库未单列版本维度筛选；未跑全量单测、未真机。
+- 起床后建议加测：智绘中心设置页新卡片排布与重开向导 → 高级创作保存蒙版后图库详情「局部重绘」是否带蒙版发起 → 阅读页单击插图全屏查看（顶部/底部避让、分享按钮）→ 双击正文空白打开快速配图、长按插图轻量菜单各快捷修改 → 快速面板关闭按钮/任务取消 → 角色「造型」图库多选参考图与同章覆盖警告 → 提示词来源折叠与重新分析 → 导出范围输入越界/反序报错 → 视觉记忆按当前进度提取且无错误人名条目。
+
+## 当前状态（2026-12-17 01:45 · 夜间第三批增量补齐 02/03/04/06/07 细节；编译/定向单测/APK 通过；未真机、未提交）
+
+- 工作树 `MoRead-worktrees/novelai-worldbook`，分支 `feature/novelai-worldbook-rebuild`，HEAD `c5089f7`；**未 git commit/push**。详细记录见 `docs/design/vision-20261217-overnight-progress.md` 第六节；前两批见第四/五节与下方两条。
+- 本批新增/修改：
+  - 02：`LookEditDialog` 增加同框独立提示词标签（`LookSpec.tags`）与角色参考图资产 ID（`LookSpec.referenceIds`，≤3）；造型时间线条目支持删除（`ReaderCharacterLibraryViewModel.deleteLook`）。
+  - 03：新增 `IllustrationCenterAdvancedPanel`（设置分区）——权重编辑、蒙版入口、基于 `PromptRuleEngine.compose` 的最终提示词预览；`PromptWeightStore` 权重在 `NovelAiIllustrationRuntime.snapshot` 拼入 `style.tags`。
+  - 04：`PromptWeightStore.kt`（`nai-vision/prompt-weights-v1.json`，`(tag:weight)` 语法）；`MaskPainterDialog` 8×8 网格蒙版绘制并保存 64×64 PNG 到 `nai-vision/masks/`（配合既有 `ImageRequest.mask` / `action=infill` 载荷）。
+  - 06：`ReaderIllustrationViewer` 底部接入 `ImageExportActions`（保存相册/导出/分享）。
+  - 07：`VisionMemoryExtractor.extractInferredMemories` 生成 `AI_INFERRED` 氛围条目（夜色/黄昏/雨天/雪景/暖光）；`VisionMemoryViewModel.extractFromRecentChapters` 同时入库 `NOVEL_TEXT` 与 `AI_INFERRED`。
+- 验证：`:app:compileDebugKotlin` / `:app:compileDebugUnitTestKotlin` 通过；定向单测 `CharacterDnaTest`(7)、`VisionMemoryTest`(7)、`VisionMemoryExtractorTest`(3)、`NovelAiInpaintPayloadTest`(3) 通过；`:app:assemblePerformance` 成功（3m47s）。
+- **最新 APK**：`app/build/outputs/apk/performance/app-performance.apk`，2026-12-17 01:44:32，28,413,147 字节，SHA-256 `73327BEC7B45C49A1A3FAB88ABDBE195D335EEFCE94BDE61F0436B6B34A60B70`（取代第二批 `CA16072C…`，未安装到手机）。
+- 仍为已知边界：08 便携包完整恢复导入/章节扉页与标题插画/重分章迁移/批量替换/JPEG-PNG 选择与体积预估；06 长按轻量修改菜单与双击正文空白配图未接手势（轻量操作通过编辑弹窗 + 智绘中心可达）；04 蒙版保存后自动送入 infill 的运行链路、Vibe 参考图选择入口；未跑全量单测、未真机。
+- 起床后建议加测：智绘中心设置分区「高级创作」添加权重标签并生成看提示词是否出现 `(tag:1.20)` → 打开蒙版绘制弹窗保存看路径提示 → 角色造型弹窗填写同框提示词/参考图并删除某条造型 → 视觉记忆「从章节提取」后确认出现 AI 推断条目（世界类）→ 阅读页插图弹窗「全屏查看本章插图」底部保存/导出/分享。
+
+## 当前状态（2026-12-17 01:35 · 夜间第二批增量补齐 06/03/02/07/08；编译/定向单测/APK 通过；未真机、未提交）
+
+- 工作树 `MoRead-worktrees/novelai-worldbook`，分支 `feature/novelai-worldbook-rebuild`，HEAD `c5089f7`；**未 git commit/push**，既有未提交改动保留。详细记录：`docs/design/vision-20261217-overnight-progress.md` 第五节。
+- 本批新增：
+  - 06：阅读页插图展示方式（自然/沉浸/小型/折叠/全屏/纯文字，偏好 `reader_illustration_display`）、`ReaderArtTools`「设为封面」、`ReaderIllustrationViewer` 接入阅读页（插图弹窗「全屏查看本章插图」）。
+  - 03：`PromptLayers.kt`（六层 + 变量 `{{name}}`/`{{name=默认}}`/`{{name:默认}}` + 冲突检测）、`PromptVariableStore.kt`、运行时 `augmentedLore` 变量解析、`IllustrationCenterRulePanel`（简易/专家双模式 + 冲突 + 变量编辑）。
+  - 02：`CharacterDna.kt`（别名合并建议/冲突检测/造型时间线/按章取造型）；`ReaderCharacterLibraryViewModel.saveLook/addAlias`；角色卡片显示别名与造型时间线、「造型」弹窗、编辑别名、顶部「角色 DNA 一致性」冲突与一键合并。
+  - 07：`VisionMemoryExtractor.kt` 离线正文提取（人物外貌句式/场景/物品/世界，来源 `NOVEL_TEXT`）；`VisionMemoryViewModel.extractFromRecentChapters()`；视觉记忆「从章节提取」按钮。
+  - 08：导出弹窗新增章节范围输入（起始章/结束章），经 `BookDetailViewModel.exportIllustratedEpub(uri, chapterRange)` 传入导出器。
+- 验证：`:app:compileDebugKotlin` / `:app:compileDebugUnitTestKotlin` 通过；定向单测 `CharacterDnaTest`(7)、`VisionMemoryTest`(7)、`VisionMemoryExtractorTest`(3)、`NovelAiInpaintPayloadTest`(3) 通过；`:app:assemblePerformance` 成功（3m58s）。
+- **最新 APK**：`app/build/outputs/apk/performance/app-performance.apk`，2026-12-17 01:33:14，28,396,763 字节，SHA-256 `CA16072C5E9FC61E78AFB212567A2661952E9F32469B672503E914E6357DFB96`（未安装到手机，取代上一条 SHA `3DAABB71…`）。
+- 仍未完成：02 多角色同框独立提示词编辑、指定插图作参考图入口、删除单条造型；03 画风预设/章节状态/单张覆盖三层在真实生图合成中的完全接线、逐标签下钻条目详情；04 蒙版绘制 UI 与运行时 mask 调用、Vibe/参考图选择入口、权重编辑 UI；06 长按轻量修改菜单、双击正文空白配图、查看器保存/分享按钮；07 LLM 推理型 `AI_INFERRED` 提取（当前为离线规则 `NOVEL_TEXT`）；08 便携包恢复导入、封面扉页/章节标题插画、重分章迁移、批量替换版本、JPEG/PNG 选择与体积预估；未跑全量单测、未真机。
+- 起床后测试建议：安装新 APK（保留数据）→ 阅读页插图快速面板切换 6 种展示方式（纯文字隐藏插图）→ 点章节插图看编辑弹窗：设为封面 / 全屏查看本章插图 → 智绘中心「角色」分区看造型时间线、新增造型、编辑别名与「角色 DNA 一致性」合并建议 → 视觉记忆点「从章节提取」→ 世界书分区看简易/专家规则面板、变量编辑与冲突检测 → 书籍详情导出弹窗填章节范围导出 EPUB。第一、二批其余测试顺序沿用上一节。
+
+## 当前状态（2026-12-17 01:20 · 夜间按构想推进第一批功能；编译/定向单测/APK 通过；未真机、未提交）
+
+- 用户指令：按「插画小说阅读器」构想推进，不做真机测试，先基本跑通功能，起床后再测试。工作树 `MoRead-worktrees/novelai-worldbook`，分支 `feature/novelai-worldbook-rebuild`，HEAD `c5089f7`；**未 git commit/push**，既有未提交改动保留。
+- 详细改动、文件清单、测试与未完成边界：`docs/design/vision-20261217-overnight-progress.md`。要点：
+  - 01：新增六段式「智绘阅读」初始化向导（`IllustrationCenterSetupWizard.kt`，每本书首次进中心自动弹，`VisionSetupStore` 记录 `files/nai-vision/setup-v1.json`；保存 `IllustrationAutomationPolicy` + 导演预设 + `scheduleBook`）；设置页新增「智绘阅读」卡片与「重新配置」按钮。
+  - 05：`IllustrationAutomationWorker` 条件不满足时改为 `Result.retry()`（不再写 PAUSED 永久卡「排队中」）；`ReaderViewModel` 保存策略后及向导保存后补 `scheduleBook`。真机后台/锁屏/小米电池策略未验证。
+  - 07：新增视觉记忆子系统（`core/illustration/vision/VisionMemory.kt`：四类档案/三来源/参考图路径/章节范围/锁定/JSON 存储；`NovelAiIllustrationRuntime.augmentedLore` 命中正文的记忆 → LoreEntry 注入 lore 快照与来源追踪；中心「角色」分区末尾记忆卡片/编辑弹窗；`VisionMemoryViewModel`）。当前仅手动维护，无 AI 自动提取。
+  - 03：中心镜头详情新增「提示词来源」卡片（修复发现 B，展示类型/标签/字段/摘要）。
+  - 04：`ImageRequest.mask` + `NovelAiImageClient` `action=infill` 载荷支持（仅官方端点、需 img2img 单图；蒙版 UI 未做）。
+  - 08：`BookExportCoordinator.exportEpub(..., chapterRange: IntRange? = null)` 按章范围导出 API（导出 UI 范围控件未加）。
+  - 顺带修复：发现 A（生成页默认勾选竞态：`autoSelected` + effect key 增 `state.busy`）；B10（单镜/生成所选改走 `confirmGeneration` 二次确认弹窗）。
+- 验证：`:app:compileDebugKotlin` / `:app:compileDebugUnitTestKotlin` 通过；定向单测 `VisionMemoryTest`（7）、`NovelAiInpaintPayloadTest`（3）、`IllustrationCenterViewModelTest` 通过；`:app:assemblePerformance` 成功（4m14s）。
+- 新 APK：`app/build/outputs/apk/performance/app-performance.apk`，2026-12-17 01:16:52，28,366,095 字节，SHA-256 `3DAABB71774B2D53EC436DB6BFB171BF42F0C78C8877BC555ECD6A2A5221DEFE`（未安装到手机）。
+- 未完成：02 造型时间线编辑/别名合并/冲突检测；03 六层规则分层、简易/专家双模式、变量解析、冲突检查；04 蒙版绘制 UI、Vibe Transfer、参考图中心入口、权重/参数预设；06 阅读页插图展示方式、查看器保存/设封面/分享、长按修改菜单、双击空白配图（`ReaderIllustrationViewer` 仍未接入阅读页）；08 便携包导入恢复、封面/扉页/章节标题插画、批量替换、格式与体积预估；未跑全量单测、未真机测试。
+- 起床后建议测试顺序：安装新 performance APK（保留数据）→ 打开一本书的智绘中心看初始化向导（点「稍后再说」本次不再弹）→ 向导选模式/密度/额度 → 确认后看设置页「智绘阅读」卡片与「重新配置」→ 角色分区末尾「视觉记忆」新增一条场景记忆（如 咖啡厅/暖黄色灯光）→ 生成一镜后查看镜头详情「提示词来源」是否出现 `视觉记忆·咖啡厅` → 生成前是否出现二次确认 → 阅读页查看章节任务是否不再卡「排队中」。
+
+## 当前状态（2026-12-17 00:40 · 接手真机验收：审核 → 生成 → 采用 → 重启持久化全链路通过；2 处 UI 问题）
+
+- 设备 `6e2aaa98` 在线；已装包与本地最新构建一致（`app/build/outputs/apk/performance/app-performance.apk`，SHA-256 `CB70BF75CCB2DABF7DA0C67988130A7695F9E6D8E74AEBE3FFBCD4A4A8125DD4`，1.29.0/vc126）。本轮只做真机验收，未改代码、未跑 Gradle、未提交/推送。
+- 续接上一轮：镜头 2 详情「确认审核这些发送字段」→ 已审核；审核页「通过审核」镜头 1 → 已通过 2、待审核 0 → 自动进入「4 生成」。
+- **发现 A（小 bug）**：自动进入生成页时默认勾选为空：显示「生成所选 · 0 镜共 0 张」、两镜复选框未勾选（可点、未禁用）。原因：`IllustrationCenterCreateSection.kt:148` 的 `LaunchedEffect(stage, session?.id)` 在 `approve` 的 `busy=true` 窗口内触发，`uiShots.canGenerate` 全为 false → `selectedShotIds` 置空；`busy` 恢复后 key 未变不重跑。手动勾选 2 镜后按钮变为「生成所选 · 2 镜共 2 张」。
+- **发现 B（UI 缺口）**：`IllustrationCenterShotDetail.kt` 不渲染 `shot.promptSources`（映射层 `toIllustrationUi` 已填充），「冻结提示词来源」区只在旧 host 页 `IllustrationShotPage.kt:149` 存在、当前流程不可达；真机滚动整个详情页无该区块 → 仍无法从 UI 核对常驻设定条目/导演预设来源；与设计稿 §3「实际展示 director preset、命中蓝灯/绿灯条目」不符。
+- 生成：点「生成所选」**无二次费用确认弹窗**（B10 仍在），直接「正在生成…」，两镜「生成中」，底栏「暂停后续镜头」；约 10 秒两镜各 1 张候选成功，自动进入「5 采用」。
+- 采用：「统一采用（已选 2）」→ 确认弹窗（“将统一采用已选的 2 张候选，替换对应正文引用；失败项保留，不会回滚成功项。”）→ 确认 → 两镜「已采用 / 正文使用中」，统一采用变「已选 0」；图库 4 张（本次新增 2 张）。
+- 持久化：`am force-stop` 重启 → 书架 → 正在阅读 → 第2章 → 生图 → 打开智绘中心 → 仍「已采用 / 正文使用中」；阅读页下一屏正文显示新采用图（标「AI 配图」）。logcat 无 FATAL/ANR。
+- 其他观察：阅读页「正文配图」面板「章节任务」仍列 第 1/4/3/2 章 ·「排队中」（历史遗留）；图库卡章标「第 3 章」为 chapterIndex+1 既有显示，与标题「第2章…」不同。
+- 证据：`app/build/outputs/device-test/20261217-takeover/`（截图 + UI 树，未入库）。下一步建议：修发现 A（effect key 增 busy 或在 busy 变 false 后重新初始化）、补发现 B（中心详情页加「冻结提示词来源」区并补 UI 测试）、确认是否要加生成前二次费用确认。
+
+## 当前状态（2026-12-17 · 真机测试暂停，来源级核验待接手）
+
+- 真机新会话分析前显示「1 条生效设定 · 导演：Tag 词组风格」；2 镜文本规划成功。最终正向提示词是逗号分隔英文标签且带 `masterpiece, best quality, very aesthetic, absurdres` 预设画质前缀；最终负向词合并预设与模型默认负面词。导演预设已在运行链路中生效。
+- 设定页显示 1 条生效设定。镜头 2 详情可见最终提示词与冻结参数，连续上滑后仍未见提示词来源列表。不能区分该镜头来源列表为空还是安装包 UI 不含此区；具体世界书条目的名称/正文仍无设备端来源级证据。代码路径把常驻设定放在独立 SYSTEM 槽，冻结模型含 promptSources / loreHits。
+- 导演预设真机证据：最终正向词带 masterpiece, best quality, very aesthetic, absurdres 且为英文逗号标签，支持当前 Tag 预设确实影响链路。
+- 用户要求暂停测试并交由其他 AI 接手。手机停在镜头 2 详情；会话保留 2 镜待审核，未审核、未生图、未采用/改正文，原有正式插图不变。接手先确认安装包是否提供来源区；再查看现有会话记录或导出数据中的 promptSources / loreHits，避免重复分析。
+- 本轮未运行 Gradle 测试或构建；仅完成真机文本分析及 UI 只读观察。
+- 证据边界：画质前缀和负向合并是本地组装行为，不单独证明 systemPrompt 被模型遵循。此次使用内置 Tag 预设，不是附件中超长且未保存的 LLM 预设，后者本轮未验证。世界书内容级生效仍待核验。分支 feature/novelai-worldbook-rebuild / HEAD c5089f7；本轮未改应用代码、未提交/推送，既有未提交改动保留。
+
+## 当前状态（2026-12-16 · FilmMaster 条目重启持久化确认）
+
+- 工作树 `MoRead-worktrees/novelai-worldbook`，分支 `feature/novelai-worldbook-rebuild`，HEAD `c5089f7`；本轮未提交/推送，保留既有工作区改动。
+- 继续真机检查发现本书已有 1 条「电影大师 DNA · 精简视觉规则」（蓝灯、本书），内容不是新建的 353 字短版。未覆盖或重复导入。
+- 对应用执行 `am force-stop` 并重新启动后，该设定仍存在且正文完整可读；持久化验证通过。未调用文本分析或生图。
+- 新短版 JSON 仍在下载目录及手机 `/sdcard/Download/`，未导入；注意它与手机已保存条目并非同一份内容。
+
+## 当前状态（2026-12-16 · FilmMaster 静态精简版真机预览通过）
+
+- 分支 `feature/novelai-worldbook-rebuild`，HEAD `c5089f7`；工作区原有大量未提交改动均保留，本轮未提交/推送。
+- 新增 `FilmMaster_DNA_精简视觉设定集.json`（1 条、正文 353 字符），只提取静态人物一致性/当前状态优先级/构图与提示词清理规则；TavernHelper/EJS、JSON Patch、动态 DNA、成人模板均未执行或移植。
+- JSON 结构和禁用内容检查通过；文件已复制到下载目录并传到手机。手机导入预览显示 1/1 条、正文可读；未点击最终导入，手机设定数据保持原样。
+- 未跑 Gradle 测试或构建；本轮验证限于 JSON 和真机导入预览。下一步可由用户决定是否在应用实际导入，原附件仍保留。
+
+## 当前状态（2026-12-16 · ST 导入故障已修复）
+
+- 工作树 MoRead-worktrees/novelai-worldbook，分支 feature/novelai-worldbook-rebuild，HEAD c5089f7；保留既有未提交改动，本轮未提交、未 Git 推送。真机 6e2aaa98 已覆盖安装最新 performance APK，应用数据保留。
+- Android ICU 拒绝两导入器宏正则中的裸右花括号，导致对象初始化失败。两处现已显式转义；新增 StImportAndroidRuntimeTest。设备侧回归修复前复现 PatternSyntaxException，修复后 Android 17 通过；定向 JVM 导入测试修复后通过。
+- 性能包构建成功，真机覆盖安装成功；SHA-256 CB70BF75CCB2DABF7DA0C67988130A7695F9E6D8E74AEBE3FFBCD4A4A8125DD4。
+- 实际附件仅预览、未保存：FilmMaster_DNA_Manager_V37_TavernHelper.json 是 type=script 的 TavernHelper 脚本包，没有 entries，界面显示“未找到 entries 世界书条目”；st_chatu8_test_context_大乘初期—正文文生图.json 超过 12,000 字提示词上限，界面正确拒绝且未截断。
+- 临时诊断日志已清理，日志没有附件正文；手机已有设定与应用数据保持不变。KEY 切换显示问题未处理。
+- 后续：用户在来源侧精简 LLM 预设后再测；若继续支持电影大师文件，先分析静态 JSON schema 并定义安全提取映射，不执行脚本。方案 Key 切换仍需独立排查。
+
+## 历史状态（2026-12-16 17:40 · 阶段一真机核心链路通过，真机测试已停止）
+
+- 工作树 `MoRead-worktrees/novelai-worldbook`，分支 `feature/novelai-worldbook-rebuild`，HEAD `c5089f7`；未提交、未 Git 推送；工作区保留全部既有改动，未 reset/clean。
+- 方案阻断已修：`NovelAiIllustrationViewModel.refresh()` 采用「会话绑定方案 → 当前生效 NovelAI 方案 → 当前已选方案 → 列表首项」优先级；创作页切回 `创作` tab 会刷新。`ChapterIllustrationViewModelTest` 5/5 通过；未跑全量回归。
+- APK：`app/build/outputs/apk/performance/app-performance.apk`，17:32:59 构建，28,294,395 字节，SHA-256 `CF7F7FAEBE644671A858A5E7E7FBF24A1873B93B7AFCB992172186B7D4625625`；17:33:09 覆盖安装成功（`Success`），数据保留。
+- 真机通过项：旧「世界书」入口消失；视觉设定集增删改/启停/重启持久化通过（测试条目 `Rain` 已清理）；导演预设切换/跟随模型/编辑校验通过；创作页实际显示 `NovelAI 2 · nai-diffusion-4-5-full`，设置页显示当前方案 `NovelAI 2` 且 `API Key · 已配置 Key`。
+- 真机核心链路：本书第 2 章选 2 镜并同时准备提示词 → 真实文本分析成功、2 镜待审核 → 全部通过 → 真实 NovelAI 生图成功、2 张候选图 → 二次确认统一采用 → 2 镜均“已采用 / 正文使用中”。`am force-stop` 后重进同一书智绘中心，采用状态仍保留。测试期间日志未见 `FATAL EXCEPTION`。已产生真实文本/生图调用，采用结果保留在测试书第 2 章，未清理。
+- 仍未解决：用户反馈的“以前保存的 Key 在切换方案后像消失”仅记录、未修复；本次测试中 `NovelAI 2` 的 Key 显示正常。需要后续核查 `ImageApiSettingsStore` 方案切换、`apiKeyAlias` 隔离与旧 Key 迁移，明确是每方案独立 Key 还是迁移策略。
+- 验证边界：performance 包不可调试，未直接读取私有 `worldbooks.json` / `sessions-v1.json`；用户提供的两份 ST 文件未导入。测试截图/XML 保持在 `app/build/outputs/`，未入库。
+- 阶段一时用户要求停止真机测试；后续阶段二开发不恢复手机测试。
+
+## 历史状态（2026-12-16 17:06 · 阶段一已完成本地验证，待真机复验）
+
+- 工作树 `MoRead-worktrees/novelai-worldbook`，分支 `feature/novelai-worldbook-rebuild`，HEAD `c5089f7`；未提交、未推送。工作区同时保留上一轮与本轮改动，禁止 reset/clean。
+- 阶段一「世界书下线 + 视觉设定集 + LLM 导演预设」已完成本地实现：旧世界书功能/界面/旧测试已删除，新设定集与导演预设的数据、匹配、持久化、单 prompt 管线、中英界面和编辑弹窗已接通。旧 `worldbooks.json` / `sessions-v1.json` 静置不读、不删、不迁移。
+- 验证：`IllustrationCenterLoreDialogsTest` 2 项新增；合并 23 个定向测试类 **115 项全部通过、0 失败/跳过**（单 fork）。`:app:assemblePerformance` 成功（3m35s）；`git diff --check` 通过。
+- APK：`app/build/outputs/apk/performance/app-performance.apk`（2026-12-16 17:06:04，28,294,395 字节，SHA-256 `13C733E8B7FE747797207AE332DB4B8588DB82AA26D444270AAB343D77830569`）。包名 `com.mozhi.reader.novelai`，1.29.0/vc126，v2 签名验证通过。
+- 手机 `6e2aaa98` 在线，但本轮未安装、未真机复验、未调用真实付费服务；未跑全量回归。阶段二/三尚未开始，须在阶段一真机确认后再进入阶段二。
+- 下一步：安装最新 APK（保留数据）→ 真机检查旧世界书入口/文案消失、设定集增删改与启停、导演预设切换/编辑、选段/整章 → 审核 → 生成 → 采用；确认旧数据仍静置后再做阶段二 ST 导入。
+
+## 历史状态（2026-12-16 14:50 · 接手执行 NAI-01..11，编译/定向测试/新 APK 已过，待装机复验）
+
+- 分支 `feature/novelai-worldbook-rebuild`，HEAD 仍 `c5089f7`（未提交、未推送，禁止 reset/clean）。接手时工作区有上一轮未编译改动：已修 3 处编译错误（`NovelAiSessionPlanner` 缺 `decodeFromJsonElement` import；`IllustrationAutomationScheduler.availabilityIssue` 改 internal；`ChapterPlanDialogTest` 的 onStart lambda 签名），并修正 `IllustrationCenterWarningsTest` 错误 import。
+- 任务卡状态（全部 11 张）：NAI-01/02/03/04/05/06/07/09 已有上一轮实现，本轮补齐测试修复并验证；**NAI-08 新增 `docs/design/st-llm-preset-compatibility-20261216.md`**（推荐方案 C：短 JSON 合约 + 一次有界英文整理，不做 ST 预设导入）；**NAI-10 新实现**（`FrozenPrompt.draft`；`freezeWithSingleEnglishRewrite` 最多一次英文整理；失败保留中文草稿可编辑、审核/生成前仍被英文校验拦截；编辑成英文后清 draft；随会话文件持久化、配置变化失效；UI 草稿提示 + `canReview=false`；新增 `IllustrationPromptDraftRecoveryTest` 6 项）；**NAI-11 新实现**（世界书文件名单行省略 + 规则数/挂载副标题 + 已/未挂载徽标 + 折叠摘要滤分隔线；`worldbook_badge_*`/`worldbook_card_subtitle` 中英资源；测试 3 项）。
+- 顺手修正：`frozenPromptTagsKeep...` 夹具重复 tag（`blurry` 与默认负面词重复 → 改 `extra fingers`），并修 `freezePromptSources` 无 baseRecipe 时把字段误记为手动控件的归因；`ReaderIllustrationTaskNavigationTest` 加 zh-rCN qualifier；`ChapterPlanDialogTest`/`WorldbookScreenTest` 断言前补滚动。
+- 验证：12 个定向测试类 **80 项全过、0 失败**（NaiSessionPlanner 16、Gateway 4、Runner 10、Wire 1、ChapterScenePicker 12、PromptDraftRecovery 6、UiMapper 8、WorldbookScreen 11、ChapterPlanDialog 3、CenterWarnings 3、AutomationAvailability 5、TaskNavigation 1；2026-12-16 14:42，--max-workers=2）。**未跑全量回归**。`ReaderCharacterLibraryTest` 10/11：`immediateAnalysisCheckExplainsWhenAutomaticAnalysisIsDisabled` 单独跑通过、类内带前序用例必超时 10s（探针证明 coordinator 正常、卡在 ViewModel checkAnalysis 协程，原因未查明，未改断言/未加超时）。
+- APK：`app/build/outputs/apk/performance/app-performance.apk`（2026-12-16 14:49:22，28,304,747 字节，SHA-256 `E678E2DCF3283F40A6B0D46F83361B23A187F7C1DEFCF54A07052000B0B5F97D`）。14:51 覆盖安装成功（数据保留）；15:04–15:16 真机全链路跑通（见下）。Key 来自主人 KeyNest 的第三方中转 `https://api.cunzaijiang.cn/v1`，**密钥未写入仓库**。
+- 真机复验（15:16）：旧方案「官方地址 + 第三方 Key」导致 HTTP 401（记 A6：401 应标 FAILED 而非「未知」）；改接口地址为第三方中转并重填 Key 后新建会话：本章智能配图 2 镜 → 分镜 → 两镜待审核（英文提示词）→ 全部通过 → 生成所选 2 镜 ×1 → 两张候选图成功 → 二次确认统一采用 → 两镜「已采用/正文使用中」→ 图库 2 张正式图。另记 B10（生成所选无二次费用确认）、B11（失败后已审核镜头显示未开始）、B12（配置变更后 UNKNOWN 镜头重试因指纹不匹配失败，审核阶段无「更新会话快照」入口）。反馈文档 F/G 节有截图与细节。
+- 下一步：①真机测导出（EPUB / 画册 ZIP / 便携包）与阅读页插图显示；②查 `ReaderCharacterLibraryTest` 顺序相关超时；③补 M3/M4 缺口（视觉记忆、图生图/局部重绘、便携包导入恢复）；④功能变化后重建 APK 并更新文档。
+
+## 当前状态（2026-12-16 · 真机反馈处理中，切换执行工具）
+
+- 分支 `feature/novelai-worldbook-rebuild`，HEAD `c5089f7`；工作区有大量未提交改动，原版与其它 worktree 不动。
+- M1/M2 主路径已实现；M3 已有角色/服装时间线、世界书映射、角色参考/Vibe 会话接线，但完整视觉记忆、图生图/局部重绘未完成；M4 已有便携配置导出与 EPUB/画册，导入恢复未完成。
+- 真机阻塞集中在 NovelAI 前置文本规划：Gemini 选景响应解析、分镜 `center` 对象/数组/缺省兼容、中文提示词校验与编辑。已直接修改 Planner 与测试夹具，但**尚未编译或测试**。问题清单见 `docs/handoffs/device-test-issues-for-dev-20261216.md`。
+- 最近证据是在该 Planner 改动前：定向 103 项中 102 通过、1 失败；旧全量 3377 项中 6 项基线失败。当前没有新的构建或 APK，旧 Performance 包早于当前改动。
+- 后续执行交给 CodeBuddy/豆包 CLI 的独立任务卡，总控负责审查、整合和验收。本机 CLI 已安装，但尚未实际派发任务或验证账号模型。
+- 下一步：派发真机阻塞修复并编译验证当前 Planner 改动；补完 M3/M4 缺口；功能完成后跑必要定向测试、构建最新 APK。未做真机安装或真实付费服务验证。
+
+> **[2026-12-16 待开发处理] 真机测试问题汇总**：见 `docs/handoffs/device-test-issues-for-dev-20261216.md`（阻塞项 A3/A4/A5：选景解析、分镜 center 格式、分镜英文校验；含用户判断：规划提示词约束不够 / 缺翻译。逐条记录 `docs/handoffs/device-test-20261216-feedback.md`，ST 预设材料 `docs/handoffs/st-llm-preset-import-request.md`）。
+
+## 当前状态（2026-12-15 · 整章配图快捷流验证中）
+
+- 分支 `feature/novelai-worldbook-rebuild`，HEAD `f5ba94c`；原版工作树未改。正文无选段整章配图、已读范围选景（最多 2/5/10 镜）、可编辑分镜/提示词准备、按真实缺失数确认的一键补画已实现。
+- APK：`dist/verification/nai-chapter-flow-20261215/MoRead-NAI-Chapter-Flow-1.29.0.apk`，SHA-256 `DEA31A27C1C1BA61E500BFB9D369FD721ECE73FC616ABD9CEAE1B1C638F8420E`。未安装、发布或调用真实收费服务。
+- `ChapterIllustrationViewModelTest` 夹具改用 Mock 世界书仓库移除无关磁盘 IO；整类通过。扩展单进程回归 **33 套 132 项通过、0 失败/错误/跳过**，包含真实 NovelAI 客户端经本地合成 HTTP 响应、Room 会话和正式图库采用的链路测试。4 fork 并发时曾偶发 10 秒等待超时，单进程下通过，仍需在后续全量运行留意。
+- 测试修复已提交 `478202e`（前一功能检查点 `7c932f8`）；本轮未改生产代码，APK 哈希不变。下一步是用户真机验证整章已读边界、费用确认和补画恢复；长章节仍为单次模型请求，有上下文限制；仅 NovelAI，不适配 ComfyUI。
+- 本地检查点提交后未推送；不得清理或重置。历史全量回归另有 5 项旧失败、19 项跳过。
+
+## 当前状态（2026-12-15 · 智绘三路整合与实验 APK 已交付）
+
+- 本工作树为 `MoRead-worktrees/novelai-worldbook`，分支 `feature/novelai-worldbook-rebuild`，HEAD `f5ba94cf1930be57cd8f69f937891039b8b7061c`。A/B/C 已交付文件按各自明确路径复制到总控；所有整合保持未提交。原版主目录和三路来源工作树未改。
+- 世界书导入/挂载/阶段与变量预览、真实角色/外貌/本场服装、原文离散选段、NovelAI 原生方案与生成会话已接到纸墨宿主页。新增独立纯角色/服装档案页，不引入旧生图面板。正式采用沿用已有图库与正文引用；全应用真实生图经过同一串行门。
+- 分镜先显式付费文本分析，再审核冻结的发送字段，再串行生成候选和显式采用；多镜头和重画历史分开保存。配置变化使审核失效。未知生成结果不能自动重发；采用中断使用正式图库与正文引用核对，匹配为空保留记录。
+- 目标模式已激活，本对话夜间接手自动化已删除以避免重复。后续只按 [冻结契约](plans/nai-parallel/CONTRACT.md) 完成真实验证与独立实验包，不适配 ComfyUI，不调用收费服务，不安装设备，不提交/推送/发布。
+- 验证发现并修复：已审核/暂停镜头恢复条件、待采用点击忙碌竞态、待采用错误入口、角色编辑历史保护、窄屏滚动定位、角色档案直接入口和参数/配置失效展示。最终新功能定向回归 **30 套 121 项全部通过，0 失败/错误/跳过**；实际两份私人世界书附件兼容测试已执行，未复制附件内容进仓库。
+- 新增真实链路集成测试通过：真实 `AiClientFactory → NovelAiImageClient → AiMediaGenerationService → Room IllustrationRepository → Gateway/SessionService`，本地 HTTP 拦截返回合成 ZIP，核对冻结字段/参数/人物坐标实际发出、候选不进正文、显式采用后替换、两次重画请求与历史切回无第三次请求、两个正式版本及配方文件仍在。文本规划使用本地测试替身，未调用真实服务。
+- 最终完整回归 **613 套 3377 项：3352 通过、6 失败、19 跳过、0 错误**；`:app:assemblePerformance` 成功，整条命令因测试失败退出 1。五项旧断言与既有默认负向/规划/高级规则/设置提示行为不一致，相关旧生产和测试文件未改；另一个旧 `WorkbenchGenerationIntegrationTest` 出现 `SQLiteCantOpenDatabaseException` code 14，定向仍复现，原因未确认。不能称完整回归已通过。完整失败名称和原始证据见 [验收记录](releases/nai-experiment-20261215.md)。
+- APK：`dist/verification/nai-experiment/20261215/MoRead-NovelAI-Preview-1.29.0-20261215.apk`，30,806,967 字节；SHA-256 `22D2FD994213A5A9BCCAC8AA4A6DD1B7B1B116E2A7EEB9CDF2BDC53BF319A8AA`。实际包名 `com.mozhi.reader.novelai`，1.29.0/vc126，中英文名称“墨知·智绘实验版”/“MoRead NAI Preview”；两个 Provider 均以实验包名开头，v2 Android Debug 签名验证通过。最后追加的链路测试和文档没有改生产代码，APK 无需重建。
+- 实际 Compose/Robolectric 界面截图、全量与定向 JUnit、日志/退出码、包名/Provider/签名/哈希证据保存在 `dist/verification/nai-experiment/20261215/`；截图使用合成数据，不是真实手机或供应商成图。治理检查仅报既有 `ImageStudioVisualTest.kt` 564 行超过基线 524，本任务未改此文件；差异空白检查通过。
+- 未做实体安装/长期后台/真实付费文本与生图；独立包首次是空书库和独立凭据，不能把静态包隔离检查当作实体共存验收。世界书需要手动阶段映射，不执行 Tavern JS。自动整章拆镜、跨章 DNA、EPUB、封面和参考图/Vibe 属于冻结后置范围。
+- 本轮达到本地实验包可交付状态，全部实现与文档仍未提交，未推送、发布或安装。下一步请按验收记录完成短书两镜头试用，优先依据真实反馈修复安装/交互阻塞、旧工作台 SQLite 问题和恢复体验；没有新证据时不继续堆功能。后文为旧主分支历史，不能替代本次验证结果。
+- 续轮恢复验收：真实 NovelAI 链路用例改为磁盘 Room 数据库，关闭并重开数据库、重建会话仓库后，正式图片、两个历史版本、配方和阅读授权位置仍在；恢复没有新增请求。另模拟持久化的 REQUESTING 状态，重建服务后变为 UNKNOWN/INTERRUPTED，禁止直接生成和重画，保留原已采用正文图，总计仍只有两次本地模拟请求。最新集中新功能回归仍为 30 套 121 项全过，证据在 `recovery-feature-validation.log`、`recovery-feature-junit/`、`recovery-feature-summary.txt`。这证明新路径的磁盘重开流程，但不证明旧工作台 SQLite 失败已经解决，也不等于真实 Android 杀进程验收；本轮仅测试/文档变化，APK 哈希不变。
+
+---
+
 > 用途：把本仓库当前状态完整移交给下一个 AI agent 继续开发。
 > 最新核验时间：2026-12-14（生图与正文插图痛点修复及提示词链路升级完成；587套3257项全量测试、Performance构建和治理检查通过；未安装设备、未调用真实收费/NSFW模型）。
 > 交接对象：具备 Android / Kotlin / Jetpack Compose 能力的编码 agent。

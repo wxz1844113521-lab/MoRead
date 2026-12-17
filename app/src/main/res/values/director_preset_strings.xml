@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="director_preset_section_title">LLM 导演预设</string>
+    <string name="director_preset_intro">导演预设决定模型如何把正文与视觉设定整理成生图提示词。</string>
+    <string name="director_preset_current">当前生效：%1$s</string>
+    <string name="director_preset_none">未选择</string>
+    <string name="director_preset_follow">跟随生图模型</string>
+    <string name="director_preset_follow_hint">开启后自动选择与当前生图模型匹配的内置预设。</string>
+    <string name="director_preset_select">切换预设</string>
+    <string name="director_preset_edit">编辑</string>
+    <string name="director_preset_edit_title">编辑导演预设</string>
+    <string name="director_preset_field_name">预设名称</string>
+    <string name="director_preset_field_type">目标模型语法</string>
+    <string name="director_preset_type_tag">Tag 词组</string>
+    <string name="director_preset_type_natural">自然语言长句</string>
+    <string name="director_preset_field_system">导演指令</string>
+    <string name="director_preset_field_prefill">Assistant 预填（选填）</string>
+    <string name="director_preset_prefill_hint">部分模型不接受尾条 Assistant 消息，失败时会自动改用本地拼接。</string>
+    <string name="director_preset_field_temperature">Temperature（0–2，留空跟随连接参数）</string>
+    <string name="director_preset_field_top_p">Top P（0–1，留空跟随连接参数）</string>
+    <string name="director_preset_field_max_tokens">最大输出 Token（留空跟随连接参数）</string>
+    <string name="director_preset_field_quality">固定正面画质前缀</string>
+    <string name="director_preset_quality_hint">只包含固定画质词，不需要重复正文中的服装或场景。</string>
+    <string name="director_preset_field_negative">固定负面词</string>
+    <string name="director_preset_negative_hint">与模型默认负面词合并并去重。</string>
+    <string name="director_preset_builtin_badge">内置</string>
+    <string name="director_preset_custom_badge">自定义</string>
+    <string name="director_preset_temperature_range">Temperature 需在 0 到 2 之间</string>
+    <string name="director_preset_top_p_range">Top P 需在 0 到 1 之间</string>
+    <string name="director_preset_max_tokens_range">最大输出 Token 需为正整数</string>
+    <string name="director_preset_required">名称和导演指令不能为空。</string>
+</resources>

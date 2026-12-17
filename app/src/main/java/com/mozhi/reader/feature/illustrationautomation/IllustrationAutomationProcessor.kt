@@ -1,0 +1,48 @@
+package com.mozhi.reader.feature.illustrationautomation
+
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+
+enum class IllustrationAutomationRequestStage {
+    TEXT_ANALYSIS,
+    IMAGE_GENERATION
+}
+
+enum class IllustrationAutomationOutcome {
+    NEEDS_APPROVAL,
+    NEEDS_ADOPTION,
+    WAITING_FOR_READER,
+    COMPLETED,
+    PAUSED,
+    UNKNOWN_RESULT,
+    FAILED
+}
+
+interface IllustrationAutomationProgress {
+    suspend fun beforeTextAnalysis(sessionId: String = "")
+
+    suspend fun analysisPrepared(sessionId: String, expectedImages: Int)
+
+    suspend fun beforeImageRequest(requestKey: String, count: Int)
+
+    suspend fun imageGenerated(sessionId: String, expectedImages: Int, generatedImages: Int)
+
+    suspend fun imagesAdopted(sessionId: String, adoptedImages: Int)
+
+    suspend fun beforeAutomaticAdoption()
+}
+
+interface IllustrationAutomationProcessor {
+    /**
+     * Host implementation performs the selected mode's analysis/generation workflow.
+     * It must call progress immediately before every paid request, report successful images,
+     * call beforeAutomaticAdoption immediately before adopting images, report adoption
+     * progress with imagesAdopted, and only return
+     * COMPLETED after that explicit immersive authorization check succeeds.
+     */
+    suspend fun process(
+        task: IllustrationAutomationTask,
+        policy: IllustrationAutomationPolicy,
+        progress: IllustrationAutomationProgress
+    ): IllustrationAutomationOutcome
+}

@@ -76,6 +76,7 @@ fun CompanionChatScreen(
         endCharOffset: Int,
         sourceAnchorJson: String
     ) -> Unit = { _, _, _, _ -> },
+    onOpenIllustrationCenter: () -> Unit = {},
     companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
     mediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel()
 ) {
@@ -85,6 +86,7 @@ fun CompanionChatScreen(
         companionViewModel = companionViewModel,
         mediaViewModel = mediaViewModel,
         onLocateInBook = onLocateInBook,
+        onOpenIllustrationCenter = onOpenIllustrationCenter,
         embedded = false
     )
 }
@@ -98,6 +100,7 @@ fun CompanionChatPane(
     companionViewModel: ReaderCompanionViewModel,
     mediaViewModel: ReaderSelectionMediaViewModel,
     onLocateInBook: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
+    onOpenIllustrationCenter: () -> Unit = {},
     embedded: Boolean = true
 ) {
     val onBack = onClose
@@ -119,7 +122,6 @@ fun CompanionChatPane(
     var deletingConversationTitle by remember { mutableStateOf("") }
     var editingMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var editText by remember { mutableStateOf("") }
-    var showImageStudio by remember { mutableStateOf(false) }
     var previewImagePath by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
@@ -324,7 +326,7 @@ fun CompanionChatPane(
             companionViewModel.generatePlotSummary(sceneQuote)
         },
         onGenerateIllustration = {
-            showImageStudio = true
+            onOpenIllustrationCenter()
         },
         onToggleSpoilerProtection = {
             companionViewModel.setSpoilerProtectionEnabled(!state.spoilerProtectionEnabled)
@@ -654,12 +656,9 @@ fun CompanionChatPane(
         }
     )
 
-    if (showImageStudio || previewImagePath != null) {
-        com.mozhi.reader.feature.illustration.ImageStudio(bookId,
-            com.mozhi.reader.feature.illustration.StudioEntry(page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE,
-                source = sceneQuote.orEmpty(), imagePath = previewImagePath),
-            onDismiss = { showImageStudio = false; previewImagePath = null })
-    }
+    previewImagePath?.let { path -> AlertDialog(onDismissRequest = { previewImagePath = null },
+        confirmButton = { TextButton(onClick = { previewImagePath = null }) { Text(androidx.compose.ui.res.stringResource(R.string.common_close)) } },
+        text = { Column { com.mozhi.reader.ui.components.ImageExportActions(path); AsyncImage(model = File(path), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth()) } }) }
 }
 
 /** 浮动顶部按钮行的高度（44dp 按钮 + 上下 8dp），列表据此留出顶部空间。 */

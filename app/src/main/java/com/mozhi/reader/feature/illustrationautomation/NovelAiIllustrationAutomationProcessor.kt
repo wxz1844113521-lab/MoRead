@@ -1,0 +1,151 @@
+package com.mozhi.reader.feature.illustrationautomation
+
+import com.mozhi.reader.ai.illustrationv2.ProposedShot
+import com.mozhi.reader.ai.illustrationv2.ShotStatus
+import com.mozhi.reader.ai.illustrationv2.activeVersion
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
+import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
+import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationOutcome.*
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class NovelAiIllustrationAutomationProcessor @Inject constructor(
+    private val runtime: NovelAiIllustrationRuntime
+) : IllustrationAutomationProcessor {
+    override suspend fun process(
+        task: IllustrationAutomationTask,
+        policy: IllustrationAutomationPolicy,
+        progress: IllustrationAutomationProgress
+    ): IllustrationAutomationOutcome {
+        require(policy.mode != IllustrationAutomationMode.MANUAL)
+        if (policy.mode == IllustrationAutomationMode.IMMERSIVE) require(policy.immersiveAuthorized)
+        if (runtime.automationAvailabilityIssue(task.bookId, task.chapterIndex) != null) {
+            return FAILED
+        }
+
+        val session = if (task.sessionId.isBlank()) createSession(task, policy, progress)
+            else runtime.sessions.get(task.sessionId)
+        require(session.input.bookId == task.bookId && session.input.chapterIndex == task.chapterIndex)
+        require(session.input.fullChapterAuthorized) { "CHAPTER_AUTHORIZATION_MISSING" }
+
+        runtime.service.recover()
+        var current = runtime.sessions.get(session.id)
+        val unresolvedAdoptions = current.shots.filter { shot ->
+            (shot.status == ShotStatus.UNKNOWN || shot.activeVersion().status == ShotStatus.UNKNOWN) &&
+                shot.adoptionPendingVersionId != null
+        }
+        if (unresolvedAdoptions.isNotEmpty()) return PAUSED
+        val unknownShots = current.shots.filter { shot ->
+            (shot.status == ShotStatus.UNKNOWN || shot.activeVersion().status == ShotStatus.UNKNOWN) &&
+                shot.adoptionPendingVersionId == null
+        }
+        for (shot in unknownShots) {
+            runtime.service.retryUnknownAsNewVersion(
+                session.id,
+                shot.id,
+                current.input,
+                beforeAnalysis = { progress.beforeTextAnalysis(session.id) },
+                onAnalysisPrepared = progress::analysisPrepared
+            )
+            current = runtime.sessions.get(session.id)
+        }
+        val pendingAnalysis = current.shots.filter { it.activeVersion().status in ANALYSIS_STATUSES }
+        for (shot in pendingAnalysis) {
+            progress.beforeTextAnalysis(session.id)
+            runtime.service.analyze(session.id, shot.id)
+            progress.analysisPrepared(session.id, current.shots.size)
+            current = runtime.sessions.get(session.id)
+        }
+        current = runtime.sessions.get(session.id)
+        if (policy.mode == IllustrationAutomationMode.SMART_ASSISTED) return NEEDS_APPROVAL
+        val reviewIds = current.shots.filter { it.status == ShotStatus.REVIEW }.map { it.id }
+        if (reviewIds.isNotEmpty()) runtime.service.approveAll(session.id)
+        current = runtime.sessions.get(session.id)
+        val sendableIds = current.shots.filter { shot ->
+            shot.status in setOf(ShotStatus.APPROVED, ShotStatus.PAUSED)
+        }.map { it.id }
+        if (sendableIds.isNotEmpty()) {
+            runtime.service.generateApproved(
+                session.id,
+                sendableIds,
+                candidatesPerShot = 1,
+                beforeImageRequest = progress::beforeImageRequest,
+                onImageGenerated = { expected, generated ->
+                    progress.imageGenerated(session.id, expected, generated)
+                }
+            )
+        }
+        current = runtime.sessions.get(session.id)
+        if (current.shots.any { it.status == ShotStatus.UNKNOWN || it.activeVersion().status == ShotStatus.UNKNOWN }) {
+            return UNKNOWN_RESULT
+        }
+        if (current.shots.any { it.status !in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED) }) {
+            return if (current.shots.any { it.status == ShotStatus.PAUSED || it.activeVersion().status == ShotStatus.PAUSED }) PAUSED else FAILED
+        }
+        if (policy.mode != IllustrationAutomationMode.IMMERSIVE) return NEEDS_ADOPTION
+        // 阅读前预生成同样允许沉浸阅读直接采用：读到该章时插图已经就位。
+        val candidates = current.shots.filter { it.status == ShotStatus.CANDIDATE }.map { it.id }
+        if (candidates.isNotEmpty()) {
+            progress.beforeAutomaticAdoption()
+            val result = runtime.service.adoptSelected(session.id, candidates)
+            val adopted = runtime.sessions.get(session.id).shots.count { it.status == ShotStatus.ADOPTED }
+            progress.imagesAdopted(session.id, adopted)
+            if (result.failed.isNotEmpty()) return NEEDS_ADOPTION
+        }
+        current = runtime.sessions.get(session.id)
+        return if (current.shots.all { it.status == ShotStatus.ADOPTED }) COMPLETED else NEEDS_ADOPTION
+    }
+
+    private suspend fun createSession(
+        task: IllustrationAutomationTask,
+        policy: IllustrationAutomationPolicy,
+        progress: IllustrationAutomationProgress
+    ): com.mozhi.reader.ai.illustrationv2.GenerationSession {
+        val chapter = runtime.context(task.bookId, task.chapterIndex, fullChapterAuthorized = true)
+        require(hostFingerprint(chapter.body) == task.sourceFingerprint) { "CHAPTER_CHANGED" }
+        val passages = runtime.pickChapter(
+            task.bookId,
+            task.chapterIndex,
+            illustrationDensityLimit(policy, chapter.body.length),
+            fullChapterAuthorized = true,
+            beforeAnalysis = { progress.beforeTextAnalysis() },
+            afterAnalysis = { progress.analysisPrepared("", 0) }
+        )
+        require(passages.isNotEmpty()) { "NO_VISUAL_SCENES" }
+        val schemeId = runtime.activeNovelAiSchemeId(chapter.schemes)
+        val selectedCharacters = chapter.characters.mapNotNull { character ->
+            character.appearances.firstOrNull()?.let { HostCharacterSelection(character.key, it.id) }
+        }
+        val input = runtime.snapshot(task.bookId, task.chapterIndex, passages, selectedCharacters,
+            schemeId, fullChapterAuthorized = true)
+        val groups = passages.map { listOf(it.id) }
+        val proposals = passages.map { passage ->
+            ProposedShot(listOf(passage.id), summary = passage.text.take(160))
+        }
+        val session = runtime.create(input, groups, selectedCharacters, proposals)
+        progress.analysisPrepared(session.id, session.shots.size)
+        return session
+    }
+
+    private companion object {
+        val ANALYSIS_STATUSES = setOf(ShotStatus.UNANALYZED, ShotStatus.ANCHOR_EXPIRED)
+
+        fun hostFingerprint(text: String): String = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+}
+
+internal fun illustrationDensityLimit(policy: IllustrationAutomationPolicy, chapterLength: Int): Int = when (policy.density) {
+    com.mozhi.reader.core.illustration.automation.IllustrationDensity.MINIMAL -> 2
+    com.mozhi.reader.core.illustration.automation.IllustrationDensity.STANDARD -> 4
+    com.mozhi.reader.core.illustration.automation.IllustrationDensity.RICH -> 8
+    com.mozhi.reader.core.illustration.automation.IllustrationDensity.COMIC -> 10
+    com.mozhi.reader.core.illustration.automation.IllustrationDensity.ADAPTIVE ->
+        (chapterLength / 1800).coerceIn(2, 8)
+    com.mozhi.reader.core.illustration.automation.IllustrationDensity.CUSTOM -> policy.customImageCount
+}

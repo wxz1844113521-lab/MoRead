@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="resilience_diag_card_title">脱敏诊断</string>
+    <string name="resilience_diag_card_subtitle">导出最近审计记录，自动抹除 Key、令牌、Base64 与超长正文。</string>
+    <string name="resilience_diag_entry_count">最近审计记录：%1$d 条</string>
+    <string name="resilience_diag_export_action">一键导出脱敏诊断包</string>
+    <string name="resilience_diag_clear_action">清空日志</string>
+    <string name="resilience_diag_export_success">已导出诊断包：%1$s</string>
+    <string name="resilience_diag_export_failed">导出失败：%1$s</string>
+    <string name="resilience_diag_clear_success">审计日志已清空</string>
+    <string name="resilience_diag_clear_failed">清空审计日志失败</string>
+    <string name="resilience_diag_clear_confirm_title">清空审计日志？</string>
+    <string name="resilience_diag_clear_confirm_message">将删除本机保留的全部审计记录，且无法恢复。</string>
+    <string name="resilience_diag_clear_confirm_action">确认清空</string>
+    <string name="resilience_diag_cancel">取消</string>
+    <string name="resilience_diag_share_action">分享导出路径</string>
+    <string name="resilience_diag_share_title">分享脱敏诊断包</string>
+    <string name="resilience_diag_share_text">脱敏诊断包已导出：%1$s</string>
+</resources>

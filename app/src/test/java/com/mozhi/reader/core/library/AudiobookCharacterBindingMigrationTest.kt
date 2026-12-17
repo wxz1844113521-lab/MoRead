@@ -46,7 +46,7 @@ class AudiobookCharacterBindingMigrationTest {
             old.version = 43
         }
         val db = Room.databaseBuilder(context, MoReadDatabase::class.java, "binding.db")
-            .addMigrations(DatabaseMigrations.Migration43To44).build()
+            .addMigrations(DatabaseMigrations.Migration43To44, DatabaseMigrations.Migration44To45).build()
         try {
             val role = db.audiobookDao().getRoles(3).single()
             assertEquals("林玄言", role.name)

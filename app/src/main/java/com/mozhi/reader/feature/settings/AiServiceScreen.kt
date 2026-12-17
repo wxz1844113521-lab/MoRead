@@ -101,7 +101,7 @@ internal fun AiServiceContent(
         }
         item { ModelAssignmentCard(state.providers, state.models, state.assignments, onAssign) }
         item {
-            Text("主动段评未单独分配时使用批量任务（cheap）模型。重排可不配置；失败时沿用本地检索排序。",
+            Text(stringResource(R.string.dual_director_ai_service_footnote),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item { EmbeddingLibraryStatusCard(state.embeddingProgress, onRetry, onRebuild) }
@@ -133,7 +133,7 @@ internal fun ModelAssignmentCard(providers: List<AiProviderEntity>, models: List
     val providersById = providers.associateBy { it.id }
     val groups = listOf(
         "阅读与伴读" to listOf(ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.PROACTIVE_ANNOTATION, ModelRole.SUGGESTION),
-        stringResource(R.string.model_group_creation) to listOf(ModelRole.IMAGE_PROMPT),
+        stringResource(R.string.model_group_creation) to listOf(ModelRole.IMAGE_PROMPT, ModelRole.ST_MULTI_DIRECTOR),
         "检索与媒体" to listOf(ModelRole.EMBEDDING, ModelRole.RERANK, ModelRole.TTS, ModelRole.IMAGE)
     )
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -146,6 +146,9 @@ internal fun ModelAssignmentCard(providers: List<AiProviderEntity>, models: List
                     val fallback = when (role) {
                         ModelRole.TRANSLATION -> eligible.firstOrNull { it.id == assignments[ModelRole.CHAT] }
                         ModelRole.IMAGE_PROMPT -> eligible.firstOrNull { it.id == assignments[ModelRole.CHEAP] }
+                            ?: eligible.firstOrNull { it.id == assignments[ModelRole.CHAT] }
+                        ModelRole.ST_MULTI_DIRECTOR -> eligible.firstOrNull { it.id == assignments[ModelRole.IMAGE_PROMPT] }
+                            ?: eligible.firstOrNull { it.id == assignments[ModelRole.CHEAP] }
                             ?: eligible.firstOrNull { it.id == assignments[ModelRole.CHAT] }
                         ModelRole.PROACTIVE_ANNOTATION -> eligible.firstOrNull { it.id == assignments[ModelRole.CHEAP] }
                         ModelRole.SUGGESTION -> eligible.firstOrNull { it.id == assignments[ModelRole.CHEAP] }
@@ -194,7 +197,8 @@ internal fun ModelAssignmentRow(role: ModelRole, models: List<AiModelEntity>, pr
 @Composable
 private fun ModelRole.unassignedLabel(): String = when (this) {
     ModelRole.TRANSLATION -> "跟随主对话模型"
-    ModelRole.IMAGE_PROMPT -> stringResource(R.string.model_role_image_prompt_unassigned)
+    ModelRole.IMAGE_PROMPT -> stringResource(R.string.dual_director_role_image_prompt_unassigned)
+    ModelRole.ST_MULTI_DIRECTOR -> stringResource(R.string.dual_director_role_st_unassigned)
     ModelRole.PROACTIVE_ANNOTATION -> "跟随批量任务（cheap）"
     ModelRole.SUGGESTION -> "跟随默认模型"
     ModelRole.RERANK -> "使用本地排序"
@@ -204,6 +208,7 @@ private fun ModelRole.unassignedLabel(): String = when (this) {
 private fun ModelRole.icon(): ImageVector = when (this) {
     ModelRole.TRANSLATION -> Icons.Outlined.Translate
     ModelRole.IMAGE_PROMPT -> Icons.Outlined.Translate
+    ModelRole.ST_MULTI_DIRECTOR -> Icons.Outlined.ViewCarousel
     ModelRole.CHAT -> Icons.Outlined.ChatBubbleOutline
     ModelRole.CHEAP -> Icons.Outlined.Bolt
     ModelRole.PROACTIVE_ANNOTATION -> Icons.Outlined.EditNote
@@ -291,7 +296,8 @@ private fun EmbeddingLibraryStatusCard(
 @Composable
 internal fun ModelRole.label(): String = when (this) {
     ModelRole.TRANSLATION -> "阅读翻译"
-    ModelRole.IMAGE_PROMPT -> stringResource(R.string.model_role_image_prompt)
+    ModelRole.IMAGE_PROMPT -> stringResource(R.string.dual_director_role_image_prompt_label)
+    ModelRole.ST_MULTI_DIRECTOR -> stringResource(R.string.dual_director_role_st_label)
     ModelRole.CHAT -> "主对话"
     ModelRole.CHEAP -> "批量任务"
     ModelRole.SUGGESTION -> "建议回复"
@@ -305,7 +311,8 @@ internal fun ModelRole.label(): String = when (this) {
 @Composable
 private fun ModelRole.purpose(): String = when (this) {
     ModelRole.TRANSLATION -> "中英对照与选文翻译；未分配时使用主对话模型"
-    ModelRole.IMAGE_PROMPT -> stringResource(R.string.model_role_image_prompt_purpose)
+    ModelRole.IMAGE_PROMPT -> stringResource(R.string.dual_director_role_image_prompt_purpose)
+    ModelRole.ST_MULTI_DIRECTOR -> stringResource(R.string.dual_director_role_st_purpose)
     ModelRole.CHAT -> "角色对话与问答"
     ModelRole.CHEAP -> "摘要、索引等后台任务"
     ModelRole.SUGGESTION -> "输入框上方的快捷回复，不选就用批量任务模型"
@@ -317,7 +324,7 @@ private fun ModelRole.purpose(): String = when (this) {
 }
 
 private fun ModelRole.requiredModelType(): AiModelType = when (this) {
-    ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.IMAGE_PROMPT, ModelRole.CHEAP, ModelRole.SUGGESTION, ModelRole.PROACTIVE_ANNOTATION -> AiModelType.CHAT
+    ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.IMAGE_PROMPT, ModelRole.ST_MULTI_DIRECTOR, ModelRole.CHEAP, ModelRole.SUGGESTION, ModelRole.PROACTIVE_ANNOTATION -> AiModelType.CHAT
     ModelRole.EMBEDDING -> AiModelType.EMBEDDING
     ModelRole.RERANK -> AiModelType.RERANK
     ModelRole.TTS -> AiModelType.TTS

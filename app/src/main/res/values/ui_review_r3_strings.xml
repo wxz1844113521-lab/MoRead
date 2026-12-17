@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_r3_task_count">%1$d 项任务</string>
+    <string name="ui_r3_advanced_preview_heading">最终提示词预览</string>
+    <string name="ui_r3_advanced_preview_summary_data">%1$d 层 · 冲突 %2$d · 未解析 %3$d</string>
+    <string name="ui_r3_advanced_preview_summary">冲突 / 未解析检查 · 最终文本</string>
+    <string name="ui_r3_accept_all_count">全部通过（%1$d）</string>
+    <string name="ui_r3_accept_all_confirm_title">全部通过 %1$d 条建议？</string>
+    <string name="ui_r3_accept_all_confirm_message">将采纳 %1$d 条建议；网络允许时会继续分析积压章节，可能产生文本模型费用。</string>
+    <string name="ui_r3_accept_all_confirm_action">全部通过</string>
+    <string name="ui_r3_manage_character">管理角色</string>
+    <string name="ui_r3_field_appearance">外貌</string>
+    <string name="ui_r3_field_aliases">别名</string>
+    <string name="ui_r3_lore_move_up">上移「%1$s」</string>
+    <string name="ui_r3_lore_move_down">下移「%1$s」</string>
+    <string name="ui_r3_move_up">上移</string>
+    <string name="ui_r3_move_down">下移</string>
+</resources>

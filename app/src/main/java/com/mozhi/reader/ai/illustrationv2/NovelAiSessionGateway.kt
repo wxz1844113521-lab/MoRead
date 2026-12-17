@@ -1,0 +1,265 @@
+package com.mozhi.reader.ai.illustrationv2
+
+import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.client.ChatMessage
+import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.ResolvedImageGeneration
+import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.core.database.entity.ModelRole
+import kotlinx.serialization.Serializable
+import com.mozhi.reader.ai.media.ImageGenerationEvent
+import com.mozhi.reader.ai.media.ImageGenerationPhase
+import com.mozhi.reader.ai.media.ImageRecipe
+import com.mozhi.reader.ai.media.RecipeGenerationParameters
+import com.mozhi.reader.ai.media.configurationHash
+import com.mozhi.reader.ai.media.withImageGenerationObserver
+import com.mozhi.reader.ai.novel.GenerationRequestSnapshot
+import com.mozhi.reader.ai.novel.workbenchSize
+import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.library.IllustrationRepository
+import com.mozhi.reader.core.media.ImageApiProvider
+import com.mozhi.reader.core.media.isNovelAiDialectModel
+import com.mozhi.reader.core.retrieval.ReadingScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.random.Random
+
+class NovelAiSessionGateway(
+    private val clients: AiClientFactory,
+    private val media: AiMediaGenerationService,
+    private val illustrations: IllustrationRepository,
+    private val planner: SessionPlanner = VisualDirectorPlanner(clients)
+) : SessionGateway {
+    suspend fun configurationFingerprint(schemeId: String): String {
+        val resolved = clients.imageGeneration(schemeId)
+        requireNotNull(resolved.settings) { "方案缺少有效配置。" }
+        return resolved.configurationHash()
+    }
+
+    private suspend fun resolve(input: GenerationSessionInput): ResolvedImageGeneration {
+        val resolved = clients.imageGeneration(input.schemeId)
+        requireNotNull(resolved.settings) { "方案缺少有效配置，请重新选择生图方案。" }
+        require(resolved.configurationHash() == input.configFingerprint) { "生图配置已变化，请重新分析审核。" }
+        return resolved
+    }
+
+    /** NovelAI-only validation applies to NovelAI provider schemes; other providers use generic capabilities. */
+    private fun ResolvedImageGeneration.usesNovelAiNativeProtocol(): Boolean {
+        val api = settings ?: return false
+        return api.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(api.model)
+    }
+
+    override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): FrozenPrompt {
+        val resolved = resolve(input)
+        if (input.stDirector != null) {
+            // ST multi-image route: the chapter-level reply already contains every shot's prompt;
+            // per-shot analysis only freezes it (multi-character slots, weights, UC) without another LLM call.
+            val frozen = com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.freeze(input, shot, resolved.client.capabilities)
+            resolve(input)
+            return frozen
+        }
+        val plan = planner.analyze(input, shot)
+        val planned = plan.recipe
+        val api = resolved.settings!!
+        val aspectOnly = api.provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK)
+        val requested = planned.size?.let(api::workbenchSize).orEmpty()
+            .ifBlank { api.workbenchSize(api.effectiveSize) }
+        require(requested.isNotBlank() || aspectOnly) { "尺寸无效，请重新选择尺寸。" }
+        val size = if (requested.isNotBlank()) media.authorizeImageRequest(requested, resolved = resolved).effectiveSize else ""
+        val source = planned.generation
+        val effective = api.copy(steps = source?.steps ?: api.steps, scale = source?.scale ?: api.scale,
+            sampler = source?.sampler ?: api.sampler, aspectRatio = source?.aspectRatio ?: api.aspectRatio,
+            resolution = source?.resolution ?: api.resolution)
+        val sampling = api.provider in setOf(ImageApiProvider.NOVELAI, ImageApiProvider.SD_WEBUI) ||
+            isNovelAiDialectModel(api.model)
+        val recipe = planned.copy(size = size, backend = resolved.label,
+            seed = (planned.seed ?: Random.nextLong(0x100000000L)) and 0xffffffffL, seedIsAutomatic = false,
+            generation = RecipeGenerationParameters(
+                steps = effective.effectiveSteps().takeIf { sampling },
+                sampler = effective.sampler.trim().ifBlank { "k_euler_ancestral" }.takeIf { sampling },
+                scale = effective.scale.coerceIn(0f, 10f).takeIf { sampling },
+                aspectRatio = effective.aspectRatio.takeIf(String::isNotBlank),
+                resolution = effective.resolution.takeIf(String::isNotBlank)),
+            generationChannelBound = true, generationChannelPresetId = input.schemeId,
+            generationChannelConfigHash = input.configFingerprint)
+        resolve(input)
+        return freezeDirectedPrompt(input, plan.copy(recipe = recipe), resolved.client.capabilities,
+            novelAiProtocol = resolved.usesNovelAiNativeProtocol()) { messages ->
+            val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
+            chat.client.chat(messages, chat.options.copy(reasoning = null))
+        }
+    }
+
+    override suspend fun split(input: GenerationSessionInput, passages: List<SelectedPassage>): List<ProposedShot> {
+        require(inputIssues(input).none { it.code != "STAGE_UNSUPPORTED" }) { "输入存在阻断项，请先修复。" }
+        require(passages.isNotEmpty() && passages.all { passage -> input.passages.any { it.id == passage.id } }) {
+            "请先选择有效的正文选段。"
+        }
+        val system = "You split user-selected novel excerpts into storyboard illustration shots. " +
+            "Return only JSON: {\"shots\":[{\"passageIds\":[\"supplied id\"],\"summary\":\"short Chinese scene summary\"," +
+            "\"framing\":\"close_up|upper_body|full_body|wide_shot\",\"characters\":[\"supplied key\"]}]}. " +
+            "Always return at least one shot and cover every supplied excerpt exactly once; when only one excerpt is supplied, return exactly one shot. " +
+            "Splitting a single passage into multiple shots is not supported in this version. " +
+            "If no character keys are supplied, characters must be an empty array; never invent a character key. " +
+            "Never invent events, characters or facts not in the supplied excerpts. " +
+            "framing must be one of the four English keys; characters may only use supplied keys."
+        val user = "Character keys: " + input.characterSnapshot.joinToString { "${it.key}=${it.name}" } +
+            "\nExcerpts:\n" + passages.joinToString("\n\n") { "Excerpt ${it.id}:\n${it.text}" }
+        val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
+        val result = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, system), ChatMessage(ChatRole.USER, user)),
+            chat.options.copy(reasoning = null))
+        return parseSplitProposals(input, passages, result)
+    }
+
+    override suspend fun validateReview(input: GenerationSessionInput, prompt: FrozenPrompt) {
+        val resolved = resolve(input)
+        require(prompt.approvedInputFingerprint == sessionFingerprint(input)) { "审核快照已变化。" }
+        if (input.stDirector != null) {
+            com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.validate(
+                prompt.positive, prompt.negative, prompt.character, resolved.client.capabilities)
+        } else {
+            validateDirectedFields(prompt.positive, prompt.negative, prompt.targetModelType, resolved.client.capabilities)
+        }
+        if (resolved.usesNovelAiNativeProtocol()) {
+            validateNovelAiReferences(prompt.recipe, resolved.client.capabilities)
+        } else {
+            validateGeneralReferences(prompt.recipe, resolved.client.capabilities)
+        }
+        require(prompt.recipe.references.all { selected ->
+            input.recipe.references.any { it == selected } &&
+                input.recipe.referenceVersions[selected.assetId] == prompt.recipe.referenceVersions[selected.assetId]
+        }) { "审核中的参考图已不属于当前选择，请重新分析。" }
+        require(prompt.recipe.exactRequest && prompt.recipe.promptOverride == prompt.positive &&
+            prompt.recipe.style.negative == prompt.negative && prompt.recipe.frozenCharacterPrompts == prompt.character)
+    }
+
+    override suspend fun generate(input: GenerationSessionInput, shot: PlannedShot, prompt: FrozenPrompt,
+        beforeSend: suspend () -> Unit, onSending: suspend () -> Unit): SessionAsset {
+        beforeSend()
+        validateReview(input, prompt)
+        val original = resolve(input)
+        val parameters = prompt.recipe.generation ?: error("配方尚未冻结参数。")
+        val snapshot = GenerationRequestSnapshot(prompt.recipe, emptyList(), parameters.steps ?: 0,
+            parameters.sampler.orEmpty(), parameters.scale ?: 0f, parameters.aspectRatio.orEmpty(),
+            parameters.resolution.orEmpty(), billingConfirmed = true)
+        val exact = clients.imageGenerationForRequest(input.schemeId, snapshot)
+            .copy(settings = original.settings, configurationIdentity = original.configurationIdentity)
+        val passages = input.passages.filter { it.id in shot.passageIds }
+        val first = passages.minBy { it.startOffset }
+        var checked = false
+        val entity = withImageGenerationObserver({ event ->
+            when (event) {
+                is ImageGenerationEvent.Request -> {
+                    val actual = event.frozenRecipe ?: error("底层未返回冻结请求。")
+                    require(event.audit.prompt == prompt.positive && event.audit.negative == prompt.negative &&
+                        event.audit.characterPrompts == prompt.character && event.audit.size == prompt.recipe.size &&
+                        event.audit.seed == prompt.recipe.seed && actual.generation == prompt.recipe.generation &&
+                        actual.characterCenters == prompt.recipe.characterCenters &&
+                        actual.references == prompt.recipe.references &&
+                        actual.referenceVersions == prompt.recipe.referenceVersions &&
+                        event.audit.references == prompt.recipe.references.map { reference ->
+                            com.mozhi.reader.ai.media.ImageReferenceAudit(reference.assetId, reference.kind, reference.strength)
+                        }) {
+                        "底层请求与审核配方不同，已阻止发送，请重新分析。"
+                    }
+                    checked = true
+                }
+                is ImageGenerationEvent.Phase -> if (event.phase == ImageGenerationPhase.Requesting) {
+                    check(checked) { "请求尚未核对，已阻止发送。" }
+                    beforeSend()
+                    resolve(input)
+                    onSending()
+                }
+                else -> Unit
+            }
+        }) {
+            media.generateIllustration(input.bookId, input.chapterIndex, first.startOffset,
+                passages.joinToString("\n…\n") { it.text }, prompt.positive, null,
+                textAnchorJson = shotAnchor(input, shot), persist = false,
+                beforePaidRequest = { beforeSend(); resolve(input); true }, recipe = prompt.recipe,
+                size = prompt.recipe.size, castKeys = prompt.recipe.cast.map { it.characterKey }, resolvedClient = exact,
+                authorizedScope = ReadingScope.upto(input.chapterIndex, input.authorizedEndOffsets.getValue(input.chapterIndex)),
+                allowPaidRequest = true)
+        }
+        return entity.toSessionAsset()
+    }
+
+    override suspend fun adopt(input: GenerationSessionInput, shot: PlannedShot, asset: SessionAsset,
+        replaceAssetId: Long?): SessionAsset {
+        val passages = input.passages.filter { it.id in shot.passageIds }
+        val offset = passages.minOf { it.startOffset }
+        val replace = replaceAssetId?.let { id ->
+            illustrations.observeForReader(input.bookId).first().firstOrNull {
+                it.id == id && it.chapterIndex == input.chapterIndex && it.charOffset == offset &&
+                    it.textAnchorJson == shotAnchor(input, shot)
+            } ?: error("正文引用已变化，请重新核对替换位置。")
+        }
+        if (asset.assetId != null) {
+            val formal = illustrations.get(asset.assetId) ?: error("历史正式资产不存在。")
+            require(formal.bookId == input.bookId && formal.imagePath == asset.path && formal.recipeJson == asset.recipeJson) {
+                "历史版本资产已变化，请重新核对。"
+            }
+            requireNotNull(replace) { "当前采用引用不存在，不能切换历史版本。" }
+            return illustrations.switchReaderReference(replace, formal.id).toSessionAsset()
+        }
+        val recipe = com.mozhi.reader.ai.media.ImageRecipeCodec.decode(asset.recipeJson) ?: error("候选配方不可读取。")
+        val candidate = IllustrationEntity(bookId = input.bookId, chapterIndex = input.chapterIndex,
+            charOffset = offset, textAnchorJson = shotAnchor(input, shot), sourceText = passages.joinToString("\n…\n") { it.text },
+            prompt = recipe.promptOverride, castKeys = sessionJson.encodeToString(recipe.cast.map { it.characterKey }),
+            imagePath = asset.path, mediaType = asset.mediaType, pixelWidth = asset.width, pixelHeight = asset.height,
+            recipeJson = asset.recipeJson, createdAt = asset.createdAt)
+        return illustrations.keepStudioCandidate(candidate, replace = replace).toSessionAsset()
+    }
+
+    override suspend fun assetExists(asset: SessionAsset): Boolean = withContext(Dispatchers.IO) {
+        File(asset.path).let { it.isFile && it.length() > 0 }
+    }
+
+    override suspend fun confirmAdoption(input: GenerationSessionInput, shot: PlannedShot, asset: SessionAsset): Boolean {
+        val entity = asset.assetId?.let { illustrations.get(it) } ?: return false
+        val offset = input.passages.filter { it.id in shot.passageIds }.minOf { it.startOffset }
+        val readerImages = illustrations.observeForReader(input.bookId).first()
+        return entity.bookId == input.bookId && entity.imagePath == asset.path &&
+            entity.recipeJson == asset.recipeJson && readerImages.any {
+                it.id == entity.id &&
+                it.chapterIndex == input.chapterIndex && it.charOffset == offset && it.textAnchorJson == shotAnchor(input, shot)
+            }
+    }
+}
+
+@Serializable
+private data class SplitResponse(val shots: List<SplitShot> = emptyList())
+@Serializable
+private data class SplitShot(val passageIds: List<String> = emptyList(), val summary: String = "",
+    val framing: String = "", val characters: List<String> = emptyList())
+
+internal fun parseSplitProposals(input: GenerationSessionInput, passages: List<SelectedPassage>, result: String): List<ProposedShot> {
+    val raw = extractJsonPayload(result)
+    val shots = runCatching { sessionJson.decodeFromString<SplitResponse>(raw) }.getOrNull()?.shots?.takeIf { it.isNotEmpty() }
+        ?: runCatching { sessionJson.decodeFromString<List<SplitShot>>(raw) }.getOrNull()
+        ?: emptyList()
+    require(shots.isNotEmpty() && shots.size <= 16) { "分镜结果为空或过多，请重试。" }
+    val passageIds = passages.map { it.id }.toSet()
+    val characterKeys = input.characterSnapshot.map { it.key }.toSet()
+    val proposals = shots.map { shot ->
+        require(shot.passageIds.isNotEmpty() && shot.passageIds.all { it in passageIds }) { "分镜引用了未选择的选段，请重试。" }
+        require(shot.characters.all { it in characterKeys }) { "分镜包含未绑定角色，请重试。" }
+        val framing = shot.framing.takeIf { it in setOf("close_up", "upper_body", "full_body", "wide_shot") }.orEmpty()
+        ProposedShot(shot.passageIds.distinct(), shot.summary.trim().take(200), framing, shot.characters.distinct())
+    }
+    require(proposals.flatMap { it.passageIds }.toSet() == passageIds) { "分镜没有覆盖全部选段，请重试。" }
+    require(proposals.sumOf { it.passageIds.size } == passageIds.size) { "首版不支持把同一选段拆进多个镜头，请调整选段后重试。" }
+    return proposals
+}
+
+internal fun shotAnchor(input: GenerationSessionInput, shot: PlannedShot): String {
+    val passages = input.passages.filter { it.id in shot.passageIds }
+    val first = passages.minBy { it.startOffset }
+    require(input.passages.size == 1 || first.stableAnchor.isNotBlank()) { "多选段镜头须由总控传入各选段稳定锚点。" }
+    return first.stableAnchor.ifBlank { input.stableAnchor }
+}
+
+private fun IllustrationEntity.toSessionAsset() = SessionAsset(imagePath, id.takeIf { it > 0 }, mediaType,
+    pixelWidth, pixelHeight, recipeJson, createdAt)

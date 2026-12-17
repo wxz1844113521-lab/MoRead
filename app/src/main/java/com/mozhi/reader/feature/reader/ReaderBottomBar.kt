@@ -120,7 +120,9 @@ internal fun ReaderBottomBar(
     onImagePickClick: () -> Unit,
     onImagePickModeChange: (Boolean) -> Unit,
     ids: List<String> = com.mozhi.reader.core.datastore.ReaderBottomBarItems.DEFAULT,
-    onSaveIds: (List<String>) -> Unit = {}, onSearch: () -> Unit = {}
+    onSaveIds: (List<String>) -> Unit = {}, onSearch: () -> Unit = {},
+    onIllustrateChapter: (() -> Unit)? = null,
+    onImageQuickPanelClick: () -> Unit = onImagePickClick
 ) {
     var more by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf(false) }
@@ -158,7 +160,8 @@ internal fun ReaderBottomBar(
             ) {
                 shown.forEach { id ->
                     if (id == "image") ReaderImageDockButton(palette, imagePick.active, onImagePickClick, onImagePickModeChange,
-                        Modifier.weight(1f), paragraph = imagePick.paragraph)
+                        Modifier.weight(1f), paragraph = imagePick.paragraph, onIllustrateChapter = onIllustrateChapter,
+                        onQuickPanelClick = onImageQuickPanelClick)
                     else ReaderDockButton(readerActionIcon(id), stringResource(readerActionLabel(id)), palette,
                         callbacks.getValue(id), modifier = Modifier.weight(1f))
                 }

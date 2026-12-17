@@ -197,6 +197,6 @@ fun NovelVnScreen(
     }
 
     zoomImagePath?.let { path ->
-        com.mozhi.reader.feature.workbench.WorkbenchImageViewer(listOf(path)) { zoomImagePath = null; chrome.revealTools() }
+        com.mozhi.reader.feature.illustration.ImageZoomDialog(path) { zoomImagePath = null; chrome.revealTools() }
     }
 }
