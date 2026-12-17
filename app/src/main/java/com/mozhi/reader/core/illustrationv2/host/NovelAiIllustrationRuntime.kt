@@ -10,6 +10,10 @@ import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
 import com.mozhi.reader.core.illustration.vision.matchVisionMemories
 import com.mozhi.reader.core.illustration.vision.toLoreEntry
+import com.mozhi.reader.core.illustration.vision.StylePresetStore
+import com.mozhi.reader.core.illustration.vision.StylePreset as ArtStylePreset
+import com.mozhi.reader.core.illustration.vision.composeStyleNegative
+import com.mozhi.reader.core.illustration.vision.composeStylePrompt
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
@@ -25,10 +29,14 @@ import com.mozhi.reader.ai.director.PromptLayerInput
 import com.mozhi.reader.ai.director.PromptLayerPreview
 import com.mozhi.reader.ai.director.PromptRuleEngine
 import com.mozhi.reader.ai.director.PromptVariables
+import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreMatcher
+import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.ai.lorebook.LoreSnapshot
+import com.mozhi.reader.ai.lorebook.LoreSource
 import com.mozhi.reader.core.director.DirectorPresetStore
 import com.mozhi.reader.core.lorebook.LoreRepository
+import kotlinx.serialization.json.JsonPrimitive
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +66,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
         File(context.filesDir, "nai-vision/prompt-vars-v1.json"))
     val promptWeights = com.mozhi.reader.core.illustration.vision.PromptWeightStore(
         File(context.filesDir, "nai-vision/prompt-weights-v1.json"))
+    val stylePresets = StylePresetStore(File(context.filesDir, "nai-vision/style-presets-v1.json"))
     val directorPresets = DirectorPresetStore(File(context.filesDir, "nai-director"))
     val stDirectorPresets = com.mozhi.reader.core.director.StDirectorPresetStore(File(context.filesDir, "nai-director"))
     val sessions = IllustrationSessionRepository(GenerationSessionStore(File(context.filesDir, "nai-sessions/sessions-v2.json")))
@@ -291,22 +300,52 @@ class NovelAiIllustrationRuntime @Inject constructor(
         database.novelWorkbenchDao().characters(bookId).count { it.confirmed && it.appearanceLocked }
     }
 
-    /** Mirrors chapter-triggered visual memories into the lore snapshot so director + source tracking reuse it. */
+    private fun stylePresetLoreEntry(style: ArtStylePreset, bookId: Long): LoreEntry {
+        val positive = composeStylePrompt(style)
+        val negative = composeStyleNegative(style)
+        val content = buildList {
+            positive.takeIf { it.isNotBlank() }?.let { add("画风：$it") }
+            negative.takeIf { it.isNotBlank() }?.let { add("风格负面：$it") }
+            style.recommendedAspect?.takeIf { it.isNotBlank() }?.let { add("推荐画幅：$it") }
+        }.joinToString("\n").ifBlank { "画风预设：${style.name}" }
+        return LoreEntry(
+            id = StylePresetStore.loreEntryId(style.id),
+            title = "画风预设·${style.name}",
+            scope = LoreScope.BOOK,
+            bookId = bookId,
+            isConstant = true,
+            enabled = true,
+            order = 10,
+            content = content,
+            source = LoreSource.MANUAL,
+            sourceMetadata = mapOf(
+                "stylePresetId" to JsonPrimitive(style.id),
+                "stylePresetName" to JsonPrimitive(style.name),
+                "styleUpdatedAt" to JsonPrimitive(style.updatedAt)
+            ),
+            updatedAt = style.updatedAt
+        )
+    }
+
+    /** Mirrors chapter-triggered visual memories and the active style preset into the lore snapshot. */
     private fun augmentedLore(
         bookId: Long,
         chapterIndex: Int,
         body: String,
         base: LoreSnapshot
     ): LoreSnapshot {
+        val style = stylePresets.activeStyleForBook(bookId)
         val hits = matchVisionMemories(visionMemory.entries(bookId), body, chapterIndex)
         val variables = promptVariables.forBook(bookId)
         val withVariables = if (variables.isEmpty()) base.entries else base.entries.map { entry ->
             val resolved = com.mozhi.reader.ai.director.PromptVariables.resolve(entry.content, variables)
             if (resolved == entry.content) entry else entry.copy(content = resolved)
         }
-        val entries = withVariables + hits.map { it.toLoreEntry() }
-        if (variables.isEmpty() && hits.isEmpty()) return base
+        if (style == null && variables.isEmpty() && hits.isEmpty()) return base
+        val styleEntries = if (style == null) emptyList() else listOf(stylePresetLoreEntry(style, bookId))
+        val entries = styleEntries + withVariables + hits.map { it.toLoreEntry() }
         val suffix = buildString {
+            if (style != null) append("+style-").append(style.id).append('-').append(style.updatedAt)
             if (hits.isNotEmpty()) append("+vision-").append(hits.joinToString("-") { it.id.take(8) })
             if (variables.isNotEmpty()) append("+vars-").append(variables.hashCode())
         }
@@ -335,12 +374,24 @@ class NovelAiIllustrationRuntime @Inject constructor(
         val current = context(bookId, chapterIndex)
         val variables = promptVariables.forBook(bookId)
         val style = consistency.style(bookId)
+        val activeStyle = stylePresets.activeStyleForBook(bookId)
         val weighted = com.mozhi.reader.core.illustration.vision.PromptWeightStore.render(promptWeights.forBook(bookId))
         val styleTags = listOf(style.tags, weighted).filter { it.isNotBlank() }.joinToString(", ")
         val styleText = styleTags.ifBlank { style.natural }
-        val loreText = current.lore.joinToString("\n") { entry ->
-            "[${entry.title.ifBlank { entry.id }}] ${PromptVariables.resolve(entry.content, variables)}"
-        }
+        val stylePresetText = activeStyle?.let { preset ->
+            buildList {
+                add("画风预设：${preset.name}")
+                composeStylePrompt(preset).takeIf { it.isNotBlank() }?.let { add("画风正向：$it") }
+                composeStyleNegative(preset).takeIf { it.isNotBlank() }?.let { add("画风负面：$it") }
+                preset.recommendedAspect?.takeIf { it.isNotBlank() }?.let { add("推荐画幅：$it") }
+            }.joinToString("\n")
+        }.orEmpty()
+        val loreText = current.lore
+            .filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
+            .joinToString("\n") { entry ->
+                "[${entry.title.ifBlank { entry.id }}] ${PromptVariables.resolve(entry.content, variables)}"
+            }
+        val loreEntryCount = current.lore.count { !StylePresetStore.isStyleLoreEntry(it.id) }
         val characterText = current.characters.joinToString("\n") { character ->
             val look = character.appearances.firstOrNull()
             "${character.name}: ${look?.natural?.ifBlank { look.tags }.orEmpty()}"
@@ -349,12 +400,14 @@ class NovelAiIllustrationRuntime @Inject constructor(
         val layers = listOf(
             PromptLayerInput(PromptLayer.GLOBAL, "全局规则", "内置通用规则",
                 "清晰主体、完整构图、正确人体结构；避免水印、文字与多余肢体。导演预设：${current.directorName.ifBlank { "默认" }}"),
-            PromptLayerInput(PromptLayer.STYLE_PRESET, "画风预设", "本书画风与标签权重",
+            PromptLayerInput(PromptLayer.STYLE_PRESET, "画风预设",
+                if (activeStyle == null) "本书画风与标签权重" else "本书画风、画风预设与标签权重",
                 listOf(
+                    stylePresetText,
                     styleText.takeIf { it.isNotBlank() }?.let { "正向：$it" }.orEmpty(),
                     style.negative.takeIf { it.isNotBlank() }?.let { "负面：$it" }.orEmpty()
                 ).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "（尚未设置画风标签）" }),
-            PromptLayerInput(PromptLayer.BOOK_LORE, "本书世界书", "已启用条目 ${current.lore.size} 条（含变量与视觉记忆）",
+            PromptLayerInput(PromptLayer.BOOK_LORE, "本书世界书", "已启用条目 $loreEntryCount 条（含变量与视觉记忆）",
                 loreText.ifBlank { "（当前章节未命中世界书或视觉记忆）" }),
             PromptLayerInput(PromptLayer.CHARACTER_DNA, "角色 DNA", "${chapterText}生效的锁定角色 ${current.characters.size} 位",
                 characterText.ifBlank { "（当前时间线没有已锁定角色）" }),

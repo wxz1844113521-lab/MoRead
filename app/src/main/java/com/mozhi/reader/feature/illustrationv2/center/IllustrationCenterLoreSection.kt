@@ -275,6 +275,14 @@ internal fun IllustrationCenterLoreSection(
             }
         }
         item {
+            StylePresetSection(
+                bookId = center.bookId,
+                store = viewModel.runtime.stylePresets,
+                enabled = !state.busy,
+                onStyleChanged = viewModel::reload
+            )
+        }
+        item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
