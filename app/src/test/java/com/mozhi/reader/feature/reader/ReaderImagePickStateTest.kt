@@ -15,7 +15,7 @@ import org.junit.Test
 
 class ReaderImagePickStateTest {
     @Test
-    fun paragraphTapsKeepOnlyChosenParagraphsInSourceOrderAndUseFirstAnchor() = runTest {
+    fun paragraphTapsKeepOnlyChosenParagraphsInSelectionOrderAndUseFirstAnchor() = runTest {
         val body = "first paragraph\n\nsecond paragraph\n\nthird paragraph"
         val first = 0..14
         val third = 35..49
@@ -27,9 +27,9 @@ class ReaderImagePickStateTest {
 
         val entry = state.complete(viewModel)!!
 
-        assertEquals("first paragraph\n\nthird paragraph", entry.source)
-        assertEquals(0, entry.charOffset)
-        assertEquals("anchor:0:14", entry.anchor)
+        assertEquals("third paragraph\n\nfirst paragraph", entry.passages.joinToString("\n\n") { it.text })
+        assertEquals(35, entry.passages.first().startOffset)
+        assertEquals("anchor:35:49", entry.passages.first().stableAnchorJson)
         assertEquals(2, entry.chapterIndex)
         coVerify(exactly = 1) { viewModel.sourceSelectionForDisplayed(2, first) }
         coVerify(exactly = 1) { viewModel.sourceSelectionForDisplayed(2, third) }
@@ -45,7 +45,7 @@ class ReaderImagePickStateTest {
         state.select(0, 0..4)
         state.select(0, 15..19)
         state.select(0, 0..4)
-        assertEquals("third", state.complete(viewModel)!!.source)
+        assertEquals("third", state.complete(viewModel)!!.passages.single().text)
         coVerify(exactly = 0) { viewModel.sourceSelectionForDisplayed(0, 0..4) }
     }
 
@@ -68,11 +68,11 @@ class ReaderImagePickStateTest {
         state.start(paragraph = false)
         state.select(0, 9..10)
         state.select(0, 2..3)
-        assertEquals("23456789a", state.complete(viewModel)!!.source)
+        assertEquals("23456789a", state.complete(viewModel)!!.passages.single().text)
         state.start(paragraph = true)
         state.select(0, 0..2)
         state.select(1, 15..18)
-        assertEquals("fghi", state.complete(viewModel)!!.source)
+        assertEquals("fghi", state.complete(viewModel)!!.passages.single().text)
         coVerify(exactly = 1) { viewModel.sourceSelectionForDisplayed(0, 2..10) }
         coVerify(exactly = 1) { viewModel.sourceSelectionForDisplayed(1, 15..18) }
     }
@@ -120,6 +120,17 @@ class ReaderImagePickStateTest {
         state.select(chapter = 1, range = IntRange.EMPTY)
         assertTrue(state.ranges.isEmpty())
     }
+
+    private suspend fun ReaderImagePickState.complete(viewModel: ReaderViewModel): ReaderIllustrationRequest? =
+        completeIllustration(bookId = 1) { chapter, ranges ->
+            val selections = ranges.map { range ->
+                viewModel.sourceSelectionForDisplayed(chapter, range) ?: return@completeIllustration null
+            }
+            ReaderIllustrationRequest(1, chapter, selections.mapIndexed { index, selection ->
+                ReaderIllustrationPassage("passage-$index", selection.start, selection.end,
+                    selection.text, selection.textAnchorJson)
+            })
+        }
 
     private fun sourceReader(body: String): ReaderViewModel = mockk<ReaderViewModel>().also { reader ->
         coEvery { reader.sourceSelectionForDisplayed(any(), any()) } answers {

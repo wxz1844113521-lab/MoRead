@@ -15,7 +15,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.mozhi.reader.feature.workbench.WorkbenchVisualApplication
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -29,7 +28,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = WorkbenchVisualApplication::class)
+@Config(sdk = [35], application = VnVisualTestApplication::class)
 class SystemBarsOwnershipTest {
     @get:Rule val compose = createComposeRule()
     private val hideStatus = "hide:${WindowInsetsCompat.Type.statusBars()}"

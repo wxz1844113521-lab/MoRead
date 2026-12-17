@@ -54,21 +54,6 @@ internal class ReaderImagePickState {
         chapter = -1
         session++
     }
-
-    suspend fun complete(viewModel: ReaderViewModel): com.mozhi.reader.feature.illustration.StudioEntry? {
-        val selected = ranges.takeIf { it.isNotEmpty() } ?: return null
-        val chapterIndex = chapter
-        val selectionSession = session
-        val sources = selected.sortedBy { it.first }.map { viewModel.sourceSelectionForDisplayed(chapterIndex, it) ?: return null }
-        if (!active || session != selectionSession || chapter != chapterIndex || ranges != selected) return null
-        val first = sources.first()
-        cancel()
-        return com.mozhi.reader.feature.illustration.StudioEntry(
-            page = com.mozhi.reader.feature.illustration.StudioPage.GENERATE,
-            source = sources.joinToString("\n\n") { it.text }, chapterIndex = chapterIndex, charOffset = first.start,
-            readerSelection = true, anchor = first.textAnchorJson
-        )
-    }
 }
 
 @Composable
