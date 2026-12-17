@@ -53,6 +53,16 @@ class VisionMemoryViewModel @Inject constructor(
         mutate { runtime.visionMemory.delete(entry.bookId, entry.id) }
     }
 
+    fun delete(entries: List<VisionMemoryEntry>) {
+        if (entries.isEmpty()) return
+        mutate { entries.forEach { runtime.visionMemory.delete(it.bookId, it.id) } }
+    }
+
+    fun setEnabled(entries: List<VisionMemoryEntry>, enabled: Boolean) {
+        if (entries.isEmpty()) return
+        mutate { entries.forEach { runtime.visionMemory.upsert(it.copy(enabled = enabled)) } }
+    }
+
     fun setLocked(entry: VisionMemoryEntry, locked: Boolean) {
         save(entry.copy(locked = locked))
     }

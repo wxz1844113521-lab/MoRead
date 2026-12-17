@@ -51,7 +51,7 @@ class PortableBookConfigurationMapperTest {
         val look = character.getValue("looks").jsonArray.single().jsonObject
         val automation = root.getValue("automation").jsonObject
 
-        assertEquals(2, root.getValue("schemaVersion").jsonPrimitive.int)
+        assertEquals(3, root.getValue("schemaVersion").jsonPrimitive.int)
         assertFalse(root.containsKey("worldbooks"))
         val visualStyleTags = book.getValue("visualStyleTags").jsonArray.map { it.jsonPrimitive.content }
         assertTrue(visualStyleTags.contains("watercolor"))

@@ -61,7 +61,7 @@ object StPresetImporter {
             if (row.role.equals("system", true)) text else "[" + row.role.lowercase(Locale.ROOT) + " instruction]\n" + text
         }
         if (rawPrompt.isBlank()) throw IllegalArgumentException("预设中没有可导入的启用文本条目")
-        if (rawPrompt.length > MAX_PROMPT_CHARS) throw IllegalArgumentException("可导入提示词超过 12,000 字符，请先在来源中精简")
+        // 不再按字符数拒绝或截断导入：提示词长度只受源文件体积（MAX_SOURCE_CHARS）约束，完整保留原文。
         val hadMacros = macroPattern.containsMatchIn(rawPrompt)
         val cleanedPrompt = macroPattern.replace(rawPrompt, "[不支持的 SillyTavern 宏]").trim()
         if (hadMacros) warnings += "宏已标为不支持；导入后请编辑并替换相关内容，应用不会执行宏"
@@ -120,6 +120,6 @@ object StPresetImporter {
         val hasConditions: Boolean
     )
 
+    /** 源文件防滥用体积上限（8 MiB）；可导入提示词正文本身不设字符数上限。 */
     private const val MAX_SOURCE_CHARS = 8 * 1024 * 1024
-    private const val MAX_PROMPT_CHARS = 12_000
 }

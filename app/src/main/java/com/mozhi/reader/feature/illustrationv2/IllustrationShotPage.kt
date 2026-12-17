@@ -146,20 +146,55 @@ fun IllustrationShotPage(shot: IllustrationShotUi, actions: IllustrationActions,
                 }
             }
         } }
-        if (shot.promptSources.isNotEmpty()) item {
+        if (shot.promptSources.isNotEmpty() || shot.loreHits.isNotEmpty() || shot.directorPresetName.isNotBlank()) item {
             MoReadSection(title = stringResource(R.string.iv2_prompt_source_title),
                 footer = stringResource(R.string.iv2_prompt_source_scope)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    shot.promptSources.forEach { source ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(promptSourceKindLabel(source.kind), style = MaterialTheme.typography.titleSmall)
-                            Text(source.label, style = MaterialTheme.typography.bodySmall)
-                            Text(stringResource(R.string.iv2_prompt_source_id, source.id),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(promptSourceFieldLabel(source.field), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary)
-                            Text(source.tags.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                    val presetName = shot.directorPresetName.trim()
+                        .ifBlank { stringResource(R.string.iv2_center_prompt_effective_preset_unknown) }
+                    Text(stringResource(R.string.iv2_center_prompt_effective_preset, presetName),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("center-prompt-effective-preset"))
+                    Text(stringResource(R.string.iv2_center_prompt_lore_hits_title,
+                        shot.loreHits.count { it.constant }, shot.loreHits.count { !it.constant }),
+                        style = MaterialTheme.typography.bodySmall)
+                    if (shot.loreHits.isEmpty()) {
+                        Text(stringResource(R.string.iv2_center_prompt_lore_hits_empty),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        shot.loreHits.forEach { hit ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.testTag("center-lore-hit-${hit.id}")) {
+                                Text(stringResource(if (hit.constant) R.string.iv2_prompt_source_lore_constant
+                                    else R.string.iv2_prompt_source_lore_triggered),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary)
+                                Text(hit.title.ifBlank { hit.id }, style = MaterialTheme.typography.bodySmall)
+                                if (hit.matchedKeys.isNotEmpty()) Text(stringResource(
+                                    R.string.iv2_center_prompt_lore_hit_keys, hit.matchedKeys.joinToString(" / ")),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (hit.contentPreview.isNotBlank()) Text(hit.contentPreview,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (shot.promptSources.isNotEmpty()) {
+                        Text(stringResource(R.string.iv2_center_prompt_sources_list_title, shot.promptSources.size),
+                            style = MaterialTheme.typography.bodySmall)
+                        shot.promptSources.forEach { source ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(promptSourceKindLabel(source.kind), style = MaterialTheme.typography.titleSmall)
+                                Text(source.label, style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.iv2_prompt_source_id, source.id),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(promptSourceFieldLabel(source.field), style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary)
+                                Text(source.tags.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }

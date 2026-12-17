@@ -33,9 +33,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.IllustrationDensity
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationPolicyCard
+import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.R
 
 @Composable
@@ -76,20 +79,21 @@ internal fun ReaderIllustrationQuickPanel(
                             Text(chapterTitle.ifBlank { stringResource(R.string.reader_illustration_current_chapter) }, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
+                        TextButton(onClick = onOpenStudio, modifier = Modifier.testTag("reader-illustration-open-studio")) {
+                            Text("智绘中心 ›", style = MaterialTheme.typography.labelLarge)
+                        }
                         IconButton(onClick = onDismiss, modifier = Modifier.testTag("reader-illustration-quick-close")) {
                             Icon(Icons.Outlined.Close, "关闭")
                         }
                     }
-                    Button(onClick = onSelectPassage, modifier = Modifier.fillMaxWidth().testTag("reader-illustration-select-passage")) {
-                        Text(stringResource(R.string.reader_illustration_select_passage))
-                    }
-                    OutlinedButton(onClick = onIllustrateChapter,
-                        modifier = Modifier.fillMaxWidth().testTag("reader-illustration-whole-chapter")) {
-                        Text(stringResource(R.string.reader_illustration_whole_chapter))
-                    }
-                    OutlinedButton(onClick = onOpenStudio,
-                        modifier = Modifier.fillMaxWidth().testTag("reader-illustration-open-studio")) {
-                        Text(stringResource(R.string.reader_illustration_open_studio))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onSelectPassage, modifier = Modifier.weight(1.4f).testTag("reader-illustration-select-passage")) {
+                            Text(stringResource(R.string.reader_illustration_select_passage), maxLines = 1)
+                        }
+                        OutlinedButton(onClick = onIllustrateChapter,
+                            modifier = Modifier.weight(1f).testTag("reader-illustration-whole-chapter")) {
+                            Text(stringResource(R.string.reader_illustration_whole_chapter), maxLines = 1)
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth().testTag("reader-illustration-display-setting"),
@@ -110,13 +114,37 @@ internal fun ReaderIllustrationQuickPanel(
                             style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                         IllustrationDisplayModeChips(illustrationDisplayMode, onIllustrationDisplayModeChange)
                     }
-                    IllustrationAutomationPolicyCard(
-                        policy = policy,
-                        onPolicyChange = onPolicyChange,
-                        tasks = tasks,
-                        onOpenTasks = onOpenStudio,
-                        onCancelTask = onCancelTask
-                    )
+                    val modeLabel = stringResource(when (policy.mode) {
+                        IllustrationAutomationMode.MANUAL -> R.string.illustration_automation_mode_manual
+                        IllustrationAutomationMode.SMART_ASSISTED -> R.string.illustration_automation_mode_smart
+                        IllustrationAutomationMode.AUTO_ILLUSTRATION -> R.string.illustration_automation_mode_auto
+                        IllustrationAutomationMode.IMMERSIVE -> R.string.illustration_automation_mode_immersive
+                    })
+                    val densityLabel = stringResource(when (policy.density) {
+                        IllustrationDensity.MINIMAL -> R.string.illustration_automation_density_minimal
+                        IllustrationDensity.STANDARD -> R.string.illustration_automation_density_standard
+                        IllustrationDensity.RICH -> R.string.illustration_automation_density_rich
+                        IllustrationDensity.COMIC -> R.string.illustration_automation_density_comic
+                        IllustrationDensity.ADAPTIVE -> R.string.illustration_automation_density_adaptive
+                        IllustrationDensity.CUSTOM -> R.string.illustration_automation_density_custom
+                    })
+                    FoldSection(
+                        title = stringResource(R.string.illustration_automation_title),
+                        summary = "$modeLabel · $densityLabel",
+                        count = tasks.size.takeIf { it > 0 },
+                        initiallyExpanded = false,
+                        bordered = false,
+                        testTag = "reader-illustration-policy-section"
+                    ) {
+                        IllustrationAutomationPolicyCard(
+                            policy = policy,
+                            onPolicyChange = onPolicyChange,
+                            tasks = tasks,
+                            onOpenTasks = onOpenStudio,
+                            onCancelTask = onCancelTask,
+                            onCancelAllTasks = { list -> list.forEach(onCancelTask) }
+                        )
+                    }
                 }
             }
         }

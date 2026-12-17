@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.mozhi.reader.core.security.ApiKeyStore
 import java.net.URI
 import java.util.UUID
@@ -46,28 +47,84 @@ class ImageApiSettingsStore @Inject constructor(
         readGenerationDispatchSettings(it)
     }
 
-    /** Infer the legacy selected preset and move the old shared key into its isolated alias. */
+    /**
+     * Moves the old shared key into the active provider alias, infers the legacy selected preset
+     * once, and keeps backfilling legacy provider keys into presets that never received their own
+     * `image-preset-key-<id>` credential. Existing per-preset keys are never overwritten.
+     */
     suspend fun migrateCredentials(keys: ApiKeyStore) {
         dataStore.edit { prefs ->
-            if (prefs[KEY_CREDENTIALS_MIGRATED] == true) return@edit
             val storedSettings = readFrom(prefs)
             val presets = readPresets(prefs)
-            val activePreset = storedSettings.activePresetId
-                ?.let { id -> presets.firstOrNull { it.id == id } }
-                ?: if (storedSettings.activePresetId == null) {
-                    presets.firstOrNull { it.matchesLegacySelection(storedSettings) }
-                } else null
-            val current = storedSettings.copy(activePresetId = activePreset?.id)
-            writeCurrent(prefs, current)
-            keys.migrateAlias(API_KEY_ALIAS, apiKeyAlias(current.provider))
-            // Every legacy preset previously shared its provider's key. Copy once during
-            // upgrade; newly created presets must never inherit a key just by being selected.
-            presets.forEach { preset ->
-                keys.copyAlias(apiKeyAlias(preset.provider), presetApiKeyAlias(preset.id))
+            val migrated = prefs[KEY_CREDENTIALS_MIGRATED] == true
+            val current = if (migrated) {
+                storedSettings
+            } else {
+                val activePreset = storedSettings.activePresetId
+                    ?.let { id -> presets.firstOrNull { it.id == id } }
+                    ?: if (storedSettings.activePresetId == null) {
+                        presets.firstOrNull { it.matchesLegacySelection(storedSettings) }
+                    } else null
+                storedSettings.copy(activePresetId = activePreset?.id).also { resolved ->
+                    writeCurrent(prefs, resolved)
+                    syncActivePreset(prefs, resolved)
+                }
             }
-            syncActivePreset(prefs, current)
-            prefs[KEY_CREDENTIALS_MIGRATED] = true
+            keys.migrateAlias(API_KEY_ALIAS, apiKeyAlias(current.provider))
+            val seeded = prefs[KEY_PRESET_KEYS_SEEDED]?.toMutableSet() ?: mutableSetOf()
+            var seededChanged = false
+            presets.forEach { preset ->
+                if (preset.id !in seeded) {
+                    // copyAlias returns the existing preset key untouched, copies a legacy provider
+                    // key when the preset has none, or returns null when no key exists yet.
+                    val key = keys.copyAlias(apiKeyAlias(preset.provider), presetApiKeyAlias(preset.id))
+                    if (!key.isNullOrBlank()) {
+                        seeded.add(preset.id)
+                        seededChanged = true
+                    }
+                }
+            }
+            if (seededChanged) prefs[KEY_PRESET_KEYS_SEEDED] = seeded
+            if (!migrated) prefs[KEY_CREDENTIALS_MIGRATED] = true
         }
+    }
+
+    /** Pins a preset as explicitly handled so legacy provider keys never overwrite its state. */
+    suspend fun notePresetKeySeeded(presetId: String?) {
+        if (presetId == null) return
+        dataStore.edit { prefs -> markPresetKeySeeded(prefs, presetId) }
+    }
+
+    /** Saves the key for the current scheme/draft and pins presets that now own a credential. */
+    suspend fun saveCredential(keys: ApiKeyStore, rawKey: String) {
+        val key = rawKey.trim()
+        if (key.isEmpty()) return
+        migrateCredentials(keys)
+        val config = current()
+        keys.put(config.apiKeyAlias, key)
+        notePresetKeySeeded(config.activePresetId)
+    }
+
+    /** Clears only the current scheme/draft key; a cleared preset never re-inherits a legacy key. */
+    suspend fun clearCredential(keys: ApiKeyStore) {
+        migrateCredentials(keys)
+        val config = current()
+        keys.remove(config.apiKeyAlias)
+        notePresetKeySeeded(config.activePresetId)
+    }
+
+    /** Removes one preset's isolated key and lets its id be recycled without stale inheritance state. */
+    suspend fun forgetPresetCredential(keys: ApiKeyStore, presetId: String) {
+        keys.remove(presetApiKeyAlias(presetId))
+        dataStore.edit { prefs ->
+            val seeded = prefs[KEY_PRESET_KEYS_SEEDED]?.toMutableSet() ?: return@edit
+            if (seeded.remove(presetId)) prefs[KEY_PRESET_KEYS_SEEDED] = seeded
+        }
+    }
+
+    private fun markPresetKeySeeded(prefs: MutablePreferences, presetId: String) {
+        val seeded = prefs[KEY_PRESET_KEYS_SEEDED]?.toMutableSet() ?: mutableSetOf()
+        if (seeded.add(presetId)) prefs[KEY_PRESET_KEYS_SEEDED] = seeded
     }
 
     suspend fun current(): ImageApiSettings = settings.first()
@@ -578,5 +635,6 @@ class ImageApiSettingsStore @Inject constructor(
         private val KEY_DISPATCH_CONCURRENCY = intPreferencesKey("image_api_dispatch_concurrency")
         private val KEY_ROUTING_JSON = stringPreferencesKey("image_api_routing_v1")
         private val KEY_CREDENTIALS_MIGRATED = booleanPreferencesKey("image_api_preset_keys_migrated_v1")
+        private val KEY_PRESET_KEYS_SEEDED = stringSetPreferencesKey("image_api_preset_keys_seeded_v1")
     }
 }

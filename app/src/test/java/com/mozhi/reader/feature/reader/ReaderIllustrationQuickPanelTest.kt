@@ -75,6 +75,7 @@ class ReaderIllustrationQuickPanelTest {
                 onPolicyChange = { policy = it }
             )
         }
+        compose.onNodeWithTag("reader-illustration-policy-section").assertIsDisplayed().performClick()
         compose.onNodeWithTag("automation-mode-SMART_ASSISTED").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(IllustrationAutomationMode.SMART_ASSISTED, policy.mode) }
     }

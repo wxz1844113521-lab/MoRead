@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -60,7 +61,10 @@ internal fun IllustrationCenterRulePanel(
     val constants = active.count { it.isConstant }
     val triggered = active.size - constants
 
-    Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth().testTag("center-rule-panel")) {
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth().testTag("center-rule-panel")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(stringResource(R.string.vision_rules_title), style = MaterialTheme.typography.titleSmall,
@@ -78,9 +82,26 @@ internal fun IllustrationCenterRulePanel(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (expert) {
                 Text(stringResource(R.string.vision_rules_layers_title), style = MaterialTheme.typography.labelLarge)
-                PromptLayer.entries.forEach { layer ->
-                    Text(stringResource(R.string.vision_rules_layer_line, layer.label, layerDescription(layer)),
-                        style = MaterialTheme.typography.bodySmall)
+                PromptLayer.entries.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { layer ->
+                            Surface(shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = androidx.compose.foundation.BorderStroke(1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                                modifier = Modifier.weight(1f)) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(layer.label, style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium)
+                                    Text(layerDescription(layer), style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
                 val conflicts = remember(entries) { PromptRuleEngine.detectLoreConflicts(entries) }
                 Text(stringResource(R.string.vision_rules_conflicts_title), style = MaterialTheme.typography.labelLarge)
@@ -99,20 +120,22 @@ internal fun IllustrationCenterRulePanel(
                 value = variablesText,
                 onValueChange = { variablesText = it; savedHint = false },
                 modifier = Modifier.fillMaxWidth().testTag("center-rule-variables"),
-                minLines = if (expert) 3 else 1,
-                textStyle = MaterialTheme.typography.bodySmall,
+                minLines = 2,
+                textStyle = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                 placeholder = { Text(stringResource(R.string.vision_rules_variables_empty), style = MaterialTheme.typography.bodySmall) }
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (savedHint) {
+                    Text(stringResource(R.string.vision_rules_variables_saved), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp))
+                }
                 OutlinedButton(onClick = {
                     runCatching { store.saveForBook(center.bookId, PromptVariables.parseAssignments(variablesText)) }
                     savedHint = true
                 }, modifier = Modifier.testTag("center-rule-variables-save")) {
                     Text(stringResource(R.string.vision_rules_variables_save))
-                }
-                if (savedHint) {
-                    Text(stringResource(R.string.vision_rules_variables_saved), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary)
                 }
             }
         }

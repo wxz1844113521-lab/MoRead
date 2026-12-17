@@ -7,13 +7,22 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,7 +63,8 @@ fun ImageExportActions(
     modifier: Modifier = Modifier,
     onResult: ((String) -> Unit)? = null,
     contentColor: Color = Color.Unspecified,
-    menuTrigger: (@Composable (enabled: Boolean, working: Boolean, onClick: () -> Unit) -> Unit)? = null
+    menuTrigger: (@Composable (enabled: Boolean, working: Boolean, onClick: () -> Unit) -> Unit)? = null,
+    equalWidth: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -159,12 +169,31 @@ fun ImageExportActions(
     val colors = if (contentColor == Color.Unspecified) ButtonDefaults.textButtonColors()
         else ButtonDefaults.textButtonColors(contentColor = contentColor)
     Column(modifier) {
-        FlowRow {
-            if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = enabled, onClick = saveGallery, colors = colors) {
-                Text("保存到相册")
+        if (equalWidth) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = enabled, onClick = saveGallery,
+                    colors = colors, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
+                    Text("保存到相册", maxLines = 1)
+                }
+                TextButton(enabled = enabled, onClick = saveDocument, colors = colors, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Outlined.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
+                    Text("导出文件", maxLines = 1)
+                }
+                TextButton(enabled = enabled, onClick = shareImage, colors = colors, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Outlined.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
+                    Text("分享", maxLines = 1)
+                }
             }
-            TextButton(enabled = enabled, onClick = saveDocument, colors = colors) { Text("导出文件") }
-            TextButton(enabled = enabled, onClick = shareImage, colors = colors) { Text("分享") }
+        } else {
+            FlowRow {
+                if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = enabled, onClick = saveGallery, colors = colors) {
+                    Text("保存到相册")
+                }
+                TextButton(enabled = enabled, onClick = saveDocument, colors = colors) { Text("导出文件") }
+                TextButton(enabled = enabled, onClick = shareImage, colors = colors) { Text("分享") }
+            }
         }
         val labelColor = if (contentColor == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else contentColor
         if (working) Text("正在保存…", style = MaterialTheme.typography.labelSmall, color = labelColor)

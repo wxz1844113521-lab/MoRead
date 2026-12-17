@@ -674,7 +674,7 @@ class StageViewModel @Inject constructor(
         }
     }
 
-    /** Advances the five-chapter character analysis whenever the stage reaches a new furthest chapter. */
+    /** Advances the chapter-by-chapter character analysis whenever the stage reaches a new furthest chapter. */
     private fun maybeAnalyzeCharacters(chapterIndex: Int) {
         if (chapterIndex <= characterAnalysisChapter) return
         characterAnalysisChapter = chapterIndex

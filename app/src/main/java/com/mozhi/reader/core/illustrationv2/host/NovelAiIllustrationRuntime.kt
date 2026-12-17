@@ -59,6 +59,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
     val promptWeights = com.mozhi.reader.core.illustration.vision.PromptWeightStore(
         File(context.filesDir, "nai-vision/prompt-weights-v1.json"))
     val directorPresets = DirectorPresetStore(File(context.filesDir, "nai-director"))
+    val stDirectorPresets = com.mozhi.reader.core.director.StDirectorPresetStore(File(context.filesDir, "nai-director"))
     val sessions = IllustrationSessionRepository(GenerationSessionStore(File(context.filesDir, "nai-sessions/sessions-v2.json")))
     val gateway = NovelAiSessionGateway(clients, media, illustrations)
     val analysisStore = com.mozhi.reader.core.characteranalysis.CharacterAnalysisStore(
@@ -186,6 +187,77 @@ class NovelAiIllustrationRuntime @Inject constructor(
                 fullChapterAuthorized, DirectorPresetSnapshot.from(director))
         }
 
+    /** 解析并保存一份 ST 对话预设为「多图导演预设」（不调用任何模型，不执行 JS）。 */
+    suspend fun importStDirectorPreset(source: String): com.mozhi.reader.ai.stpreset.StPresetDocument =
+        importStDirectorPreset(com.mozhi.reader.ai.stpreset.StPresetTemplateEngine.parsePreset(source))
+
+    /** 保存已解析的 ST 多图模板预设并立即启用。 */
+    suspend fun importStDirectorPreset(document: com.mozhi.reader.ai.stpreset.StPresetDocument): com.mozhi.reader.ai.stpreset.StPresetDocument = withContext(Dispatchers.IO) {
+        require(document.entries.isNotEmpty()) { "ST 预设没有条目。" }
+        stDirectorPresets.savePreset(document)
+        stDirectorPresets.setActivePreset(document.id)
+        document
+    }
+
+    fun selectStDirectorPreset(id: String?) {
+        stDirectorPresets.setActivePreset(id)
+    }
+
+    fun activeStDirectorPreset(): com.mozhi.reader.ai.stpreset.StPresetDocument? = stDirectorPresets.activePreset()
+
+    /**
+     * ST 多图导演整章流程：把已读范围正文、前文窗口、任务指令、命中设定集、角色/服装快照填入预设占位符，
+     * 按 entries 顺序发出多条保留 role 的消息，解析 `<images>` 回复并把 `<regex>` 锚定到同章 UTF-16 坐标，
+     * 生成 N 个待审核镜头（每个镜头沿用现有 审核→生成→采用 流程）。不校验审核指纹之外的任何自动重发。
+     */
+    suspend fun startStDirectorChapter(bookId: Long, chapterIndex: Int, selections: List<HostCharacterSelection>,
+        schemeId: String, instruction: String = "", fullChapterAuthorized: Boolean = false,
+        random: kotlin.random.Random = kotlin.random.Random.Default): GenerationSession = withContext(Dispatchers.IO) {
+        val document = stDirectorPresets.activePreset() ?: error("请先导入并启用一个 ST 多图导演预设。")
+        val current = context(bookId, chapterIndex, fullChapterAuthorized)
+        val body = current.body
+        val readableEnd = current.readableEnd
+        val loreSnapshot = augmentedLore(bookId, chapterIndex, body, lore.snapshot(bookId))
+        val hits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
+        fun formatLore(entries: List<com.mozhi.reader.ai.lorebook.ActiveLore>, label: String): String =
+            entries.joinToString("\n\n") { entry ->
+                "【$label】" + (if (entry.title.isNotBlank()) "${entry.title}: " else "") + entry.content.trim()
+            }
+        val constantLoreText = formatLore(hits.constant, "常驻设定")
+        val triggeredLoreText = formatLore(hits.triggered, "本段命中")
+        val loreText = listOf(constantLoreText, triggeredLoreText)
+            .filter { it.isNotBlank() }.joinToString("\n\n")
+        val frozenLoreHits = (hits.constant + hits.triggered).map {
+            FrozenLoreHit(it.id, it.title, it.constant, it.matchedKeys, it.content.take(200))
+        }
+        val selectedKeys = selections.map { it.characterKey }.toSet()
+        fun describe(character: HostCharacter): String {
+            val look = character.appearances.firstOrNull()?.let { it.natural.ifBlank { it.tags } }.orEmpty()
+            return if (look.isBlank()) character.name else "${character.name}: $look"
+        }
+        val chosenOutfits = selections.mapNotNull { sel -> sel.outfitId?.let { id -> current.outfits.firstOrNull { it.id == id } } }
+        val enabledCharacters = current.characters.filter { it.key in selectedKeys }.map(::describe) +
+            chosenOutfits.map { "服装·${it.name}: ${it.detail}" }
+        val variablesInput = com.mozhi.reader.ai.stpreset.StDirectorInput(
+            body = body, readableEnd = readableEnd,
+            context = LoreMatcher.windowBefore(body, 0, readableEnd),
+            characters = enabledCharacters,
+            genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe),
+            genericOutfits = current.outfits.map { "${it.name}: ${it.detail}" },
+            loreText = loreText, userRequest = instruction,
+            constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText
+        )
+        val rendered = com.mozhi.reader.ai.stpreset.StPresetDirector.buildMessages(document, variablesInput, random)
+        val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
+        val raw = chat.client.chat(rendered.messages, chat.options.copy(reasoning = null))
+        val outcome = com.mozhi.reader.ai.stpreset.StPresetDirector.parseOutcome(
+            document, raw, body, chapterIndex, readableEnd, frozenLoreHits)
+        val base = snapshot(bookId, chapterIndex, outcome.passages, selections, schemeId, instruction, fullChapterAuthorized)
+        val input = base.copy(stDirector = outcome.snapshot)
+        val windows = outcome.passages.map { passage -> LoreMatcher.windowBefore(body, passage.startOffset, readableEnd) }
+        sessions.create(input, outcome.proposals.map { it.passageIds }, outcome.proposals, windows)
+    }
+
     suspend fun create(input: GenerationSessionInput, groups: List<List<String>>,
         selections: List<HostCharacterSelection>, proposals: List<ProposedShot>? = null): GenerationSession {
         require(input.recipe.hostSelections() == selections) { "资料选择与审核输入不一致，请重新选择。" }
@@ -289,17 +361,22 @@ class NovelAiIllustrationRuntime @Inject constructor(
         PromptRuleEngine.compose(layers, variables)
     }
 
-    suspend fun currentInput(session: GenerationSession): GenerationSessionInput = snapshot(session.input.bookId,
-        session.input.chapterIndex, session.input.passages, session.input.recipe.hostSelections(),
-        session.input.schemeId, session.input.recipe.taskInstruction, session.input.fullChapterAuthorized)
+    suspend fun currentInput(session: GenerationSession): GenerationSessionInput {
+        val fresh = snapshot(session.input.bookId, session.input.chapterIndex, session.input.passages,
+            session.input.recipe.hostSelections(), session.input.schemeId, session.input.recipe.taskInstruction,
+            session.input.fullChapterAuthorized)
+        return com.mozhi.reader.ai.stpreset.StPresetDirector.carryStSnapshot(session.input, fresh)
+    }
 
     fun hostSelections(session: GenerationSession): List<HostCharacterSelection> = session.input.recipe.hostSelections()
 
     suspend fun refreshInput(sessionId: String, selections: List<HostCharacterSelection>, schemeId: String,
         instruction: String): GenerationSession {
         val session = sessions.get(sessionId)
-        return sessions.replaceInput(sessionId, snapshot(session.input.bookId, session.input.chapterIndex,
-            session.input.passages, selections, schemeId, instruction))
+        val fresh = snapshot(session.input.bookId, session.input.chapterIndex, session.input.passages, selections,
+            schemeId, instruction)
+        return sessions.replaceInput(sessionId,
+            com.mozhi.reader.ai.stpreset.StPresetDirector.carryStSnapshot(session.input, fresh))
     }
 
     private fun lookWithinScope(look: LookSpec, scope: ReadingScope): Boolean = look.attributes.all {

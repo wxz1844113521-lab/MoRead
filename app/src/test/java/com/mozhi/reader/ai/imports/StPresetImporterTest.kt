@@ -39,12 +39,27 @@ class StPresetImporterTest {
         assertTrue(result.warnings.any { it.contains("条件触发") })
     }
 
-    @Test fun rejectsInvalidJsonAndOversizedPromptInsteadOfTruncating() {
+    @Test fun rejectsInvalidJsonAndOversizedSourceFile() {
         val invalid = runCatching { StPresetImporter.parse("{}") }.exceptionOrNull()
-        val oversized = "{\"entries\":[{\"role\":\"system\",\"content\":\"" + "a".repeat(12_001) + "\"}] }"
-        val tooLong = runCatching { StPresetImporter.parse(oversized) }.exceptionOrNull()
         assertTrue(invalid is IllegalArgumentException)
-        assertTrue(tooLong is IllegalArgumentException)
-        assertTrue(tooLong?.message.orEmpty().contains("12,000"))
+
+        val oversizedSource = "x".repeat(8 * 1024 * 1024 + 1)
+        val tooLarge = runCatching { StPresetImporter.parse(oversizedSource) }.exceptionOrNull()
+        assertTrue(tooLarge is IllegalArgumentException)
+        assertTrue(tooLarge?.message.orEmpty().contains("8 MB"))
+    }
+
+    @Test fun importsLongPromptWithoutTwelveThousandCharLimitOrTruncation() {
+        val first = "a".repeat(12_001)
+        val second = "b".repeat(20_000)
+        val source = "{\"name\":\"长预设\",\"entries\":[" +
+            "{\"role\":\"system\",\"enabled\":true,\"content\":\"$first\"}," +
+            "{\"role\":\"user\",\"enabled\":true,\"content\":\"$second\"}]}"
+        val result = StPresetImporter.parse(source)
+        assertEquals("长预设", result.preset.name)
+        val expected = first + "\n\n[user instruction]\n" + second
+        assertEquals(expected, result.preset.systemPrompt)
+        assertTrue(result.preset.systemPrompt.length > 12_000)
+        assertFalse(result.preset.systemPrompt.contains("12,000"))
     }
 }

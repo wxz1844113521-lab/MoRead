@@ -1,6 +1,7 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -52,9 +54,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.lorebook.LoreScope
+import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.SessionStatus
 import com.mozhi.reader.ai.illustrationv2.ShotStatus as SessionShotStatus
 import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
+import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.feature.illustrationv2.IllustrationCandidateUi
 import com.mozhi.reader.feature.illustrationv2.IllustrationImage
 import com.mozhi.reader.feature.illustrationv2.IllustrationNotice
@@ -92,7 +96,10 @@ internal fun IllustrationCenterCreateSection(
     chapterPlanPrepare: Boolean,
     onChapterPlanPrepare: (Boolean) -> Unit,
     onChapterDialog: (Boolean) -> Unit,
-    onOpenSection: (IllustrationCenterSection) -> Unit
+    onOpenSection: (IllustrationCenterSection) -> Unit,
+    focusSelectionKey: String? = null,
+    onFocusSelectionConsumed: () -> Unit = {},
+    onDetailOpenChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val session = state.session
@@ -122,9 +129,27 @@ internal fun IllustrationCenterCreateSection(
         hasCandidates -> 4
         else -> 2
     }
+    var quickEditFocus by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusSelectionKey) {
+        if (!focusSelectionKey.isNullOrBlank()) {
+            quickEditFocus = focusSelectionKey
+            onFocusSelectionConsumed()
+        }
+    }
     var stageOverride by remember(session?.id) { mutableStateOf<Int?>(null) }
+    // 等会话加载完成后再落到选段步骤，避免 remember(session?.id) 在会话晚到时把步骤重置回“采用”。
+    LaunchedEffect(quickEditFocus, session?.id) {
+        if (!quickEditFocus.isNullOrBlank() && session != null) {
+            stageOverride = 0
+            quickEditFocus = null
+        }
+    }
     val stage = stageOverride ?: derivedStage
     var activeShotId by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(activeShotId != null) { onDetailOpenChange(activeShotId != null) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { onDetailOpenChange(false) }
+    }
     var confirmation by remember(session?.id) { mutableStateOf<CenterConfirmation?>(null) }
     val generation = centerGenerationPlan(session, uiShots, state.candidateCount)
     fun confirmGeneration(plan: CenterGenerationPlan?, refill: Boolean = false) {
@@ -242,9 +267,10 @@ internal fun IllustrationCenterCreateSection(
                     onRemove = viewModel::removeDraft, onMoveUp = viewModel::moveDraftUp,
                     onOpenCast = { showCast = true }, onOpenSection = onOpenSection,
                     onSelectSession = { viewModel.selectSession(it); stageOverride = null },
+                    onDeleteSession = viewModel::deleteSession,
                     onAnalyze = { viewModel.splitDrafts(); stageOverride = 1 },
                     onGoSplit = { stageOverride = 1 })
-                1 -> SplitStage(splitUi, state.busy, state.error,
+                1 -> SplitStage(splitUi, state.busy, state.error, existingShotCount = uiShots.size,
                     onMoveUp = viewModel::splitMoveUp, onMerge = viewModel::splitMergePrevious,
                     onRemove = viewModel::splitRemove,
                     onConfirm = { viewModel.confirmSplit(); stageOverride = 2 },
@@ -262,7 +288,8 @@ internal fun IllustrationCenterCreateSection(
                     onGenerate = { ids -> generation?.selected(ids.toSet())?.let { confirmGeneration(it) } },
                     onPause = viewModel::pause,
                     onUpdateSnapshot = { confirmation = CenterConfirmation(R.string.iv2_host_update_note) { viewModel.updateSnapshot() } },
-                    onNext = { stageOverride = 4 })
+                    onNext = { stageOverride = 4 },
+                    onGoReview = { stageOverride = 2 })
                 else -> AdoptStage(uiShots, state,
                     onOpen = { activeShotId = it },
                     onCandidate = { shotId, versionId, index -> viewModel.selectCandidate(shotId, versionId, index) },
@@ -297,26 +324,56 @@ internal fun CenterNeedBook(onOpenSection: (IllustrationCenterSection) -> Unit) 
 }
 
 @Composable
-private fun CenterStageRail(stage: Int, hasSession: Boolean, hasSplit: Boolean, onSelect: (Int) -> Unit) {
+internal fun CenterStageRail(stage: Int, hasSession: Boolean, hasSplit: Boolean, onSelect: (Int) -> Unit) {
     val labels = listOf(R.string.iv2_stage_select, R.string.iv2_stage_split, R.string.iv2_stage_review,
         R.string.iv2_stage_generate, R.string.iv2_stage_adopt)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
         labels.forEachIndexed { index, label ->
             val enabled = index == 0 || (index == 1 && (hasSplit || hasSession)) || (index >= 2 && hasSession)
             val active = index == stage
-            val background = if (active) MaterialTheme.colorScheme.secondaryContainer
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-            val tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(background)
-                .clickable(enabled = enabled) { onSelect(index) }.padding(vertical = 6.dp)
-                .testTag("center-stage-$index"), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("${index + 1}", style = MaterialTheme.typography.labelSmall, color = tint,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-                Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = tint,
+            val done = enabled && index < stage
+            val circleColor = when {
+                active -> MaterialTheme.colorScheme.primary
+                done -> MaterialTheme.colorScheme.secondaryContainer
+                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+            }
+            val contentColor = when {
+                active -> MaterialTheme.colorScheme.onPrimary
+                done -> MaterialTheme.colorScheme.onSecondaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            val lineColor = if (done) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            else MaterialTheme.colorScheme.outlineVariant
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = enabled) { onSelect(index) }
+                    .padding(vertical = 2.dp)
+                    .testTag("center-stage-$index"),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).height(1.dp).background(
+                        if (index == 0) androidx.compose.ui.graphics.Color.Transparent else lineColor))
+                    Box(Modifier.size(24.dp).clip(RoundedCornerShape(50)).background(circleColor),
+                        contentAlignment = Alignment.Center) {
+                        Text(
+                            if (done) "✓" else "${index + 1}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = contentColor,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Box(Modifier.weight(1f).height(1.dp).background(
+                        if (index == labels.lastIndex) androidx.compose.ui.graphics.Color.Transparent else lineColor))
+                }
+                Text(
+                    stringResource(label),
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -340,9 +397,11 @@ private fun DraftStage(
     onOpenCast: () -> Unit,
     onOpenSection: (IllustrationCenterSection) -> Unit,
     onSelectSession: (String) -> Unit,
+    onDeleteSession: (String) -> Unit,
     onAnalyze: () -> Unit,
     onGoSplit: () -> Unit
 ) {
+    var pendingDeleteSession by remember { mutableStateOf<GenerationSession?>(null) }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -415,12 +474,48 @@ private fun DraftStage(
                 }
             }
             if (state.sessions.isNotEmpty()) item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.iv2_center_sessions_title), style = MaterialTheme.typography.titleMedium)
-                    state.sessions.forEachIndexed { index, saved ->
-                        TextButton(enabled = !state.busy, onClick = { onSelectSession(saved.id) },
-                            modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.iv2_center_session_open, index + 1, saved.shots.size))
+                FoldSection(
+                    title = stringResource(R.string.iv2_center_sessions_title),
+                    summary = "${state.sessions.size} 个会话 · 点开切换或删除",
+                    count = state.sessions.size,
+                    initiallyExpanded = state.sessions.size <= 2,
+                    testTag = "center-sessions-section"
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.sessions.forEachIndexed { index, saved ->
+                            val current = state.session?.id == saved.id
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Surface(onClick = { onSelectSession(saved.id) }, enabled = !state.busy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (current) MaterialTheme.colorScheme.secondaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, if (current)
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                    modifier = Modifier.weight(1f).testTag("center-session-$index")) {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Text(stringResource(R.string.iv2_center_session_open, index + 1, saved.shots.size),
+                                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.weight(1f))
+                                        if (current) {
+                                            Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary) {
+                                                Text("使用中", style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                            }
+                                        } else Text("›", style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                TextButton(enabled = !state.busy && saved.status != SessionStatus.RUNNING,
+                                    onClick = { pendingDeleteSession = saved },
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier.testTag("center-session-delete-$index")) {
+                                    Text("删除", style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.error)
+                                }
+                            }
                         }
                     }
                 }
@@ -439,6 +534,21 @@ private fun DraftStage(
                 }
             }
         }
+    }
+    pendingDeleteSession?.let { saved ->
+        AlertDialog(onDismissRequest = { pendingDeleteSession = null },
+            title = { Text("删除这个历史会话？") },
+            text = { Text("仅删除会话记录；已生成的插图、已采用到正文的配图与图库内容不受影响，且无法恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteSession(saved.id); pendingDeleteSession = null
+                }, modifier = Modifier.testTag("center-session-delete-confirm")) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteSession = null }) { Text("取消") }
+            })
     }
 }
 
@@ -460,6 +570,7 @@ private fun SplitStage(
     proposals: List<SplitProposalUi>,
     busy: Boolean,
     error: String? = null,
+    existingShotCount: Int = 0,
     onMoveUp: (Int) -> Unit,
     onMerge: (Int) -> Unit,
     onRemove: (Int) -> Unit,
@@ -470,16 +581,33 @@ private fun SplitStage(
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
+            if (proposals.isNotEmpty()) item {
                 Text(stringResource(R.string.iv2_split_hint), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (error != null) item { CenterBanner(error, error = true) }
             if (proposals.isEmpty()) item {
-                Text(stringResource(R.string.iv2_center_drafts_empty), style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.fillMaxWidth().padding(top = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        if (existingShotCount > 0) "当前没有待确认的拆分" else "还没有分镜提案",
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        if (existingShotCount > 0) "当前会话已有 $existingShotCount 个镜头，可在「审核」查看；如需重新拆分，请回到「选段」重新选择正文。"
+                        else "回到「选段」选择正文后，点击底部按钮生成分镜提案。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    OutlinedButton(onClick = onBack, enabled = !busy,
+                        modifier = Modifier.testTag("iv2-split-empty-back")) { Text(stringResource(R.string.iv2_center_step_prev)) }
+                }
             }
             itemsIndexed(proposals, key = { _, item -> item.id }) { index, proposal ->
-                Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp,
+                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth().testTag("iv2-split-$index")) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -512,15 +640,18 @@ private fun SplitStage(
                 }
             }
         }
-        CenterBottomBar {
-            Button(onClick = onConfirm, enabled = proposals.isNotEmpty() && !busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("iv2-confirm-split")) {
-                Text(stringResource(R.string.iv2_split_confirm))
+        if (proposals.isNotEmpty()) {
+            CenterBottomBar {
+                Button(onClick = onConfirm, enabled = proposals.isNotEmpty() && !busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("iv2-confirm-split")) {
+                    Text(stringResource(R.string.iv2_split_confirm))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onBack, enabled = !busy) { Text(stringResource(R.string.iv2_center_step_prev)) }
+                    TextButton(onClick = onDiscard, enabled = !busy) { Text(stringResource(R.string.iv2_split_discard)) }
+                }
             }
-            TextButton(onClick = onDiscard, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.iv2_split_discard))
-            }
-            TextButton(onClick = onBack, enabled = !busy) { Text(stringResource(R.string.iv2_center_step_prev)) }
         }
     }
 }

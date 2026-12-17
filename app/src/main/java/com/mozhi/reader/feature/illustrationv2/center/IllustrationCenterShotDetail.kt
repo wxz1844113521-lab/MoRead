@@ -1,5 +1,7 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import com.mozhi.reader.feature.illustrationv2.FoldSection
+
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -40,6 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
+import com.mozhi.reader.ai.illustrationv2.FrozenPromptSource
+import com.mozhi.reader.ai.illustrationv2.PromptSourceKind
 import com.mozhi.reader.feature.illustrationv2.IllustrationImage
 import com.mozhi.reader.feature.illustrationv2.IllustrationNotices
 import com.mozhi.reader.feature.illustrationv2.IllustrationShotUi
@@ -64,7 +70,7 @@ internal fun IllustrationCenterShotDetail(
     onRetryUnknown: () -> Unit,
     onResolvePending: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("center-shot-back")) {
@@ -77,14 +83,16 @@ internal fun IllustrationCenterShotDetail(
             }
             IllustrationStatus(shot)
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
+        LazyColumn(Modifier.weight(1f).testTag("center-shot-detail-list"), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     IllustrationImage(shot.selectedVersion, Modifier.fillMaxWidth().height(220.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         IllustrationStatus(shot)
-                        shot.selectedVersion?.let { Text(it.label, style = MaterialTheme.typography.labelMedium) }
+                        if (shot.candidates.isNotEmpty()) Text("候选 ${shot.candidates.size} 张",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (shot.pendingAdoption) {
                         Text(stringResource(R.string.iv2_host_pending_note), color = MaterialTheme.colorScheme.error,
@@ -148,7 +156,8 @@ internal fun IllustrationCenterShotDetail(
                 }
             }
             if (shot.notices.isNotEmpty()) item { IllustrationNotices(shot.notices) }
-            if (shot.promptSources.isNotEmpty()) item { PromptSourcesCard(shot) }
+            if (shot.promptSources.isNotEmpty() || shot.loreHits.isNotEmpty() ||
+                shot.directorPresetName.isNotBlank()) item { PromptSourcesCard(shot) }
             if (shot.promptDraft) item {
                 Text(stringResource(R.string.iv2_host_prompt_draft_hint),
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
@@ -161,27 +170,53 @@ internal fun IllustrationCenterShotDetail(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (shot.review != ReviewStatus.CURRENT) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            stringResource(if (shot.review == ReviewStatus.STALE) R.string.iv2_review_stale else R.string.iv2_review_missing),
+                            when {
+                                shot.review == ReviewStatus.STALE && !shot.canAnalyze -> "审核已失效（已采用的插图仍可正常使用）。"
+                                shot.review == ReviewStatus.STALE -> stringResource(R.string.iv2_review_stale)
+                                else -> stringResource(R.string.iv2_review_missing)
+                            },
                             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f))
                         if (shot.canAnalyze) TextButton(onClick = onAnalyze, enabled = !busy,
                             modifier = Modifier.testTag("iv2-review-stale-analyze")) { Text("重新分析") }
                     }
-                    DetailField(stringResource(R.string.iv2_positive), shot.positive)
-                    DetailField(stringResource(R.string.iv2_negative), shot.negative)
-                    if (shot.characterFields.isEmpty()) Text(stringResource(R.string.iv2_no_character_fields),
-                        style = MaterialTheme.typography.bodySmall)
-                    shot.characterFields.forEach { (name, value) -> DetailField(name, value) }
-                    Text(stringResource(R.string.iv2_fingerprint, shot.recipeFingerprint),
-                        style = MaterialTheme.typography.labelSmall)
+                    FoldSection(
+                        title = "实际发送内容",
+                        summary = buildString {
+                            append("正向 · 负向")
+                            if (shot.characterFields.isNotEmpty()) append(" · 角色字段 ${shot.characterFields.size}")
+                            append(" · 指纹 ${shot.recipeFingerprint.take(8)}")
+                        },
+                        initiallyExpanded = false,
+                        testTag = "shot-send-content"
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DetailField(stringResource(R.string.iv2_positive), shot.positive)
+                            DetailField(stringResource(R.string.iv2_negative), shot.negative)
+                            if (shot.characterFields.isEmpty()) Text(stringResource(R.string.iv2_no_character_fields),
+                                style = MaterialTheme.typography.bodySmall)
+                            shot.characterFields.forEach { (name, value) -> DetailField(name, value) }
+                            Text("配方指纹 ${shot.recipeFingerprint.take(8)}…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
             shot.frozenParameters?.let { parameters ->
                 item {
                     val missing = stringResource(R.string.iv2_host_parameter_missing)
-                    Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(stringResource(R.string.iv2_host_frozen_parameters), style = MaterialTheme.typography.titleSmall)
+                    FoldSection(
+                        title = stringResource(R.string.iv2_host_frozen_parameters),
+                        summary = listOf(
+                            parameters.dimensions?.takeIf(String::isNotBlank) ?: missing,
+                            "步数 ${parameters.steps?.toString() ?: missing}",
+                            parameters.sampler?.takeIf(String::isNotBlank) ?: missing
+                        ).joinToString(" · "),
+                        initiallyExpanded = false,
+                        testTag = "shot-frozen-parameters"
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             ParamRow(stringResource(R.string.iv2_host_dimensions),
                                 parameters.dimensions?.takeIf(String::isNotBlank) ?: missing)
                             ParamRow(stringResource(R.string.iv2_host_fixed_seed), parameters.seed?.toString() ?: missing)
@@ -231,35 +266,117 @@ internal fun IllustrationCenterShotDetail(
 private fun PromptSourcesCard(shot: IllustrationShotUi) {
     var expanded by remember(shot.id) { mutableStateOf(false) }
     val visibleSources = if (expanded) shot.promptSources else shot.promptSources.take(2)
-    Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.iv2_center_prompt_sources), style = MaterialTheme.typography.titleSmall)
-            Text(stringResource(R.string.iv2_center_prompt_sources_note), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            visibleSources.forEach { source ->
-                Column(Modifier.fillMaxWidth().testTag("center-prompt-source-${source.id}"),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("${promptKindLabel(source.kind)} · ${source.label}",
-                        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                    val details = buildList {
-                        add(stringResource(R.string.iv2_center_prompt_source_field, promptFieldLabel(source.field)))
-                        if (source.tags.isNotEmpty()) add(source.tags.joinToString(", "))
-                    }.joinToString(" · ")
-                    Text(details, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (expanded) 12 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { expanded = !expanded })
+    val constantCount = shot.loreHits.count { it.constant }
+    val triggeredCount = shot.loreHits.size - constantCount
+    val totalSourceCount = promptSourceTotalCount(shot.promptSources, shot.loreHits)
+    val presetName = shot.directorPresetName.trim()
+        .ifBlank { stringResource(R.string.iv2_center_prompt_effective_preset_unknown) }
+    FoldSection(
+        title = stringResource(R.string.iv2_center_prompt_sources),
+        summary = stringResource(R.string.iv2_center_prompt_sources_summary, totalSourceCount),
+        count = totalSourceCount,
+        initiallyExpanded = true,
+        testTag = "shot-prompt-sources"
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.iv2_center_prompt_effective_preset, presetName),
+                style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
+                modifier = Modifier.testTag("center-prompt-effective-preset"))
+            Text(stringResource(R.string.iv2_center_prompt_lore_hits_title, constantCount, triggeredCount),
+                style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
+                modifier = Modifier.testTag("center-prompt-lore-hits"))
+            if (shot.loreHits.isEmpty()) {
+                Text(stringResource(R.string.iv2_center_prompt_lore_hits_empty),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                shot.loreHits.forEach { hit ->
+                    Column(Modifier.fillMaxWidth().testTag("center-lore-hit-${hit.id}"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(shape = RoundedCornerShape(6.dp),
+                                color = if (hit.constant) MaterialTheme.colorScheme.secondaryContainer
+                                else MaterialTheme.colorScheme.tertiaryContainer) {
+                                Text(stringResource(if (hit.constant) R.string.iv2_prompt_source_lore_constant
+                                    else R.string.iv2_prompt_source_lore_triggered),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (hit.constant) MaterialTheme.colorScheme.onSecondaryContainer
+                                    else MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                            }
+                            Text(hit.title.ifBlank { hit.id }, style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f))
+                        }
+                        if (hit.matchedKeys.isNotEmpty()) {
+                            Text(stringResource(R.string.iv2_center_prompt_lore_hit_keys,
+                                hit.matchedKeys.joinToString(" / ")),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (hit.contentPreview.isNotBlank()) {
+                            Text(hit.contentPreview, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = if (expanded) 4 else 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
-            if (shot.promptSources.size > 2) {
-                TextButton(onClick = { expanded = !expanded },
-                    modifier = Modifier.testTag("center-prompt-sources-toggle")) {
-                    Text(if (expanded) "收起提示词来源" else "展开全部 ${shot.promptSources.size} 条来源")
+            if (shot.promptSources.isNotEmpty()) {
+                Text(stringResource(R.string.iv2_center_prompt_sources_list_title, shot.promptSources.size),
+                    style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.iv2_center_prompt_sources_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                visibleSources.forEach { source ->
+                    Column(Modifier.fillMaxWidth().testTag("center-prompt-source-${source.id}"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                                Text(promptKindLabel(source.kind), style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                            }
+                            Text(source.label.removePrefix("导演预设：").trim(),
+                                style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        }
+                        val details = buildList {
+                            add(promptFieldLabel(source.field))
+                            if (source.tags.isNotEmpty()) add(source.tags.joinToString(", "))
+                        }.joinToString(" · ")
+                        Text(details, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (expanded) 12 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { expanded = !expanded })
+                    }
+                }
+                if (shot.promptSources.size > 2) {
+                    TextButton(onClick = { expanded = !expanded },
+                        modifier = Modifier.testTag("center-prompt-sources-toggle")) {
+                        Text((if (expanded) "收起提示词来源" else "展开全部 ${shot.promptSources.size} 条来源") +
+                            if (expanded) " ▴" else " ▾")
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * Counts distinct prompt sources: lore hits already represented by `LORE_CONSTANT` /
+ * `LORE_TRIGGERED` entries in [promptSources] are not counted a second time.
+ */
+internal fun promptSourceTotalCount(
+    promptSources: List<FrozenPromptSource>,
+    loreHits: List<FrozenLoreHit>
+): Int {
+    val representedLoreIds = promptSources.asSequence()
+        .filter { it.kind == PromptSourceKind.LORE_CONSTANT || it.kind == PromptSourceKind.LORE_TRIGGERED }
+        .map { it.id.removePrefix("lore:") }
+        .toSet()
+    return promptSources.size + loreHits.count { it.id !in representedLoreIds }
 }
 
 @Composable

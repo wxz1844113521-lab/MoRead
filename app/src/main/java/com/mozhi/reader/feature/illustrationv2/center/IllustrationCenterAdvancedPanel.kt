@@ -1,14 +1,18 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import com.mozhi.reader.feature.illustrationv2.FoldSection
+
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -179,125 +185,163 @@ internal fun IllustrationCenterAdvancedPanel(
     var weight by remember { mutableStateOf("1.0") }
     var maskDialog by remember { mutableStateOf(false) }
     var previewExpanded by remember { mutableStateOf(false) }
-    IllustrationSettingsCard(
-        title = stringResource(R.string.advanced_panel_title),
-        subtitle = stringResource(R.string.advanced_panel_subtitle)
-    ) {
-        Text(stringResource(R.string.advanced_weight_heading),
-            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-        Text(stringResource(R.string.advanced_weight_note),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(tag, { tag = it }, singleLine = true,
-            label = { Text(stringResource(R.string.advanced_weight_tag)) },
-            placeholder = { Text(stringResource(R.string.advanced_weight_tag_hint)) },
-            modifier = Modifier.fillMaxWidth().testTag("advanced-weight-tag"))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(weight, { weight = it.filter { ch -> ch.isDigit() || ch == '.' }.take(4) },
-                singleLine = true, label = { Text(stringResource(R.string.advanced_weight_value)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.weight(1f).testTag("advanced-weight-value"))
-            OutlinedButton(enabled = center.hasBook && tag.isNotBlank(), onClick = {
-                viewModel.addWeight(center.bookId, tag, weight); tag = ""
-            }, modifier = Modifier.testTag("advanced-weight-add")) {
-                Text(stringResource(R.string.advanced_weight_add))
-            }
-        }
-        state.weights.forEach { item ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${item.tag} · ${"%.2f".format(item.weight)}",
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { viewModel.removeWeight(center.bookId, item.tag) }) {
-                    Text(stringResource(R.string.advanced_remove))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FoldSection(
+            title = stringResource(R.string.advanced_weight_heading),
+            summary = if (state.weights.isEmpty()) stringResource(R.string.advanced_weight_note)
+            else "${state.weights.size} 个标签 · ${PromptWeightStore.render(state.weights)}",
+            initiallyExpanded = false,
+            testTag = "advanced-section-weights"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.advanced_weight_note),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(tag, { tag = it }, singleLine = true,
+                    label = { Text(stringResource(R.string.advanced_weight_tag)) },
+                    placeholder = { Text(stringResource(R.string.advanced_weight_tag_hint)) },
+                    modifier = Modifier.fillMaxWidth().testTag("advanced-weight-tag"))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(weight, { weight = it.filter { ch -> ch.isDigit() || ch == '.' }.take(4) },
+                        singleLine = true, label = { Text(stringResource(R.string.advanced_weight_value)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f).testTag("advanced-weight-value"))
+                    OutlinedButton(enabled = center.hasBook && tag.isNotBlank(), onClick = {
+                        viewModel.addWeight(center.bookId, tag, weight); tag = ""
+                    }, modifier = Modifier.height(56.dp).testTag("advanced-weight-add")) {
+                        Text(stringResource(R.string.advanced_weight_add))
+                    }
                 }
-            }
-        }
-        if (state.weights.isNotEmpty()) {
-            Text(stringResource(R.string.advanced_effective_tags, PromptWeightStore.render(state.weights)),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-        }
-        HorizontalDivider()
-        Text(stringResource(R.string.advanced_mask_heading),
-            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(if (state.maskPath != null) R.string.advanced_mask_saved
-                    else R.string.advanced_mask_none),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (state.maskPath != null) MaterialTheme.colorScheme.secondary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            if (state.maskPath != null) TextButton(
-                onClick = { viewModel.clearMask(center.bookId) },
-                modifier = Modifier.testTag("advanced-mask-clear")
-            ) { Text(stringResource(R.string.advanced_mask_clear)) }
-        }
-        OutlinedButton(enabled = center.hasBook, onClick = { maskDialog = true },
-            modifier = Modifier.fillMaxWidth().testTag("advanced-mask-open")) {
-            Text(stringResource(if (state.maskPath != null) R.string.advanced_mask_redraw
-                else R.string.advanced_mask_open))
-        }
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall) }
-        HorizontalDivider()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.advanced_preview_heading),
-                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f))
-            TextButton(onClick = { viewModel.refreshPreview() },
-                modifier = Modifier.testTag("advanced-preview-refresh")) {
-                Text(stringResource(R.string.advanced_preview_refresh))
-            }
-        }
-        val preview = state.preview
-        val previewError = state.previewError
-        when {
-            state.previewLoading && preview == null -> Text(stringResource(R.string.advanced_preview_loading),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            previewError != null -> Text(stringResource(R.string.advanced_preview_failed, previewError),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            preview != null -> {
-                Text(stringResource(R.string.advanced_preview_meta, preview.layers.size,
-                    preview.conflicts.size, preview.unresolvedVariables.size),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                preview.layers.forEach { layer ->
-                    Surface(shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                            Text("${layer.layer.label} · ${layer.title}",
-                                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
-                            Text(layer.source, style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
+                state.weights.forEach { item ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${item.tag} · ${"%.2f".format(item.weight)}",
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { viewModel.removeWeight(center.bookId, item.tag) }) {
+                            Text(stringResource(R.string.advanced_remove))
                         }
                     }
                 }
-                if (preview.conflicts.isNotEmpty()) {
-                    preview.conflicts.forEach { conflict ->
-                        Text("冲突：${conflict.description}", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error)
+                if (state.weights.isNotEmpty()) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(stringResource(R.string.advanced_effective_tags, PromptWeightStore.render(state.weights)),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                     }
                 }
-                if (preview.unresolvedVariables.isNotEmpty()) {
-                    Text(stringResource(R.string.advanced_preview_unresolved,
-                        preview.unresolvedVariables.joinToString("、") { "{{${it}}}" }),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                }
-                Surface(shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            }
+        }
+        FoldSection(
+            title = stringResource(R.string.advanced_mask_heading),
+            summary = stringResource(if (state.maskPath != null) R.string.advanced_mask_saved
+                else R.string.advanced_mask_none),
+            initiallyExpanded = false,
+            testTag = "advanced-section-mask"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (state.maskPath != null) {
+                        coil3.compose.AsyncImage(model = File(state.maskPath), contentDescription = "已保存的蒙版",
+                            modifier = Modifier.size(44.dp).padding(end = 8.dp))
+                    }
                     Text(
-                        preview.resolvedPrompt,
+                        stringResource(if (state.maskPath != null) R.string.advanced_mask_saved
+                            else R.string.advanced_mask_none),
                         style = MaterialTheme.typography.bodySmall,
-                        maxLines = if (previewExpanded) Int.MAX_VALUE else 8,
-                        overflow = if (previewExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(10.dp).testTag("advanced-prompt-preview")
+                        color = if (state.maskPath != null) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
                     )
+                    if (state.maskPath != null) TextButton(
+                        onClick = { viewModel.clearMask(center.bookId) },
+                        modifier = Modifier.testTag("advanced-mask-clear")
+                    ) { Text(stringResource(R.string.advanced_mask_clear)) }
                 }
-                TextButton(onClick = { previewExpanded = !previewExpanded },
-                    modifier = Modifier.testTag("advanced-preview-toggle")) {
-                    Text(stringResource(if (previewExpanded) R.string.advanced_preview_collapse
-                        else R.string.advanced_preview_expand))
+                OutlinedButton(enabled = center.hasBook, onClick = { maskDialog = true },
+                    modifier = Modifier.fillMaxWidth().testTag("advanced-mask-open")) {
+                    Text(stringResource(if (state.maskPath != null) R.string.advanced_mask_redraw
+                        else R.string.advanced_mask_open))
+                }
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+        FoldSection(
+            title = stringResource(R.string.advanced_preview_heading),
+            summary = "六层合成 · 冲突 / 未解析检查 · 最终文本",
+            initiallyExpanded = false,
+            testTag = "advanced-section-preview"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("当前章节的提示词合成结果", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { viewModel.refreshPreview() },
+                        modifier = Modifier.testTag("advanced-preview-refresh")) {
+                        Text(stringResource(R.string.advanced_preview_refresh))
+                    }
+                }
+                val preview = state.preview
+                val previewError = state.previewError
+                when {
+                    state.previewLoading && preview == null -> Text(stringResource(R.string.advanced_preview_loading),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    previewError != null -> Text(stringResource(R.string.advanced_preview_failed, previewError),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    preview != null -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PreviewMetaChip(stringResource(R.string.advanced_preview_meta, preview.layers.size,
+                                preview.conflicts.size, preview.unresolvedVariables.size).substringBefore("·").trim())
+                            PreviewMetaChip("冲突 ${preview.conflicts.size} 处")
+                            PreviewMetaChip("未解析变量 ${preview.unresolvedVariables.size} 个")
+                        }
+                        preview.layers.forEach { layer ->
+                            Surface(shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = androidx.compose.foundation.BorderStroke(1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                    Text(layer.title.ifBlank { layer.layer.label },
+                                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                                    Text(layer.source, style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        if (preview.conflicts.isNotEmpty()) {
+                            preview.conflicts.forEach { conflict ->
+                                Text("冲突：${conflict.description}", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        if (preview.unresolvedVariables.isNotEmpty()) {
+                            Text(stringResource(R.string.advanced_preview_unresolved,
+                                preview.unresolvedVariables.joinToString("、") { "{{${it}}}" }),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        Surface(shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = androidx.compose.foundation.BorderStroke(1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("最终合成文本（正向/负向提示词 + 规则原文）", style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium)
+                                Text(
+                                    preview.resolvedPrompt.replace(Regex("(?m)^#{1,6}\\s*"), ""),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, lineHeight = 18.sp),
+                                    maxLines = if (previewExpanded) Int.MAX_VALUE else 10,
+                                    overflow = if (previewExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth().testTag("advanced-prompt-preview")
+                                )
+                            }
+                        }
+                        TextButton(onClick = { previewExpanded = !previewExpanded },
+                            modifier = Modifier.testTag("advanced-preview-toggle")) {
+                            Text((if (previewExpanded) stringResource(R.string.advanced_preview_collapse)
+                                else stringResource(R.string.advanced_preview_expand)) + if (previewExpanded) " ▴" else " ▾")
+                        }
+                    }
                 }
             }
         }
@@ -309,21 +353,43 @@ internal fun IllustrationCenterAdvancedPanel(
 }
 
 @Composable
+private fun PreviewMetaChip(text: String) {
+    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Text(text, style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+    }
+}
+
+@Composable
 private fun MaskPainterDialog(onDismiss: () -> Unit, onSave: (List<Boolean>) -> Unit) {
     val cells = remember { mutableStateListOf<Boolean>().apply { repeat(64) { add(false) } } }
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.advanced_mask_dialog_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.advanced_mask_dialog_note), style = MaterialTheme.typography.bodySmall)
-                for (row in 0 until 8) {
-                    Row {
-                        for (col in 0 until 8) {
-                            val index = row * 8 + col
-                            Box(Modifier.size(30.dp).padding(1.dp).background(
-                                if (cells[index]) Color.White else Color(0xFF333333)).clickable { cells[index] = !cells[index] })
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.advanced_mask_dialog_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (row in 0 until 8) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            for (col in 0 until 8) {
+                                val index = row * 8 + col
+                                Box(Modifier.size(32.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(if (cells[index]) Color.White else Color(0xFF111111))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                        RoundedCornerShape(3.dp))
+                                    .clickable { cells[index] = !cells[index] })
+                            }
                         }
                     }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("已选 ${cells.count { it }} / 64 格", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { for (i in cells.indices) cells[i] = false },
+                        modifier = Modifier.testTag("advanced-mask-clear-all")) { Text("清空") }
                 }
             }
         },

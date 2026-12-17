@@ -21,8 +21,11 @@ import com.mozhi.reader.ai.director.DirectorPreset
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.ai.lorebook.SelectiveLogic
+import com.mozhi.reader.ai.stpreset.StPresetDocument
+import com.mozhi.reader.ai.stpreset.StPresetEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -145,5 +148,60 @@ class IllustrationCenterLoreDialogsTest {
         assertEquals("best quality", actual.qualityPrefix)
         assertEquals("blurry", actual.negativePrompt)
         assertEquals("custom", actual.id)
+    }
+
+    @Test fun stImportReviewDialogShowsRecognizedRouteAndConfirms() {
+        var confirmed = false
+        val document = StPresetDocument(
+            id = "st-review-fixture",
+            name = "合成多图模板",
+            entries = listOf(
+                StPresetEntry("sys", "系统", "system", true, "输出 <images></images>", 0),
+                StPresetEntry("usr", "正文", "user", true, "{{正文}}", 1)
+            )
+        )
+        compose.setContent {
+            MaterialTheme {
+                Surface {
+                    StPresetImportReviewDialog(
+                        document = document,
+                        busy = false,
+                        error = null,
+                        onDismiss = {},
+                        onConfirm = { confirmed = true }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("st-import-review-route").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.st_import_route_multi_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.st_import_review_name, "合成多图模板")).assertIsDisplayed()
+        compose.onNodeWithText(
+            context.getString(R.string.st_import_review_entries, 2, 2)
+        ).assertIsDisplayed()
+        compose.onNodeWithTag("st-import-review-confirm").performClick()
+        assertTrue(confirmed)
+    }
+
+    @Test fun stPresetPreviewDialogShowsRenderedMessagesAndWarnings() {
+        val document = StPresetDocument(
+            id = "st-preview-fixture",
+            name = "合成预览预设",
+            entries = listOf(
+                StPresetEntry("s", "设定", "system", true, "设定：{{世界书触发}}", 0),
+                StPresetEntry("u", "正文", "user", true, "{{正文}} {{unknownMacro}}", 1)
+            )
+        )
+        compose.setContent {
+            MaterialTheme {
+                Surface {
+                    StPresetPreviewDialog(document = document, onDismiss = {})
+                }
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.st_editor_preview_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.st_editor_preview_messages, 2)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.st_editor_preview_warnings)).assertIsDisplayed()
+        compose.onNodeWithText("未识别的占位符「unknownMacro」已保留原文").assertIsDisplayed()
     }
 }

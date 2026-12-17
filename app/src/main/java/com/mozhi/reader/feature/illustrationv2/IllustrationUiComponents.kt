@@ -1,18 +1,28 @@
 package com.mozhi.reader.feature.illustrationv2
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mozhi.reader.R
@@ -87,6 +97,70 @@ internal fun IllustrationStatus(shot: IllustrationShotUi) {
             style = MaterialTheme.typography.labelSmall)
     }
 }
+@Composable
+internal fun FoldSection(
+    title: String,
+    summary: String = "",
+    count: Int? = null,
+    initiallyExpanded: Boolean = false,
+    bordered: Boolean = true,
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    val header: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth().then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+                .clickable { expanded = !expanded }
+                .padding(horizontal = if (bordered) 12.dp else 2.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    if (count != null) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Text("$count", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                        }
+                    }
+                }
+                if (summary.isNotBlank()) {
+                    Text(summary, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Icon(
+                if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = if (expanded) "收起" else "展开",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+    val body: @Composable () -> Unit = {
+        if (expanded) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            Column(Modifier.fillMaxWidth().padding(if (bordered) 12.dp else 2.dp), content = content)
+        }
+    }
+    if (bordered) {
+        Surface(
+            shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            modifier = modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.fillMaxWidth()) { header(); body() }
+        }
+    } else {
+        Column(modifier.fillMaxWidth()) {
+            header(); body()
+        }
+    }
+}
+
 @Composable
 internal fun IllustrationFooter(label: String, enabled: Boolean, tag: String, onClick: () -> Unit,
     supporting: String? = null) {

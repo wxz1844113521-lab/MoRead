@@ -47,4 +47,96 @@ class StWorldbookImporterTest {
         assertTrue(missingBook is IllegalArgumentException)
         assertTrue(missingBook?.message.orEmpty().contains("bookId"))
     }
+
+    @Test fun extractsStaticTextFromTavernHelperScriptPackageAndStripsScripts() {
+        val fixture = """
+            {
+              "id": "th-fixture-1",
+              "name": "合成脚本包",
+              "enabled": true,
+              "type": "script",
+              "info": "静态说明：<b>雨夜</b>银发角色保持冷色调。<script>alert(1)</script><% code %>",
+              "content": "console.log('should not run');\nconst x = `<script>evil()</script>`;",
+              "button": {"enabled": true, "text": "打开"},
+              "data": {"rules": "画面规则：使用柔和月光。</br><script>bad()</script>"}
+            }
+        """.trimIndent()
+        val result = StWorldbookImporter.parse(fixture, scope = LoreScope.GLOBAL)
+        assertEquals(2, result.entries.size)
+        val infoEntry = result.entries.single { it.title == "合成脚本包 · 静态说明" }
+        val rulesEntry = result.entries.single { it.title == "合成脚本包 · 静态规则" }
+        assertTrue(infoEntry.content.contains("静态说明："))
+        assertTrue(infoEntry.content.contains("雨夜"))
+        assertTrue(infoEntry.content.contains("银发角色保持冷色调。"))
+        assertTrue(rulesEntry.content.contains("柔和月光。"))
+        result.entries.forEach { entry ->
+            assertTrue(entry.isConstant)
+            assertTrue(entry.enabled)
+            assertEquals(LoreSource.ST_IMPORT, entry.source)
+            assertTrue(entry.sourceMetadata.containsKey("tavernHelper"))
+            assertFalse(entry.content.contains("script"))
+            assertFalse(entry.content.contains("console"))
+            assertFalse(entry.content.contains("<%"))
+        }
+        assertEquals("info", infoEntry.sourceMetadata["tavernHelperField"]?.toString()?.trim('"'))
+        assertEquals("rules", rulesEntry.sourceMetadata["tavernHelperField"]?.toString()?.trim('"'))
+        assertTrue(result.warnings.any {
+            it.contains("检测到 TavernHelper 脚本包：仅安全提取了静态规则文本，所有脚本与变量自动更新逻辑不会执行")
+        })
+    }
+
+    @Test fun extractsEmbeddedEntriesFromTavernHelperBundleWithoutRunningScripts() {
+        val fixture = """
+            {
+              "name": "合成脚本合集",
+              "type": "tavern_helper",
+              "scripts": [
+                {
+                  "name": "脚本甲",
+                  "type": "script",
+                  "content": "throw new Error('should not execute');",
+                  "info": "脚本甲说明",
+                  "data": {
+                    "worldbook": {
+                      "entries": [
+                        {"uid": 1, "comment": "内嵌规则", "key": ["雨"], "content": "内嵌正文 <script>x()</script>保持冷色"}
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val result = StWorldbookImporter.parse(fixture, scope = LoreScope.GLOBAL)
+        val embedded = result.entries.single { it.title == "内嵌规则" }
+        assertTrue(embedded.isConstant)
+        assertTrue(embedded.content.contains("内嵌正文"))
+        assertTrue(embedded.content.contains("保持冷色"))
+        assertFalse(embedded.content.contains("script"))
+        assertFalse(embedded.content.contains("x()"))
+        assertEquals("embeddedEntries", embedded.sourceMetadata["tavernHelperSource"]?.toString()?.trim('"'))
+        assertEquals("脚本甲", embedded.sourceMetadata["tavernHelperScript"]?.toString()?.trim('"'))
+        assertTrue(result.entries.any { it.title == "脚本甲 · 静态说明" && it.content == "脚本甲说明" })
+        assertFalse(result.entries.any { it.content.contains("throw new Error") })
+        assertTrue(result.warnings.any { it.contains("检测到 TavernHelper 脚本包") })
+    }
+
+    @Test fun pureTavernHelperScriptPackageRejectsWithClearChineseError() {
+        val fixture = """
+            {
+              "name": "纯脚本包",
+              "type": "script",
+              "content": "const a = 1; function run() { return 'x'; }",
+              "info": "",
+              "data": {},
+              "button": {"enabled": true, "text": ""}
+            }
+        """.trimIndent()
+        val error = runCatching { StWorldbookImporter.parse(fixture, scope = LoreScope.GLOBAL) }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        val message = error?.message.orEmpty()
+        assertTrue(message.contains("TavernHelper 脚本包"))
+        assertTrue(message.contains("不包含可直接导入的静态世界书条目"))
+        assertTrue(message.contains("不会执行任何脚本"))
+    }
 }

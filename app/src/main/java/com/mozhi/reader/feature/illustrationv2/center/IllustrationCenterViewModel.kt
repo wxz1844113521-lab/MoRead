@@ -228,6 +228,41 @@ class IllustrationCenterViewModel @Inject constructor(
         }
     }
 
+    /** 批量收藏 / 取消收藏图库中选中的插图。 */
+    fun batchSetGalleryFavorite(items: List<IllustrationEntity>, favorite: Boolean) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { items.forEach { illustrations.setFavorite(it.id, favorite) } }
+            }.onSuccess {
+                mutable.value = mutable.value.copy(
+                    galleryNotice = if (favorite) "已收藏 ${items.size} 张插图" else "已取消收藏 ${items.size} 张插图",
+                    galleryNoticeIsError = false)
+            }.onFailure { error ->
+                mutable.value = mutable.value.copy(galleryNotice = error.message ?: "批量收藏失败", galleryNoticeIsError = true)
+            }
+        }
+    }
+
+    /** 批量删除图库中选中的插图（视为已确认引用）。 */
+    fun batchDeleteGalleryItems(items: List<IllustrationEntity>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            var deleted = 0
+            var failure: String? = null
+            withContext(Dispatchers.IO) {
+                items.forEach { item ->
+                    runCatching { illustrations.delete(item, confirmedUses = true) }
+                        .onSuccess { deleted++ }
+                        .onFailure { failure = it.message ?: "删除失败" }
+                }
+            }
+            mutable.value = mutable.value.copy(
+                galleryNotice = failure?.let { "已删除 $deleted 张，其余失败：$it" } ?: "已删除 $deleted 张插图",
+                galleryNoticeIsError = failure != null)
+        }
+    }
+
     /** 基于现有插图做图生图/局部重绘：若本书保存了蒙版则一并提交，生成结果作为新插图入库。 */
     fun repaintGalleryItem(item: IllustrationEntity) {
         val bookId = mutable.value.bookId

@@ -1,6 +1,9 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import com.mozhi.reader.feature.illustrationv2.FoldSection
+
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -61,7 +65,7 @@ internal fun IllustrationSettingsCard(
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = modifier.fillMaxWidth()
     ) {
@@ -90,15 +94,6 @@ internal fun IllustrationCenterSettingsSection(
     if (!state.isLoaded) return
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(stringResource(R.string.iv2_center_settings_title),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.iv2_center_settings_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
         if (center.hasBook) item { VisionSetupCard(center, onOpenWizard) }
         item { AnalysisSettingsCard(center, characterState, characterViewModel) }
         item { ApiSettingsCard(state, viewModel) }
@@ -113,22 +108,24 @@ private fun VisionSetupCard(center: IllustrationCenterState, onOpenWizard: () ->
     IllustrationSettingsCard(
         title = stringResource(R.string.vision_settings_card_title),
         subtitle = stringResource(R.string.vision_settings_card_desc,
-            modeLabel(policy.mode), densityLabel(policy.density), policy.dailyImageLimit)
+            modeLabel(policy.mode), densityLabel(policy.density))
     ) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SummaryTile(stringResource(R.string.vision_settings_summary_mode), modeLabel(policy.mode))
-            SummaryTile(stringResource(R.string.vision_settings_summary_density), densityLabel(policy.density))
-            SummaryTile(stringResource(R.string.vision_settings_summary_daily),
-                stringResource(R.string.illustration_automation_daily_limit_value, policy.dailyImageLimit))
-            SummaryTile(stringResource(R.string.vision_settings_summary_prefetch),
-                stringResource(R.string.illustration_automation_prefetch_value, policy.preGenerateChapters))
-            SummaryTile(stringResource(R.string.vision_settings_summary_effective),
-                if (policy.mode == IllustrationAutomationMode.MANUAL) {
-                    stringResource(R.string.vision_settings_summary_manual)
-                } else {
-                    stringResource(R.string.vision_settings_summary_auto)
-                })
+        val effective = if (policy.mode == IllustrationAutomationMode.MANUAL) {
+            stringResource(R.string.vision_settings_summary_manual)
+        } else {
+            stringResource(R.string.vision_settings_summary_auto)
+        }
+        Text(stringResource(R.string.vision_settings_summary_effective) + "：" + effective,
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryTile(stringResource(R.string.vision_settings_summary_mode), modeLabel(policy.mode), Modifier.weight(1f))
+                SummaryTile(stringResource(R.string.vision_settings_summary_density), densityLabel(policy.density), Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryTile(stringResource(R.string.vision_settings_summary_prefetch),
+                    stringResource(R.string.illustration_automation_prefetch_value, policy.preGenerateChapters), Modifier.weight(1f))
+            }
         }
         OutlinedButton(onClick = onOpenWizard, enabled = !center.visionSetupSaving,
             modifier = Modifier.fillMaxWidth().testTag("vision-settings-reopen")) {
@@ -138,9 +135,10 @@ private fun VisionSetupCard(center: IllustrationCenterState, onOpenWizard: () ->
 }
 
 @Composable
-private fun SummaryTile(label: String, value: String) {
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+private fun SummaryTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -184,9 +182,10 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
         subtitle = stringResource(R.string.iv2_center_settings_preset) + " · " +
             (activePreset?.name ?: settings.provider.name)
     ) {
-        if (state.presets.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 state.presets.forEach { preset ->
                     FilterChip(selected = preset.id == settings.activePresetId,
                         onClick = { viewModel.applyPreset(preset.id) },
@@ -194,44 +193,50 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
                         modifier = Modifier.testTag("center-preset-${preset.id}"))
                 }
             }
-        }
-        OutlinedButton(onClick = {
-            viewModel.newPreset(ImageApiProvider.NOVELAI, "NovelAI ${state.presets.size + 1}")
-        }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.iv2_center_settings_new_preset))
+            TextButton(onClick = { viewModel.newPreset(ImageApiProvider.NOVELAI, "NovelAI ${state.presets.size + 1}") },
+                modifier = Modifier.testTag("center-settings-new-preset")) { Text("＋ 新建") }
         }
         HorizontalDivider()
-        Text(stringResource(R.string.iv2_center_settings_connection),
-            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-        OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text(stringResource(R.string.iv2_center_settings_base_url)) },
-            singleLine = true, modifier = Modifier.fillMaxWidth().testTag("center-settings-base-url"))
-        OutlinedTextField(model, { model = it }, label = { Text(stringResource(R.string.iv2_center_settings_model)) },
-            singleLine = true, modifier = Modifier.fillMaxWidth().testTag("center-settings-model"))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(size, { size = it }, label = { Text(stringResource(R.string.iv2_center_settings_size)) },
-                singleLine = true, modifier = Modifier.weight(1.15f).testTag("center-settings-size"))
-            OutlinedTextField(steps, { steps = it.filter(Char::isDigit).take(4) },
-                label = { Text(stringResource(R.string.iv2_center_settings_steps)) },
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(0.85f).testTag("center-settings-steps"))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(sampler, { sampler = it }, label = { Text(stringResource(R.string.iv2_center_settings_sampler)) },
-                singleLine = true, modifier = Modifier.weight(1.15f).testTag("center-settings-sampler"))
-            OutlinedTextField(scale, { scale = it }, label = { Text(stringResource(R.string.iv2_center_settings_scale)) },
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.weight(0.85f).testTag("center-settings-scale"))
-        }
-        Button(onClick = {
-            viewModel.setBaseUrl(baseUrl.trim())
-            viewModel.setModel(model.trim())
-            viewModel.setSize(size.trim())
-            steps.toIntOrNull()?.let(viewModel::setSteps)
-            viewModel.setSampler(sampler.trim())
-            scale.toFloatOrNull()?.let(viewModel::setScale)
-            viewModel.saveAllSettings()
-        }, modifier = Modifier.fillMaxWidth().testTag("center-settings-save")) {
-            Text(stringResource(R.string.iv2_center_settings_save))
+        FoldSection(
+            title = stringResource(R.string.iv2_center_settings_connection),
+            summary = "${settings.baseUrl} · ${settings.model} · ${settings.effectiveSize}",
+            initiallyExpanded = false,
+            bordered = false,
+            testTag = "center-settings-connection"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text(stringResource(R.string.iv2_center_settings_base_url)) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("center-settings-base-url"))
+                OutlinedTextField(model, { model = it }, label = { Text(stringResource(R.string.iv2_center_settings_model)) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("center-settings-model"))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(size, { size = it }, label = { Text(stringResource(R.string.iv2_center_settings_size)) },
+                        singleLine = true, modifier = Modifier.weight(1.15f).testTag("center-settings-size"))
+                    OutlinedTextField(steps, { steps = it.filter(Char::isDigit).take(4) },
+                        label = { Text(stringResource(R.string.iv2_center_settings_steps)) },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(0.85f).testTag("center-settings-steps"))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(sampler, { sampler = it }, label = { Text(stringResource(R.string.iv2_center_settings_sampler)) },
+                        placeholder = { Text("euler", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        singleLine = true, modifier = Modifier.weight(1.15f).testTag("center-settings-sampler"))
+                    OutlinedTextField(scale, { scale = it }, label = { Text(stringResource(R.string.iv2_center_settings_scale)) },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(0.85f).testTag("center-settings-scale"))
+                }
+                Button(onClick = {
+                    viewModel.setBaseUrl(baseUrl.trim())
+                    viewModel.setModel(model.trim())
+                    viewModel.setSize(size.trim())
+                    steps.toIntOrNull()?.let(viewModel::setSteps)
+                    viewModel.setSampler(sampler.trim())
+                    scale.toFloatOrNull()?.let(viewModel::setScale)
+                    viewModel.saveAllSettings()
+                }, modifier = Modifier.fillMaxWidth().testTag("center-settings-save")) {
+                    Text(stringResource(R.string.iv2_center_settings_save))
+                }
+            }
         }
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -13,7 +13,8 @@ data class IllustrationAutomationPolicyEntity(
     @PrimaryKey val bookId: Long,
     val mode: String = "MANUAL",
     val density: String = "ADAPTIVE",
-    val dailyImageLimit: Int = 5,
+    // 每日图片上限已取消；数据库列保留以兼容旧安装。
+    val dailyImageLimit: Int = 0,
     val preGenerateChapters: Int = 1,
     val wifiOnly: Boolean = false,
     val pauseOnLowBattery: Boolean = false,

@@ -232,11 +232,13 @@ class ReaderCharacterLibraryTest {
     }
 
     @Test
-    fun immediateAnalysisCheckExplainsThatItWaitsForFiveChapters() = runBlocking {
+    fun immediateAnalysisCheckWaitsUntilTheFirstChapterIsCompleted() = runBlocking {
+        val stored = database.bookDao().getBook(bookId)!!
+        coEvery { library.getBook(bookId) } returns stored.copy(maxReachedChapterIndex = 0)
         open()
         withTimeout(10_000) { viewModel.state.first { it.analysisNote != null && !it.analyzing } }
         assertEquals(ApplicationProvider.getApplicationContext<Context>().getString(
-            R.string.nai_analysis_result_waiting, 3), viewModel.state.value.analysisNote)
+            R.string.nai_analysis_result_waiting, 0), viewModel.state.value.analysisNote)
     }
 
     @Test

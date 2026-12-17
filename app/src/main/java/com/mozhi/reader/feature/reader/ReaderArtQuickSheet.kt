@@ -7,13 +7,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -104,11 +111,12 @@ internal fun ReaderArtQuickSheet(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            QuickActionRow("查看大图", onOpenViewer, "reader-art-quick-viewer")
-            if (!art?.prompt.isNullOrBlank()) QuickActionRow("查看提示词", { showPrompt = true }, "reader-art-quick-prompt")
-            QuickActionRow("定位原文", { onDismiss(); onLocate() }, "reader-art-quick-locate")
-            onSetCover?.let { cover -> QuickActionRow("设为封面", { onDismiss(); cover() }, "reader-art-set-cover") }
-            ImageExportActions(path = image.imagePath, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            QuickActionRow("查看大图", Icons.Outlined.ZoomIn, onOpenViewer, "reader-art-quick-viewer")
+            if (!art?.prompt.isNullOrBlank()) QuickActionRow("查看提示词", Icons.Outlined.Description, { showPrompt = true }, "reader-art-quick-prompt")
+            QuickActionRow("定位原文", Icons.AutoMirrored.Outlined.ArrowBack, { onDismiss(); onLocate() }, "reader-art-quick-locate")
+            onSetCover?.let { cover -> QuickActionRow("设为封面", Icons.Outlined.Image, { onDismiss(); cover() }, "reader-art-set-cover") }
+            ImageExportActions(path = image.imagePath, equalWidth = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { removeConfirm = false }, modifier = Modifier.testTag("reader-art-quick-detach")) {
@@ -159,10 +167,16 @@ internal fun ReaderArtQuickSheet(
 }
 
 @Composable
-private fun QuickActionRow(label: String, onClick: () -> Unit, tag: String) {
+private fun QuickActionRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, tag: String) {
     Surface(onClick = onClick, color = androidx.compose.ui.graphics.Color.Transparent,
         modifier = Modifier.fillMaxWidth().testTag(tag)) {
-        Text(label, style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp))
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

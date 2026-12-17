@@ -30,7 +30,9 @@ data class GenerationSessionInput(
     val schemeId: String,
     val configFingerprint: String,
     val fullChapterAuthorized: Boolean = false,
-    val director: DirectorPresetSnapshot = DirectorPresetSnapshot()
+    val director: DirectorPresetSnapshot = DirectorPresetSnapshot(),
+    /** Non-null only for the ST multi-image director route: frozen `<image>` blocks from the chapter-level reply. */
+    val stDirector: com.mozhi.reader.ai.stpreset.StDirectorSnapshot? = null
 )
 
 @Serializable

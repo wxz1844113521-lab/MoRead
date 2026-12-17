@@ -482,7 +482,7 @@ fun ReaderScreen(
     var artQuickSheet by remember { mutableStateOf<com.mozhi.reader.feature.reader.engine.ReaderPageImage?>(null) }
     val openIllustrationViewer: (Long) -> Unit = { artId ->
         val chapterImages = visibleIllustrations
-            .filter { it.imagePath.isNotBlank() }
+            .filter { it.chapterIndex == state.currentChapterIndex && it.imagePath.isNotBlank() }
             .sortedWith(compareBy({ it.chapterIndex ?: Int.MAX_VALUE }, { it.charOffset ?: 0 }))
             .map { item ->
                 val versionId = item.id.toString()
@@ -1799,10 +1799,11 @@ fun ReaderScreen(
                 artQuickSheet = null
                 art?.let { openIllustrationViewer(it.id) }
             },
-            onQuickEdit = { _ ->
+            onQuickEdit = { label ->
                 artQuickSheet = null
                 val chapter = art?.chapterIndex ?: image.chapterIndex
-                onOpenIllustration(ReaderIllustrationRequest(bookId, chapter, emptyList()))
+                onOpenIllustration(ReaderIllustrationRequest(bookId, chapter, emptyList(),
+                    editHint = quickEditHint(label)))
             },
             onLocate = {
                 coroutineScope.launch {
@@ -1888,4 +1889,15 @@ private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (
     is ComponentActivity -> this
     is ContextWrapper -> baseContext.findComponentActivity()
     else -> null
+}
+
+/** 长按插图轻量菜单的修改意图，带入智绘中心「补充说明」，避免所有快捷入口都变成无差别打开创作页。 */
+internal fun quickEditHint(label: String): String = when (label) {
+    "再画一张" -> "再画一张：保持原文场景、角色与画风一致，重新设计构图与姿态，避免与当前插图雷同。"
+    "换个构图" -> "换个构图：保持原文场景与角色设定，改用不同的景别、视角与人物布局。"
+    "换个表情" -> "换个表情：保持原文场景、服装与画风，调整角色的表情与情绪表现。"
+    "修改服装" -> "修改服装：按当前章节原文调整角色服装与配饰，保持人物外貌与画风一致。"
+    "修改画风" -> "修改画风：保留原文场景与人物特征，换用不同的绘画风格表现。"
+    "局部重绘" -> "局部重绘：仅调整当前插图的局部细节（脸部、手部或服饰），保持其余构图与人物一致。"
+    else -> label
 }

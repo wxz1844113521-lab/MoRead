@@ -11,7 +11,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IllustrationAutomationRepositoryTest {
@@ -41,7 +40,6 @@ class IllustrationAutomationRepositoryTest {
 
         assertEquals(IllustrationAutomationMode.MANUAL, policy.mode)
         assertEquals(IllustrationDensity.ADAPTIVE, policy.density)
-        assertEquals(5, policy.dailyImageLimit)
         assertEquals(4, policy.customImageCount)
         assertEquals(1, policy.preGenerateChapters)
         assertFalse(policy.immersiveAuthorized)
@@ -130,27 +128,21 @@ class IllustrationAutomationRepositoryTest {
     }
 
     @Test
-    fun reserveImageUsagePassesDistinctStableKeysAndDailyLimitAtomically() = runTest {
-        coEvery { dao.reserveImageUsage(any(), 3) } returns true
-
-        assertTrue(
-            repository.reserveImageUsage(
-                bookId = 12L,
-                localDate = "2026-12-16",
-                generationKeys = listOf("session/shot/version/image-0", "session/shot/version/image-0", "session/shot/version/image-1"),
-                dailyLimit = 3,
-                now = 77L
-            )
+    fun recordImageUsagePassesDistinctStableKeysAtomically() = runTest {
+        repository.recordImageUsage(
+            bookId = 12L,
+            localDate = "2026-12-16",
+            generationKeys = listOf("session/shot/version/image-0", "session/shot/version/image-0", "session/shot/version/image-1"),
+            now = 77L
         )
 
         coVerify(exactly = 1) {
-            dao.reserveImageUsage(
+            dao.recordImageUsage(
                 match<List<IllustrationAutomationImageUsageEntity>> {
                     it.map(IllustrationAutomationImageUsageEntity::generationKey) ==
                         listOf("session/shot/version/image-0", "session/shot/version/image-1") &&
                         it.all { usage -> usage.bookId == 12L && usage.localDate == "2026-12-16" && usage.recordedAt == 77L }
-                },
-                3
+                }
             )
         }
     }

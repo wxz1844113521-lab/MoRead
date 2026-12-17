@@ -39,25 +39,14 @@ interface IllustrationAutomationDao {
     @Query("SELECT COUNT(*) FROM illustration_automation_image_usage WHERE bookId = :bookId AND localDate = :localDate")
     suspend fun generatedToday(bookId: Long, localDate: String): Int
 
-    @Query("SELECT COUNT(*) FROM illustration_automation_image_usage WHERE bookId = :bookId AND localDate = :localDate AND generationKey = :generationKey")
-    suspend fun hasImageReservation(bookId: Long, localDate: String, generationKey: String): Int
-
     @androidx.room.Transaction
-    suspend fun reserveImageUsage(
-        usages: List<IllustrationAutomationImageUsageEntity>,
-        dailyLimit: Int
-    ): Boolean {
+    suspend fun recordImageUsage(
+        usages: List<IllustrationAutomationImageUsageEntity>
+    ) {
         require(usages.isNotEmpty())
-        require(dailyLimit > 0)
         val uniqueUsages = usages.distinctBy { it.bookId to (it.localDate to it.generationKey) }
         require(uniqueUsages.all { it.bookId == uniqueUsages.first().bookId && it.localDate == uniqueUsages.first().localDate })
-        val first = uniqueUsages.first()
-        val newReservations = uniqueUsages.count {
-            hasImageReservation(first.bookId, first.localDate, it.generationKey) == 0
-        }
-        if (generatedToday(first.bookId, first.localDate) + newReservations > dailyLimit) return false
         uniqueUsages.forEach { insertImageUsage(it) }
-        return true
     }
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)

@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ReaderCharacterLibraryState(
@@ -82,31 +83,33 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
 
     private suspend fun refresh() {
         val scope = scope()
-        mutable.value = mutable.value.copy(
-            characters = workbench.dao.characters(bookId).filter { scope.allowsPosition(it.sinceChapter, 0) },
-            outfits = materials.observeMaterials(bookId).first().filter {
-                it.bookId == bookId && it.kind == MaterialParts.KIND_OUTFIT
-            }, looks = runCatching { consistency.looks(bookId) }.getOrDefault(emptyList()), ready = true
-        )
+        val characters = workbench.dao.characters(bookId).filter { scope.allowsPosition(it.sinceChapter, 0) }
+        val outfits = materials.observeMaterials(bookId).first().filter {
+            it.bookId == bookId && it.kind == MaterialParts.KIND_OUTFIT
+        }
+        val looks = runCatching { consistency.looks(bookId) }.getOrDefault(emptyList())
+        mutable.update { it.copy(characters = characters, outfits = outfits, looks = looks, ready = true) }
         refreshAnalysis()
     }
 
     private suspend fun refreshAnalysis() {
         runCatching { runtime.characterAnalysis.document() }.onSuccess { document ->
             val pending = document.pendingFor(bookId)
-            mutable.value = mutable.value.copy(
-                suggestions = pending,
-                analysis = document.stateFor(bookId),
-                settings = document.settingsFor(bookId),
-                bookOverride = document.bookOverrides[bookId],
-                pendingCount = pending.size
-            )
+            mutable.update {
+                it.copy(
+                    suggestions = pending,
+                    analysis = document.stateFor(bookId),
+                    settings = document.settingsFor(bookId),
+                    bookOverride = document.bookOverrides[bookId],
+                    pendingCount = pending.size
+                )
+            }
         }
     }
 
     fun checkAnalysis() = viewModelScope.launch(Dispatchers.IO) {
         if (bookId < 0 || mutable.value.analyzing) return@launch
-        mutable.value = mutable.value.copy(analyzing = true)
+        mutable.update { it.copy(analyzing = true) }
         try {
             val allowed = runCatching { runtime.networkAllowsAutoAnalysis() }.getOrDefault(false)
             val outcome = runtime.checkCharacterAnalysis(bookId, allowed)
@@ -118,37 +121,37 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
                 outcome.deferredByNetwork -> context.getString(R.string.nai_analysis_network_deferred)
                 else -> context.getString(R.string.nai_analysis_result_waiting, outcome.backlogCount)
             }
-            mutable.value = mutable.value.copy(analysisNote = note)
+            mutable.update { it.copy(analysisNote = note) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             val detail = error.message?.takeIf { it.isNotBlank() }
                 ?: context.getString(R.string.nai_analysis_result_unknown_error)
-            mutable.value = mutable.value.copy(
-                analysisNote = context.getString(R.string.nai_analysis_result_failed, detail))
+            mutable.update { it.copy(analysisNote = context.getString(R.string.nai_analysis_result_failed, detail)) }
         } finally {
-            mutable.value = mutable.value.copy(analyzing = false)
+            mutable.update { it.copy(analyzing = false) }
             refreshAnalysis()
         }
     }
 
     fun reviewSuggestion(id: String, accept: Boolean) {
         if (mutable.value.busy) return
-        mutable.value = mutable.value.copy(busy = true, error = null)
+        mutable.update { it.copy(busy = true, error = null) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val allowed = runCatching { runtime.networkAllowsAutoAnalysis() }.getOrDefault(false)
                 val outcome = runtime.characterAnalysis.review(bookId, id, accept, allowed)
                 refresh()
-                mutable.value = mutable.value.copy(analysisNote = if (outcome.ranChapters.isNotEmpty()) {
+                val note = if (outcome.ranChapters.isNotEmpty()) {
                     context.getString(R.string.nai_analysis_checked, outcome.ranChapters.size, outcome.backlogCount)
-                } else null)
+                } else null
+                mutable.update { it.copy(analysisNote = note) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                mutable.value = mutable.value.copy(error = error.message ?: error.javaClass.simpleName)
+                mutable.update { it.copy(error = error.message ?: error.javaClass.simpleName) }
             } finally {
-                mutable.value = mutable.value.copy(busy = false)
+                mutable.update { it.copy(busy = false) }
             }
         }
     }
@@ -221,6 +224,63 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         refresh()
     }
 
+    /** Removes a character together with its look timeline. Adopted illustrations stay untouched. */
+    fun deleteCharacter(characterKey: String) = execute {
+        val scope = scope()
+        val existing = workbench.dao.characters(bookId).firstOrNull { it.characterKey == characterKey }
+            ?: error(context.getString(R.string.nai_library_character_changed))
+        require(scope.allowsPosition(existing.sinceChapter, 0)) {
+            context.getString(R.string.nai_library_unread_character)
+        }
+        database.withTransaction {
+            workbench.dao.deleteCharacter(bookId, characterKey)
+            database.imageConsistencyDao().looks(bookId)
+                .filter { it.characterKey == characterKey }
+                .forEach { database.imageConsistencyDao().deleteLook(it.id) }
+        }
+        refresh()
+    }
+
+    fun deleteOutfit(id: String) = execute {
+        scope()
+        val existing = materials.getMaterial(id)
+        require(existing != null && existing.bookId == bookId && existing.kind == MaterialParts.KIND_OUTFIT) {
+            context.getString(R.string.nai_library_outfit_changed)
+        }
+        materials.deleteMaterial(id)
+        refresh()
+    }
+
+    fun setOutfitEnabled(id: String, enabled: Boolean) = execute {
+        scope()
+        val existing = materials.getMaterial(id)
+        require(existing != null && existing.bookId == bookId && existing.kind == MaterialParts.KIND_OUTFIT) {
+            context.getString(R.string.nai_library_outfit_changed)
+        }
+        materials.saveMaterial(existing.copy(enabled = enabled, updatedAt = System.currentTimeMillis()))
+        refresh()
+    }
+
+    /** Accepts or rejects every pending suggestion in one pass. */
+    fun reviewAllSuggestions(accept: Boolean) = execute {
+        val ids = mutable.value.suggestions.map { it.id }
+        if (ids.isNotEmpty()) {
+            val allowed = runCatching { runtime.networkAllowsAutoAnalysis() }.getOrDefault(false)
+            var ran = 0
+            var backlog = 0
+            ids.forEach { id ->
+                val outcome = runtime.characterAnalysis.review(bookId, id, accept, allowed)
+                ran += outcome.ranChapters.size
+                backlog = outcome.backlogCount
+            }
+            refresh()
+            val note = if (ran > 0) {
+                context.getString(R.string.nai_analysis_checked, ran, backlog)
+            } else null
+            mutable.update { it.copy(analysisNote = note) }
+        }
+    }
+
     /** Merges [alias] into the character's alias list (name merge suggestion accept). */
     fun addAlias(characterKey: String, alias: String) = execute {
         val clean = alias.trim()
@@ -254,12 +314,12 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
 
     private fun execute(action: suspend () -> Unit) {
         if (mutable.value.busy) return
-        mutable.value = mutable.value.copy(busy = true, error = null)
+        mutable.update { it.copy(busy = true, error = null) }
         viewModelScope.launch(Dispatchers.IO) {
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { mutable.value = mutable.value.copy(error = error.message ?: error.javaClass.simpleName) }
-            finally { mutable.value = mutable.value.copy(busy = false) }
+            catch (error: Exception) { mutable.update { it.copy(error = error.message ?: error.javaClass.simpleName) } }
+            finally { mutable.update { it.copy(busy = false) } }
         }
     }
 }

@@ -29,7 +29,7 @@
     <string name="nai_library_outfit_changed">The outfit profile has changed. Go back and try again.</string>
     <string name="nai_analysis_title">Automatic character analysis</string>
     <string name="nai_analysis_status">Analyzed through chapter %1$d · %2$d chapters pending</string>
-    <string name="nai_analysis_none">No batch analyzed yet</string>
+    <string name="nai_analysis_none">No chapter analyzed yet</string>
     <string name="nai_analysis_paused">%1$d suggestions pending; further analysis is paused and the backlog resumes after review</string>
     <string name="nai_analysis_network_deferred">Auto analysis is deferred under the current network policy</string>
     <string name="nai_analysis_settings_global">Global default</string>

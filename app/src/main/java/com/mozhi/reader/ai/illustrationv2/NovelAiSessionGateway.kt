@@ -51,6 +51,13 @@ class NovelAiSessionGateway(
 
     override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): FrozenPrompt {
         val resolved = resolve(input)
+        if (input.stDirector != null) {
+            // ST multi-image route: the chapter-level reply already contains every shot's prompt;
+            // per-shot analysis only freezes it (multi-character slots, weights, UC) without another LLM call.
+            val frozen = com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.freeze(input, shot, resolved.client.capabilities)
+            resolve(input)
+            return frozen
+        }
         val plan = planner.analyze(input, shot)
         val planned = plan.recipe
         val api = resolved.settings!!
@@ -99,7 +106,12 @@ class NovelAiSessionGateway(
     override suspend fun validateReview(input: GenerationSessionInput, prompt: FrozenPrompt) {
         val resolved = resolve(input)
         require(prompt.approvedInputFingerprint == sessionFingerprint(input)) { "审核快照已变化。" }
-        validateDirectedFields(prompt.positive, prompt.negative, prompt.targetModelType, resolved.client.capabilities)
+        if (input.stDirector != null) {
+            com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.validate(
+                prompt.positive, prompt.negative, prompt.character, resolved.client.capabilities)
+        } else {
+            validateDirectedFields(prompt.positive, prompt.negative, prompt.targetModelType, resolved.client.capabilities)
+        }
         validateNovelAiReferences(prompt.recipe, resolved.client.capabilities)
         require(prompt.recipe.references.all { selected ->
             input.recipe.references.any { it == selected } &&

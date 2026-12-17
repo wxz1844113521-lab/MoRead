@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.illustrationv2
 
+import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
 import com.mozhi.reader.ai.illustrationv2.FrozenPromptSource
 
 enum class ShotStatus { NOT_STARTED, ANALYZING, NEEDS_REVIEW, REVIEWED, GENERATING, CANDIDATE, ADOPTED, FAILED, UNKNOWN }
@@ -92,6 +93,10 @@ data class IllustrationShotUi(
     val manualPromptEdited: Boolean = false,
     val suggestedFraming: String = "",
     val promptSources: List<FrozenPromptSource> = emptyList(),
+    /** 本次冻结提示词生效的导演预设名称（普通导演预设或 ST 多图导演预设）。 */
+    val directorPresetName: String = "",
+    /** 本次冻结提示词命中的蓝灯/绿灯视觉设定条目，供镜头详情审计展示。 */
+    val loreHits: List<FrozenLoreHit> = emptyList(),
     /** True when the active prompt is an English-rewrite-failed draft that must be edited before review. */
     val promptDraft: Boolean = false
 ) {

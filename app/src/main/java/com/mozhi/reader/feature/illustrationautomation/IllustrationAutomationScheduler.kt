@@ -14,9 +14,6 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepos
 import com.mozhi.reader.core.illustration.automation.isResumable
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.time.Duration
-import java.time.Instant
-import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -67,20 +64,6 @@ class IllustrationAutomationScheduler @Inject constructor(
         }
     }
 
-    suspend fun scheduleTaskForNextLocalDay(taskId: String) {
-        val task = repository.task(taskId) ?: return
-        if (task.status != com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED) return
-        val policy = repository.policy(task.bookId)
-        if (!policy.isEnabled()) return
-        val issue = availabilityIssue(task.bookId, task.chapterIndex)
-        if (issue != null) {
-            pauseForConfiguration(task, issue)
-            return
-        }
-        val delay = delayUntilNextLocalDay(Instant.now(), ZoneId.systemDefault())
-        enqueue(task.id, delay)
-    }
-
     private suspend fun pauseForConfiguration(
         task: com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask,
         issue: AutomationConfigurationIssue
@@ -92,13 +75,9 @@ class IllustrationAutomationScheduler @Inject constructor(
         ))
     }
 
-    private fun enqueue(
-        taskId: String,
-        initialDelay: Duration = Duration.ZERO
-    ) {
+    private fun enqueue(taskId: String) {
         val request = OneTimeWorkRequestBuilder<IllustrationAutomationWorker>()
             .setInputData(workDataOf(IllustrationAutomationWorker.INPUT_TASK_ID to taskId))
-            .setInitialDelay(initialDelay.toMillis().coerceAtLeast(0), TimeUnit.MILLISECONDS)
             .setConstraints(
                 // 只要求有可用网络；不再限制 Wi-Fi 或低电量暂停。
                 Constraints.Builder()
@@ -155,11 +134,6 @@ internal suspend fun automationConfigurationIssue(validate: suspend () -> Unit):
     } catch (failure: Exception) {
         AutomationConfigurationIssue.INVALID_CONFIGURATION
     }
-
-internal fun delayUntilNextLocalDay(now: Instant, zoneId: ZoneId): Duration {
-    val nextStart = now.atZone(zoneId).toLocalDate().plusDays(1).atStartOfDay(zoneId).toInstant()
-    return Duration.between(now, nextStart).coerceAtLeast(Duration.ZERO)
-}
 
 private fun IllustrationAutomationPolicy.isEnabled(): Boolean =
     mode != IllustrationAutomationMode.MANUAL &&

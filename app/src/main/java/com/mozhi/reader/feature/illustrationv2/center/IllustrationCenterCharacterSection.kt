@@ -19,17 +19,23 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,11 +47,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.LookSpec
 import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.database.entity.StudioMaterialEntity
 import com.mozhi.reader.core.characteranalysis.CharacterSuggestion
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.illustration.vision.DnaCharacter
+import com.mozhi.reader.core.illustration.vision.VisionMemoryCategory
 import com.mozhi.reader.core.illustration.vision.VisionMemoryEntry
+import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.core.illustration.vision.detectCharacterDnaConflicts
 import com.mozhi.reader.core.illustration.vision.lookTimeline
 import com.mozhi.reader.core.illustration.vision.suggestAliasMerges
@@ -62,7 +72,7 @@ private data class CharacterEdit(
     val aliases: String = ""
 )
 
-private data class LookEdit(val characterKey: String, val name: String, val chapter: String)
+private data class LookEdit(val characterKey: String, val name: String, val chapter: String, val existing: LookSpec? = null)
 
 private fun aliasTokens(raw: String?): List<String> =
     raw.orEmpty().split('，', ',', '、', '；', ';').map { it.trim() }.filter { it.isNotEmpty() }
@@ -89,6 +99,13 @@ internal fun IllustrationCenterCharacterSection(
     var deletingMemory by remember { mutableStateOf<VisionMemoryEntry?>(null) }
     var lookEdit by remember { mutableStateOf<LookEdit?>(null) }
     var deletingLookId by remember { mutableStateOf<String?>(null) }
+    var deletingCharacter by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var deletingOutfit by remember { mutableStateOf<StudioMaterialEntity?>(null) }
+    var subTab by rememberSaveable { mutableStateOf(0) }
+    var memoryCategory by remember { mutableStateOf<VisionMemoryCategory?>(null) }
+    var memoryManage by remember { mutableStateOf(false) }
+    var selectedMemory by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var deletingMemories by remember { mutableStateOf<List<VisionMemoryEntry>>(emptyList()) }
     LaunchedEffect(center.bookId) { memoryViewModel?.open(center.bookId) }
     LaunchedEffect(state.busy, state.error, saving) {
         if (saving && !state.busy) {
@@ -96,18 +113,39 @@ internal fun IllustrationCenterCharacterSection(
             saving = false
         }
     }
+    val filteredMemory = if (memoryCategory == null) memory.entries
+        else memory.entries.filter { it.category == memoryCategory }
+    val selectedEntries = memory.entries.filter { it.id in selectedMemory }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Text(stringResource(R.string.iv2_center_characters_title), style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold)
-            if (state.error != null) Text(state.error, color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall)
+        if (state.error != null) item {
+            Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         item {
-            Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.nai_analysis_title), style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("角色" to state.characters.size, "服装" to state.outfits.size, "视觉记忆" to memory.entries.size)
+                    .forEachIndexed { index, (label, count) ->
+                        FilterChip(selected = subTab == index, onClick = {
+                            subTab = index
+                            memoryManage = false
+                            selectedMemory = emptySet()
+                        }, label = { Text("$label $count") },
+                            modifier = Modifier.weight(1f).testTag("center-char-tab-$index"))
+                    }
+            }
+        }
+        if (subTab == 0) {
+        item {
+            val analysisSummary = buildString {
+                if (state.analysis.analyzedThroughChapter >= 0)
+                    append("已分析至第 ${state.analysis.analyzedThroughChapter + 1} 章")
+                else append("尚未分析")
+                if (state.pendingCount > 0) append(" · 待审建议 ${state.pendingCount} 条")
+            }
+            FoldSection(title = stringResource(R.string.nai_analysis_title), summary = analysisSummary,
+                count = state.pendingCount.takeIf { it > 0 }, initiallyExpanded = false,
+                testTag = "character-analysis-section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (state.analysis.analyzedThroughChapter >= 0) Text(
                         stringResource(R.string.nai_analysis_status, state.analysis.analyzedThroughChapter + 1,
                             state.analysis.backlogChapters.size), style = MaterialTheme.typography.bodySmall)
@@ -116,31 +154,29 @@ internal fun IllustrationCenterCharacterSection(
                         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     state.analysisNote?.let { Text(it, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    TextButton(enabled = state.ready && !state.busy && !state.analyzing,
+                    OutlinedButton(enabled = state.ready && !state.busy && !state.analyzing,
                         onClick = viewModel::checkAnalysis, modifier = Modifier.testTag("nai-analysis-check")) {
                         Text(stringResource(R.string.nai_analysis_check))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = memoryViewModel != null && !memory.extracting,
-                            onClick = { memoryViewModel?.extractFromRecentChapters() },
-                            modifier = Modifier.testTag("vision-memory-extract")) {
-                            Text(if (memory.extracting) "提取中…" else "从章节提取视觉记忆")
+                    if (state.suggestions.isNotEmpty()) {
+                        HorizontalDivider()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.iv2_center_characters_inbox, state.suggestions.size),
+                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f))
+                            TextButton(enabled = !state.busy, onClick = { viewModel.reviewAllSuggestions(true) },
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                modifier = Modifier.testTag("nai-suggestions-accept-all")) { Text("全部通过") }
+                            TextButton(enabled = !state.busy, onClick = { viewModel.reviewAllSuggestions(false) },
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                modifier = Modifier.testTag("nai-suggestions-reject-all")) { Text("全部忽略") }
                         }
-                        OutlinedButton(enabled = memoryViewModel != null,
-                            onClick = { editingMemory = null; memoryDialog = true },
-                            modifier = Modifier.testTag("vision-memory-add")) {
-                            Text(stringResource(R.string.vision_memory_add))
+                        state.suggestions.forEach { suggestion ->
+                            SuggestionCard(suggestion, state.busy, viewModel)
                         }
                     }
                 }
             }
-        }
-        if (state.suggestions.isNotEmpty()) item {
-            Text(stringResource(R.string.iv2_center_characters_inbox, state.suggestions.size),
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        }
-        items(state.suggestions, key = { "suggestion-${it.id}" }) { suggestion ->
-            SuggestionCard(suggestion, state.busy, viewModel)
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -191,52 +227,90 @@ internal fun IllustrationCenterCharacterSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(state.characters, key = { "character-${it.characterKey}" }) { character ->
-            Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+            var menuOpen by remember(character.characterKey) { mutableStateOf(false) }
+            val openLook = {
+                val latest = state.looks.filter { it.characterKey == character.characterKey }
+                    .maxOfOrNull { it.sinceChapter }
+                val nextChapter = if (latest != null) latest + 2
+                else (character.sinceChapter + 1).coerceAtLeast(1)
+                lookEdit = LookEdit(character.characterKey, character.name, nextChapter.toString())
+            }
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(character.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        TextButton(enabled = !state.busy, onClick = {
-                            edit = CharacterEdit(false, character.characterKey, character.name,
-                                character.appearance, character.appearanceLocked, character.aliases)
-                        }) { Text(stringResource(R.string.iv2_center_characters_edit)) }
-                        TextButton(enabled = !state.busy, onClick = {
-                            val latest = state.looks.filter { it.characterKey == character.characterKey }
-                                .maxOfOrNull { it.sinceChapter }
-                            lookEdit = LookEdit(character.characterKey, character.name,
-                                ((latest ?: character.sinceChapter) + 1).coerceAtLeast(1).toString())
-                        }, modifier = Modifier.testTag("center-character-add-look-${character.characterKey}")) {
-                            Text("造型")
+                        Text(character.name, style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Box {
+                            TextButton(enabled = !state.busy, onClick = { menuOpen = true },
+                                modifier = Modifier.testTag("center-character-menu-${character.characterKey}")) {
+                                Text("管理 ▾")
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.iv2_center_characters_edit)) },
+                                    onClick = {
+                                        menuOpen = false
+                                        edit = CharacterEdit(false, character.characterKey, character.name,
+                                            character.appearance, character.appearanceLocked, character.aliases)
+                                    })
+                                DropdownMenuItem(text = { Text("添加造型") },
+                                    onClick = { menuOpen = false; openLook() },
+                                    modifier = Modifier.testTag("center-character-add-look-${character.characterKey}"))
+                                DropdownMenuItem(
+                                    text = { Text("删除角色", color = MaterialTheme.colorScheme.error) },
+                                    onClick = { menuOpen = false; deletingCharacter = character.characterKey to character.name },
+                                    modifier = Modifier.testTag("center-character-delete-${character.characterKey}"))
+                            }
                         }
                     }
                     val aliases = aliasTokens(character.aliases)
                     if (aliases.isNotEmpty()) Text("别名：${aliases.joinToString("、")}",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                     Text(character.appearance.ifBlank { stringResource(R.string.nai_library_no_appearance) },
-                        style = MaterialTheme.typography.bodySmall)
+                        style = MaterialTheme.typography.bodySmall, maxLines = 3,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     val timeline = lookTimeline(state.looks, character.characterKey)
                     if (timeline.isNotEmpty()) {
                         Text("造型时间线", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.tertiary)
                         timeline.forEach { point ->
+                            val lookSpec = state.looks.firstOrNull { it.id == point.id }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("第 ${point.sinceChapter + 1} 章起 · ${point.natural.ifBlank { "（未填写）" }}" +
                                     if (point.referenceCount > 0) " · 参考图 ${point.referenceCount}" else "",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                if (lookSpec != null) TextButton(enabled = !state.busy,
+                                    onClick = {
+                                        lookEdit = LookEdit(character.characterKey, character.name,
+                                            (lookSpec.sinceChapter + 1).toString(), existing = lookSpec)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier.testTag("character-look-edit-${point.id}")) { Text("编辑") }
                                 TextButton(enabled = !state.busy && point.id.isNotBlank(),
                                     onClick = { deletingLookId = point.id },
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
                                     modifier = Modifier.testTag("character-look-delete-${point.id}")) { Text("删除") }
                             }
                         }
                     }
-                    Text(stringResource(if (character.appearanceLocked && character.confirmed)
-                        R.string.nai_library_locked else R.string.nai_library_unlocked),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (character.appearanceLocked) MaterialTheme.colorScheme.tertiary
-                        else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(shape = RoundedCornerShape(6.dp),
+                        color = if (character.appearanceLocked) MaterialTheme.colorScheme.tertiaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(stringResource(if (character.appearanceLocked && character.confirmed)
+                            R.string.nai_library_locked else R.string.nai_library_unlocked),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (character.appearanceLocked) MaterialTheme.colorScheme.onTertiaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
                 }
             }
         }
+        }
+        if (subTab == 1) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.iv2_center_outfits_title), style = MaterialTheme.typography.titleMedium,
@@ -253,39 +327,133 @@ internal fun IllustrationCenterCharacterSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(state.outfits, key = { "outfit-${it.id}" }) { outfit ->
-            Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(outfit.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        TextButton(enabled = !state.busy, onClick = {
-                            edit = CharacterEdit(true, outfit.id, outfit.name, outfit.description, outfit.enabled)
-                        }) { Text(stringResource(R.string.iv2_center_characters_edit)) }
+                        Text(outfit.name, style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Switch(checked = outfit.enabled, enabled = !state.busy,
+                            onCheckedChange = { viewModel.setOutfitEnabled(outfit.id, it) },
+                            modifier = Modifier.testTag("outfit-enabled-${outfit.id}"))
                     }
                     Text(outfit.description, style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(enabled = !state.busy, onClick = {
+                            edit = CharacterEdit(true, outfit.id, outfit.name, outfit.description, outfit.enabled)
+                        }, contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.testTag("outfit-edit-${outfit.id}")) {
+                            Text(stringResource(R.string.iv2_center_characters_edit))
+                        }
+                        TextButton(enabled = !state.busy, onClick = { deletingOutfit = outfit },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.testTag("outfit-delete-${outfit.id}")) {
+                            Text(stringResource(R.string.vision_memory_delete), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
             }
         }
+        }
+        if (subTab == 2) {
         item {
-            Text(stringResource(R.string.vision_memory_title), style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold)
-            memory.extractNote?.let { Text(it, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary) }
-            Text(stringResource(R.string.vision_memory_note), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.vision_memory_title), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+                memory.extractNote?.let { Text(it, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary) }
+                Text(stringResource(R.string.vision_memory_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = memoryViewModel != null && !memory.extracting,
+                        onClick = { memoryViewModel?.extractFromRecentChapters() },
+                        modifier = Modifier.weight(1f).testTag("vision-memory-extract")) {
+                        Text(if (memory.extracting) "提取中…" else "从章节提取记忆", maxLines = 1)
+                    }
+                    OutlinedButton(enabled = memoryViewModel != null,
+                        onClick = { editingMemory = null; memoryDialog = true },
+                        modifier = Modifier.weight(1f).testTag("vision-memory-add")) {
+                        Text(stringResource(R.string.vision_memory_add), maxLines = 1)
+                    }
+                }
+            }
         }
         memory.error?.let { message -> item {
             Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         } }
-        if (memory.entries.isEmpty()) item {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = memoryCategory == null, onClick = {
+                        memoryCategory = null; selectedMemory = emptySet()
+                    }, label = { Text("全部") }, modifier = Modifier.testTag("vision-memory-filter-all"))
+                    VisionMemoryCategory.entries.forEach { category ->
+                        FilterChip(selected = memoryCategory == category, onClick = {
+                            memoryCategory = category; selectedMemory = emptySet()
+                        }, label = { Text(categoryLabel(category)) },
+                            modifier = Modifier.testTag("vision-memory-filter-${category.name}"))
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("共 ${filteredMemory.size} 条", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { memoryManage = !memoryManage; selectedMemory = emptySet() },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.testTag("vision-memory-manage-toggle")) {
+                        Text(if (memoryManage) "完成" else "管理")
+                    }
+                }
+                if (memoryManage) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("已选 ${selectedMemory.size}", style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.weight(1f))
+                            TextButton(enabled = selectedMemory.isNotEmpty() && memoryViewModel != null,
+                                onClick = { memoryViewModel?.setEnabled(selectedEntries, true); selectedMemory = emptySet() },
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                modifier = Modifier.testTag("vision-memory-batch-enable")) { Text("启用") }
+                            TextButton(enabled = selectedMemory.isNotEmpty() && memoryViewModel != null,
+                                onClick = { memoryViewModel?.setEnabled(selectedEntries, false); selectedMemory = emptySet() },
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                modifier = Modifier.testTag("vision-memory-batch-disable")) { Text("停用") }
+                            TextButton(enabled = selectedMemory.isNotEmpty(),
+                                onClick = { deletingMemories = selectedEntries },
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                modifier = Modifier.testTag("vision-memory-batch-delete")) {
+                                Text(stringResource(R.string.vision_memory_delete), color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (filteredMemory.isEmpty()) item {
             Text(stringResource(R.string.vision_memory_empty), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        items(memory.entries, key = { "memory-${it.id}" }) { entry ->
-            VisionMemoryCard(entry,
-                onToggleLock = { memoryViewModel?.setLocked(entry, !entry.locked) },
-                onToggleEnabled = { memoryViewModel?.setEnabled(entry, !entry.enabled) },
-                onEdit = { editingMemory = entry; memoryDialog = true },
-                onDelete = { deletingMemory = entry })
+        items(filteredMemory, key = { "memory-${it.id}" }) { entry ->
+            val card: @Composable () -> Unit = {
+                VisionMemoryCard(entry,
+                    onToggleLock = { memoryViewModel?.setLocked(entry, !entry.locked) },
+                    onToggleEnabled = { memoryViewModel?.setEnabled(entry, !entry.enabled) },
+                    onEdit = { editingMemory = entry; memoryDialog = true },
+                    onDelete = { deletingMemory = entry })
+            }
+            if (memoryManage) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = entry.id in selectedMemory,
+                        onCheckedChange = {
+                            selectedMemory = if (entry.id in selectedMemory) selectedMemory - entry.id
+                            else selectedMemory + entry.id
+                        },
+                        modifier = Modifier.testTag("vision-memory-select-${entry.id}"))
+                    Box(Modifier.weight(1f)) { card() }
+                }
+            } else card()
+        }
         }
     }
     if (memoryDialog) {
@@ -327,6 +495,48 @@ internal fun IllustrationCenterCharacterSection(
             },
             dismissButton = { TextButton(onClick = { deletingLookId = null }) { Text("取消") } })
     }
+    deletingMemories.takeIf { it.isNotEmpty() }?.let { targets ->
+        AlertDialog(onDismissRequest = { deletingMemories = emptyList() },
+            title = { Text("删除选中的 ${targets.size} 条视觉记忆？") },
+            text = { Text("删除后这些记忆将不再作为世界书规则注入提示词，且无法恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    memoryViewModel?.delete(targets)
+                    deletingMemories = emptyList(); selectedMemory = emptySet()
+                }, modifier = Modifier.testTag("vision-memory-batch-delete-confirm")) {
+                    Text(stringResource(R.string.vision_memory_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingMemories = emptyList() }) { Text("取消") }
+            })
+    }
+    deletingOutfit?.let { target ->
+        AlertDialog(onDismissRequest = { deletingOutfit = null },
+            title = { Text("删除服装「${target.name}」？") },
+            text = { Text("删除后该服装不再用于后续生图，且无法恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteOutfit(target.id); deletingOutfit = null
+                }, modifier = Modifier.testTag("outfit-delete-confirm")) {
+                    Text(stringResource(R.string.vision_memory_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deletingOutfit = null }) { Text("取消") } })
+    }
+    deletingCharacter?.let { (key, name) ->
+        AlertDialog(onDismissRequest = { deletingCharacter = null },
+            title = { Text("删除角色「$name」？") },
+            text = { Text("将同时移除该角色的造型时间线；已采用的插图与视觉记忆不受影响，且无法恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteCharacter(key); deletingCharacter = null
+                }, modifier = Modifier.testTag("center-character-delete-confirm")) {
+                    Text(stringResource(R.string.vision_memory_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deletingCharacter = null }) { Text("取消") } })
+    }
     lookEdit?.let { selected ->
         LookEditDialog(selected, state.busy, state.error,
             existingChapters = state.looks.filter { it.characterKey == selected.characterKey }
@@ -353,17 +563,19 @@ private fun LookEditDialog(
     onSave: (Int, String, String, String) -> Unit
 ) {
     var chapter by remember(edit) { mutableStateOf(edit.chapter) }
-    var natural by remember(edit) { mutableStateOf("") }
-    var tags by remember(edit) { mutableStateOf("") }
-    var selectedRefs by remember(edit) { mutableStateOf(emptyList<String>()) }
+    var natural by remember(edit) { mutableStateOf(edit.existing?.natural.orEmpty()) }
+    var tags by remember(edit) { mutableStateOf(edit.existing?.tags.orEmpty()) }
+    var selectedRefs by remember(edit) { mutableStateOf(edit.existing?.referenceIds.orEmpty()) }
+    val isEdit = edit.existing != null
     val chapterIndex = chapter.toIntOrNull()
-    val overwrite = chapterIndex?.let { (it - 1) in existingChapters } == true
+    val ownChapter = edit.existing?.let { it.sinceChapter + 1 }
+    val overwrite = chapterIndex != null && chapterIndex != ownChapter && (chapterIndex - 1) in existingChapters
     AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("${edit.name} · 新增造型") },
+        title = { Text((if (isEdit) "编辑造型 · " else "新增造型 · ") + edit.name) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(chapter, { input -> chapter = input.filter(Char::isDigit).take(5) },
-                    enabled = !busy, singleLine = true, label = { Text("起始章节（从 1 开始）") },
+                    enabled = !busy && !isEdit, singleLine = true, label = { Text("起始章节（从 1 开始）") },
                     modifier = Modifier.testTag("character-look-chapter"))
                 if (overwrite) {
                     Text("第 $chapterIndex 章起已有造型，保存将覆盖该章之后的旧设定。",
@@ -382,15 +594,19 @@ private fun LookEditDialog(
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        referenceOptions.take(18).forEach { art ->
+                        referenceOptions.take(18).forEachIndexed { index, art ->
                             val token = art.id.toString()
                             val chosen = token in selectedRefs
                             Surface(onClick = {
                                 selectedRefs = if (chosen) selectedRefs - token
                                 else if (selectedRefs.size < 3) selectedRefs + token else selectedRefs
                             }, enabled = !busy && (chosen || selectedRefs.size < 3), shape = RoundedCornerShape(10.dp),
-                                color = if (chosen) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                color = if (chosen) MaterialTheme.colorScheme.secondaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    if (chosen) 2.dp else 1.dp,
+                                    if (chosen) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                                 modifier = Modifier.testTag("character-look-ref-$token")) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.padding(4.dp)) {
@@ -411,7 +627,7 @@ private fun LookEditDialog(
             TextButton(enabled = !busy && chapterIndex != null && chapterIndex >= 1 && natural.isNotBlank(),
                 onClick = { onSave(chapterIndex!! - 1, natural, tags, selectedRefs.joinToString(",")) },
                 modifier = Modifier.testTag("character-look-save")) {
-                Text(if (overwrite) "覆盖该章造型" else stringResource(R.string.nai_library_save))
+                Text(if (overwrite) "覆盖该章造型" else if (isEdit) "保存修改" else "保存造型")
             }
         },
         dismissButton = {
@@ -462,7 +678,12 @@ private fun CharacterEditDialog(edit: CharacterEdit, busy: Boolean, error: Strin
     var enabled by remember(edit) { mutableStateOf(edit.enabled) }
     var aliases by remember(edit) { mutableStateOf(edit.aliases) }
     AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (edit.outfit) R.string.nai_library_outfits else R.string.nai_library_appearance)) },
+        title = {
+            Text(when {
+                edit.outfit -> if (edit.id == null) "新增服装" else "编辑服装"
+                else -> if (edit.id == null) "新增人物" else "编辑人物"
+            })
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, enabled = !busy,
@@ -481,7 +702,7 @@ private fun CharacterEditDialog(edit: CharacterEdit, busy: Boolean, error: Strin
         },
         confirmButton = {
             TextButton(enabled = !busy && name.isNotBlank() && detail.isNotBlank(),
-                onClick = { onSave(name, detail, enabled, aliases) }) { Text(stringResource(R.string.nai_library_save)) }
+                onClick = { onSave(name, detail, enabled, aliases) }) { Text("保存") }
         },
         dismissButton = {
             TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.common_close)) }

@@ -5,19 +5,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +72,6 @@ internal fun IllustrationCenterSetupWizard(
     var mode by remember(initial) { mutableStateOf(initial.mode) }
     var density by remember(initial) { mutableStateOf(initial.density) }
     var customCount by remember(initial) { mutableStateOf(initial.customImageCount.toString()) }
-    var dailyLimit by remember(initial) { mutableStateOf(initial.dailyImageLimit.toString()) }
     var pregen by remember(initial) { mutableStateOf(initial.preGenerateChapters) }
     var immersiveAuthorized by remember(initial) { mutableStateOf(initial.immersiveAuthorized) }
     var followModel by remember(state.directorFollowModel, state.directorPresets) {
@@ -74,27 +81,36 @@ internal fun IllustrationCenterSetupWizard(
         mutableStateOf(state.activeDirectorPresetId ?: state.directorPresets.firstOrNull()?.first)
     }
     val customValue = customCount.toIntOrNull()
-    val dailyValue = dailyLimit.toIntOrNull()
-    val valid = dailyValue != null && dailyValue in 1..100 &&
-        (density != IllustrationDensity.CUSTOM || (customValue != null && customValue in 1..20)) &&
+    val valid = (density != IllustrationDensity.CUSTOM || (customValue != null && customValue in 1..20)) &&
         (mode != IllustrationAutomationMode.IMMERSIVE || immersiveAuthorized)
 
-    AlertDialog(
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).dp
+    Dialog(
         onDismissRequest = { if (!state.visionSetupSaving) onDismiss() },
-        modifier = Modifier.testTag("vision-setup-wizard"),
-        title = { Text(stringResource(R.string.vision_wizard_title), fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(
-                Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = maxHeight)
+                .testTag("vision-setup-wizard")
+        ) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+                Text(stringResource(R.string.vision_wizard_title), style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold)
+                Column(
+                    Modifier.weight(1f, fill = false).padding(top = 10.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                 Text(stringResource(R.string.vision_wizard_subtitle), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 WizardSection(stringResource(R.string.vision_wizard_style_title))
                 Text(stringResource(R.string.vision_wizard_style_note), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { onDismiss(); onOpenSection(IllustrationCenterSection.SETTINGS) }) {
-                    Text(stringResource(R.string.iv2_center_tab_settings))
+                OutlinedButton(onClick = { onDismiss(); onOpenSection(IllustrationCenterSection.SETTINGS) },
+                    modifier = Modifier.testTag("vision-wizard-open-settings")) {
+                    Text("前往设置修改画风与参数")
                 }
 
                 WizardSection(stringResource(R.string.vision_wizard_preset_title))
@@ -163,11 +179,6 @@ internal fun IllustrationCenterSetupWizard(
                 }
 
                 WizardSection(stringResource(R.string.vision_wizard_quota_title))
-                OutlinedTextField(dailyLimit, { dailyLimit = it.filter(Char::isDigit).take(3) },
-                    label = { Text(stringResource(R.string.illustration_automation_daily_limit_title)) },
-                    supportingText = { Text(stringResource(R.string.illustration_automation_daily_limit_detail)) },
-                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().testTag("vision-wizard-daily-limit"))
                 Text(stringResource(R.string.illustration_automation_prefetch_title) + "（${pregen} 章）",
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -183,34 +194,30 @@ internal fun IllustrationCenterSetupWizard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall) }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = valid && !state.visionSetupSaving,
-                onClick = {
-                    val policy = IllustrationAutomationPolicy(
-                        mode = mode,
-                        density = density,
-                        customImageCount = (customValue ?: 4).coerceIn(1, 20),
-                        dailyImageLimit = (dailyValue ?: 5).coerceIn(1, 100),
-                        preGenerateChapters = pregen,
-                        immersiveAuthorized = mode == IllustrationAutomationMode.IMMERSIVE && immersiveAuthorized
-                    )
-                    onConfirm(policy, if (followModel) null else presetId, followModel)
-                },
-                modifier = Modifier.testTag("vision-wizard-confirm")
-            ) {
-                Text(stringResource(if (state.visionSetupSaving) R.string.vision_wizard_saving else R.string.vision_wizard_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !state.visionSetupSaving, onClick = onDismiss,
-                modifier = Modifier.testTag("vision-wizard-later")) {
-                Text(stringResource(R.string.vision_wizard_later))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = !state.visionSetupSaving, onClick = onDismiss,
+                        modifier = Modifier.testTag("vision-wizard-later")) {
+                        Text(stringResource(R.string.vision_wizard_later))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(enabled = valid && !state.visionSetupSaving, onClick = {
+                        val policy = IllustrationAutomationPolicy(
+                            mode = mode,
+                            density = density,
+                            customImageCount = (customValue ?: 4).coerceIn(1, 20),
+                            preGenerateChapters = pregen,
+                            immersiveAuthorized = mode == IllustrationAutomationMode.IMMERSIVE && immersiveAuthorized
+                        )
+                        onConfirm(policy, if (followModel) null else presetId, followModel)
+                    }, modifier = Modifier.testTag("vision-wizard-confirm")) {
+                        Text(stringResource(if (state.visionSetupSaving) R.string.vision_wizard_saving else R.string.vision_wizard_confirm))
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable

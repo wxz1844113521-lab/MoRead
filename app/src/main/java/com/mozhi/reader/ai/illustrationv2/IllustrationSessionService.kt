@@ -169,11 +169,9 @@ class IllustrationSessionService(
                         val generated = updated.shots.sumOf { shot -> shot.versions.sumOf { it.candidateAssets().size } }
                         onImageGenerated(updated.shots.size, generated)
                     } catch (error: Exception) {
-                        val budgetDeferred = error is SessionBudgetDeferredException
                         withContext(NonCancellable) {
                             val persisted = repository.get(sessionId).shots.first { it.id == shotId }.activeVersion()
                             val status = when {
-                                budgetDeferred -> ShotStatus.APPROVED
                                 persisted.status == ShotStatus.CANDIDATE && persisted.candidateAssets().isNotEmpty() -> ShotStatus.CANDIDATE
                                 error is SessionInvalidException -> error.status
                                 error is SessionPausedException -> ShotStatus.PAUSED
@@ -183,11 +181,10 @@ class IllustrationSessionService(
                             }
                             if (status != ShotStatus.CANDIDATE) {
                                 setVersion(sessionId, shotId, persisted.copy(status = status,
-                                    error = if (budgetDeferred) "" else error.message.orEmpty()))
+                                    error = error.message.orEmpty()))
                             }
                             repository.update(sessionId) { current -> current.copy(
                                 status = when {
-                                    budgetDeferred -> SessionStatus.READY
                                     error is SessionPausedException -> SessionStatus.PAUSED
                                     else -> SessionStatus.INTERRUPTED
                                 },
@@ -196,7 +193,6 @@ class IllustrationSessionService(
                                 }) }
                         }
                         if (error is CancellationException) throw error
-                        if (budgetDeferred) throw error
                         break@shots
                     }
                 }
@@ -437,5 +433,4 @@ class IllustrationSessionService(
 }
 
 class SessionInvalidException(val status: ShotStatus, message: String) : IllegalStateException(message)
-class SessionBudgetDeferredException : IllegalStateException("Daily image budget exhausted; task remains planned for the next schedule.")
 private class SessionPausedException : IllegalStateException("会话已暂停，尚未发送请求。")

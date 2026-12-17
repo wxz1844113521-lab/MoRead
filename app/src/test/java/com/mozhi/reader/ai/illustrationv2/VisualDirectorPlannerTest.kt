@@ -9,6 +9,7 @@ import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.director.DirectorModelType
 import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.director.DirectorPresets
+import com.mozhi.reader.ai.lorebook.ActiveLore
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreHits
 import com.mozhi.reader.ai.lorebook.LoreScope
@@ -180,6 +181,26 @@ class VisualDirectorPlannerTest {
         assertFalse(fixed.draft)
         assertEquals(1, successfulAttempts)
         assertTrue(fixed.positive.contains("white dress girl under moonlight"))
+    }
+
+    @Test fun directedFrozenPromptCarriesPresetNameAndLoreHitsForAudit() = runBlocking {
+        val input = sessionInput().copy(director = sessionDirector)
+        val hits = LoreHits(
+            constant = listOf(ActiveLore("blue-1", "常驻画风", 0, "silver pendant", constant = true)),
+            triggered = listOf(ActiveLore("green-1", "回头镜头", 1, "turning toward camera",
+                constant = false, matchedKeys = listOf("回头")))
+        )
+        val frozen = freezeDirectedPrompt(input, DirectorPlan(input.recipe, "white dress, rain", hits),
+            sessionCaps) { error("英文结果不应再次整理") }
+        assertEquals(sessionDirector.name, frozen.directorPresetName)
+        assertEquals(listOf("blue-1", "green-1"), frozen.loreHits.map { it.id })
+        assertEquals(listOf(true, false), frozen.loreHits.map { it.constant })
+        val constant = frozen.promptSources.single { it.id == "lore:blue-1" }
+        assertEquals(PromptSourceKind.LORE_CONSTANT, constant.kind)
+        assertTrue(constant.tags.contains("silver pendant"))
+        val triggered = frozen.promptSources.single { it.id == "lore:green-1" }
+        assertEquals(PromptSourceKind.LORE_TRIGGERED, triggered.kind)
+        assertTrue(triggered.label.contains("回头镜头") && triggered.label.contains("回头"))
     }
 
     @Test fun promptEditNeverCallsPlannerAndRequiresFreshReview() = runBlocking {

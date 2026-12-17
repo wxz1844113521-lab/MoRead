@@ -2,7 +2,7 @@
     <string name="nai_analysis_result_completed">Checked: analyzed %1$d chapters; %2$d remain queued.</string>
     <string name="nai_analysis_result_disabled">Checked: automatic analysis is off, so no analysis request was sent. Enable it below to try again.</string>
     <string name="nai_analysis_result_paused">Checked: %1$d character suggestions need review before analysis can continue.</string>
-    <string name="nai_analysis_result_waiting">Checked: %1$d chapters are accumulated; analysis starts in batches of 5.</string>
+    <string name="nai_analysis_result_waiting">Checked: no new chapters pending analysis (%1$d queued).</string>
     <string name="nai_analysis_result_failed">Check failed: %1$s</string>
     <string name="nai_analysis_result_unknown_error">The detailed reason is unavailable right now.</string>
 </resources>

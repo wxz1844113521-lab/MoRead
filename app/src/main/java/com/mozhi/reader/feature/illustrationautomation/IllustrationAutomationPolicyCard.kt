@@ -50,101 +50,90 @@ internal fun IllustrationAutomationPolicyCard(
     tasks: List<IllustrationAutomationTask> = emptyList(),
     onOpenTasks: () -> Unit = {},
     onCancelTask: (IllustrationAutomationTask) -> Unit = {},
+    onCancelAllTasks: (List<IllustrationAutomationTask>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var confirmation by remember { mutableStateOf<ImmersiveConfirmation?>(null) }
-    Card(
+    Column(
         modifier = modifier.fillMaxWidth().testTag("illustration-automation-policy-card"),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.illustration_automation_title),
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.illustration_automation_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            AutomationTaskProgress(tasks = tasks, onOpenTasks = onOpenTasks, onCancelTask = onCancelTask)
-            HorizontalDivider()
-            Text(stringResource(R.string.illustration_automation_mode_heading),
-                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                IllustrationAutomationMode.entries.forEach { mode ->
-                    val (title, _) = mode.copyText()
-                    PolicyChoiceChip(
-                        text = stringResource(title),
-                        selected = policy.mode == mode,
-                        tag = "automation-mode-${mode.name}",
-                        onClick = { selectMode(mode, policy, onPolicyChange) { confirmation = it } }
-                    )
-                }
-            }
-            Text(stringResource(policy.mode.copyText().second),
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.illustration_automation_title),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.illustration_automation_summary),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (policy.mode == IllustrationAutomationMode.IMMERSIVE && policy.immersiveAuthorized) {
-                Text(stringResource(R.string.illustration_automation_immersive_authorized),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("automation-immersive-authorized"))
-            }
-            Text(stringResource(R.string.illustration_automation_density_heading),
-                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                IllustrationDensity.entries.forEach { density ->
-                    val (title, _) = density.copyText()
-                    PolicyChoiceChip(
-                        text = stringResource(title),
-                        selected = policy.density == density,
-                        tag = "automation-density-${density.name}",
-                        onClick = { onPolicyChange(policy.copy(density = density)) }
-                    )
-                }
-            }
-            Text(stringResource(policy.density.copyText().second),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (policy.density == IllustrationDensity.CUSTOM) {
-                PolicyCounter(
-                    title = stringResource(R.string.illustration_automation_custom_count_title),
-                    detail = stringResource(R.string.illustration_automation_custom_count_detail),
-                    value = stringResource(R.string.illustration_automation_custom_count_value, policy.customImageCount),
-                    decreaseTag = "automation-custom-count-decrease",
-                    increaseTag = "automation-custom-count-increase",
-                    onDecrease = { onPolicyChange(policy.copy(customImageCount = (policy.customImageCount - 1).coerceAtLeast(1))) },
-                    onIncrease = { onPolicyChange(policy.copy(customImageCount = (policy.customImageCount + 1).coerceAtMost(20))) }
+        }
+        HorizontalDivider()
+        Text(stringResource(R.string.illustration_automation_mode_heading),
+            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            IllustrationAutomationMode.entries.forEach { mode ->
+                val (title, _) = mode.copyText()
+                PolicyChoiceChip(
+                    text = stringResource(title),
+                    selected = policy.mode == mode,
+                    tag = "automation-mode-${mode.name}",
+                    onClick = { selectMode(mode, policy, onPolicyChange) { confirmation = it } }
                 )
             }
-            HorizontalDivider()
+        }
+        Text(stringResource(policy.mode.copyText().second),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (policy.mode == IllustrationAutomationMode.IMMERSIVE && policy.immersiveAuthorized) {
+            Text(stringResource(R.string.illustration_automation_immersive_authorized),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("automation-immersive-authorized"))
+        }
+        Text(stringResource(R.string.illustration_automation_density_heading),
+            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            IllustrationDensity.entries.forEach { density ->
+                val (title, _) = density.copyText()
+                PolicyChoiceChip(
+                    text = stringResource(title),
+                    selected = policy.density == density,
+                    tag = "automation-density-${density.name}",
+                    onClick = { onPolicyChange(policy.copy(density = density)) }
+                )
+            }
+        }
+        Text(stringResource(policy.density.copyText().second),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (policy.density == IllustrationDensity.CUSTOM) {
             PolicyCounter(
-                title = stringResource(R.string.illustration_automation_daily_limit_title),
-                detail = stringResource(R.string.illustration_automation_daily_limit_detail),
-                value = stringResource(R.string.illustration_automation_daily_limit_value, policy.dailyImageLimit),
-                decreaseTag = "automation-limit-decrease",
-                increaseTag = "automation-limit-increase",
-                onDecrease = { onPolicyChange(policy.copy(dailyImageLimit = (policy.dailyImageLimit - 1).coerceAtLeast(1))) },
-                onIncrease = { onPolicyChange(policy.copy(dailyImageLimit = (policy.dailyImageLimit + 1).coerceAtMost(100))) }
-            )
-            PolicyCounter(
-                title = stringResource(R.string.illustration_automation_prefetch_title),
-                detail = stringResource(R.string.illustration_automation_prefetch_detail),
-                value = stringResource(R.string.illustration_automation_prefetch_value, policy.preGenerateChapters),
-                decreaseTag = "automation-prefetch-decrease",
-                increaseTag = "automation-prefetch-increase",
-                onDecrease = { onPolicyChange(policy.copy(preGenerateChapters = (policy.preGenerateChapters - 1).coerceAtLeast(0))) },
-                onIncrease = { onPolicyChange(policy.copy(preGenerateChapters = (policy.preGenerateChapters + 1).coerceAtMost(10))) }
-            )
-            Text(
-                stringResource(R.string.illustration_automation_background_disclaimer),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("automation-background-disclaimer")
+                title = stringResource(R.string.illustration_automation_custom_count_title),
+                detail = stringResource(R.string.illustration_automation_custom_count_detail),
+                value = stringResource(R.string.illustration_automation_custom_count_value, policy.customImageCount),
+                decreaseTag = "automation-custom-count-decrease",
+                increaseTag = "automation-custom-count-increase",
+                onDecrease = { onPolicyChange(policy.copy(customImageCount = (policy.customImageCount - 1).coerceAtLeast(1))) },
+                onIncrease = { onPolicyChange(policy.copy(customImageCount = (policy.customImageCount + 1).coerceAtMost(20))) }
             )
         }
+        PolicyCounter(
+            title = stringResource(R.string.illustration_automation_prefetch_title),
+            detail = stringResource(R.string.illustration_automation_prefetch_detail),
+            value = stringResource(R.string.illustration_automation_prefetch_value, policy.preGenerateChapters),
+            decreaseTag = "automation-prefetch-decrease",
+            increaseTag = "automation-prefetch-increase",
+            onDecrease = { onPolicyChange(policy.copy(preGenerateChapters = (policy.preGenerateChapters - 1).coerceAtLeast(0))) },
+            onIncrease = { onPolicyChange(policy.copy(preGenerateChapters = (policy.preGenerateChapters + 1).coerceAtMost(10))) }
+        )
+        Text(
+            stringResource(R.string.illustration_automation_background_disclaimer),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("automation-background-disclaimer")
+        )
+        HorizontalDivider()
+        AutomationTaskProgress(tasks = tasks, onOpenTasks = onOpenTasks, onCancelTask = onCancelTask,
+            onCancelAllTasks = onCancelAllTasks)
     }
     confirmation?.let { step ->
         ImmersiveConfirmationDialog(
@@ -166,9 +155,9 @@ internal fun IllustrationAutomationPolicyCard(
 private fun PolicyChoiceChip(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHighest,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
         else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag(tag).semantics { this.selected = selected }.clickable(onClick = onClick)
     ) {
@@ -181,20 +170,33 @@ private fun PolicyChoiceChip(text: String, selected: Boolean, tag: String, onCli
 private fun AutomationTaskProgress(
     tasks: List<IllustrationAutomationTask>,
     onOpenTasks: () -> Unit,
-    onCancelTask: (IllustrationAutomationTask) -> Unit
+    onCancelTask: (IllustrationAutomationTask) -> Unit,
+    onCancelAllTasks: (List<IllustrationAutomationTask>) -> Unit = {}
 ) {
-    val active = tasks.filter { it.status in ACTIVE_TASK_STATUSES }
-        .sortedBy { it.chapterIndex }.take(4)
-    val recent = if (active.isEmpty()) tasks.sortedByDescending { it.updatedAt }.take(2) else active
+    var showAll by remember { mutableStateOf(false) }
+    val activeAll = tasks.filter { it.status in ACTIVE_TASK_STATUSES }.sortedBy { it.chapterIndex }
+    val recentAll = if (activeAll.isEmpty()) tasks.sortedByDescending { it.updatedAt } else activeAll
+    val recent = if (showAll) recentAll else recentAll.take(4)
+    val cancellable = activeAll.filter { it.status in CANCELLABLE_TASK_STATUSES }
     Column(Modifier.fillMaxWidth().testTag("automation-task-progress"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.illustration_automation_tasks_title),
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-            TextButton(onClick = onOpenTasks, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.testTag("automation-task-open-center")) {
-                Text(stringResource(R.string.illustration_automation_task_navigation_open_creation),
-                    style = MaterialTheme.typography.labelMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (cancellable.isNotEmpty()) {
+                    TextButton(onClick = { onCancelAllTasks(cancellable) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.testTag("automation-task-cancel-all")) {
+                        Text("全部取消", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                TextButton(onClick = onOpenTasks, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.testTag("automation-task-open-center")) {
+                    Text(stringResource(R.string.illustration_automation_task_navigation_open_creation),
+                        style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
         if (recent.isEmpty()) {
@@ -229,6 +231,13 @@ private fun AutomationTaskProgress(
                         modifier = Modifier.testTag("automation-task-cancel-${task.id}")
                     ) { Text(stringResource(R.string.illustration_automation_task_cancel)) }
                 }
+            }
+        }
+        if (recentAll.size > 4) {
+            TextButton(onClick = { showAll = !showAll },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                modifier = Modifier.testTag("automation-task-toggle-all")) {
+                Text(if (showAll) "收起" else "展开全部 ${recentAll.size} 项", style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -275,19 +284,19 @@ private fun PolicyCounter(
     onDecrease: () -> Unit,
     onIncrease: () -> Unit
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onDecrease, modifier = Modifier.testTag(decreaseTag),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("−") }
+                Text(value, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                    modifier = Modifier.width(64.dp))
+                OutlinedButton(onClick = onIncrease, modifier = Modifier.testTag(increaseTag),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("+") }
+            }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = onDecrease, modifier = Modifier.testTag(decreaseTag),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("−") }
-            Text(value, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
-                modifier = Modifier.width(64.dp))
-            OutlinedButton(onClick = onIncrease, modifier = Modifier.testTag(increaseTag),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text("+") }
-        }
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

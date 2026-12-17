@@ -161,6 +161,35 @@ class IllustrationSessionUiMapperTest {
         assertTrue(map(shot, selected = "new").promptSources.isEmpty())
     }
 
+    @Test fun effectivePresetNameAndLoreHitsFollowSelectedFrozenVersionIntoShotDetails() {
+        val hits = listOf(
+            FrozenLoreHit("blue-1", "常驻画风", true, contentPreview = "silver hair"),
+            FrozenLoreHit("green-1", "雨夜触发", false, listOf("回头"), contentPreview = "rainy night")
+        )
+        val older = version("old").let { it.copy(frozenPrompt = it.frozenPrompt.copy(
+            directorPresetName = "ST 多图导演", loreHits = hits)) }
+        val newer = version("new").let { it.copy(frozenPrompt = it.frozenPrompt.copy(
+            directorPresetName = "Tag 词组风格", loreHits = emptyList())) }
+        val shot = shot(versions = listOf(older, newer))
+
+        val historical = map(shot, selected = "old")
+        assertEquals("ST 多图导演", historical.directorPresetName)
+        assertEquals(hits, historical.loreHits)
+        val active = map(shot)
+        assertEquals("Tag 词组风格", active.directorPresetName)
+        assertTrue(active.loreHits.isEmpty())
+    }
+
+    @Test fun legacyFrozenPromptWithoutPresetNameFallsBackToDirectorSourceLabel() {
+        val source = FrozenPromptSource("director:legacy", PromptSourceKind.DIRECTOR_PRESET,
+            "导演预设：Tag 词组风格", PromptSourceField.POSITIVE, listOf("1girl"))
+        val legacy = version("legacy").let { it.copy(frozenPrompt = it.frozenPrompt.copy(
+            directorPresetName = "", promptSources = listOf(source))) }
+        val shot = shot(ShotStatus.APPROVED, listOf(legacy))
+
+        assertEquals("Tag 词组风格", map(shot).directorPresetName)
+    }
+
     @Test fun viewingHistoricalVersionCannotGenerateOrEditCurrentActiveReview() {
         val historic = version("historic", ShotStatus.CANDIDATE)
         val active = version("active", ShotStatus.APPROVED)

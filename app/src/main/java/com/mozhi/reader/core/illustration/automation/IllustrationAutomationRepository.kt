@@ -70,23 +70,18 @@ class IllustrationAutomationRepository @Inject constructor(
     fun observeTasks(bookId: Long): Flow<List<IllustrationAutomationTask>> =
         dao.observeTasks(bookId).map { tasks -> tasks.map(IllustrationAutomationTaskEntity::toDomain) }
 
-    suspend fun generatedToday(bookId: Long, localDate: String): Int =
-        dao.generatedToday(bookId, localDate)
-
-    suspend fun reserveImageUsage(
+    suspend fun recordImageUsage(
         bookId: Long,
         localDate: String,
         generationKeys: List<String>,
-        dailyLimit: Int,
         now: Long
-    ): Boolean {
+    ) {
         require(bookId > 0 && localDate.isNotBlank() && generationKeys.isNotEmpty())
         require(generationKeys.all(String::isNotBlank))
-        return dao.reserveImageUsage(
+        dao.recordImageUsage(
             generationKeys.distinct().map { generationKey ->
                 IllustrationAutomationImageUsageEntity(bookId, localDate, generationKey, now)
-            },
-            dailyLimit
+            }
         )
     }
 
@@ -114,7 +109,6 @@ private fun IllustrationAutomationPolicyEntity.toDomain(): IllustrationAutomatio
         mode = IllustrationAutomationMode.valueOf(mode),
         density = if (density.startsWith("CUSTOM:")) IllustrationDensity.CUSTOM else IllustrationDensity.valueOf(density),
         customImageCount = storedCustomCount ?: 4,
-        dailyImageLimit = dailyImageLimit,
         preGenerateChapters = preGenerateChapters,
         immersiveAuthorized = immersiveAuthorized
     )
@@ -125,7 +119,8 @@ private fun IllustrationAutomationPolicy.toEntity(bookId: Long, now: Long) =
         bookId = bookId,
         mode = mode.name,
         density = if (density == IllustrationDensity.CUSTOM) "CUSTOM:$customImageCount" else density.name,
-        dailyImageLimit = dailyImageLimit,
+        // 每日图片上限已取消；数据库列保留为 0 以兼容旧安装。
+        dailyImageLimit = 0,
         preGenerateChapters = preGenerateChapters,
         // 省电/Wi-Fi 限制已取消；数据库列保留为 false 以兼容旧安装。
         wifiOnly = false,

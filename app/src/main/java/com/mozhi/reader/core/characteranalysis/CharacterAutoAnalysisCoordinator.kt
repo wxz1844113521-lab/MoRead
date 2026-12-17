@@ -22,11 +22,10 @@ data class AutoAnalysisOutcome(
 )
 
 /**
- * Schedules five-chapter automatic analysis:
- * - the first run only looks back at the last five completed chapters;
- * - entering a later chapter marks the previous chapter complete;
+ * Schedules automatic analysis chapter by chapter:
+ * - completed chapters enter the backlog from chapter 1 onward, with no lookback skip;
  * - a pending suggestion pauses further analysis for that book;
- * - once every suggestion is reviewed, the backlog drains automatically in five-chapter batches.
+ * - once every suggestion is reviewed, the backlog drains automatically.
  */
 class CharacterAutoAnalysisCoordinator(
     private val store: CharacterAnalysisStore,
@@ -52,10 +51,8 @@ class CharacterAutoAnalysisCoordinator(
         val doc = store.load()
         val settings = doc.settingsFor(bookId)
         if (!settings.enabled) return AutoAnalysisOutcome(disabled = true)
-        val existing = doc.books[bookId]
-        val baseline = existing?.analyzedThroughChapter ?: maxOf(-1, completedChapters - LOOKBACK - 1)
         val withState = store.update { current ->
-            val state = current.books[bookId] ?: BookAnalysisState(analyzedThroughChapter = baseline)
+            val state = current.books[bookId] ?: BookAnalysisState()
             val known = state.backlogChapters.toSet()
             val fresh = (state.analyzedThroughChapter + 1 until completedChapters).filterNot { it in known }
             current.copy(books = current.books + (bookId to state.copy(backlogChapters = (state.backlogChapters + fresh).distinct().sorted())))
@@ -68,12 +65,12 @@ class CharacterAutoAnalysisCoordinator(
         val state = withState.stateFor(bookId)
         // Pending suggestions were reviewed while the app was away; drain the backlog on return.
         if (state.paused) return resumeAfterReview(bookId, networkAllowed)
-        if (state.backlogChapters.size < BATCH) {
+        if (state.backlogChapters.isEmpty()) {
             if (state.paused) store.update { it.copy(books = it.books + (bookId to state.copy(paused = false))) }
             return AutoAnalysisOutcome(backlogCount = state.backlogChapters.size)
         }
         // 不再按 Wi-Fi / 移动网络类型推迟分析，设置里也不存在网络类型开关。
-        return analyzeBatches(bookId, drainAll = false, networkAllowed = networkAllowed)
+        return analyzeBatches(bookId, networkAllowed)
     }
 
     /** Drains the backlog after the last pending suggestion of a book was reviewed. */
@@ -87,7 +84,7 @@ class CharacterAutoAnalysisCoordinator(
             if (state.paused) store.update { it.copy(books = it.books + (bookId to state.copy(paused = false))) }
             return AutoAnalysisOutcome()
         }
-        return analyzeBatches(bookId, drainAll = true, networkAllowed = networkAllowed)
+        return analyzeBatches(bookId, networkAllowed)
     }
 
     suspend fun review(bookId: Long, suggestionId: String, accept: Boolean, networkAllowed: Boolean): AutoAnalysisOutcome {
@@ -105,7 +102,7 @@ class CharacterAutoAnalysisCoordinator(
         return resumeAfterReview(bookId, networkAllowed)
     }
 
-    private suspend fun analyzeBatches(bookId: Long, drainAll: Boolean, networkAllowed: Boolean): AutoAnalysisOutcome {
+    private suspend fun analyzeBatches(bookId: Long, networkAllowed: Boolean): AutoAnalysisOutcome {
         val ran = mutableListOf<Int>()
         while (true) {
             val doc = store.load()
@@ -117,7 +114,7 @@ class CharacterAutoAnalysisCoordinator(
                 return AutoAnalysisOutcome(ran, paused = true, pendingCount = pending.size, backlogCount = doc.stateFor(bookId).backlogChapters.size)
             }
             val state = doc.stateFor(bookId)
-            if (state.backlogChapters.isEmpty() || (!drainAll && state.backlogChapters.size < BATCH)) {
+            if (state.backlogChapters.isEmpty()) {
                 if (state.paused) store.update { it.copy(books = it.books + (bookId to state.copy(paused = false))) }
                 return AutoAnalysisOutcome(ran, backlogCount = state.backlogChapters.size)
             }
@@ -154,7 +151,7 @@ class CharacterAutoAnalysisCoordinator(
     }
 
     private companion object {
-        const val BATCH = 5
-        const val LOOKBACK = 5
+        /** 每读完 1 章即可分析，不再等凑满 5 章。 */
+        const val BATCH = 1
     }
 }

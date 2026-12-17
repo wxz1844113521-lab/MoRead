@@ -13,6 +13,16 @@
     <string name="st_import_confirm">导入所选</string>
     <string name="st_import_preset_action">导入酒馆 LLM 预设</string>
     <string name="st_import_preset_error">无法读取或解析预设</string>
+    <string name="st_preset_unified_import_action">导入酒馆预设</string>
+    <string name="st_preset_unified_import_hint">自动识别 ST 多图模板预设或轻量导演预设，并按识别结果保存与启用。</string>
+    <string name="st_import_route_multi_title">已识别为 ST 多图模板预设（保留条目与宏）</string>
+    <string name="st_import_route_multi_desc">将按条目的原角色与原顺序运行，并保留 &lt;images&gt; 协议、模板宏与世界书占位符。</string>
+    <string name="st_import_route_lightweight_title">已识别为轻量导演预设</string>
+    <string name="st_import_route_lightweight_desc">将作为单段导演指令使用，可在确认对话框中继续编辑提示词与参数后保存启用。</string>
+    <string name="st_import_review_title">导入预览</string>
+    <string name="st_import_review_name">预设名称：%1$s</string>
+    <string name="st_import_review_entries">启用 %1$d / 共 %2$d 条</string>
+    <string name="st_import_review_confirm">确认导入并启用</string>
     <string name="visual_lore_empty">还没有设定。添加角色外貌、服装或场景规则，帮助导演稳定画面。</string>
     <string name="visual_lore_group_global">全局设定（%1$d）</string>
     <string name="visual_lore_group_book">本书设定（%1$d）</string>

@@ -17,13 +17,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -33,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
@@ -46,10 +51,13 @@ import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.director.DirectorPreset
-import com.mozhi.reader.ai.imports.StPresetImporter
+import com.mozhi.reader.ai.imports.StPresetImportResult
+import com.mozhi.reader.ai.imports.StPresetImportRouter
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.lorebook.LoreScope
+import com.mozhi.reader.ai.stpreset.StPresetDocument
+import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +87,8 @@ internal fun IllustrationCenterLoreSection(
             .firstOrNull { it.name == loreState.directorName }?.id
     var editingLore by remember { mutableStateOf<LoreEntry?>(null) }
     var editingPreset by remember { mutableStateOf<DirectorPreset?>(null) }
+    var importingPreset by remember { mutableStateOf(false) }
+    var pendingStImport by remember { mutableStateOf<StPresetDocument?>(null) }
     var pendingDelete by remember { mutableStateOf<LoreEntry?>(null) }
     var savingLore by remember { mutableStateOf(false) }
     var savingPreset by remember { mutableStateOf(false) }
@@ -88,6 +98,9 @@ internal fun IllustrationCenterLoreSection(
     var worldbookSource by remember { mutableStateOf<String?>(null) }
     var isWorldbookImport by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
+    var pendingDeletePreset by remember { mutableStateOf<DirectorPreset?>(null) }
+    var loreSearch by rememberSaveable { mutableStateOf("") }
+    var loreFilter by rememberSaveable { mutableStateOf("all") }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val worldbookPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -104,11 +117,23 @@ internal fun IllustrationCenterLoreSection(
             runCatching { withContext(Dispatchers.IO) { context.readImportText(uri) } }
                 .onSuccess { text ->
                     importError = null
-                    runCatching { StPresetImporter.parse(text.orEmpty()) }
+                    runCatching { StPresetImportRouter.parse(text.orEmpty()) }
                         .onSuccess { result ->
                             presetSaveError = null
-                            presetImportWarnings = result.warnings.takeIf { it.isNotEmpty() }?.joinToString("\n")
-                            editingPreset = result.preset
+                            when (result) {
+                                is StPresetImportResult.MultiImageTemplate -> {
+                                    presetImportWarnings = null
+                                    pendingStImport = result.document
+                                }
+                                is StPresetImportResult.LightweightDirector -> {
+                                    val routeNotice = context.getString(R.string.st_import_route_lightweight_title) + "\n" +
+                                        context.getString(R.string.st_import_route_lightweight_desc)
+                                    val warningText = result.preview.warnings.takeIf { it.isNotEmpty() }?.joinToString("\n")
+                                    presetImportWarnings = listOfNotNull(routeNotice, warningText).joinToString("\n")
+                                    importingPreset = true
+                                    editingPreset = result.preview.preset
+                                }
+                            }
                         }
                         .onFailure {
                             importError = it.message ?: context.getString(R.string.st_import_preset_error)
@@ -132,7 +157,10 @@ internal fun IllustrationCenterLoreSection(
     }
     LaunchedEffect(state.busy, savingPreset) {
         if (savingPreset && !state.busy) {
-            if (state.error == null) editingPreset = null else presetSaveError = state.error
+            if (state.error == null) {
+                editingPreset = null
+                importingPreset = false
+            } else presetSaveError = state.error
             savingPreset = false
         }
     }
@@ -142,6 +170,17 @@ internal fun IllustrationCenterLoreSection(
     val bookEntries = entries.filter { it.scope == LoreScope.BOOK && it.bookId == center.bookId }
         .sortedWith(compareBy({ it.order }, { it.id }))
     val validationWarnings = remember(entries) { LoreMatcher.validate(entries) }
+    fun matches(entry: LoreEntry): Boolean {
+        if (loreFilter == "enabled" && !entry.enabled) return false
+        if (loreFilter == "disabled" && entry.enabled) return false
+        val query = loreSearch.trim()
+        if (query.isEmpty()) return true
+        return entry.title.contains(query, ignoreCase = true) ||
+            entry.content.contains(query, ignoreCase = true) ||
+            entry.keys.any { it.contains(query, ignoreCase = true) }
+    }
+    val visibleBookEntries = bookEntries.filter(::matches)
+    val visibleGlobalEntries = globalEntries.filter(::matches)
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -149,11 +188,6 @@ internal fun IllustrationCenterLoreSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                stringResource(R.string.visual_lore_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
             Text(
                 stringResource(R.string.visual_lore_intro),
                 style = MaterialTheme.typography.bodySmall,
@@ -167,69 +201,150 @@ internal fun IllustrationCenterLoreSection(
             item { CenterBanner(warning, error = true) }
         }
         importError?.let { error -> item { CenterBanner(error, error = true) } }
-        item {
-            IllustrationCenterRulePanel(center, entries, loreState.directorName)
-        }
         if (validationWarnings.isNotEmpty()) {
             item { CenterBanner(validationWarnings.joinToString("\n"), error = true) }
         }
         item {
-            DirectorPresetCard(
-                directorName = loreState.directorName,
-                presets = loreState.directorPresets,
-                activePresetId = effectivePresetId,
-                followModelType = loreState.followModelType,
-                busy = state.busy,
-                onFollowModel = viewModel::setDirectorFollowModel,
-                onSelectPreset = viewModel::selectDirectorPreset,
-                onEditPreset = {
-                    presetSaveError = null
-                    presetImportWarnings = null
-                    editingPreset = it
-                },
-                onImportPreset = { importError = null; presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
-            )
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.visual_lore_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedButton(
-                    enabled = !state.busy,
-                    onClick = {
-                        loreSaveError = null
-                        editingLore = newLoreEntry(center.bookId)
-                    },
-                    modifier = Modifier.testTag("center-lore-add")
-                ) {
-                    Text(stringResource(R.string.visual_lore_add))
+            FoldSection(
+                title = "提示词规则与导演预设",
+                summary = "当前：${loreState.directorName.ifBlank { stringResource(R.string.director_preset_none) }}" +
+                    " · ${if (loreState.followModelType) "跟随模型" else "手动选择"} · ${loreState.directorPresets.size} 个预设",
+                initiallyExpanded = false,
+                testTag = "center-lore-rules-section"
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    importError = null
+                                    presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                                },
+                                enabled = !state.busy,
+                                modifier = Modifier.fillMaxWidth().testTag("st-unified-preset-import")
+                            ) {
+                                Text(stringResource(R.string.st_preset_unified_import_action))
+                            }
+                            Text(
+                                stringResource(R.string.st_preset_unified_import_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IllustrationCenterRulePanel(center, entries, loreState.directorName)
+                    DirectorPresetCard(
+                        directorName = loreState.directorName,
+                        presets = loreState.directorPresets,
+                        activePresetId = effectivePresetId,
+                        followModelType = loreState.followModelType,
+                        busy = state.busy,
+                        onFollowModel = viewModel::setDirectorFollowModel,
+                        onSelectPreset = viewModel::selectDirectorPreset,
+                        onEditPreset = {
+                            presetSaveError = null
+                            presetImportWarnings = null
+                            importingPreset = false
+                            editingPreset = it
+                        },
+                        onDuplicatePreset = { preset ->
+                            presetSaveError = null
+                            viewModel.duplicateDirectorPreset(preset)
+                        },
+                        onDeletePreset = { pendingDeletePreset = it },
+                        onImportPreset = {
+                            importError = null
+                            presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                        }
+                    )
+                    StDirectorPresetSection(
+                        presets = loreState.stDirectorPresets,
+                        activeId = loreState.activeStDirectorId,
+                        busy = state.busy,
+                        error = state.error,
+                        onImport = {
+                            importError = null
+                            presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                        },
+                        onSelect = { id -> viewModel.selectStDirectorPreset(id) },
+                        onRun = { viewModel.runStDirectorChapter() },
+                        onSavePreset = viewModel::saveStDirectorPreset,
+                        onDeletePreset = viewModel::deleteStDirectorPreset,
+                        onRenamePreset = viewModel::renameStDirectorPreset
+                    )
                 }
-                OutlinedButton(
-                    enabled = !state.busy,
-                    onClick = { importError = null; worldbookPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream")) },
-                    modifier = Modifier.testTag("center-lore-import")
-                ) { Text(stringResource(R.string.st_import_worldbook_action)) }
             }
         }
-        if (globalEntries.isEmpty() && bookEntries.isEmpty()) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.visual_lore_title) + " · ${bookEntries.size + globalEntries.size}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(
+                    value = loreSearch,
+                    onValueChange = { loreSearch = it },
+                    singleLine = true,
+                    placeholder = { Text("搜索标题、触发键或正文…") },
+                    modifier = Modifier.fillMaxWidth().testTag("center-lore-search")
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("all" to "全部", "enabled" to "已启用", "disabled" to "已停用").forEach { (key, label) ->
+                        FilterChip(selected = loreFilter == key, onClick = { loreFilter = key },
+                            label = { Text(label) }, modifier = Modifier.testTag("center-lore-filter-$key"))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = !state.busy,
+                        onClick = {
+                            loreSaveError = null
+                            editingLore = newLoreEntry(center.bookId)
+                        },
+                        modifier = Modifier.weight(1f).testTag("center-lore-add")
+                    ) {
+                        Text(stringResource(R.string.visual_lore_add), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        enabled = !state.busy,
+                        onClick = { importError = null; worldbookPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream")) },
+                        modifier = Modifier.weight(1f).testTag("center-lore-import")
+                    ) { Text("导入世界书", maxLines = 1) }
+                }
+            }
+        }
+        if (visibleBookEntries.isEmpty() && visibleGlobalEntries.isEmpty()) {
             item {
                 Text(
-                    stringResource(R.string.visual_lore_empty),
+                    if (entries.isEmpty()) stringResource(R.string.visual_lore_empty) else "没有匹配的条目，试试调整搜索或筛选。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
-        if (bookEntries.isNotEmpty()) {
-            item { LoreGroupHeader(stringResource(R.string.visual_lore_group_book, bookEntries.size)) }
-            items(bookEntries, key = { "book-lore-${it.id}" }) { entry ->
+        if (visibleBookEntries.isNotEmpty()) {
+            item { LoreGroupHeader(stringResource(R.string.visual_lore_group_book, visibleBookEntries.size)) }
+            itemsIndexed(visibleBookEntries, key = { _, it -> "book-lore-${it.id}" }) { index, entry ->
                 LoreEntryCard(
                     entry = entry,
                     busy = state.busy,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < visibleBookEntries.lastIndex,
+                    onMoveUp = {
+                        val list = visibleBookEntries.toMutableList()
+                        val swapped = list.toMutableList().also { it[index] = list[index - 1]; it[index - 1] = list[index] }
+                        viewModel.reorderLore(swapped)
+                    },
+                    onMoveDown = {
+                        val list = visibleBookEntries.toMutableList()
+                        val swapped = list.toMutableList().also { it[index] = list[index + 1]; it[index + 1] = list[index] }
+                        viewModel.reorderLore(swapped)
+                    },
+                    onDuplicate = { viewModel.duplicateLore(entry, entry.order + 1) },
                     onEnabled = { viewModel.setLoreEnabled(entry.id, it) },
                     onEdit = {
                         loreSaveError = null
@@ -239,12 +354,25 @@ internal fun IllustrationCenterLoreSection(
                 )
             }
         }
-        if (globalEntries.isNotEmpty()) {
-            item { LoreGroupHeader(stringResource(R.string.visual_lore_group_global, globalEntries.size)) }
-            items(globalEntries, key = { "global-lore-${it.id}" }) { entry ->
+        if (visibleGlobalEntries.isNotEmpty()) {
+            item { LoreGroupHeader(stringResource(R.string.visual_lore_group_global, visibleGlobalEntries.size)) }
+            itemsIndexed(visibleGlobalEntries, key = { _, it -> "global-lore-${it.id}" }) { index, entry ->
                 LoreEntryCard(
                     entry = entry,
                     busy = state.busy,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < visibleGlobalEntries.lastIndex,
+                    onMoveUp = {
+                        val list = visibleGlobalEntries.toMutableList()
+                        val swapped = list.toMutableList().also { it[index] = list[index - 1]; it[index - 1] = list[index] }
+                        viewModel.reorderLore(swapped)
+                    },
+                    onMoveDown = {
+                        val list = visibleGlobalEntries.toMutableList()
+                        val swapped = list.toMutableList().also { it[index] = list[index + 1]; it[index + 1] = list[index] }
+                        viewModel.reorderLore(swapped)
+                    },
+                    onDuplicate = { viewModel.duplicateLore(entry, entry.order + 1) },
                     onEnabled = { viewModel.setLoreEnabled(entry.id, it) },
                     onEdit = {
                         loreSaveError = null
@@ -254,6 +382,24 @@ internal fun IllustrationCenterLoreSection(
                 )
             }
         }
+    }
+    pendingDeletePreset?.let { preset ->
+        AlertDialog(
+            onDismissRequest = { if (!state.busy) pendingDeletePreset = null },
+            title = { Text("删除导演预设「${preset.name}」？") },
+            text = { Text("删除后无法恢复；若它是当前预设，将改为跟随模型自动选择。") },
+            confirmButton = {
+                TextButton(enabled = !state.busy, onClick = {
+                    pendingDeletePreset = null
+                    viewModel.deleteDirectorPreset(preset.id)
+                }, modifier = Modifier.testTag("director-preset-delete-confirm")) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !state.busy, onClick = { pendingDeletePreset = null }) { Text("取消") }
+            }
+        )
     }
 
     editingLore?.let { entry ->
@@ -277,11 +423,28 @@ internal fun IllustrationCenterLoreSection(
             busy = state.busy,
             error = presetSaveError,
             notice = presetImportWarnings,
-            onDismiss = { if (!state.busy) editingPreset = null },
+            onDismiss = {
+                if (!state.busy) {
+                    editingPreset = null
+                    importingPreset = false
+                }
+            },
             onSave = {
                 presetSaveError = null
                 savingPreset = true
-                viewModel.saveDirectorPreset(it)
+                if (importingPreset) viewModel.importDirectorPreset(it) else viewModel.saveDirectorPreset(it)
+            }
+        )
+    }
+    pendingStImport?.let { document ->
+        StPresetImportReviewDialog(
+            document = document,
+            busy = state.busy,
+            error = null,
+            onDismiss = { if (!state.busy) pendingStImport = null },
+            onConfirm = {
+                pendingStImport = null
+                viewModel.importStDirectorPreset(document)
             }
         )
     }
@@ -370,6 +533,8 @@ private fun DirectorPresetCard(
     onFollowModel: (Boolean) -> Unit,
     onSelectPreset: (String) -> Unit,
     onEditPreset: (DirectorPreset) -> Unit,
+    onDuplicatePreset: (DirectorPreset) -> Unit,
+    onDeletePreset: (DirectorPreset) -> Unit,
     onImportPreset: () -> Unit
 ) {
     Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
@@ -411,26 +576,43 @@ private fun DirectorPresetCard(
                     modifier = Modifier.testTag("director-follow")
                 )
             }
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 presets.forEach { preset ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    var presetMenu by remember(preset.id) { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(
                             selected = !followModelType && activePresetId == preset.id,
                             enabled = !busy,
                             onClick = { onSelectPreset(preset.id) },
                             label = { Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            modifier = Modifier.testTag("director-preset-${preset.id}")
+                            modifier = Modifier.weight(1f).testTag("director-preset-${preset.id}")
                         )
                         TextButton(
                             enabled = !busy,
                             onClick = { onEditPreset(preset) },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.testTag("director-preset-edit-${preset.id}")
                         ) {
                             Text(stringResource(R.string.director_preset_edit))
+                        }
+                        Box {
+                            TextButton(enabled = !busy, onClick = { presetMenu = true },
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                modifier = Modifier.testTag("director-preset-more-${preset.id}")) { Text("更多 ▾") }
+                            DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("复制为新预设") },
+                                    onClick = { presetMenu = false; onDuplicatePreset(preset) },
+                                    modifier = Modifier.testTag("director-preset-duplicate-${preset.id}")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (preset.builtIn) "内置预设不可删除" else "删除预设", color = if (preset.builtIn)
+                                        MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) },
+                                    enabled = !preset.builtIn,
+                                    onClick = { presetMenu = false; onDeletePreset(preset) },
+                                    modifier = Modifier.testTag("director-preset-delete-${preset.id}")
+                                )
+                            }
                         }
                     }
                 }
@@ -453,20 +635,30 @@ private fun LoreGroupHeader(title: String) {
 private fun LoreEntryCard(
     entry: LoreEntry,
     busy: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDuplicate: () -> Unit,
     onEnabled: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
     val title = entry.title.ifBlank { stringResource(R.string.visual_lore_unnamed) }
     val badges = buildList {
         add(stringResource(if (entry.isConstant) R.string.visual_lore_constant_badge
         else R.string.visual_lore_triggered_badge))
         add(loreScopeLabel(entry.scope))
         if (entry.useRegex) add(stringResource(R.string.visual_lore_regex_badge))
+        add("顺序 ${entry.order}")
     }.joinToString(" · ")
+    val contentPreview = entry.content.replace(Regex("(?m)^#{1,6}\\s*"), "")
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth().testTag("lore-card-${entry.id}")
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -483,63 +675,76 @@ private fun LoreEntryCard(
                     modifier = Modifier.testTag("lore-enabled-${entry.id}")
                 )
             }
-            Text(
-                stringResource(R.string.visual_lore_order, entry.order),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             if (entry.keys.isNotEmpty()) {
                 Text(
                     stringResource(R.string.visual_lore_keys, entry.keys.joinToString(" · ")),
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            if (entry.secondaryKeys.isNotEmpty()) {
+            if (contentPreview.isNotBlank()) {
                 Text(
-                    stringResource(R.string.visual_lore_secondary_keys, entry.secondaryKeys.joinToString(" · ")),
-                    style = MaterialTheme.typography.bodySmall
+                    contentPreview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (expanded) 12 else 2,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (expanded) {
+                if (entry.secondaryKeys.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.visual_lore_secondary_keys, entry.secondaryKeys.joinToString(" · ")),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        stringResource(R.string.visual_lore_logic_label, loreLogicLabel(entry.selectiveLogic)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (entry.macroWarnings.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.visual_lore_macro_warnings, entry.macroWarnings.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 Text(
-                    stringResource(R.string.visual_lore_logic_label, loreLogicLabel(entry.selectiveLogic)),
+                    stringResource(R.string.visual_lore_source, loreSourceLabel(entry.source)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (entry.content.isNotBlank()) {
-                Text(
-                    entry.content,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (entry.macroWarnings.isNotEmpty()) {
-                Text(
-                    stringResource(R.string.visual_lore_macro_warnings, entry.macroWarnings.size),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-            Text(
-                stringResource(R.string.visual_lore_source, loreSourceLabel(entry.source)),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     enabled = !busy,
-                    onClick = onEdit,
-                    modifier = Modifier.testTag("lore-edit-${entry.id}")
-                ) {
-                    Text(stringResource(R.string.visual_lore_edit))
-                }
-                TextButton(
-                    enabled = !busy,
-                    onClick = onDelete,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("lore-delete-${entry.id}")
-                ) {
-                    Text(stringResource(R.string.visual_lore_delete))
+                    onClick = { expanded = !expanded },
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.testTag("lore-expand-${entry.id}")
+                ) { Text(if (expanded) "收起 ▴" else "展开 ▾", style = MaterialTheme.typography.labelMedium) }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = !busy && canMoveUp, onClick = onMoveUp,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.testTag("lore-up-${entry.id}")) { Text("↑") }
+                    TextButton(enabled = !busy && canMoveDown, onClick = onMoveDown,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.testTag("lore-down-${entry.id}")) { Text("↓") }
+                    TextButton(enabled = !busy, onClick = onDuplicate,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.testTag("lore-duplicate-${entry.id}")) { Text("复制") }
+                    TextButton(
+                        enabled = !busy,
+                        onClick = onEdit,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.testTag("lore-edit-${entry.id}")
+                    ) { Text(stringResource(R.string.visual_lore_edit)) }
+                    TextButton(
+                        enabled = !busy,
+                        onClick = onDelete,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.testTag("lore-delete-${entry.id}")
+                    ) { Text(stringResource(R.string.visual_lore_delete)) }
                 }
             }
         }

@@ -17,7 +17,8 @@ data class ReaderIllustrationRequest(
     val bookId: Long,
     val chapterIndex: Int,
     val passages: List<ReaderIllustrationPassage>,
-    val chapterMode: Boolean = false
+    val chapterMode: Boolean = false,
+    val editHint: String? = null
 )
 
 private const val REQUEST_KEY = "reader-illustration-request"
@@ -27,6 +28,7 @@ internal fun SavedStateHandle.requestReaderIllustration(request: ReaderIllustrat
         putLong("book", request.bookId)
         putInt("chapter", request.chapterIndex)
         putBoolean("chapterMode", request.chapterMode)
+        putString("editHint", request.editHint)
         putInt("count", request.passages.size)
         request.passages.forEachIndexed { index, passage ->
             putBundle("passage-$index", Bundle().apply {
@@ -59,5 +61,6 @@ private fun Bundle.toIllustrationRequest(): ReaderIllustrationRequest? {
             passage.getString("anchor") ?: return null
         )
     }
-    return ReaderIllustrationRequest(getLong("book"), getInt("chapter"), passages, getBoolean("chapterMode"))
+    return ReaderIllustrationRequest(getLong("book"), getInt("chapter"), passages, getBoolean("chapterMode"),
+        getString("editHint"))
 }

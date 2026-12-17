@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -21,7 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,6 +71,11 @@ internal fun IllustrationCenterGallerySection(
     var selectedChapter by remember { mutableStateOf<Int?>(null) }
     var favoritesOnly by remember { mutableStateOf(false) }
     var selectedCast by remember { mutableStateOf<String?>(null) }
+    var chapterMenu by remember { mutableStateOf(false) }
+    var castMenu by remember { mutableStateOf(false) }
+    var manageMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingBatchDelete by remember { mutableStateOf(false) }
     val chapters = remember(center.gallery) {
         center.gallery.mapNotNull { it.chapterIndex }.distinct().sorted()
     }
@@ -83,10 +92,19 @@ internal fun IllustrationCenterGallerySection(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.iv2_center_gallery_title), style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("${center.gallery.size} 张", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (filtered.size == center.gallery.size) "${center.gallery.size} 张插图"
+                else "${filtered.size} / ${center.gallery.size} 张插图",
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f))
+            if (center.gallery.isNotEmpty()) {
+                TextButton(onClick = {
+                    manageMode = !manageMode
+                    selectedIds = emptySet()
+                }, contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.testTag("gallery-manage-toggle")) {
+                    Text(if (manageMode) "完成" else "管理", style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
         center.galleryNotice?.let { notice ->
             Surface(
@@ -104,27 +122,43 @@ internal fun IllustrationCenterGallerySection(
             }
         }
         if (center.gallery.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 GalleryChip("全部", selectedChapter == null && !favoritesOnly, "gallery-filter-all") {
                     selectedChapter = null; favoritesOnly = false
                 }
                 GalleryChip("收藏", favoritesOnly, "gallery-filter-favorite") { favoritesOnly = !favoritesOnly }
-                chapters.forEach { chapter ->
-                    GalleryChip("第 ${chapter + 1} 章", selectedChapter == chapter, "gallery-filter-chapter-$chapter") {
-                        selectedChapter = if (selectedChapter == chapter) null else chapter
+                Box {
+                    GalleryChip(
+                        label = selectedChapter?.let { "第 ${it + 1} 章 ▾" } ?: "全部章节 ▾",
+                        selected = selectedChapter != null,
+                        tag = "gallery-filter-chapter-menu"
+                    ) { chapterMenu = true }
+                    DropdownMenu(expanded = chapterMenu, onDismissRequest = { chapterMenu = false }) {
+                        DropdownMenuItem(text = { Text("全部章节") }, onClick = {
+                            selectedChapter = null; chapterMenu = false
+                        })
+                        chapters.forEach { chapter ->
+                            DropdownMenuItem(text = { Text("第 ${chapter + 1} 章") }, onClick = {
+                                selectedChapter = chapter; chapterMenu = false
+                            }, modifier = Modifier.testTag("gallery-filter-chapter-$chapter"))
+                        }
                     }
                 }
             }
             if (casts.size > 1) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GalleryChip("全部角色", selectedCast == null, "gallery-cast-all") { selectedCast = null }
-                    casts.forEach { cast ->
-                        GalleryChip(cast, selectedCast == cast, "gallery-cast-$cast") {
-                            selectedCast = if (selectedCast == cast) null else cast
+                Box {
+                    GalleryChip(label = selectedCast?.let { "$it ▾" } ?: "全部角色 ▾",
+                        selected = selectedCast != null, tag = "gallery-cast-menu") { castMenu = true }
+                    DropdownMenu(expanded = castMenu, onDismissRequest = { castMenu = false }) {
+                        DropdownMenuItem(text = { Text("全部角色") }, onClick = {
+                            selectedCast = null; castMenu = false
+                        }, modifier = Modifier.testTag("gallery-cast-all"))
+                        casts.forEach { cast ->
+                            DropdownMenuItem(text = { Text(cast) }, onClick = {
+                                selectedCast = cast; castMenu = false
+                            }, modifier = Modifier.testTag("gallery-cast-$cast"))
                         }
                     }
                 }
@@ -139,12 +173,64 @@ internal fun IllustrationCenterGallerySection(
         } else {
             LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize()) {
+                modifier = Modifier.fillMaxWidth().weight(1f)) {
                 items(filtered, key = { it.id }) { item ->
-                    GalleryCard(item, busy = center.galleryBusyId == item.id) { detailId = item.id }
+                    GalleryCard(item, busy = center.galleryBusyId == item.id,
+                        selectable = manageMode,
+                        selected = item.id in selectedIds,
+                        onClick = {
+                            if (manageMode) {
+                                selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id
+                            } else detailId = item.id
+                        },
+                        onSelectChange = {
+                            selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id
+                        },
+                        onToggleFavorite = { viewModel.toggleGalleryFavorite(item) })
+                }
+            }
+            if (manageMode) {
+                val targets = center.gallery.filter { it.id in selectedIds }
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("已选 ${selectedIds.size}", style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.weight(1f))
+                        TextButton(enabled = targets.isNotEmpty(), onClick = {
+                            viewModel.batchSetGalleryFavorite(targets, true); selectedIds = emptySet()
+                        }, contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier.testTag("gallery-batch-favorite")) { Text("收藏") }
+                        TextButton(enabled = targets.isNotEmpty(), onClick = {
+                            viewModel.batchSetGalleryFavorite(targets, false); selectedIds = emptySet()
+                        }, contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier.testTag("gallery-batch-unfavorite")) { Text("取消收藏") }
+                        TextButton(enabled = targets.isNotEmpty(), onClick = { pendingBatchDelete = true },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier.testTag("gallery-batch-delete")) {
+                            Text("删除", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
             }
         }
+    }
+    if (pendingBatchDelete) {
+        val targets = center.gallery.filter { it.id in selectedIds }
+        AlertDialog(onDismissRequest = { pendingBatchDelete = false },
+            title = { Text("删除选中的 ${targets.size} 张插图？") },
+            text = { Text("删除后无法恢复；正文中已引用的位置会保留占位。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.batchDeleteGalleryItems(targets)
+                    pendingBatchDelete = false; selectedIds = emptySet(); manageMode = false
+                }, modifier = Modifier.testTag("gallery-batch-delete-confirm")) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBatchDelete = false }) { Text("取消") }
+            })
     }
     detailId?.let { id ->
         val item = center.gallery.firstOrNull { it.id == id }
@@ -167,12 +253,17 @@ private fun GalleryChip(label: String, selected: Boolean, tag: String, onClick: 
 }
 
 @Composable
-private fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> Unit) {
+private fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> Unit,
+    selectable: Boolean = false, selected: Boolean = false, onSelectChange: () -> Unit = {},
+    onToggleFavorite: () -> Unit = {}) {
     val summary = item.displayName.trim().takeIf { it.isNotEmpty() }
         ?: item.sourceText.trim().take(24).takeIf { it.isNotEmpty() }
         ?: item.prompt.trim().take(24).takeIf { it.isNotEmpty() }
         ?: "插图"
-    Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp,
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(if (selected) 2.dp else 1.dp,
+            if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("gallery-card-${item.id}")) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(0.75f)
@@ -186,10 +277,19 @@ private fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> 
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .45f)), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp, color = Color.White)
                     }
-                } else if (item.favorite) {
-                    Surface(color = Color.Black.copy(alpha = .55f), shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
-                        Text("★", color = Color(0xFFFFC857), modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                } else {
+                    if (selectable) {
+                        Checkbox(checked = selected, onCheckedChange = { onSelectChange() },
+                            modifier = Modifier.align(Alignment.TopStart).padding(2.dp)
+                                .testTag("gallery-card-select-${item.id}"))
+                    }
+                    Surface(onClick = onToggleFavorite, shape = RoundedCornerShape(50),
+                        color = Color.Black.copy(alpha = if (item.favorite) .55f else .35f),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                            .testTag("gallery-card-favorite-${item.id}")) {
+                        Text(if (item.favorite) "★" else "☆",
+                            color = if (item.favorite) Color(0xFFFFC857) else Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                     }
                 }
             }
@@ -244,14 +344,16 @@ private fun GalleryDetailDialog(
             Column {
                 Text(item.displayName.ifBlank { "第 ${(item.chapterIndex ?: 0) + 1} 章插图" },
                     style = MaterialTheme.typography.titleMedium)
-                item.chapterIndex?.let {
-                    Text("第 ${it + 1} 章", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (item.displayName.isNotBlank()) {
+                    item.chapterIndex?.let {
+                        Text("第 ${it + 1} 章", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         },
         text = {
-            Column(Modifier.height(460.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val file = File(item.imagePath)
                 if (file.isFile) {
@@ -259,19 +361,29 @@ private fun GalleryDetailDialog(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)))
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GalleryChip(if (item.favorite) "★ 已收藏" else "☆ 收藏", item.favorite, "gallery-detail-favorite") {
-                        viewModel.toggleGalleryFavorite(item)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DetailActionButton(
+                            label = if (item.favorite) "★ 已收藏" else "☆ 收藏",
+                            selected = item.favorite,
+                            modifier = Modifier.weight(1f).testTag("gallery-detail-favorite")
+                        ) { viewModel.toggleGalleryFavorite(item) }
+                        DetailActionButton(
+                            label = "设为封面",
+                            modifier = Modifier.weight(1f).testTag("gallery-detail-cover")
+                        ) { viewModel.setGalleryCover(item); onDismiss() }
                     }
-                    GalleryChip("设为封面", false, "gallery-detail-cover") {
-                        viewModel.setGalleryCover(item)
-                        onDismiss()
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DetailActionButton(
+                            label = if (busy) "重绘中…" else "局部重绘",
+                            modifier = Modifier.weight(1f).testTag("gallery-detail-repaint")
+                        ) { if (!busy) confirmRepaint = true }
+                        DetailActionButton(
+                            label = "删除",
+                            danger = true,
+                            modifier = Modifier.weight(1f).testTag("gallery-detail-delete")
+                        ) { confirmDelete = true }
                     }
-                    GalleryChip(if (busy) "重绘中…" else "局部重绘", false, "gallery-detail-repaint") {
-                        if (!busy) confirmRepaint = true
-                    }
-                    GalleryChip("删除", false, "gallery-detail-delete") { confirmDelete = true }
                 }
                 val cast = castLabels(item)
                 if (cast.isNotEmpty()) {
@@ -290,4 +402,33 @@ private fun GalleryDetailDialog(
             }
         },
         confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.iv2_center_close)) } })
+}
+
+@Composable
+private fun DetailActionButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    val bg = when {
+        danger -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+        selected -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val fg = when {
+        danger -> MaterialTheme.colorScheme.error
+        selected -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = bg,
+        border = androidx.compose.foundation.BorderStroke(1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        modifier = modifier) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = fg,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 11.dp))
+    }
 }

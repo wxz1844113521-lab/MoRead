@@ -14,8 +14,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -69,13 +67,10 @@ class IllustrationAutomationMigrationTest {
                 IllustrationAutomationImageUsageEntity(7, day, "task/session/shot/version/0", 1),
                 IllustrationAutomationImageUsageEntity(7, day, "task/session/shot/version/1", 1)
             )
-            assertTrue(dao.reserveImageUsage(firstAttempt, dailyLimit = 2))
-            assertTrue(dao.reserveImageUsage(firstAttempt, dailyLimit = 2))
-            assertFalse(dao.reserveImageUsage(
-                listOf(IllustrationAutomationImageUsageEntity(7, day, "new-attempt", 2)),
-                dailyLimit = 2
-            ))
-            assertEquals(2, dao.generatedToday(7, day))
+            dao.recordImageUsage(firstAttempt)
+            dao.recordImageUsage(firstAttempt)
+            dao.recordImageUsage(listOf(IllustrationAutomationImageUsageEntity(7, day, "new-attempt", 2)))
+            assertEquals(3, dao.generatedToday(7, day))
         } finally {
             db.close()
         }

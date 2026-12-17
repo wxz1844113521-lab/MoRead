@@ -1,5 +1,52 @@
 # MoRead NovelAI 重构进度
 
+## 2026-12-17 · 酒馆世界书 + 酒馆 LLM 预设融合 · 第三步（渲染期变量联动 + TavernHelper 脚本包只读适配）
+
+- **任务一（世界书正文只读安全变量联动）**：新增 `StLoreTemplateSafeEvaluator`（经 `StPresetTemplateEngine.renderLoreContent(text, readOnlyVars, warnings)` 暴露）与 `StPresetHostPlaceholders`。仅允许 `{@getvar::key@}`、`{{getvar::key}}`、`{@if cond@}...{@/if@}`（复用引擎条件语义，支持嵌套）；`{@setvar::...@}` 一律移除且不修改变量表，追加「视觉设定中的写变量指令不会执行」中文 warning；未定义变量输出空串并 warning，未知指令/`{{...}}` 保留原文并 warning，未闭合 if/多余 `/if`/未闭合标记均记录 warning 且不崩溃；JS/EJS/`<script>` 不执行（保留原文并提示）。预设条目展开 `{{世界书触发}}`、`{{worldInfoBefore}}`/`{{world_info_before}}`、`{{worldInfoAfter}}`/`{{world_info_after}}`（含 setvar 值内展开）与最终兜底 SYSTEM 注入时，均使用当前/最终 `variables` 快照（含 `variableOverrides` 与已执行 setvar）做只读求值。`StPresetPreviewDialog` 继续走 `renderEntries`，自动展示展开后的条目文本与全部 warnings，无需改 UI；补预览弹窗回归测试。
+- **任务二（TavernHelper 脚本包只读静态适配）**：新增 `TavernHelperScriptPackage` 只读结构检查器，`StWorldbookImporter` 在非标准 entries 且检测到 `type=script` / `scripts` / `content+info/data/button` 等脚本包特征时进入只读适配：不执行也不反解析 JS/EJS/`<script>`，仅提取内嵌 `entries`/`worldbook`/`lorebook` 条目块（对象或 JSON 字符串）与白名单静态字段（`info`/`description`/`notes`/`rules`/`staticRules`/`visualRules` 等），清洗 HTML/注释/脚本/EJS 标签后产出默认蓝灯 `LoreEntry` 并在 `sourceMetadata` 保留 `tavernHelper*` 来源提示，warnings 明确提示「检测到 TavernHelper 脚本包：仅安全提取了静态规则文本，所有脚本与变量自动更新逻辑不会执行」；仅含脚本且无静态文本时抛出清晰中文 `IllegalArgumentException`（说明为 TavernHelper 脚本包、不含静态世界书条目且不会执行脚本）。现有导入预览弹窗直接展示提取结果、warnings 与错误，无需改 UI/新增 strings.xml 文案。只读核对下载目录 schema：一份为标准 `entries` 世界书对象（保持原路径不变），另一份为顶层 `type=script` 脚本包（`id/name/enabled/type/content/info/button/data`，其中 `content` 为脚本文本、`data` 为空对象）。
+- **测试与验证**：`StPresetTemplateEngineTest`(23)、`StPresetDirectorTest`(19)、`StWorldbookImporterTest`(6)、`StPresetImportRouterTest`(9)、`IllustrationCenterLoreDialogsTest`(4)、`NovelAiIllustrationRuntimeTest`(3) 共 64 项全部通过、0 失败/跳过；`:app:compileDebugKotlin :app:compileDebugUnitTestKotlin` BUILD SUCCESSFUL；`git -c core.safecrlf=false diff --check` 退出码 0；治理检查本次新增/修改文件均未超限。未跑全量回归、未提交/推送、未发起真实 LLM/生图请求、未操作真机；所有测试夹具均为最小合成数据，未复制任何真实附件正文。
+
+## 2026-12-17 · 融合收口：占位符补注、方案 Key 切换修复、统一酒馆预设导入
+
+- **任务一（ST 模板边界收口）**：`StPresetTemplateEngine` 移除对原始 `entry.content` 的正则扫描，改为在 `renderTemplate` 实际展开占位符时记录 `usedMerged` / `usedConstant` / `usedTriggered`；按实际缺口分别兜底蓝灯常驻、绿灯触发或 `worldbookTrigger`，仍以独立 SYSTEM 消息置首并追加中文 warning。`{@if@}` 假分支与裸文本不再误判，单侧占位符可补齐另一侧。`IllustrationCenterShotDetail` 新增 `promptSourceTotalCount`，过滤 `promptSources` 已表示的 `LORE_CONSTANT` / `LORE_TRIGGERED` 后再计遗漏 `loreHits`，修复来源卡“共 N 条”重复计数并补充单测。
+- **任务二（NovelAI 方案切换 Key 消失）**：根因是 `apiKeyAlias` 切到 `image-preset-key-<id>` 后，一次性迁移只在首次升级时把旧 provider/共享 Key 复制给当时存在的预设，之后新建/漏迁预设在无独立 Key 时不会继承用户此前保存的单 Key，且保存/清除与旧 `standalone-image-api-<provider>` 脱节。修复：`ImageApiSettingsStore` 新增 `image_api_preset_keys_seeded_v1` 标记，`migrateCredentials` 每次执行都迁移共享别名并按未 seeded 预设补齐旧 provider Key（`copyAlias` 不覆盖已单独配置的 Key）；新增 `notePresetKeySeeded` / `saveCredential` / `clearCredential` / `forgetPresetCredential`，清除 Key 后不会再次被旧 Key 复活；设置页创建方案/fetch 模型前及 `AiClientFactory.imageGenerationForRequest` 补充迁移触发；补齐方案切换、历史单 Key 继承、清除不复活与草稿隔离回归测试。
+- **任务三（统一「导入酒馆预设」分流）**：新增 `ai/imports/StPresetImportRouter.kt`，按 entries 中带 `role` 的条目数（≥2）与模板特征（`<images>`、`{@setvar/@getvar/@if@}`、`{{世界书触发}}`/`{{正文}}`、`worldInfoBefore/After` 等）识别 ST 多图模板预设，其余 `prompts[]` / `prompt_order` 或普通指令预设按轻量导演预设解析；顶层命名、包装命名与非法 JSON 提示均有处理。设定集折叠区新增统一入口（`st-unified-preset-import`），ST 多图走新增 `StPresetImportReviewDialog`（`st-import-review-route` / `st-import-review-confirm`）确认后保存并启用；轻量预设把识别说明带入既有导演预设编辑弹窗确认后保存并启用，保留原有管理/编辑/预览/运行能力与既有 testTag；新增中英文案与合成夹具单测。
+- 验证：`:app:compileDebugKotlin :app:compileDebugUnitTestKotlin` BUILD SUCCESSFUL；14 个受影响测试类 93 项全部通过、0 失败/跳过（StPresetDirector 17 / StPresetTemplateEngine 17 / StPresetImporter 5 / StPresetImportRouter 9 / ImageApiSettingsStore 12 / ImageModelFetchIntent 4 / IllustrationCenterShotDetailAudit 3 / IllustrationCenterLoreDialogs 3 / NovelAiIllustrationRuntime 3 / ImagePromptClientFactory 2 / ImagePromptModelAssignment 4 / ImageRoutingRegression 13 / ImageRoutingIntegration 1）；`git -c core.safecrlf=false diff --check` 退出码 0。未跑全量回归、未提交、未操作真机、未发起真实网络请求。
+
+## 2026-12-17 15:08 · 小痛点修复：删除每日图片上限、角色分析从第 1 章开始
+
+- **删除每日图片上限**：`IllustrationAutomationPolicy` 移除 `dailyImageLimit`；Repository/DAO/Worker 删掉每日额度校验与跨日顺延（`reserveImageUsage` → `recordImageUsage`，删除 `SessionBudgetDeferredException`/`scheduleTaskForNextLocalDay`/`delayUntilNextLocalDay` 及 `IllustrationAutomationNextDayDelayTest`）；Scheduler 去掉 `initialDelay`；`IllustrationSessionService` 删额度顺延分支；`PortableBookConfigurationMapper` 删字段并升 `SCHEMA_VERSION=3`；策略卡、设置摘要、初始化向导、快速面板摘要与中英文案移除入口；数据库 `dailyImageLimit` 列保留写 0 兼容旧安装。
+- **角色分析从第 1 章开始**：`CharacterAutoAnalysisCoordinator` 取消 5 章批量与回看偏移（`BATCH=1`，新书从第 1 章开始排队，读完 1 章即分析 1 章；有未审核建议仍暂停、审完自动续跑）；同步设置说明、等待文案与中英文；`ReaderCharacterLibraryViewModel` 状态写入改 `MutableStateFlow.update`，修 `open()` 并发 refresh/checkAnalysis 丢更新导致的 10 秒等待超时。
+- 验证：`:app:compileDebugKotlin :app:compileDebugUnitTestKotlin` 通过；定向单测 `CharacterAutoAnalysisCoordinatorTest`(3)、`IllustrationAutomationRepositoryTest`(10)、`IllustrationDensityLimitTest`(2)、`PortableBookConfigurationMapperTest`(2)、`NaiSessionRunnerTest`(9)、`IllustrationAutomationMigrationTest`(1)、`IllustrationAutomationPolicyCardTest`(6)、`ReaderIllustrationQuickPanelTest`(2)、`UiRedesignPreviewTest`(4)、`ReaderCharacterLibraryTest`(11) 全部通过；`py -3 scripts/check_governance.py` 剩余 13 条均为其他并行改动已有的超限文件（本次改动文件无超限）。未构建 APK、未提交。
+
+## 2026-12-17 12:35 · 按评审报告重做智绘/生图 UI（12:55 真机复验通过）
+
+- 用 oil-ui 轻路径按《UI设计问题报告与解决方案》落地整改，详见 `docs/design/ui-review-20261217/整改落地记录.md`：顶部 Tab 改下划线式、阶段条改数字圆点 Stepper（已完成 ✓/当前实心）；详情页全屏化隐藏中心顶栏；选中态统一 `secondaryContainer`；图库详情 2×2 等宽操作（删除红色）、收藏星常显、章节下拉筛选；向导改全高 Dialog（不再 520dp 截断）；设置页去大标题、摘要 2×2、预设单行 chips + 新建、权重/预览/蒙版重排；提示词来源与六层标题去重、指纹截短；查看器系统栏图标切浅色、导出等宽；阅读面板双按钮并排 + 策略卡去嵌套 + 步进器两行布局 + 任务后置；长按菜单 icon 列表行；选字底栏主按钮化；设定集预设行式化 + 六层 2 列卡；角色页视觉记忆按钮归位 + 管理菜单 + 记忆卡 Switch/更多；候选卡放大 142×168。
+- 编译：`:app:compileDebugKotlin` 通过；`:app:assemblePerformance` BUILD SUCCESSFUL（12:29:14，28,477,119 字节，SHA-256 `5B8F9603FA21D358DF542CB4474FA58051C892E5E93E26B26D8A412D2C334737`）。
+- 单测（单 fork）：QuickPanel/PolicyCard/IllustrationV2Visual/LoreDialogs/Viewer 22 项通过 + ReaderExperienceUiTest 通过 + 新增 UiRedesignPreviewTest 截图 4 张通过；`IllustrationAutomationPolicyCardTest` 因任务区后置给 3 处断言补 `performScrollTo()`。
+- 真机 `6e2aaa98` 在 12:17 构建期间掉线；12:39 重连后补做真机复验（截图 `docs/design/ui-review-20261217/shots-after/` a02–a27）：阅读面板、中心下划线 Tab + Stepper、五个阶段、镜头详情全屏、图库详情 2×2 按钮、角色、设定集、设置、向导、选字底栏全部通过。真机发现设置页预设行「＋ 新建」被挤出屏幕，当场改为预设滚动区 `weight(1f)` + 右侧固定 `TextButton`，12:54 重建并复验。
+- 最终 APK：`app/build/outputs/apk/performance/app-performance.apk`，12:54:08，28,477,119 字节，SHA-256 `C2B10E05235A5A99FE98044CB76D86495E73E77E0BEFB427E64B2D4DD668FDAC`，已覆盖安装到真机。遗留：选字底栏会遮住页脚页码一部分（未改）。
+
+## 2026-12-17 11:35 · 真机 UI 设计评审：问题报告与整改方案（仅文档，未改代码）
+
+- 在真机 `6e2aaa98`（安装 11:03 APK）上逐页走查智绘中心五大分区（创作五阶段/图库/角色/设定集/设置）、初始化向导、镜头详情、造型/人物弹窗、阅读页正文配图面板、选字模式、插图长按菜单、全屏查看器共 30 个界面状态（31 张截图）；全程未触发真实付费生图/文本分析请求。
+- 产出 `docs/design/ui-review-20261217/UI设计问题报告与解决方案.md`（26 项问题：P0 5 / P1 12 / P2 9，含真机截图证据、源码定位、五条设计原则、组件规范、逐文件整改清单与三批实施顺序），证据在 `docs/design/ui-review-20261217/shots/` 与 `uidumps/`，采集脚本 `tools_ui_review.py`。
+- 重点结论：一级 tab 选中态几乎不可见而二级阶段条更抢眼（层级倒置）；图库详情操作行溢出把"删除"裁成"删"；向导 520dp 定高截断 chip；提示词来源/六层预览标题重复（"全局规则 · 全局规则""导演预设 · 导演预设："）；全屏查看器状态栏黑字叠黑底；双层五等分导航占 1/5 屏；全宽胶囊按钮与裸文本按钮混用；空态与真实会话状态矛盾；"角色/角色档案/档案"命名不统一。
+- 本轮未修改生产代码、未构建、未提交。
+
+## 2026-12-17 11:05 · 第五轮：真机推送测试并修复 5 个实测问题（已重编/安装/复验，未提交）
+
+- 将第四轮 APK 推送安装到 6e2aaa98 真机，用 adb 复测快速面板、设置页、图库、阅读页单击/长按/双击、查看器分享、造型弹窗等；全程未触发真实付费请求。详细记录见 `docs/design/vision-20261217-phone-test-report.md` 第六节。
+- 实测通过：快速面板关闭/排序/取消/FlowRow；设置页新卡片流与六层预览；图库筛选/收藏/详情；单击正文插图进查看器（顶/底避让、白色按钮）、分享拉起系统分享面板、长按轻量菜单、双击空白打开快速配图、图注原文摘要、嵌入图收矮无半页空白；造型参考图图库多选/覆盖提示/删除确认。
+- 修复 5 个实测问题：
+  1. `ReaderScreen.openIllustrationViewer` 只取当前章插图（复验 4/4，原混入别章显示 6/6）。
+  2. 新增造型默认起始章改为最后造型下一章（`latest + 2`），不再一打开就撞章红字警告（复验默认 4）。
+  3. 已采用/不可分析镜头审核失效文案改为“已采用的插图仍可正常使用”，有 `canAnalyze` 时仍显示“重新分析”。
+  4. 图库筛选时头部数量显示“当前 / 总数 张”。
+  5. 长按快捷修改保留意图：`ReaderIllustrationRequest.editHint` 经 SavedStateHandle 传递；`NovelAiIllustrationViewModel.accept` 写入补充说明并由 `pendingEditHint` 防 `restoreSelection` 覆盖；中心收到 hint 切创作分区并在会话加载后落到“选段”步骤（`quickEditFocus` + `focusSelectionKey`）。复验「换个表情」落选段且补充说明已填。
+- 复测发现未改：旧视觉记忆错误条目不会自动清理；当前章源标题“第2章”与内部第3章错位；正文长按“局部重绘”仅带入意图，真正蒙版重绘仍在智绘中心图库详情。
+- 最终 APK：2026-12-17 11:03:06，28,462,547 字节，SHA-256 `6723B02731033479B90E1392E45337F43BC7046F92142D172F160478D17DF54F`，已覆盖安装到真机；`:app:compileDebugKotlin :app:compileDebugUnitTestKotlin` 通过，`:app:assemblePerformance` BUILD SUCCESSFUL（4m1s）。改动未 commit/push。
+
 ## 2026-12-17 10:10 · 第四轮整改：去剧透限制 / 取消省电与网络限制 / 设置页重写 / 修 A1–A8 与不顺手项（编译/定向单测/APK 通过，未真机）
 
 - 按用户四条要求 + 「不顺手的地方也要修改」整改，**未提交/推送、未 reset/clean、未做真机测试**（用户起床后自测）；详细说明与逐项对应见 `docs/design/vision-20261217-phone-test-report.md` 第四节。
@@ -159,3 +206,15 @@
 - 验证（2026-12-16 14:42，--max-workers=2）：12 个定向测试类 **80 项全过、0 失败**（Planner 16 / Gateway 4 / Runner 10 / Wire 1 / ChapterScenePicker 12 / PromptDraftRecovery 6 / UiMapper 8 / WorldbookScreen 11 / ChapterPlanDialog 3 / CenterWarnings 3 / AutomationAvailability 5 / TaskNavigation 1）。未跑全量回归。`ReaderCharacterLibraryTest` 10/11：`...WhenAutomaticAnalysisIsDisabled` 单跑通过、类内带前序用例超时 10 秒（探针显示 coordinator 正常，卡在 ViewModel checkAnalysis 协程，原因未查清；未删断言、未加超时）。
 - APK：`app/build/outputs/apk/performance/app-performance.apk`（2026-12-16 14:49:22，28,304,747 字节，SHA-256 `E678E2DCF3283F40A6B0D46F83361B23A187F7C1DEFCF54A07052000B0B5F97D`）。装机遇阻：手机 `6e2aaa98` 断开（adb devices 为空），尚未安装、未真机复验、未调用真实付费服务。
 - 下一步：①手机重连后安装新包并真机复验（审核 → 生成 832×1216 → 采用 → 导出；DeepSeek 下验证一次英文整理或草稿编辑）；②查 `ReaderCharacterLibraryTest` 顺序相关超时；③补 M3/M4 缺口（视觉记忆、图生图/局部重绘、便携包导入恢复）；④功能变化后重建 APK 并更新文档。
+
+## 2026-12-17 13:50 · 智绘/生图 UI 第二轮（收纳与条目管理）落地
+
+- 按《收纳与条目管理方案.md》完成 5 批改造：统一 `FoldSection` 折叠组件；阅读面板自动化配置/任务列表折叠 + 全部取消/展开全部；镜头详情提示词来源、实际发送内容、冻结参数折叠；设置页高级创作拆三折叠 + NovelAI 连接参数折叠；角色页拆「角色/服装/视觉记忆」三段子导航 + 自动分析折叠 + 删除角色/服装 + 造型编辑 + 建议全部通过/忽略 + 记忆分类筛选/多选批量；设定集规则预设折叠 + 预设复制/删除 + 世界书搜索/启用筛选/上移下移/复制/紧凑条目卡；图库管理多选批量 + 角色下拉；历史会话折叠/使用中标识/删除。
+- 验证：`:app:compileDebugKotlin` 通过；5 个定向 UI 测试类 23 项全过；`:app:assemblePerformance` 4m09s 成功，APK 13:40:03、28,513,583 字节、SHA-256 `D4898345B8BB1477B96572EF26027DF28570ACB0DF68D80E1F0F1AAEFE6C318C`；已安装真机 `6e2aaa98` 并复验主要页面（证据 `docs/design/ui-review-20261217/shots-after2/`、`uidumps-after2/`，交付记录《收纳与条目管理整改记录.md》）。
+- 说明：未在真机实际执行删除类操作（避免改动用户数据），未触发真实付费请求；未新增批量逻辑专项单测；P2 暂缓项与遗留（选字底栏遮页脚）保持原状。
+
+## 2026-12-17 · 酒馆世界书 + 酒馆 LLM 预设融合（第一步）
+
+- ST 多图导演：`StDirectorInput` / `StDirectorVariables` 补充 `constantLoreText` / `triggeredLoreText`，模板引擎新增 `{{worldInfoBefore}}` / `{{world_info_before}}`（蓝灯常驻）与 `{{worldInfoAfter}}` / `{{world_info_after}}`（绿灯触发），保留 `{{世界书触发}}` 兼容；启用条目完全未引用世界书占位符且命中视觉设定非空时，自动在消息列表首位插入独立 SYSTEM 消息并在 warnings 记录兜底提示；命中为空时不插入空消息。
+- 镜头详情审计：排查确认 ST 路线 `StPresetFrozenPrompt.freeze` 原先硬编码 `loreHits = emptyList()` 且 `StDirectorSnapshot` 不携带命中，普通路线虽有 `loreHits` 但 `IllustrationShotUi` / UI Mapper 未透传 `directorPresetName` 与 `loreHits`；详情页来源卡仅在 `promptSources` 非空时渲染且默认折叠。现已让 ST/普通两条路线均在 FrozenPrompt 与 UI state 携带生效预设名与蓝灯/绿灯条目，详情页来源卡默认展开并清晰展示预设名与命中明细（中英文资源对齐）。
+- 测试：受影响定向测试批次 12 个测试类 93 项全过、0 失败（ST 预设/模板/导演、VisualDirectorPlanner、UiMapper、center 详情审计、Visual、Preview、LoreDialogs、HostVisual）；新增 `IllustrationCenterShotDetailAuditTest`。未跑全量回归，未发起真实 LLM/生图请求。

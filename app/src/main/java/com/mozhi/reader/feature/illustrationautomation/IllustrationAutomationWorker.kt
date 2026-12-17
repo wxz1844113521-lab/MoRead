@@ -3,7 +3,6 @@ package com.mozhi.reader.feature.illustrationautomation
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.mozhi.reader.ai.illustrationv2.SessionBudgetDeferredException
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
@@ -75,9 +74,6 @@ class IllustrationAutomationWorker(
             if (outcome == IllustrationAutomationOutcome.UNKNOWN_RESULT) Result.retry() else Result.success()
         } catch (stopped: AutomationStoppedException) {
             Result.success()
-        } catch (budgetReached: SessionBudgetDeferredException) {
-            dependencies.automationScheduler().scheduleTaskForNextLocalDay(taskId)
-            Result.success()
         } catch (deferred: AutomationDeferredException) {
             Result.success()
         } catch (cancelled: CancellationException) {
@@ -125,17 +121,12 @@ class IllustrationAutomationWorker(
             require(requestKey.isNotBlank() && count > 0)
             beforeRequest(IllustrationAutomationRequestStage.IMAGE_GENERATION, latest.sessionId)
             val keys = (0 until count).map { index -> "$requestKey:image-$index" }
-            val reserved = repository.reserveImageUsage(
+            repository.recordImageUsage(
                 bookId = latest.bookId,
                 localDate = LocalDate.now().toString(),
                 generationKeys = keys,
-                dailyLimit = currentPolicy.dailyImageLimit,
                 now = System.currentTimeMillis()
             )
-            if (!reserved) {
-                deferUntilNextSchedule()
-                throw SessionBudgetDeferredException()
-            }
         }
 
         override suspend fun imageGenerated(
@@ -286,15 +277,6 @@ class IllustrationAutomationWorker(
         private suspend fun pauseBeforeRequest() {
             latest = latest.copy(
                 status = IllustrationAutomationTask.Status.PAUSED,
-                updatedAt = System.currentTimeMillis()
-            )
-            repository.saveProgress(latest)
-            requestMayBeInFlight = false
-        }
-
-        private suspend fun deferUntilNextSchedule() {
-            latest = latest.copy(
-                status = IllustrationAutomationTask.Status.PLANNED,
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveProgress(latest)

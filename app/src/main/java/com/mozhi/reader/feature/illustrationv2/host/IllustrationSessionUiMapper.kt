@@ -93,6 +93,10 @@ internal fun PlannedShot.toIllustrationUi(
         manualPromptEdited = selected?.manualPromptEdited == true,
         suggestedFraming = suggestedFraming,
         promptSources = prompt?.promptSources.orEmpty(),
+        directorPresetName = prompt?.directorPresetName?.takeIf(String::isNotBlank)
+            ?: prompt?.promptSources?.firstOrNull { it.kind == com.mozhi.reader.ai.illustrationv2.PromptSourceKind.DIRECTOR_PRESET }
+                ?.label.orEmpty().substringAfter('：', "").substringBefore('·').trim(),
+        loreHits = prompt?.loreHits.orEmpty(),
         promptDraft = promptDraft
     )
 }

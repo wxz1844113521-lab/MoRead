@@ -19,7 +19,8 @@ data class PortableBookConfigurationSnapshot(
     val automation: PortableAutomationPolicy
 ) {
     companion object {
-        const val SCHEMA_VERSION = 2
+        // 3：移除已取消的每日图片上限字段（dailyImageLimit）。
+        const val SCHEMA_VERSION = 3
     }
 }
 
@@ -28,7 +29,6 @@ data class PortableAutomationPolicy(
     val mode: String,
     val density: String,
     val customImageCount: Int,
-    val dailyImageLimit: Int,
     val preGenerateChapters: Int
 )
 
@@ -59,7 +59,6 @@ object PortableBookConfigurationMapper {
                 mode = policy.mode.name,
                 density = policy.density.name,
                 customImageCount = policy.customImageCount,
-                dailyImageLimit = policy.dailyImageLimit,
                 preGenerateChapters = policy.preGenerateChapters
             )
         )

@@ -1,5 +1,18 @@
 # MoRead AI 交接文档
 
+## 当前状态（2026-12-17 11:05 · 第五轮：真机推送测试并修复 5 个实测问题；已重编/安装/复验；未真机付费、未提交）
+
+- 已把第四轮 APK 安装到 6e2aaa98 真机复测（adb），并将发现的问题当场修复、重建、覆盖安装、复验。详见 `docs/design/vision-20261217-phone-test-report.md` 第六节与 `PROGRESS.md` 顶部 11:05 条。
+- 修复项：
+  1. `ReaderScreen.openIllustrationViewer` 增 `chapterIndex == state.currentChapterIndex` 过滤（查看器由 6/6 变为本章 4/4）。
+  2. `IllustrationCenterCharacterSection` 新增造型默认章改为 `latest + 2`（无造型用 `character.sinceChapter + 1`），不再默认撞已有造型章。
+  3. `IllustrationCenterShotDetail` 审核失效但 `!canAnalyze` 时改文案为“审核已失效（已采用的插图仍可正常使用）”。
+  4. `IllustrationCenterGallerySection` 筛选时头部数量显示 `filtered / total 张`。
+  5. 长按快捷修改透传意图：`ReaderIllustrationRequest.editHint` → `SavedStateHandle` Bundle 字段 → `NovelAiIllustrationViewModel.accept` 写补充说明（`pendingEditHint` 防 `restoreSelection` 覆盖）→ `IllustrationCenterScreen` 设 `focusSelectionKey` 强制创作分区选段步骤（`IllustrationCenterCreateSection` 等 `session != null` 后 `stageOverride=0`）；`ReaderScreen.quickEditHint(label)` 提供 6 种说明。
+- 复验：单击正文插图查看器 4/4；造型新增默认第 4 章且无红字警告；长按「换个表情」落「选段」且输入框显示「换个表情：保持原文场景、服装与画风，调整角色的表情与情绪表现。」；快速面板、分享、双击空白、长按菜单、图库收藏筛选均正常。
+- 已知边界/未改：视觉记忆旧错误条目不会自动清理（新提取已过滤误判）；当前章源标题“第2章”与内部第 3 章错位（数据原因）；正文长按“局部重绘”仅把意图带入补充说明，真正蒙版重绘仍在图库详情（512×512 蒙版待真机/付费验证）；未 commit/push。
+- 最新 APK：`app/build/outputs/apk/performance/app-performance.apk`，2026-12-17 11:03:06，28,462,547 字节，SHA-256 `6723B02731033479B90E1392E45337F43BC7046F92142D172F160478D17DF54F`，已安装在手机。
+
 ## 当前状态（2026-12-17 10:10 · 第四轮整改：去剧透限制 / 取消省电与网络限制 / 设置页重写 / 修 A1–A8 与不顺手项；编译/定向单测/APK 通过；未真机、未提交）
 
 - 工作树 `MoRead-worktrees/novelai-worldbook`，分支 `feature/novelai-worldbook-rebuild`，HEAD `c5089f7`；**未 git commit/push**，既有未提交改动保留。用户本轮要求：① 删除剧透式设计风险限制（阅读前即可分析、设计、生成章节配图）；② 取消所有省电模式/Wi‑Fi/移动网络限制设置；③ 重做智绘中心设置页 UI；④ 修 A1–A8 明显错误；⑤ 包括不顺手的地方也要修改。用户明确本轮不做真机测试，起床后自测；未触发真实付费请求。

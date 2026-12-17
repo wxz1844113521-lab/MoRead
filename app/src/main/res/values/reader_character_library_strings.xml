@@ -29,7 +29,7 @@
     <string name="nai_library_outfit_changed">服装档案已变化，请返回后重试。</string>
     <string name="nai_analysis_title">角色自动分析</string>
     <string name="nai_analysis_status">已分析至第 %1$d 章 · 积压 %2$d 章</string>
-    <string name="nai_analysis_none">尚未完成任何批次分析</string>
+    <string name="nai_analysis_none">尚未分析任何章节</string>
     <string name="nai_analysis_paused">有 %1$d 条待确认建议，后续分析已暂停；审完后自动补跑积压章节</string>
     <string name="nai_analysis_network_deferred">当前网络策略下暂不自动分析</string>
     <string name="nai_analysis_settings_global">全局默认</string>

@@ -23,23 +23,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.mozhi.reader.R
@@ -96,6 +103,21 @@ internal fun ReaderIllustrationViewer(
     val request = remember(path) {
         ImageRequest.Builder(context).data(File(path)).build()
     }
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previousStatus = controller?.isAppearanceLightStatusBars
+        val previousNav = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            if (previousStatus != null) controller?.isAppearanceLightStatusBars = previousStatus
+            if (previousNav != null) controller?.isAppearanceLightNavigationBars = previousNav
+        }
+    }
+    var showZoomHint by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { delay(3200); showZoomHint = false }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -173,7 +195,8 @@ internal fun ReaderIllustrationViewer(
                             stringResource(R.string.reader_illustration_viewer_previous), tint = Color.White)
                     }
                     Text(stringResource(R.string.reader_illustration_viewer_hint), color = Color.LightGray,
-                        style = MaterialTheme.typography.labelMedium)
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.then(if (showZoomHint) Modifier else Modifier.alpha(0f)))
                     IconButton(enabled = index < plan.paths.lastIndex, onClick = {
                         index++
                         scale = 1f
@@ -189,7 +212,8 @@ internal fun ReaderIllustrationViewer(
                 com.mozhi.reader.ui.components.ImageExportActions(
                     path = File(path).absolutePath,
                     contentColor = Color.White,
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp)
+                    equalWidth = true,
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
         }

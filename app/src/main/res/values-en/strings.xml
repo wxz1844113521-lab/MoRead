@@ -1405,9 +1405,6 @@
     <string name="illustration_automation_custom_count_title">Target illustrations per chapter</string>
     <string name="illustration_automation_custom_count_detail">This sets the scene-selection limit, not a requirement to fill it with weak scenes.</string>
     <string name="illustration_automation_custom_count_value">%1$d images</string>
-    <string name="illustration_automation_daily_limit_title">Daily image limit</string>
-    <string name="illustration_automation_daily_limit_detail">Per-book daily image count limit; not a cost estimate.</string>
-    <string name="illustration_automation_daily_limit_value">%1$d images / day</string>
     <string name="illustration_automation_prefetch_title">Prepare chapters ahead</string>
     <string name="illustration_automation_prefetch_detail">Queue future chapters while reading; 0 disables pre-generation.</string>
     <string name="illustration_automation_prefetch_value">%1$d chapters</string>

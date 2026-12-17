@@ -1,0 +1,89 @@
+package com.mozhi.reader.ai.stpreset
+
+import com.mozhi.reader.ai.illustrationv2.GenerationSessionInput
+import com.mozhi.reader.ai.illustrationv2.ProposedShot
+import com.mozhi.reader.ai.illustrationv2.SelectedPassage
+
+/** Host-side values collected before the ST multi-image director is called. */
+data class StDirectorInput(
+    val body: String,
+    val readableEnd: Int,
+    val context: String = "",
+    val characters: List<String> = emptyList(),
+    val genericCharacters: List<String> = emptyList(),
+    val genericOutfits: List<String> = emptyList(),
+    /** 合并后的视觉设定文本，向后兼容旧调用方与 `世界书触发` 占位符。 */
+    val loreText: String = "",
+    val userRequest: String = "",
+    val constantLoreText: String = "",
+    val triggeredLoreText: String = ""
+)
+
+data class StDirectorOutcome(
+    val snapshot: StDirectorSnapshot,
+    val passages: List<SelectedPassage>,
+    val proposals: List<ProposedShot>,
+    val warnings: List<String> = emptyList()
+)
+
+/**
+ * Pure orchestration helpers for the ST multi-image director route:
+ * host placeholders → template messages → `<images>` reply → chapter-anchored passages/shots.
+ * The paid chat call itself stays in the host runtime so tests can inject a synthetic reply.
+ */
+object StPresetDirector {
+
+    fun buildVariables(input: StDirectorInput): StDirectorVariables {
+        val mergedLore = input.loreText.trim().ifBlank {
+            listOf(input.constantLoreText.trim(), input.triggeredLoreText.trim())
+                .filter { it.isNotEmpty() }
+                .joinToString("\n\n")
+        }
+        return StDirectorVariables(
+            context = input.context,
+            body = input.body.substring(0, input.readableEnd.coerceIn(0, input.body.length)),
+            userRequest = input.userRequest,
+            worldbookTrigger = mergedLore,
+            characters = input.characters.joinToString("\n"),
+            genericCharacters = input.genericCharacters.joinToString("\n"),
+            genericOutfits = input.genericOutfits.joinToString("\n"),
+            constantLoreText = input.constantLoreText,
+            triggeredLoreText = input.triggeredLoreText
+        )
+    }
+
+    fun buildMessages(document: StPresetDocument, input: StDirectorInput, random: kotlin.random.Random = kotlin.random.Random(0)): StRenderResult {
+        require(document.enabledEntries.isNotEmpty()) { "ST 多图导演预设没有启用的条目。" }
+        return StPresetTemplateEngine.render(
+            document, buildVariables(input), random, initialVariables = document.variableOverrides
+        )
+    }
+
+    /**
+     * Re-attaches the frozen ST images when the host rebuilds the live input for validation,
+     * so an unchanged chapter/recipe produces the same session fingerprint as the stored session.
+     */
+    fun carryStSnapshot(original: GenerationSessionInput, fresh: GenerationSessionInput): GenerationSessionInput =
+        if (original.stDirector != null) fresh.copy(stDirector = original.stDirector) else fresh
+
+    fun parseOutcome(
+        document: StPresetDocument,
+        raw: String,
+        body: String,
+        chapterIndex: Int,
+        readableEnd: Int,
+        loreHits: List<com.mozhi.reader.ai.illustrationv2.FrozenLoreHit> = emptyList()
+    ): StDirectorOutcome {
+        val parsed = StImageReplyParser.parse(raw)
+        val mapped = StShotAnchorMapper.map(body, chapterIndex, readableEnd, parsed.images)
+        val proposals = StShotAnchorMapper.proposedShots(mapped)
+        val snapshot = StDirectorSnapshot(
+            presetId = document.id,
+            presetName = document.name,
+            images = parsed.images.map { it.toDirectorImage() },
+            warnings = parsed.warnings,
+            loreHits = loreHits
+        )
+        return StDirectorOutcome(snapshot, mapped.map { it.passage }, proposals, parsed.warnings)
+    }
+}

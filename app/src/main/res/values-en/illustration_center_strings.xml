@@ -83,6 +83,6 @@
     <string name="iv2_center_settings_analysis_book">Book override</string>
     <string name="iv2_center_settings_analysis_enabled">Enable auto analysis</string>
     <string name="iv2_center_settings_analysis_mobile">Allow mobile network</string>
-    <string name="iv2_center_settings_analysis_note">Runs after every five completed chapters. Pauses while suggestions are pending, then drains the backlog after review.</string>
+    <string name="iv2_center_settings_analysis_note">Runs after every completed chapter. Pauses while suggestions are pending, then drains the backlog after review.</string>
     <string name="iv2_center_book_missing">Book not found or removed.</string>
 </resources>

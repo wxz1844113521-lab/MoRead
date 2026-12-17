@@ -186,6 +186,7 @@ class AiClientFactory @Inject constructor(
 
     /** The caller has already verified the saved configuration hash. Keys remain in encrypted storage. */
     suspend fun imageGenerationForRequest(presetId: String?, request: com.mozhi.reader.ai.novel.GenerationRequestSnapshot): ResolvedImageGeneration {
+        imageApiSettingsStore.migrateCredentials(apiKeyStore)
         val original = if (presetId == null) imageApiSettingsStore.current() else
             imageApiSettingsStore.settingsForPreset(presetId) ?: throw AiClientException.NotConfigured("Image preset")
         val config = original.copy(positivePrompt = "", negativePrompt = "", userMessagePrefix = "", systemPrompt = "",

@@ -46,9 +46,10 @@ class IllustrationAutomationPolicyCardTest {
         }
         compose.onNodeWithTag("automation-mode-MANUAL").assertIsDisplayed()
         compose.onNodeWithTag("automation-mode-MANUAL").assertIsSelected()
+        compose.onNodeWithTag("automation-limit-increase").assertDoesNotExist()
+        compose.onNodeWithText("每日图片上限").assertDoesNotExist()
         compose.onNodeWithTag("automation-mode-SMART_ASSISTED").performClick()
         compose.onNodeWithTag("automation-density-RICH").performScrollTo().performClick()
-        compose.onNodeWithTag("automation-limit-increase").performScrollTo().performClick()
         compose.onNodeWithTag("automation-prefetch-increase").performScrollTo().performClick()
         compose.onNodeWithText("后台任务由 Android 调度。系统省电、厂商后台限制或进程被结束时，任务可能延后或暂停；本设置不保证锁屏后持续运行。")
             .performScrollTo().assertIsDisplayed()
@@ -115,8 +116,8 @@ class IllustrationAutomationPolicyCardTest {
         }
 
         compose.onNodeWithText("第 5 章 · 请求结果未知（可重试）").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("已生成 2 / 4 张 · 已采用 1 张").assertIsDisplayed()
-        compose.onNodeWithText("结果未知；重试会创建新版本").assertIsDisplayed()
+        compose.onNodeWithText("已生成 2 / 4 张 · 已采用 1 张").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("结果未知；重试会创建新版本").performScrollTo().assertIsDisplayed()
     }
 
     @Test

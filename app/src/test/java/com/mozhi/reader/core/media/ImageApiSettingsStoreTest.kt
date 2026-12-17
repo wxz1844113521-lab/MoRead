@@ -358,6 +358,142 @@ class ImageApiSettingsStoreTest {
         }
     }
 
+    @Test
+    fun presetKeysStayIsolatedAcrossSwitchesAndLegacyProviderKeyBackfillsMissingPreset() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "preset_key_switch.preferences_pb")
+            val first = store.saveNamedPreset(
+                "NovelAI 2",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://nai.example",
+                    model = "nai-diffusion-4-5-full"
+                )
+            )
+            val keys = inMemoryKeyStore(mapOf(ImageApiSettingsStore.API_KEY_ALIAS to "legacy-single-key"))
+            store.migrateCredentials(keys)
+            assertEquals("legacy-single-key", keys.get(ImageApiSettingsStore.presetApiKeyAlias(first.id)))
+            assertEquals("legacy-single-key", keys.get(ImageApiSettingsStore.apiKeyAlias(ImageApiProvider.NOVELAI)))
+
+            store.saveCredential(keys, "first-only-key")
+            assertEquals("first-only-key", keys.get(ImageApiSettingsStore.presetApiKeyAlias(first.id)))
+
+            val second = store.saveNamedPreset(
+                "NovelAI 3",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://nai-alt.example",
+                    model = "nai-diffusion-4-5-full"
+                )
+            )
+            store.migrateCredentials(keys)
+            assertEquals("legacy-single-key", keys.get(ImageApiSettingsStore.presetApiKeyAlias(second.id)))
+            assertEquals("first-only-key", keys.get(ImageApiSettingsStore.presetApiKeyAlias(first.id)))
+
+            store.applyPreset(first.id)
+            assertEquals(first.id, store.current().activePresetId)
+            assertEquals(ImageApiSettingsStore.presetApiKeyAlias(first.id), store.current().apiKeyAlias)
+            assertEquals("first-only-key", keys.get(store.current().apiKeyAlias))
+
+            store.applyPreset(second.id)
+            assertEquals(second.id, store.current().activePresetId)
+            assertEquals(ImageApiSettingsStore.presetApiKeyAlias(second.id), store.current().apiKeyAlias)
+            assertEquals("legacy-single-key", keys.get(store.current().apiKeyAlias))
+
+            store.saveCredential(keys, "second-only-key")
+            store.applyPreset(first.id)
+            assertEquals("first-only-key", keys.get(store.current().apiKeyAlias))
+            store.applyPreset(second.id)
+            assertEquals("second-only-key", keys.get(store.current().apiKeyAlias))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun clearingPresetKeyDoesNotResurrectLegacyProviderKeyOnNextMigration() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "clear_preset_key.preferences_pb")
+            val preset = store.saveNamedPreset(
+                "NovelAI 2",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://nai.example",
+                    model = "nai-diffusion-4-5-full"
+                )
+            )
+            val keys = inMemoryKeyStore(mapOf(ImageApiSettingsStore.API_KEY_ALIAS to "legacy-single-key"))
+            store.migrateCredentials(keys)
+            assertEquals("legacy-single-key", keys.get(ImageApiSettingsStore.presetApiKeyAlias(preset.id)))
+
+            store.clearCredential(keys)
+            assertNull(keys.get(ImageApiSettingsStore.presetApiKeyAlias(preset.id)))
+            assertEquals("legacy-single-key", keys.get(ImageApiSettingsStore.apiKeyAlias(ImageApiProvider.NOVELAI)))
+
+            store.migrateCredentials(keys)
+            assertNull(keys.get(ImageApiSettingsStore.presetApiKeyAlias(preset.id)))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun draftKeyStaysOnProviderAliasWithoutOverwritingConfiguredPresetKeys() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = createStore(scope, "draft_key_isolation.preferences_pb")
+            val preset = store.saveNamedPreset(
+                "NovelAI 2",
+                settings = ImageApiSettings(
+                    provider = ImageApiProvider.NOVELAI,
+                    baseUrl = "https://nai.example",
+                    model = "nai-diffusion-4-5-full"
+                )
+            )
+            val keys = inMemoryKeyStore()
+            store.saveCredential(keys, "preset-only-key")
+            assertEquals("preset-only-key", keys.get(ImageApiSettingsStore.presetApiKeyAlias(preset.id)))
+
+            store.update { it.copy(activePresetId = null) }
+            store.saveCredential(keys, "draft-provider-key")
+            assertEquals("draft-provider-key", keys.get(ImageApiSettingsStore.apiKeyAlias(ImageApiProvider.NOVELAI)))
+            assertEquals("preset-only-key", keys.get(ImageApiSettingsStore.presetApiKeyAlias(preset.id)))
+
+            store.applyPreset(preset.id)
+            assertEquals("preset-only-key", keys.get(store.current().apiKeyAlias))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private fun inMemoryKeyStore(initial: Map<String, String> = emptyMap()): ApiKeyStore {
+        val values = initial.toMutableMap()
+        val keys = mockk<ApiKeyStore>(relaxed = true)
+        every { keys.get(any()) } answers { values[firstArg()] }
+        every { keys.put(any(), any()) } answers { values[firstArg()] = secondArg() }
+        every { keys.remove(any()) } answers { values.remove(firstArg()) }
+        every { keys.copyAlias(any(), any()) } answers {
+            val oldAlias = firstArg<String>()
+            val newAlias = secondArg<String>()
+            val existing = values[newAlias]
+            if (existing != null) existing else values[oldAlias]?.also { values[newAlias] = it }
+        }
+        every { keys.migrateAlias(any(), any()) } answers {
+            val oldAlias = firstArg<String>()
+            val newAlias = secondArg<String>()
+            val current = values[newAlias]
+            val legacy = values[oldAlias]
+            if (legacy != null) {
+                if (current == null) values[newAlias] = legacy
+                values.remove(oldAlias)
+            }
+            current ?: legacy
+        }
+        return keys
+    }
+
     private fun createStore(scope: CoroutineScope, fileName: String): ImageApiSettingsStore {
         val dataStore = PreferenceDataStoreFactory.create(
             storage = OkioStorage(

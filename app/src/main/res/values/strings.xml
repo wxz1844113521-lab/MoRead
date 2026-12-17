@@ -1402,9 +1402,6 @@
     <string name="illustration_automation_custom_count_title">每章目标插图数</string>
     <string name="illustration_automation_custom_count_detail">仅限定选景上限，不会为了凑数生成无视觉价值的画面。</string>
     <string name="illustration_automation_custom_count_value">%1$d 张</string>
-    <string name="illustration_automation_daily_limit_title">每日图片上限</string>
-    <string name="illustration_automation_daily_limit_detail">按本书统计的每日图片数量上限；不是费用估算。</string>
-    <string name="illustration_automation_daily_limit_value">%1$d 张 / 天</string>
     <string name="illustration_automation_prefetch_title">提前准备章节</string>
     <string name="illustration_automation_prefetch_detail">阅读当前章时，可排队准备后续章节；0 表示不预生成。</string>
     <string name="illustration_automation_prefetch_value">%1$d 章</string>

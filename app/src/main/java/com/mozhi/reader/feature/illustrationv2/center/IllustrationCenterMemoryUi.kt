@@ -2,8 +2,10 @@ package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -12,10 +14,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,10 +50,15 @@ internal fun VisionMemoryCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            var menuOpen by remember(entry.id) { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(entry.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(entry.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f))
                 if (entry.locked) Text(stringResource(R.string.vision_memory_locked_badge),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                 Text(categoryLabel(entry.category), style = MaterialTheme.typography.labelSmall,
@@ -64,18 +74,27 @@ internal fun VisionMemoryCard(
             }.joinToString(" · ")
             Text(meta, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onEdit, modifier = Modifier.testTag("vision-memory-edit-${entry.id}")) {
                     Text(stringResource(R.string.iv2_center_characters_edit))
                 }
-                TextButton(onClick = onToggleLock, modifier = Modifier.testTag("vision-memory-lock-${entry.id}")) {
-                    Text(stringResource(if (entry.locked) R.string.vision_memory_unlock else R.string.vision_memory_lock))
-                }
-                TextButton(onClick = onToggleEnabled, modifier = Modifier.testTag("vision-memory-enabled-${entry.id}")) {
-                    Text(stringResource(if (entry.enabled) R.string.vision_memory_disable else R.string.vision_memory_enable))
-                }
-                TextButton(onClick = onDelete, modifier = Modifier.testTag("vision-memory-delete-${entry.id}")) {
-                    Text(stringResource(R.string.vision_memory_delete), color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.weight(1f))
+                Text(if (entry.enabled) "启用" else "停用", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Switch(checked = entry.enabled, onCheckedChange = { onToggleEnabled() },
+                    modifier = Modifier.testTag("vision-memory-enabled-${entry.id}"))
+                Box {
+                    TextButton(onClick = { menuOpen = true }) { Text("更多 ▾") }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(if (entry.locked) R.string.vision_memory_unlock else R.string.vision_memory_lock)) },
+                            onClick = { menuOpen = false; onToggleLock() },
+                            modifier = Modifier.testTag("vision-memory-lock-${entry.id}"))
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.vision_memory_delete), color = MaterialTheme.colorScheme.error) },
+                            onClick = { menuOpen = false; onDelete() },
+                            modifier = Modifier.testTag("vision-memory-delete-${entry.id}"))
+                    }
                 }
             }
         }
@@ -203,7 +222,7 @@ internal fun VisionMemoryEditDialog(
 }
 
 @Composable
-private fun categoryLabel(category: VisionMemoryCategory): String = stringResource(
+internal fun categoryLabel(category: VisionMemoryCategory): String = stringResource(
     when (category) {
         VisionMemoryCategory.CHARACTER -> R.string.vision_memory_cat_character
         VisionMemoryCategory.SCENE -> R.string.vision_memory_cat_scene

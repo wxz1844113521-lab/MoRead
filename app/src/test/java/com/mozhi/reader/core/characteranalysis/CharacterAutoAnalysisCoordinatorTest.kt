@@ -24,9 +24,9 @@ class CharacterAutoAnalysisCoordinatorTest {
         override suspend fun accept(bookId: Long, suggestion: CharacterSuggestion) { accepted += suggestion }
     }
 
-    @Test fun firstRunLooksBackFiveCompletedChaptersAndResumesBacklogAfterReview() = runBlocking {
+    @Test fun analysisStartsFromFirstChapterAndResumesBacklogAfterReview() = runBlocking {
         val store = CharacterAnalysisStore(File(temporary.root, "analysis.json"))
-        val gateway = FakeGateway().apply { (0..11).forEach { chapters[it] = AnalysisChapter(it, "第${it + 1}章", "正文$it") } }
+        val gateway = FakeGateway().apply { (0..3).forEach { chapters[it] = AnalysisChapter(it, "第${it + 1}章", "正文$it") } }
         var batches = 0
         var ids = 0
         val analyzer = CharacterAnalyzer { _, _ ->
@@ -36,40 +36,50 @@ class CharacterAutoAnalysisCoordinatorTest {
         val coordinator = CharacterAutoAnalysisCoordinator(store, analyzer, gateway,
             clock = { 100 }, idFactory = { "s-${ids++}" })
 
-        val first = coordinator.onProgress(1, completedChapters = 5, networkAllowed = true)
-        assertEquals(listOf(0, 1, 2, 3, 4), first.ranChapters)
+        val notYetComplete = coordinator.onProgress(1, completedChapters = 0, networkAllowed = true)
+        assertTrue(notYetComplete.ranChapters.isEmpty())
+        assertEquals(0, batches)
+
+        // 读完第 1 章即分析第 1 章（索引 0），不再等累计 5 章。
+        val first = coordinator.onProgress(1, completedChapters = 1, networkAllowed = true)
+        assertEquals(listOf(0), first.ranChapters)
         assertTrue(first.paused)
         assertEquals(1, batches)
         assertEquals(1, first.pendingCount)
 
-        val paused = coordinator.onProgress(1, completedChapters = 12, networkAllowed = true)
+        val paused = coordinator.onProgress(1, completedChapters = 4, networkAllowed = true)
         assertTrue(paused.paused)
         assertEquals(1, batches)
         val pausedDoc = store.load()
-        assertEquals(listOf(5, 6, 7, 8, 9, 10, 11), pausedDoc.stateFor(1).backlogChapters)
+        assertEquals(listOf(1, 2, 3), pausedDoc.stateFor(1).backlogChapters)
         assertTrue(pausedDoc.stateFor(1).paused)
 
         val firstSuggestion = pausedDoc.pendingFor(1).single()
         val afterReject = coordinator.review(1, firstSuggestion.id, accept = false, networkAllowed = true)
-        assertEquals(listOf(5, 6, 7, 8, 9), afterReject.ranChapters)
+        assertEquals(listOf(1), afterReject.ranChapters)
         assertTrue(afterReject.paused)
         assertEquals(2, batches)
         assertTrue(gateway.accepted.isEmpty())
 
         val secondSuggestion = store.load().pendingFor(1).single()
         val afterAccept = coordinator.review(1, secondSuggestion.id, accept = true, networkAllowed = true)
-        assertEquals(listOf(10, 11), afterAccept.ranChapters)
+        assertEquals(listOf(2), afterAccept.ranChapters)
         assertEquals(listOf(secondSuggestion), gateway.accepted)
 
         val thirdSuggestion = store.load().pendingFor(1).single()
-        val done = coordinator.review(1, thirdSuggestion.id, accept = false, networkAllowed = true)
+        val afterThird = coordinator.review(1, thirdSuggestion.id, accept = false, networkAllowed = true)
+        assertEquals(listOf(3), afterThird.ranChapters)
+
+        val lastSuggestion = store.load().pendingFor(1).single()
+        val done = coordinator.review(1, lastSuggestion.id, accept = true, networkAllowed = true)
         assertTrue(done.ranChapters.isEmpty())
         assertFalse(done.paused)
         val finalDoc = store.load()
-        assertEquals(11, finalDoc.stateFor(1).analyzedThroughChapter)
+        assertEquals(3, finalDoc.stateFor(1).analyzedThroughChapter)
         assertTrue(finalDoc.stateFor(1).backlogChapters.isEmpty())
         assertFalse(finalDoc.stateFor(1).paused)
         assertTrue(finalDoc.pendingFor(1).isEmpty())
+        assertEquals(listOf(secondSuggestion, lastSuggestion), gateway.accepted)
     }
 
     @Test fun networkTypeNoLongerBlocksAndBookOverrideStillControlsAutomaticRuns() = runBlocking {
@@ -81,11 +91,11 @@ class CharacterAutoAnalysisCoordinatorTest {
             listOf(RawCharacterSuggestion(null, "新角色", SuggestionFields.DESCRIPTION, "", "描述"))
         }, gateway, clock = { 10 }, idFactory = { "id-$runs-${System.nanoTime()}" })
 
-        // 即使旧设置里写着“仅 Wi-Fi / 不允许移动网络”，也不再因网络类型推迟。
+        // 即使旧设置里写着“仅 Wi-Fi / 不允许移动网络”，也不再因网络类型推迟；首次分析从第 1 章开始。
         coordinator.updateSettings(global = AutoAnalysisSettings(enabled = true, allowMobileNetwork = false))
         val ran = coordinator.onProgress(2, completedChapters = 10, networkAllowed = false)
         assertFalse(ran.deferredByNetwork)
-        assertEquals(listOf(5, 6, 7, 8, 9), ran.ranChapters)
+        assertEquals(listOf(0), ran.ranChapters)
         assertEquals(1, runs)
 
         coordinator.updateSettings(bookId = 2, override = BookAutoAnalysisOverride(enabled = false))

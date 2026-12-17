@@ -127,24 +127,6 @@ class NaiSessionRunnerTest {
         assertTrue(fixture.repository.get(session.id).shots.all { it.status == ShotStatus.REVIEW })
     }
 
-    @Test fun budgetDeferredKeepsApprovedShotReadyWithoutSending() = runBlocking {
-        val fixture = SessionFixture(temporary.newFolder())
-        val session = fixture.create()
-        val shot = session.shots.first()
-        fixture.approve(session, shot)
-
-        val result = runCatching {
-            fixture.service.generateApproved(session.id, listOf(shot.id),
-                beforeImageRequest = { _, _ -> throw SessionBudgetDeferredException() })
-        }
-
-        assertTrue(result.exceptionOrNull() is SessionBudgetDeferredException)
-        val deferred = fixture.repository.get(session.id)
-        assertEquals(SessionStatus.READY, deferred.status)
-        assertEquals(ShotStatus.APPROVED, deferred.shots.first { it.id == shot.id }.status)
-        assertTrue(fixture.gateway.sends.isEmpty())
-    }
-
     @Test fun sentUnknownCanBeRetriedAsNewVersionWithoutChangingUnknownHistory() = runBlocking {
         val fixture = SessionFixture(temporary.newFolder())
         val session = fixture.create()

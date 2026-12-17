@@ -1,5 +1,7 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
@@ -67,26 +70,26 @@ internal fun ReviewStage(
 ) {
     val reviewable = shots.count { it.canReview }
     val approved = shots.count { it.status == ShotStatus.REVIEWED }
+    val adopted = shots.count { it.status == ShotStatus.ADOPTED }
     val stale = shots.count { it.review == ReviewStatus.STALE }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text(stringResource(R.string.iv2_center_review_summary, reviewable, approved, stale),
+                Text(
+                    if (adopted > 0) "待审核 $reviewable · 已采用 $adopted · 需更新 $stale"
+                    else stringResource(R.string.iv2_center_review_summary, reviewable, approved, stale),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (state.error != null) item { CenterBanner(state.error, error = true) }
             if (reviewable > 0 && !running) item {
-                OutlinedButton(onClick = onApproveAll, enabled = !state.busy,
+                Button(onClick = onApproveAll, enabled = !state.busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("iv2-approve-all")) {
                     Text(stringResource(R.string.iv2_approve_all, reviewable))
                 }
             }
             if (state.session != null && changed) item {
-                OutlinedButton(onClick = onUpdateSnapshot, enabled = !state.busy,
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.iv2_host_update_snapshot))
-                }
+                SnapshotUpdateBanner(onClick = onUpdateSnapshot, enabled = !state.busy)
             }
             if (shots.isEmpty()) item {
                 Text(stringResource(R.string.iv2_empty_shots), style = MaterialTheme.typography.bodyMedium)
@@ -107,9 +110,25 @@ internal fun ReviewStage(
 }
 
 @Composable
+private fun SnapshotUpdateBanner(onClick: () -> Unit, enabled: Boolean) {
+    Surface(shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+        modifier = Modifier.fillMaxWidth().testTag("center-update-snapshot-banner")) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("配置已变化，当前会话仍使用旧快照。", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClick, enabled = enabled) { Text("更新快照") }
+        }
+    }
+}
+
+@Composable
 private fun ShotReviewCard(shot: IllustrationShotUi, busy: Boolean, onOpen: () -> Unit,
     onApprove: () -> Unit, onAnalyze: () -> Unit) {
-    Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             IllustrationImage(shot.selectedVersion, Modifier.width(84.dp).height(84.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -150,7 +169,8 @@ internal fun GenerateStage(
     onGenerate: (List<String>) -> Unit,
     onPause: () -> Unit,
     onUpdateSnapshot: () -> Unit,
-    onNext: () -> Unit
+    onNext: () -> Unit,
+    onGoReview: () -> Unit = {}
 ) {
     val plan = centerGenerationPlan(state.session, shots, state.candidateCount)
     val effective = plan?.selected(selectedIds)
@@ -182,12 +202,19 @@ internal fun GenerateStage(
                 Text(stringResource(R.string.iv2_refill_note), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (shots.isEmpty() || plan == null && !running && !state.busy) item {
-                Text(stringResource(R.string.iv2_center_generate_empty), style = MaterialTheme.typography.bodyMedium)
+            if (plan == null && !running && !state.busy) item {
+                Column(Modifier.fillMaxWidth().padding(top = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.iv2_center_generate_empty), style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = onGoReview,
+                        modifier = Modifier.testTag("center-generate-go-review")) { Text("去审核步骤") }
+                }
             }
-            items(shots, key = { it.id }) { shot ->
+            if (plan != null || running) items(shots, key = { it.id }) { shot ->
                 val selectable = shot.id in plan?.ids.orEmpty() && !running
-                Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = shot.id in effective?.ids.orEmpty(), enabled = selectable,
                             onCheckedChange = { onToggle(shot.id) })
@@ -201,9 +228,7 @@ internal fun GenerateStage(
                 }
             }
             if (state.session != null && state.needsSnapshotUpdate()) item {
-                OutlinedButton(onClick = onUpdateSnapshot, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.iv2_host_update_snapshot))
-                }
+                SnapshotUpdateBanner(onClick = onUpdateSnapshot, enabled = !state.busy)
             }
             if (state.adoptMessage != null) item { CenterBanner(state.adoptMessage, error = false) }
         }
@@ -250,7 +275,9 @@ internal fun AdoptStage(
                 Text(stringResource(R.string.iv2_center_adopt_empty), style = MaterialTheme.typography.bodyMedium)
             }
             items(withCandidates, key = { it.id }) { shot ->
-                Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(shot.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -261,8 +288,10 @@ internal fun AdoptStage(
                                 AdoptCandidateCard(candidate) { onCandidate(shot.id, candidate.versionId, candidate.index) }
                             }
                         }
-                        TextButton(enabled = !state.busy, onClick = { onOpen(shot.id) }) {
-                            Text(stringResource(R.string.iv2_center_shot_open))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(enabled = !state.busy, onClick = { onOpen(shot.id) }) {
+                                Text(stringResource(R.string.iv2_center_shot_open) + " ›")
+                            }
                         }
                     }
                 }
@@ -283,17 +312,28 @@ internal fun AdoptStage(
 
 @Composable
 private fun AdoptCandidateCard(candidate: IllustrationCandidateUi, onClick: () -> Unit) {
-    val border = if (candidate.selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary,
-        RoundedCornerShape(12.dp)) else Modifier
-    Column(Modifier.width(124.dp).then(border).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
-        .padding(4.dp).testTag("iv2-candidate-${candidate.versionId}-${candidate.index}"),
+    val borderColor = if (candidate.selected) MaterialTheme.colorScheme.primary
+    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    Column(Modifier.width(142.dp)
+        .border(if (candidate.selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+        .clip(RoundedCornerShape(14.dp))
+        .background(if (candidate.selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+        .clickable(onClick = onClick)
+        .padding(6.dp).testTag("iv2-candidate-${candidate.versionId}-${candidate.index}"),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         IllustrationImage(IllustrationVersionUi("${candidate.versionId}-${candidate.index}", candidate.label,
-            candidate.localImagePath, candidate.assetAvailable), Modifier.fillMaxWidth().height(84.dp))
-        Text(candidate.label, style = MaterialTheme.typography.labelSmall,
-            color = if (candidate.selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
-        if (candidate.adopted) Text(stringResource(R.string.iv2_body_version),
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+            candidate.localImagePath, candidate.assetAvailable), Modifier.fillMaxWidth().height(168.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(candidate.label, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+            if (candidate.adopted) {
+                Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                    Text(stringResource(R.string.iv2_body_version), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                }
+            }
+        }
     }
 }
 

@@ -167,6 +167,7 @@ class ImageGenSettingsViewModel @Inject constructor(
         val request = modelCatalog.prepareRequest()
         viewModelScope.launch {
             if (!writes.flush()) return@launch
+            store.migrateCredentials(apiKeyStore)
             val config = store.current()
             if (!modelCatalog.isCurrentRequest(request)) return@launch
             if (config.activePresetId != expectedPresetId || config.provider != expectedProvider) return@launch
@@ -222,6 +223,7 @@ class ImageGenSettingsViewModel @Inject constructor(
         store.migrateCredentials(apiKeyStore)
         val config = store.current()
         apiKeyStore.put(config.apiKeyAlias, key)
+        store.notePresetKeySeeded(config.activePresetId)
         keyRevision.value++
         message.value = "当前方案的 API Key 已保存"
         }
@@ -231,7 +233,9 @@ class ImageGenSettingsViewModel @Inject constructor(
         modelCatalog.dismiss()
         return writes.enqueue("apiKey") {
         store.migrateCredentials(apiKeyStore)
-        apiKeyStore.remove(store.current().apiKeyAlias)
+        val config = store.current()
+        apiKeyStore.remove(config.apiKeyAlias)
+        store.notePresetKeySeeded(config.activePresetId)
         keyRevision.value++
         message.value = "已删除当前方案的 API Key"
         }
@@ -271,7 +275,7 @@ class ImageGenSettingsViewModel @Inject constructor(
         writes.enqueue("deletePreset") {
             store.migrateCredentials(apiKeyStore)
             store.deletePreset(presetId)
-            apiKeyStore.remove(ImageApiSettingsStore.presetApiKeyAlias(presetId))
+            store.forgetPresetCredential(apiKeyStore, presetId)
             keyRevision.value++
             testImage.value = null
             message.value = "已删除预设"
@@ -351,6 +355,9 @@ class ImageGenSettingsViewModel @Inject constructor(
         if (copyKey) apiKeyStore.copyAlias(source.apiKeyAlias, ImageApiSettingsStore.presetApiKeyAlias(id))
         val resolvedName = name.ifBlank { ImageApiSettingsStore.suggestedPresetName(source.provider, store.presets.first()) }
         val saved = store.saveNamedPreset(resolvedName, id, source)
+        // A scheme created after the one-shot upgrade must still be able to claim a historical
+        // provider-level single key, without ever touching keys already owned by other presets.
+        store.migrateCredentials(apiKeyStore)
         keyRevision.value++
         return saved
     }

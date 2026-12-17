@@ -9,6 +9,8 @@ import com.mozhi.reader.ai.illustrationv2.*
 import com.mozhi.reader.core.illustrationv2.host.*
 import com.mozhi.reader.ai.director.DirectorPreset
 import com.mozhi.reader.ai.lorebook.LoreEntry
+import com.mozhi.reader.ai.stpreset.StPresetDocument
+import java.util.UUID
 import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -55,7 +57,9 @@ data class LoreUiState(
     val directorName: String = "",
     val directorPresets: List<DirectorPreset> = emptyList(),
     val activeDirectorId: String? = null,
-    val followModelType: Boolean = true
+    val followModelType: Boolean = true,
+    val stDirectorPresets: List<com.mozhi.reader.ai.stpreset.StPresetDocument> = emptyList(),
+    val activeStDirectorId: String? = null
 )
 
 @HiltViewModel
@@ -68,12 +72,14 @@ class NovelAiIllustrationViewModel @Inject constructor(
     val state = mutable.asStateFlow()
     private var bookId = -1L
     private var chapterIndex = -1
+    private var pendingEditHint: String? = null
     private val codec = Json { ignoreUnknownKeys = true }
 
     fun open(book: Long, chapter: Int) {
         if (bookId == book && chapterIndex == chapter) return
         bookId = book
         chapterIndex = chapter
+        pendingEditHint = null
         val drafts = runCatching {
             codec.decodeFromString<List<SelectedPassage>>(saved.get<String>("nai-drafts").orEmpty())
         }.getOrDefault(emptyList())
@@ -93,7 +99,13 @@ class NovelAiIllustrationViewModel @Inject constructor(
             it.endOffset, it.text, it.stableAnchorJson) }
         val drafts = (mutable.value.drafts + incoming).distinctBy { it.startOffset to it.endOffset }
         saved["nai-drafts"] = codec.encodeToString(drafts)
-        mutable.value = mutable.value.copy(drafts = drafts, splitProposals = emptyList(), splitInput = null)
+        val hint = request.editHint?.trim()?.takeIf { it.isNotEmpty() }
+        if (hint != null) {
+            pendingEditHint = hint
+            saved["nai-instruction"] = hint
+        }
+        mutable.value = mutable.value.copy(drafts = drafts, splitProposals = emptyList(), splitInput = null,
+            instruction = hint ?: mutable.value.instruction)
     }
 
     fun removeDraft(id: String) = setDrafts(mutable.value.drafts.filterNot { it.id == id })
@@ -133,6 +145,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
         reload()
     }
     fun selectSession(id: String) {
+        pendingEditHint = null
         saved["nai-session"] = id
         mutable.value.sessions.firstOrNull { it.id == id }?.let { restoreSelection(it) }
         reload()
@@ -143,9 +156,12 @@ class NovelAiIllustrationViewModel @Inject constructor(
     }
 
     private fun restoreSelection(session: GenerationSession) {
+        val hint = pendingEditHint
+        pendingEditHint = null
+        val instruction = hint?.takeIf { it.isNotBlank() } ?: session.input.recipe.taskInstruction
         mutable.value = mutable.value.copy(selections = runtime.hostSelections(session),
-            schemeId = session.input.schemeId, instruction = session.input.recipe.taskInstruction)
-        saved["nai-instruction"] = session.input.recipe.taskInstruction
+            schemeId = session.input.schemeId, instruction = instruction)
+        saved["nai-instruction"] = instruction
     }
 
     private suspend fun refresh() {
@@ -175,8 +191,10 @@ class NovelAiIllustrationViewModel @Inject constructor(
         val library = runtime.lore.list()
         val file = runtime.directorPresets.load()
         val director = runtime.directorPresets.resolve(file, true)
+        val stFile = runCatching { runtime.stDirectorPresets.load() }.getOrNull()
         mutable.value = mutable.value.copy(lore = LoreUiState(library.entries, library.warning, director.name,
-            file.presets, file.activePresetId, file.followModelType))
+            file.presets, file.activePresetId, file.followModelType,
+            stFile?.presets.orEmpty(), stFile?.activePresetId))
     }
 
     fun loreAction(action: suspend () -> Unit) = execute { withContext(Dispatchers.IO) { action() }; refresh() }
@@ -187,7 +205,97 @@ class NovelAiIllustrationViewModel @Inject constructor(
     fun selectDirectorPreset(id: String) = loreAction { runtime.directorPresets.setActivePreset(id) }
     fun setDirectorFollowModel(follow: Boolean) = loreAction { runtime.directorPresets.setFollowModelType(follow) }
     fun saveDirectorPreset(preset: DirectorPreset) = loreAction { runtime.directorPresets.savePreset(preset) }
+
+    fun duplicateDirectorPreset(preset: DirectorPreset) = loreAction {
+        val file = runtime.directorPresets.load()
+        val base = preset.name.substringBefore(" 副本").trim() + " 副本"
+        var name = base
+        var index = 2
+        while (file.presets.any { it.name == name }) { name = "$base $index"; index++ }
+        val copy = preset.copy(id = "custom-${UUID.randomUUID()}", name = name, builtIn = false)
+        runtime.directorPresets.savePreset(copy)
+        runtime.directorPresets.setActivePreset(copy.id)
+    }
+
+    fun deleteDirectorPreset(id: String) = loreAction {
+        val file = runtime.directorPresets.load()
+        val target = file.presets.firstOrNull { it.id == id } ?: error("导演预设不存在")
+        require(!target.builtIn) { "内置导演预设不可删除" }
+        runtime.directorPresets.deletePreset(id)
+        if (file.activePresetId == id) runtime.directorPresets.setFollowModelType(true)
+    }
+
+    /** Persists the given entry order (100, 200, …) for a lore group in one pass. */
+    fun reorderLore(ordered: List<LoreEntry>) = loreAction {
+        ordered.forEachIndexed { index, entry ->
+            val target = (index + 1) * 100
+            if (entry.order != target) runtime.lore.upsert(entry.copy(order = target))
+        }
+    }
+
+    fun duplicateLore(entry: LoreEntry, order: Int) = loreAction {
+        runtime.lore.upsert(entry.copy(id = UUID.randomUUID().toString(),
+            title = entry.title.trim().ifBlank { "条目" } + " 副本", order = order))
+    }
+
+    fun deleteSession(id: String) = execute {
+        val current = mutable.value
+        val target = current.sessions.firstOrNull { it.id == id }
+        if (target != null) {
+            require(target.status != SessionStatus.RUNNING) { "会话正在生成中，请等待结束或取消后再删除" }
+            require(target.shots.none { it.status in setOf(ShotStatus.REQUESTING, ShotStatus.QUEUED, ShotStatus.ADOPTING) }) {
+                "会话仍有未完成的请求，请稍后再删除"
+            }
+            runtime.sessions.delete(id)
+            if (saved.get<String>("nai-session") == id) saved.remove<String>("nai-session")
+        }
+        refresh()
+    }
+
     fun reportError(message: String) { mutable.value = mutable.value.copy(error = message) }
+
+    // ---- ST multi-image director ----
+    fun importStDirectorPreset(text: String) = execute {
+        announceStDirectorImport(runtime.importStDirectorPreset(text))
+    }
+
+    fun importStDirectorPreset(document: StPresetDocument) = execute {
+        announceStDirectorImport(runtime.importStDirectorPreset(document))
+    }
+
+    private suspend fun announceStDirectorImport(document: StPresetDocument) {
+        refreshLore()
+        mutable.value = mutable.value.copy(warnings = (mutable.value.warnings +
+            "已导入 ST 多图导演预设：${document.name}（启用 ${document.enabledEntries.size}/${document.entries.size} 条）").distinct())
+    }
+
+    /** Imports a lightweight chat-completion preset and makes it the active director preset. */
+    fun importDirectorPreset(preset: DirectorPreset) = loreAction {
+        runtime.directorPresets.savePreset(preset)
+        runtime.directorPresets.setActivePreset(preset.id)
+    }
+
+    fun selectStDirectorPreset(id: String?) = loreAction {
+        runtime.stDirectorPresets.setActivePreset(id)
+    }
+
+    private fun editStDirectorPresets(op: () -> Unit) = execute { withContext(Dispatchers.IO) { op() }; refreshLore() }
+    fun saveStDirectorPreset(document: StPresetDocument) = editStDirectorPresets { runtime.stDirectorPresets.savePreset(document) }
+    fun deleteStDirectorPreset(id: String) = editStDirectorPresets { runtime.stDirectorPresets.deletePreset(id) }
+    fun renameStDirectorPreset(id: String, newName: String) = editStDirectorPresets { runtime.stDirectorPresets.renamePreset(id, newName) }
+
+    /** Runs the ST multi-image director for the current chapter, then freezes each anchored shot for review. */
+    fun runStDirectorChapter() = execute {
+        val current = mutable.value
+        require(current.schemeId.isNotBlank()) { context.getString(R.string.st_director_need_scheme) }
+        val session = runtime.startStDirectorChapter(bookId, chapterIndex, current.selections,
+            current.schemeId, current.instruction)
+        saved["nai-session"] = session.id
+        for (shot in session.shots) {
+            runtime.service.analyze(session.id, shot.id)
+        }
+        refresh()
+    }
 
     // ---- Stage 1: AI storyboard split ----
     fun splitDrafts() = execute {

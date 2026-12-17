@@ -83,8 +83,10 @@ internal fun ReaderImagePickOverlay(state: ReaderImagePickState, palette: Reader
 internal fun ReaderImagePickBar(state: ReaderImagePickState, complete: () -> Unit,
     palette: ReaderPalette = readerPalette(com.mozhi.reader.core.datastore.ReaderTheme.SYSTEM, false, MaterialTheme.colorScheme.primary),
     onIllustrateChapter: (() -> Unit)? = null) {
-    Surface(color = palette.glassStrong, contentColor = palette.onBackground, shape = MaterialTheme.shapes.large) {
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(color = palette.glassStrong, contentColor = palette.onBackground, shape = MaterialTheme.shapes.large,
+        shadowElevation = 8.dp, tonalElevation = 2.dp) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = state::cancel) { Icon(androidx.compose.material.icons.Icons.Outlined.Close,
                 stringResource(R.string.common_close)) }
             TextButton(onClick = { state.mode(!state.paragraph) }) {
@@ -93,10 +95,15 @@ internal fun ReaderImagePickBar(state: ReaderImagePickState, complete: () -> Uni
             Text(stringResource(if (state.paragraph) R.string.ex_selected_paragraphs else R.string.ex_selected_characters,
                 if (state.paragraph) state.ranges.size else state.ranges.sumOf { it.last - it.first + 1 }),
                 Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.labelMedium, color = palette.muted)
-            if (state.ranges.isEmpty() && onIllustrateChapter != null) TextButton(onClick = onIllustrateChapter) {
-                Text(stringResource(R.string.reader_illustrate_chapter), color = palette.accent)
-            } else TextButton(onClick = complete, enabled = state.ranges.isNotEmpty()) {
-                Text(stringResource(R.string.selection_image), color = if (state.ranges.isEmpty()) palette.muted else palette.accent)
+            if (state.ranges.isEmpty() && onIllustrateChapter != null) {
+                Button(onClick = onIllustrateChapter, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    Text(stringResource(R.string.reader_illustrate_chapter), maxLines = 1)
+                }
+            } else {
+                Button(onClick = complete, enabled = state.ranges.isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    Text(stringResource(R.string.selection_image), maxLines = 1)
+                }
             }
         }
     }

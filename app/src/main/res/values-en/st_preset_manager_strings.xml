@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="st_manager_manage">Manage presets</string>
+    <string name="st_manager_empty">No ST multi-image director preset yet. Import a SillyTavern preset or create one in the manager.</string>
+    <string name="st_manager_export_success">Preset exported to the selected file.</string>
+    <string name="st_manager_export_failed">Export failed: %1$s</string>
+</resources>

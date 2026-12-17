@@ -4,6 +4,11 @@ import com.mozhi.reader.ai.illustrationv2.*
 import java.util.UUID
 
 class IllustrationSessionRepository(val store: GenerationSessionStore) {
+    /** Deletes a session record; adopted illustrations in the gallery stay untouched. */
+    suspend fun delete(id: String) {
+        store.update { sessions -> sessions.filterNot { it.id == id } }
+    }
+
     suspend fun get(id: String): GenerationSession = store.load().sessions.first { it.id == id }
 
     suspend fun update(id: String, transform: (GenerationSession) -> GenerationSession): GenerationSession {
