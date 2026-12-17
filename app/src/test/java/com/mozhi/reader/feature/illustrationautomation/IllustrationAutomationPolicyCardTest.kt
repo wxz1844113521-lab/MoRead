@@ -97,6 +97,15 @@ class IllustrationAutomationPolicyCardTest {
         compose.onNodeWithText("每章目标插图数").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun showTitleFalseHidesEmbeddedHeading() {
+        render {
+            IllustrationAutomationPolicyCard(IllustrationAutomationPolicy(), onPolicyChange = {},
+                showTitle = false)
+        }
+        compose.onNodeWithText("章节配图自动化").assertDoesNotExist()
+        compose.onNodeWithTag("automation-mode-MANUAL").assertIsDisplayed()
+    }
+
     @Test fun taskProgressShowsChapterCountsAndRequestStatus() {
         val task = IllustrationAutomationTask(
             id = "task-1", bookId = 9L, chapterIndex = 4, sourceFingerprint = "fingerprint",

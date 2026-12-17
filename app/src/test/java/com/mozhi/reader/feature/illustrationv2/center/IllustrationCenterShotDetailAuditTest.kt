@@ -71,15 +71,15 @@ class IllustrationCenterShotDetailAuditTest {
         compose.onNodeWithText("生效预设：合成多图预设").assertIsDisplayed()
         compose.onNodeWithTag("center-shot-detail-list")
             .performScrollToNode(hasText("常驻画风"))
-        compose.onNodeWithText("蓝灯常驻设定").assertIsDisplayed()
+        compose.onNodeWithText("常驻生效设定").assertIsDisplayed()
         compose.onNodeWithText("常驻画风").assertIsDisplayed()
         compose.onNodeWithTag("center-shot-detail-list")
             .performScrollToNode(hasText("雨夜触发"))
-        compose.onNodeWithText("绿灯触发设定").assertIsDisplayed()
+        compose.onNodeWithText("关键词触发设定").assertIsDisplayed()
         compose.onNodeWithText("雨夜触发").assertIsDisplayed()
         compose.onNodeWithTag("center-shot-detail-list")
             .performScrollToNode(hasText("命中：回头"))
-        compose.onNodeWithText("视觉设定命中（蓝灯 1 · 绿灯 1）").assertExists()
+        compose.onNodeWithText("视觉设定命中（常驻 1 · 触发 1）").assertExists()
     }
 
     @Test
@@ -113,6 +113,6 @@ class IllustrationCenterShotDetailAuditTest {
         compose.onNodeWithTag("center-shot-detail-list")
             .performScrollToNode(hasTestTag("shot-prompt-sources"))
         compose.onNodeWithText("共 3 条 · 导演预设 / 世界书 / 角色快照 / 质量前缀").assertExists()
-        compose.onNodeWithText("视觉设定命中（蓝灯 1 · 绿灯 1）").assertExists()
+        compose.onNodeWithText("视觉设定命中（常驻 1 · 触发 1）").assertExists()
     }
 }

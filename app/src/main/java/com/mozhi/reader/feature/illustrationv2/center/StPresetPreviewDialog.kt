@@ -141,7 +141,8 @@ fun StPresetPreviewDialog(
                             )
                         }
                     }
-                    if (res.warnings.isNotEmpty()) {
+                    val warnings = res.warnings.filterNot { it.startsWith("已跳过") && it.contains("条关闭") }
+                    if (warnings.isNotEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
@@ -155,7 +156,7 @@ fun StPresetPreviewDialog(
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.error
                                 )
-                                res.warnings.forEach {
+                                warnings.forEach {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text("·", style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurface)

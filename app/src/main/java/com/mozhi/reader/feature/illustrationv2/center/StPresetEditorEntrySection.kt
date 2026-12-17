@@ -107,15 +107,19 @@ internal fun EntryList(
 
 /** 去掉酒馆条目里的注释符、分隔线、Markdown 标题与 XML 标签，只留可读的一句话预览。 */
 internal fun cleanPreview(raw: String, limit: Int = 96): String {
-    val markerOnly = Regex("^[=\\-*_~\\s]+$")
+    val markerOnly = Regex("^[=\\-*_~#\\s]+$")
+    val leadingComment = Regex("^(?:/{1,2}\\*+|//+|\\*+/+|\\*+)\\s*")
+    val inlineComment = Regex("/{1,2}\\*+|\\*+/+")
+    val separatorRun = Regex("[=~_#]{3,}|-{3,}|\\*{3,}")
     val cleaned = raw.lineSequence()
         .map { it.trim() }
         .map { it.replace(Regex("^#{1,6}\\s*"), "") }
-        .map { it.replace(Regex("^/\\*+\\s*"), "").replace(Regex("^//\\s*"), "") }
-        .map { it.replace(Regex("\\s*\\*+/$"), "") }
+        .map { it.replace(leadingComment, "") }
+        .map { it.replace(inlineComment, " ") }
+        .map { it.replace(separatorRun, " ") }
         .map { it.replace(Regex("</?[a-zA-Z][^>]*>"), "") }
         .map { it.trim() }
-        .filter { it.isNotEmpty() && !markerOnly.matches(it) && it != "*/" }
+        .filter { it.isNotEmpty() && !markerOnly.matches(it) }
         .joinToString(" ")
         .replace(Regex("\\s+"), " ")
         .trim()

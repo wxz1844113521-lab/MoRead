@@ -98,9 +98,9 @@ class IllustrationV2VisualTest {
                 IllustrationShotPage(shot().copy(promptSources = listOf(source)), actions)
             }
         } }
-        compose.onNodeWithTag("secondary-page-list").performScrollToNode(hasText("绿灯触发设定"))
+        compose.onNodeWithTag("secondary-page-list").performScrollToNode(hasText("关键词触发设定"))
         compose.onNodeWithText("冻结提示词来源").assertIsDisplayed()
-        compose.onNodeWithText("绿灯触发设定").assertIsDisplayed()
+        compose.onNodeWithText("关键词触发设定").assertIsDisplayed()
         compose.onNodeWithTag("secondary-page-list").performScrollToNode(hasText("来源 ID：lore:style-7"))
         compose.onNodeWithText("来源 ID：lore:style-7").assertIsDisplayed()
         compose.onNodeWithTag("secondary-page-list").performScrollToNode(hasText("muted colors, paper texture"))

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="visual_lore_title">Visual Lorebook</string>
-    <string name="visual_lore_intro">Blue-light entries always enter the director prompt. Green-light entries enter when their keys match the selection or preceding context window.</string>
+    <string name="visual_lore_intro">Always-on entries (always injected) always enter the director prompt. Keyword-triggered entries enter when their keys match the selection or preceding context window.</string>
     <string name="visual_lore_add">Add entry</string>
     <string name="st_import_worldbook_action">Import SillyTavern worldbook</string>
     <string name="st_import_worldbook_title">Review worldbook import</string>
@@ -58,7 +58,7 @@
     <string name="visual_lore_field_content">Visual content</string>
     <string name="visual_lore_field_content_hint">Only visible details: appearance, clothing, props, setting, lighting, etc.</string>
     <string name="visual_lore_field_scope">Scope</string>
-    <string name="visual_lore_field_constant">Always on (no trigger keys needed)</string>
+    <string name="visual_lore_field_constant">Always on (always injected, no trigger keys needed)</string>
     <string name="visual_lore_field_enabled">Enable this entry</string>
     <string name="visual_lore_field_keys">Primary keys</string>
     <string name="visual_lore_field_keys_hint">Separate with commas or new lines; matched against the selection and context window</string>

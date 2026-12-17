@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_r3_task_count">%1$d tasks</string>
+    <string name="ui_r3_advanced_preview_heading">Final prompt preview</string>
+    <string name="ui_r3_advanced_preview_summary_data">%1$d layers · %2$d conflicts · %3$d unresolved</string>
+    <string name="ui_r3_advanced_preview_summary">Conflict / unresolved check · final text</string>
+    <string name="ui_r3_accept_all_count">Accept all (%1$d)</string>
+    <string name="ui_r3_accept_all_confirm_title">Accept all %1$d suggestions?</string>
+    <string name="ui_r3_accept_all_confirm_message">This will accept %1$d suggestions; when network policy allows, analysis continues on backlog chapters and may incur text model costs.</string>
+    <string name="ui_r3_accept_all_confirm_action">Accept all</string>
+    <string name="ui_r3_manage_character">Manage character</string>
+    <string name="ui_r3_field_appearance">Appearance</string>
+    <string name="ui_r3_field_aliases">Aliases</string>
+    <string name="ui_r3_lore_move_up">Move up “%1$s”</string>
+    <string name="ui_r3_lore_move_down">Move down “%1$s”</string>
+    <string name="ui_r3_move_up">Move up</string>
+    <string name="ui_r3_move_down">Move down</string>
+</resources>

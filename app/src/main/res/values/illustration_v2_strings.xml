@@ -128,8 +128,8 @@
     <string name="iv2_prompt_source_appearance">角色外貌快照</string>
     <string name="iv2_prompt_source_outfit">角色服装快照</string>
     <string name="iv2_prompt_source_director">导演预设</string>
-    <string name="iv2_prompt_source_lore_constant">蓝灯常驻设定</string>
-    <string name="iv2_prompt_source_lore_triggered">绿灯触发设定</string>
+    <string name="iv2_prompt_source_lore_constant">常驻生效设定</string>
+    <string name="iv2_prompt_source_lore_triggered">关键词触发设定</string>
     <string name="iv2_prompt_source_quality">固定画质前缀</string>
     <string name="iv2_prompt_source_user">用户改写</string>
     <string name="iv2_prompt_source_style">全局画风</string>

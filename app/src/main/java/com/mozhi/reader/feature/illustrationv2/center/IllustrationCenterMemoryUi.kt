@@ -1,9 +1,10 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -101,6 +102,7 @@ internal fun VisionMemoryCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VisionMemoryEditDialog(
     initial: VisionMemoryEntry?,
@@ -133,7 +135,9 @@ internal fun VisionMemoryEditDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(stringResource(R.string.vision_memory_category), style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     VisionMemoryCategory.entries.forEach { value ->
                         FilterChip(selected = category == value, onClick = { category = value },
                             label = { Text(categoryLabel(value)) },
@@ -141,7 +145,9 @@ internal fun VisionMemoryEditDialog(
                     }
                 }
                 Text(stringResource(R.string.vision_memory_source), style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     VisionMemorySource.entries.forEach { value ->
                         FilterChip(selected = source == value, onClick = { source = value },
                             label = { Text(sourceLabel(value)) },

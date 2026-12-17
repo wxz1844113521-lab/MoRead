@@ -5,13 +5,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.ui.theme.MoReadTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -78,5 +82,27 @@ class ReaderIllustrationQuickPanelTest {
         compose.onNodeWithTag("reader-illustration-policy-section").assertIsDisplayed().performClick()
         compose.onNodeWithTag("automation-mode-SMART_ASSISTED").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(IllustrationAutomationMode.SMART_ASSISTED, policy.mode) }
+    }
+
+    @Test
+    @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN")
+    fun policyFoldSummaryShowsTaskCountWithoutDuplicatingTitle() {
+        val task = IllustrationAutomationTask(
+            id = "task-1", bookId = 1L, chapterIndex = 0, sourceFingerprint = "fp",
+            mode = IllustrationAutomationMode.SMART_ASSISTED,
+            origin = IllustrationAutomationTask.Origin.CURRENT,
+            status = IllustrationAutomationTask.Status.QUEUED, createdAt = 1L, updatedAt = 1L)
+        render {
+            ReaderIllustrationQuickPanel(
+                chapterTitle = "当前章", artEmbedded = false, onDismiss = {},
+                onSelectPassage = {}, onIllustrateChapter = {}, onOpenStudio = {},
+                onArtEmbeddedChange = {}, tasks = listOf(task)
+            )
+        }
+        compose.onNodeWithText("1 项任务", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText("章节配图自动化").assertCountEquals(1)
+        compose.onNodeWithTag("reader-illustration-policy-section").performClick()
+        compose.onAllNodesWithText("章节配图自动化").assertCountEquals(1)
+        compose.onNodeWithTag("automation-mode-MANUAL").assertIsDisplayed()
     }
 }

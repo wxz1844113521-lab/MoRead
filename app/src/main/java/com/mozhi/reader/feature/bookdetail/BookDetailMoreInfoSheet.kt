@@ -145,8 +145,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BookDetailMoreInfoSheet(
+internal fun BookDetailMoreInfoSheet(
     state: BookDetailUiState,
     book: BookEntity,
     onDismiss: () -> Unit,

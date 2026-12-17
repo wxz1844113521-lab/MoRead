@@ -51,6 +51,7 @@ internal fun IllustrationAutomationPolicyCard(
     onOpenTasks: () -> Unit = {},
     onCancelTask: (IllustrationAutomationTask) -> Unit = {},
     onCancelAllTasks: (List<IllustrationAutomationTask>) -> Unit = {},
+    showTitle: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     var confirmation by remember { mutableStateOf<ImmersiveConfirmation?>(null) }
@@ -58,14 +59,16 @@ internal fun IllustrationAutomationPolicyCard(
         modifier = modifier.fillMaxWidth().testTag("illustration-automation-policy-card"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(R.string.illustration_automation_title),
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.illustration_automation_summary),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (showTitle) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.illustration_automation_title),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.illustration_automation_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            HorizontalDivider()
         }
-        HorizontalDivider()
         Text(stringResource(R.string.illustration_automation_mode_heading),
             style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),

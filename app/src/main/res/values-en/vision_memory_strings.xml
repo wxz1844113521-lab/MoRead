@@ -120,6 +120,7 @@
     <string name="vision_rules_mode_simple">Simple</string>
     <string name="vision_rules_mode_expert">Expert</string>
     <string name="vision_rules_summary">Director preset: %1$s · enabled entries: %2$d (constant %3$d / triggered %4$d)</string>
+    <string name="vision_rules_summary_compact">%1$d active · %2$d always-on · %3$d triggered</string>
     <string name="vision_rules_layers_title">Six rule layers</string>
     <string name="vision_rules_layer_line">%1$s: %2$s</string>
     <string name="vision_rules_layer_global">Shared quality requirements and base limits</string>

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.director.DirectorModelType
 import com.mozhi.reader.ai.director.DirectorPreset
@@ -203,5 +204,11 @@ class IllustrationCenterLoreDialogsTest {
         compose.onNodeWithText(context.getString(R.string.st_editor_preview_messages, 2)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.st_editor_preview_warnings)).assertIsDisplayed()
         compose.onNodeWithText("未识别的占位符「unknownMacro」已保留原文").assertIsDisplayed()
+    }
+
+    @Test fun cleanPreviewStripsCommentMarkersAndSeparatorLines() {
+        val raw = "//* ===================================================== *// 【通用配置中心】核心控制区（方便直接套用与修改） */\n-----*\n//* 提示：修改以下变量 */\n<context>真实内容</context>"
+        val preview = cleanPreview(raw)
+        assertEquals("【通用配置中心】核心控制区（方便直接套用与修改） 提示：修改以下变量 真实内容", preview)
     }
 }

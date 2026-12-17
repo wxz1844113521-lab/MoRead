@@ -185,6 +185,10 @@ internal fun IllustrationCenterAdvancedPanel(
     var weight by remember { mutableStateOf("1.0") }
     var maskDialog by remember { mutableStateOf(false) }
     var previewExpanded by remember { mutableStateOf(false) }
+    val previewSummary = state.preview?.let { preview ->
+        stringResource(R.string.ui_r3_advanced_preview_summary_data, preview.layers.size,
+            preview.conflicts.size, preview.unresolvedVariables.size)
+    } ?: stringResource(R.string.ui_r3_advanced_preview_summary)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FoldSection(
             title = stringResource(R.string.advanced_weight_heading),
@@ -266,8 +270,8 @@ internal fun IllustrationCenterAdvancedPanel(
             }
         }
         FoldSection(
-            title = stringResource(R.string.advanced_preview_heading),
-            summary = "六层合成 · 冲突 / 未解析检查 · 最终文本",
+            title = stringResource(R.string.ui_r3_advanced_preview_heading),
+            summary = previewSummary,
             initiallyExpanded = false,
             testTag = "advanced-section-preview"
         ) {

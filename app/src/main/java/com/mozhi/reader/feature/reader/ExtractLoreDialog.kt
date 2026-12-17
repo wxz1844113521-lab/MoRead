@@ -297,7 +297,7 @@ internal fun ExtractLoreDialog(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("extract-lore-cancel")
                 ) { Text(stringResource(R.string.extract_lore_cancel)) }
-                ExtractLorePhase.Saved -> Unit
+                is ExtractLorePhase.Saved -> Unit
             }
         }
     )

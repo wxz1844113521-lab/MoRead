@@ -130,7 +130,8 @@ internal fun ReaderIllustrationQuickPanel(
                     })
                     FoldSection(
                         title = stringResource(R.string.illustration_automation_title),
-                        summary = "$modeLabel · $densityLabel",
+                        summary = listOf(modeLabel, densityLabel,
+                            stringResource(R.string.ui_r3_task_count, tasks.size)).joinToString(" · "),
                         count = tasks.size.takeIf { it > 0 },
                         initiallyExpanded = false,
                         bordered = false,
@@ -142,7 +143,8 @@ internal fun ReaderIllustrationQuickPanel(
                             tasks = tasks,
                             onOpenTasks = onOpenStudio,
                             onCancelTask = onCancelTask,
-                            onCancelAllTasks = { list -> list.forEach(onCancelTask) }
+                            onCancelAllTasks = { list -> list.forEach(onCancelTask) },
+                            showTitle = false
                         )
                     }
                 }

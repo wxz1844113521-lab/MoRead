@@ -147,6 +147,9 @@ class GenerateConfirmCoordinatorTest {
 
         coordinator.toggleChip("extra-1")
         coordinator.toggleChip("trig-1")
+        assertTrue(coordinator.state.value.active!!.needsRepolish)
+        coordinator.toggleChip("trig-1")
+        coordinator.toggleChip("extra-1")
         assertFalse(coordinator.state.value.active!!.needsRepolish)
     }
 
