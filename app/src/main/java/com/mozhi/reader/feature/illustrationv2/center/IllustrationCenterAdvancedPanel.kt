@@ -4,11 +4,7 @@ import com.mozhi.reader.feature.illustrationv2.FoldSection
 
 import android.content.Context
 import android.graphics.Bitmap
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,14 +23,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +42,10 @@ import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.director.PromptLayerPreview
 import com.mozhi.reader.core.illustration.vision.PromptWeightStore
+import com.mozhi.reader.core.illustration.vision.VibeReferenceItem
+import com.mozhi.reader.core.illustration.vision.VibeTransferStore
 import com.mozhi.reader.core.illustration.vision.WeightedTag
+import com.mozhi.reader.core.illustration.vision.vibeKey
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -60,13 +55,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class PromptWeightState(
     val bookId: Long = 0L,
     val chapterIndex: Int = -1,
     val weights: List<WeightedTag> = emptyList(),
+    val vibeItems: List<VibeReferenceItem> = emptyList(),
     val maskPath: String? = null,
+    val maskStrength: Float = MASK_DEFAULT_STRENGTH,
     val preview: PromptLayerPreview? = null,
     val previewLoading: Boolean = false,
     val previewError: String? = null,
@@ -80,6 +79,8 @@ class IllustrationAdvancedViewModel @Inject constructor(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(PromptWeightState())
     val state = mutable.asStateFlow()
+    private val vibeStore = VibeTransferStore(File(context.filesDir, "nai-vision/vibe-transfer-v1.json"))
+    private val vibeSaveMutex = Mutex()
     private var openedBook = -1L
     private var openedChapter = -1
 
@@ -91,8 +92,17 @@ class IllustrationAdvancedViewModel @Inject constructor(
         mutable.value = PromptWeightState(bookId = bookId, chapterIndex = chapterIndex)
         viewModelScope.launch {
             val weights = withContext(Dispatchers.IO) { runtime.promptWeights.forBook(bookId) }
+            val vibeItems = withContext(Dispatchers.IO) { vibeStore.forBook(bookId) }
             val mask = withContext(Dispatchers.IO) { runtime.maskFile(bookId).takeIf(File::isFile)?.absolutePath }
-            if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(weights = weights, maskPath = mask)
+            val maskStrength = if (mask != null) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        maskStrengthFile(bookId).takeIf(File::isFile)?.readText()?.trim()?.toFloatOrNull()
+                    }.getOrNull()?.coerceIn(0f, 1f) ?: MASK_DEFAULT_STRENGTH
+                }
+            } else MASK_DEFAULT_STRENGTH
+            if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(
+                weights = weights, vibeItems = vibeItems, maskPath = mask, maskStrength = maskStrength)
             refreshPreview(bookId, chapterIndex)
         }
     }
@@ -140,26 +150,34 @@ class IllustrationAdvancedViewModel @Inject constructor(
         }
     }
 
-    /** Saves an 8x8 cell mask as a white-on-black PNG at a stable book path (usable for NovelAI infill). */
-    fun saveMask(bookId: Long, cells: List<Boolean>) {
+    /** Saves a 64-aligned white-on-black PNG mask plus its redraw strength at a stable book path. */
+    fun saveMask(bookId: Long, payload: MaskSavePayload) {
+        val strength = payload.strength.coerceIn(0f, 1f)
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val size = 512
-                    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                    for (y in 0 until size) for (x in 0 until size) {
-                        val cell = (y * 8 / size) * 8 + (x * 8 / size)
-                        val white = cells.getOrElse(cell) { false }
-                        bitmap.setPixel(x, y, if (white) 0xFFFFFFFF.toInt() else 0xFF000000.toInt())
+                    require(isValidMaskSize(payload.width, payload.height)) {
+                        "mask dimensions must be 64-pixel aligned"
                     }
+                    val pixels = renderMaskPixels(payload.grid, payload.width, payload.height)
+                    val bitmap = Bitmap.createBitmap(pixels, payload.width, payload.height, Bitmap.Config.ARGB_8888)
                     val file = runtime.maskFile(bookId)
                     file.parentFile?.mkdirs()
-                    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    bitmap.recycle()
+                    try {
+                        file.outputStream().use { out ->
+                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                                "mask png encoding failed"
+                            }
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                    maskStrengthFile(bookId).writeText(strength.toString())
                     file.absolutePath
                 }
             }.onSuccess { path ->
-                if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(maskPath = path, error = null)
+                if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(
+                    maskPath = path, maskStrength = strength, error = null)
             }.onFailure { error ->
                 if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(error = error.message)
             }
@@ -168,9 +186,66 @@ class IllustrationAdvancedViewModel @Inject constructor(
 
     fun clearMask(bookId: Long) {
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { runtime.maskFile(bookId).delete() } }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    runtime.maskFile(bookId).delete()
+                    maskStrengthFile(bookId).delete()
+                }
+            }
             if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(maskPath = null, error = null)
         }
+    }
+
+    fun addVibeReference(bookId: Long, assetId: String, imagePath: String) {
+        if (mutable.value.bookId != bookId || mutable.value.vibeItems.size >= VibeTransferStore.MAX_ITEMS) return
+        val item = VibeReferenceItem(assetId = assetId, imagePath = imagePath)
+        if (item.vibeKey.isBlank() || mutable.value.vibeItems.any { it.vibeKey == item.vibeKey }) return
+        applyVibeItems(bookId, mutable.value.vibeItems + item, persist = true)
+    }
+
+    fun removeVibeReference(bookId: Long, item: VibeReferenceItem) {
+        applyVibeItems(bookId, mutable.value.vibeItems.filterNot { it.vibeKey == item.vibeKey }, persist = true)
+    }
+
+    fun setVibeReferenceEnabled(bookId: Long, item: VibeReferenceItem, enabled: Boolean) =
+        updateVibeItem(bookId, item, persist = true) { it.copy(enabled = enabled) }
+
+    fun setVibeInformationExtracted(bookId: Long, item: VibeReferenceItem, value: Float) =
+        updateVibeItem(bookId, item) { it.copy(informationExtracted = VibeTransferStore.clampInformationExtracted(value)) }
+
+    fun setVibeReferenceStrength(bookId: Long, item: VibeReferenceItem, value: Float) =
+        updateVibeItem(bookId, item) { it.copy(referenceStrength = VibeTransferStore.clampReferenceStrength(value)) }
+
+    fun commitVibeReferences(bookId: Long) { if (mutable.value.bookId == bookId) persistVibe(bookId) }
+
+    private fun updateVibeItem(bookId: Long, item: VibeReferenceItem, persist: Boolean = false,
+        transform: (VibeReferenceItem) -> VibeReferenceItem) {
+        if (mutable.value.bookId != bookId) return
+        val next = mutable.value.vibeItems.map { if (it.vibeKey == item.vibeKey) transform(it) else it }
+        mutable.value = mutable.value.copy(vibeItems = VibeTransferStore.normalize(next), error = null)
+        if (persist) persistVibe(bookId)
+    }
+
+    private fun applyVibeItems(bookId: Long, items: List<VibeReferenceItem>, persist: Boolean) {
+        if (mutable.value.bookId != bookId) return
+        mutable.value = mutable.value.copy(vibeItems = VibeTransferStore.normalize(items), error = null)
+        if (persist) persistVibe(bookId)
+    }
+
+    private fun persistVibe(bookId: Long) {
+        viewModelScope.launch {
+            vibeSaveMutex.withLock {
+                if (mutable.value.bookId != bookId) return@withLock
+                runCatching { withContext(Dispatchers.IO) { vibeStore.saveForBook(bookId, mutable.value.vibeItems) } }
+                    .onSuccess { saved -> if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(vibeItems = saved) }
+                    .onFailure { error -> if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(error = error.message) }
+            }
+        }
+    }
+
+    private fun maskStrengthFile(bookId: Long): File {
+        val mask = runtime.maskFile(bookId)
+        return File(mask.parentFile, mask.nameWithoutExtension + ".strength")
     }
 }
 
@@ -184,11 +259,26 @@ internal fun IllustrationCenterAdvancedPanel(
     var tag by remember { mutableStateOf("") }
     var weight by remember { mutableStateOf("1.0") }
     var maskDialog by remember { mutableStateOf(false) }
+    var vibeSheet by remember { mutableStateOf(false) }
     var previewExpanded by remember { mutableStateOf(false) }
     val previewSummary = state.preview?.let { preview ->
         stringResource(R.string.ui_r3_advanced_preview_summary_data, preview.layers.size,
             preview.conflicts.size, preview.unresolvedVariables.size)
     } ?: stringResource(R.string.ui_r3_advanced_preview_summary)
+    val vibeSummary = if (state.vibeItems.isEmpty()) stringResource(R.string.advanced_vibe_none)
+    else stringResource(R.string.advanced_vibe_summary, state.vibeItems.size,
+        VibeTransferStore.MAX_ITEMS, state.vibeItems.count { it.enabled })
+    val maskTargets = center.gallery
+        .filter { it.imagePath.isNotBlank() }
+        .take(12)
+        .map { item ->
+            MaskReferenceTarget(
+                id = item.id,
+                label = item.displayName.ifBlank { "#${item.id}" },
+                width = item.pixelWidth,
+                height = item.pixelHeight
+            )
+        }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FoldSection(
             title = stringResource(R.string.advanced_weight_heading),
@@ -244,7 +334,8 @@ internal fun IllustrationCenterAdvancedPanel(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (state.maskPath != null) {
-                        coil3.compose.AsyncImage(model = File(state.maskPath), contentDescription = "已保存的蒙版",
+                        coil3.compose.AsyncImage(model = File(state.maskPath),
+                            contentDescription = stringResource(R.string.advanced_mask_saved_content_desc),
                             modifier = Modifier.size(44.dp).padding(end = 8.dp))
                     }
                     Text(
@@ -267,6 +358,21 @@ internal fun IllustrationCenterAdvancedPanel(
                 }
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+        FoldSection(
+            title = stringResource(R.string.advanced_vibe_heading),
+            summary = vibeSummary,
+            initiallyExpanded = false,
+            testTag = "advanced-section-vibe"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.advanced_vibe_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(enabled = center.hasBook, onClick = { vibeSheet = true },
+                    modifier = Modifier.fillMaxWidth().testTag("advanced-vibe-open")) {
+                    Text(stringResource(R.string.advanced_vibe_open))
+                }
             }
         }
         FoldSection(
@@ -350,9 +456,25 @@ internal fun IllustrationCenterAdvancedPanel(
             }
         }
     }
-    if (maskDialog) MaskPainterDialog(
+    if (maskDialog) MaskEditorDialog(
+        targets = maskTargets,
+        initialStrength = state.maskStrength,
         onDismiss = { maskDialog = false },
-        onSave = { cells -> viewModel.saveMask(center.bookId, cells); maskDialog = false }
+        onSave = { payload ->
+            viewModel.saveMask(center.bookId, payload)
+            maskDialog = false
+        }
+    )
+    if (vibeSheet) VibeTransferSheet(
+        references = state.vibeItems,
+        gallery = center.gallery,
+        onAdd = { entity -> viewModel.addVibeReference(center.bookId, "gallery:${entity.id}", entity.imagePath) },
+        onRemove = { item -> viewModel.removeVibeReference(center.bookId, item) },
+        onToggle = { item, enabled -> viewModel.setVibeReferenceEnabled(center.bookId, item, enabled) },
+        onInformationExtractedChange = { item, value -> viewModel.setVibeInformationExtracted(center.bookId, item, value) },
+        onReferenceStrengthChange = { item, value -> viewModel.setVibeReferenceStrength(center.bookId, item, value) },
+        onCommitChanges = { viewModel.commitVibeReferences(center.bookId) },
+        onDismiss = { vibeSheet = false }
     )
 }
 
@@ -363,41 +485,4 @@ private fun PreviewMetaChip(text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
     }
-}
-
-@Composable
-private fun MaskPainterDialog(onDismiss: () -> Unit, onSave: (List<Boolean>) -> Unit) {
-    val cells = remember { mutableStateListOf<Boolean>().apply { repeat(64) { add(false) } } }
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.advanced_mask_dialog_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.advanced_mask_dialog_note), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    for (row in 0 until 8) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            for (col in 0 until 8) {
-                                val index = row * 8 + col
-                                Box(Modifier.size(32.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(if (cells[index]) Color.White else Color(0xFF111111))
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                        RoundedCornerShape(3.dp))
-                                    .clickable { cells[index] = !cells[index] })
-                            }
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("已选 ${cells.count { it }} / 64 格", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { for (i in cells.indices) cells[i] = false },
-                        modifier = Modifier.testTag("advanced-mask-clear-all")) { Text("清空") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(cells.toList()) },
-            modifier = Modifier.testTag("advanced-mask-save")) { Text(stringResource(R.string.advanced_mask_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.advanced_close)) } })
 }
