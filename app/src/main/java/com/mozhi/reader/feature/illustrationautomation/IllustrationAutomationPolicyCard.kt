@@ -191,7 +191,7 @@ private fun AutomationTaskProgress(
                     TextButton(onClick = { onCancelAllTasks(cancellable) },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier.testTag("automation-task-cancel-all")) {
-                        Text("全部取消", style = MaterialTheme.typography.labelMedium,
+                        Text(stringResource(R.string.i18n_cleanup_cancel_all), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -240,7 +240,7 @@ private fun AutomationTaskProgress(
             TextButton(onClick = { showAll = !showAll },
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                 modifier = Modifier.testTag("automation-task-toggle-all")) {
-                Text(if (showAll) "收起" else "展开全部 ${recentAll.size} 项", style = MaterialTheme.typography.labelMedium)
+                Text(if (showAll) stringResource(R.string.i18n_cleanup_collapse) else stringResource(R.string.i18n_cleanup_expand_all_items, recentAll.size), style = MaterialTheme.typography.labelMedium)
             }
         }
     }

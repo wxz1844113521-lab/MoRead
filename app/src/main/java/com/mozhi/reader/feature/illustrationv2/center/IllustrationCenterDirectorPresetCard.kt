@@ -110,22 +110,22 @@ internal fun DirectorPresetCard(
                         onClick = { presetMenu = true },
                         modifier = Modifier.size(36.dp).testTag("director-preset-more-${preset.id}")
                     ) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "预设操作",
+                        Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.i18n_cleanup_preset_actions),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
                         DropdownMenuItem(
-                            text = { Text("编辑预设") },
+                            text = { Text(stringResource(R.string.i18n_cleanup_edit_preset)) },
                             onClick = { presetMenu = false; onEditPreset(preset) },
                             modifier = Modifier.testTag("director-preset-edit-${preset.id}")
                         )
                         DropdownMenuItem(
-                            text = { Text("复制为新预设") },
+                            text = { Text(stringResource(R.string.i18n_cleanup_duplicate_as_preset)) },
                             onClick = { presetMenu = false; onDuplicatePreset(preset) },
                             modifier = Modifier.testTag("director-preset-duplicate-${preset.id}")
                         )
                         DropdownMenuItem(
-                            text = { Text(if (preset.builtIn) "内置预设不可删除" else "删除预设", color = if (preset.builtIn)
+                            text = { Text(stringResource(if (preset.builtIn) R.string.i18n_cleanup_builtin_preset_cannot_delete else R.string.i18n_cleanup_delete_preset), color = if (preset.builtIn)
                                 MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) },
                             enabled = !preset.builtIn,
                             onClick = { presetMenu = false; onDeletePreset(preset) },

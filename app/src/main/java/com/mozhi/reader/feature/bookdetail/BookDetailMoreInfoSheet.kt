@@ -167,7 +167,7 @@ internal fun BookDetailMoreInfoSheet(
         ) {
             item {
                 Text(
-                    "更多书籍信息",
+                    stringResource(R.string.i18n_cleanup_more_book_info),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -194,7 +194,7 @@ internal fun BookDetailMoreInfoSheet(
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            "阅读热力",
+                            stringResource(R.string.i18n_cleanup_reading_heatmap),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )

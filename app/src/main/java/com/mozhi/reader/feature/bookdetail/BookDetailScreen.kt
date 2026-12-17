@@ -247,6 +247,7 @@ fun BookDetailScreen(
             ?.title
             .orEmpty()
         val progress = com.mozhi.reader.core.library.readFraction(book, state.readSpan)
+        val selectedGroupName = state.selectedGroupName ?: stringResource(R.string.i18n_cleanup_ungrouped)
         val baseScheme = MaterialTheme.colorScheme
         val dark = com.mozhi.reader.ui.theme.isDarkTheme()
         val coverArt = rememberCoverArt(book.coverPath)
@@ -274,7 +275,7 @@ fun BookDetailScreen(
                     onChangeCover = { showCoverPicker = true },
                     onPickGroup = { showGroupPicker = true },
                     onPickTags = { showTagPicker = true },
-                    groupName = state.selectedGroupName,
+                    groupName = selectedGroupName,
                     tagCount = state.selectedTags.size,
                     onBookmarks = { showBookmarks = true }
                 )
@@ -306,7 +307,7 @@ fun BookDetailScreen(
                     onChangeCover = { showCoverPicker = true },
                     onPickGroup = { showGroupPicker = true },
                     onPickTags = { showTagPicker = true },
-                    groupName = state.selectedGroupName,
+                    groupName = selectedGroupName,
                     tagCount = state.selectedTags.size,
                     onBookmarks = { showBookmarks = true }
                 )

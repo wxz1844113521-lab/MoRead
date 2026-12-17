@@ -57,7 +57,7 @@ internal fun LazyListScope.illustrationCenterMemoryItems(
                 OutlinedButton(enabled = memoryViewModel != null && !memory.extracting,
                     onClick = { memoryViewModel?.extractFromRecentChapters() },
                     modifier = Modifier.weight(1f).testTag("vision-memory-extract")) {
-                    Text(if (memory.extracting) "提取中…" else "从章节提取记忆", maxLines = 1)
+                    Text(stringResource(if (memory.extracting) R.string.i18n_cleanup_extracting else R.string.i18n_cleanup_extract_memory_from_chapter), maxLines = 1)
                 }
                 OutlinedButton(enabled = memoryViewModel != null,
                     onClick = onAddMemory,
@@ -74,7 +74,7 @@ internal fun LazyListScope.illustrationCenterMemoryItems(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = memoryCategory == null, onClick = { onCategoryChange(null) },
-                    label = { Text("全部") }, modifier = Modifier.testTag("vision-memory-filter-all"))
+                    label = { Text(stringResource(R.string.i18n_cleanup_all)) }, modifier = Modifier.testTag("vision-memory-filter-all"))
                 VisionMemoryCategory.entries.forEach { category ->
                     FilterChip(selected = memoryCategory == category, onClick = { onCategoryChange(category) },
                         label = { Text(categoryLabel(category)) },
@@ -82,19 +82,19 @@ internal fun LazyListScope.illustrationCenterMemoryItems(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("共 ${filteredMemory.size} 条", style = MaterialTheme.typography.labelSmall,
+                Text(stringResource(R.string.i18n_cleanup_memory_total_count, filteredMemory.size), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onManageToggle(!memoryManage) },
                     contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.testTag("vision-memory-manage-toggle")) {
-                    Text(if (memoryManage) "完成" else "管理")
+                    Text(stringResource(if (memoryManage) R.string.i18n_cleanup_done else R.string.i18n_cleanup_manage))
                 }
             }
             if (memoryManage) {
                 Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("已选 ${selectedMemory.size}", style = MaterialTheme.typography.labelMedium,
+                        Text(stringResource(R.string.i18n_cleanup_selected_count, selectedMemory.size), style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.weight(1f))
                         TextButton(enabled = selectedMemory.isNotEmpty() && memoryViewModel != null,
                             onClick = {
@@ -102,14 +102,14 @@ internal fun LazyListScope.illustrationCenterMemoryItems(
                                 onSelectedMemoryChange(emptySet())
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp),
-                            modifier = Modifier.testTag("vision-memory-batch-enable")) { Text("启用") }
+                            modifier = Modifier.testTag("vision-memory-batch-enable")) { Text(stringResource(R.string.i18n_cleanup_enable)) }
                         TextButton(enabled = selectedMemory.isNotEmpty() && memoryViewModel != null,
                             onClick = {
                                 memoryViewModel?.setEnabled(selectedEntries, false)
                                 onSelectedMemoryChange(emptySet())
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp),
-                            modifier = Modifier.testTag("vision-memory-batch-disable")) { Text("停用") }
+                            modifier = Modifier.testTag("vision-memory-batch-disable")) { Text(stringResource(R.string.i18n_cleanup_disable)) }
                         TextButton(enabled = selectedMemory.isNotEmpty(),
                             onClick = { onDeleteMemories(selectedEntries) },
                             contentPadding = PaddingValues(horizontal = 6.dp),

@@ -51,7 +51,7 @@ internal fun newLoreEntry(bookId: Long) = LoreEntry(
 )
 
 internal fun android.content.Context.readImportText(uri: Uri): String {
-    val input = contentResolver.openInputStream(uri) ?: error("无法打开所选文件")
+    val input = contentResolver.openInputStream(uri) ?: error(getString(R.string.i18n_cleanup_lore_open_file_failed))
     val output = ByteArrayOutputStream()
     input.use { stream ->
         val buffer = ByteArray(8 * 1024)
@@ -60,7 +60,7 @@ internal fun android.content.Context.readImportText(uri: Uri): String {
             val count = stream.read(buffer)
             if (count < 0) break
             total += count
-            require(total <= 8 * 1024 * 1024) { "导入文件超过 8 MB 上限" }
+            require(total <= 8 * 1024 * 1024) { getString(R.string.i18n_cleanup_lore_import_too_large) }
             output.write(buffer, 0, count)
         }
     }
@@ -99,7 +99,7 @@ internal fun LoreEntryCard(
         else R.string.visual_lore_triggered_badge))
         add(loreScopeLabel(entry.scope))
         if (entry.useRegex) add(stringResource(R.string.visual_lore_regex_badge))
-        add("顺序 ${entry.order}")
+        add(stringResource(R.string.i18n_cleanup_lore_order, entry.order))
     }.joinToString(" · ")
     val contentPreview = entry.content.replace(Regex("(?m)^#{1,6}\\s*"), "")
     Surface(
@@ -169,7 +169,7 @@ internal fun LoreEntryCard(
                     onClick = { expanded = !expanded },
                     contentPadding = PaddingValues(horizontal = 4.dp),
                     modifier = Modifier.testTag("lore-expand-${entry.id}")
-                ) { Text(if (expanded) "收起 ▴" else "展开 ▾", style = MaterialTheme.typography.labelMedium) }
+                ) { Text(stringResource(if (expanded) R.string.i18n_cleanup_collapse_with_arrow else R.string.i18n_cleanup_expand_with_arrow), style = MaterialTheme.typography.labelMedium) }
                 Spacer(Modifier.weight(1f))
                 TextButton(
                     enabled = !busy,
@@ -183,24 +183,24 @@ internal fun LoreEntryCard(
                         onClick = { rowMenu = true },
                         modifier = Modifier.size(36.dp).testTag("lore-more-${entry.id}")
                     ) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "条目操作",
+                        Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.i18n_cleanup_entry_actions),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(expanded = rowMenu, onDismissRequest = { rowMenu = false }) {
                         DropdownMenuItem(
-                            text = { Text("上移") },
+                            text = { Text(stringResource(R.string.i18n_cleanup_move_up)) },
                             enabled = !busy && canMoveUp,
                             onClick = { rowMenu = false; onMoveUp() },
                             modifier = Modifier.testTag("lore-up-${entry.id}")
                         )
                         DropdownMenuItem(
-                            text = { Text("下移") },
+                            text = { Text(stringResource(R.string.i18n_cleanup_move_down)) },
                             enabled = !busy && canMoveDown,
                             onClick = { rowMenu = false; onMoveDown() },
                             modifier = Modifier.testTag("lore-down-${entry.id}")
                         )
                         DropdownMenuItem(
-                            text = { Text("复制") },
+                            text = { Text(stringResource(R.string.i18n_cleanup_duplicate)) },
                             enabled = !busy,
                             onClick = { rowMenu = false; onDuplicate() },
                             modifier = Modifier.testTag("lore-duplicate-${entry.id}")

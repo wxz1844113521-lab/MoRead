@@ -199,9 +199,9 @@ class IllustrationCenterViewModel @Inject constructor(
             runCatching {
                 withContext(Dispatchers.IO) { library.replaceBookCover(bookId, item.imagePath) }
             }.onSuccess {
-                mutable.value = mutable.value.copy(galleryNotice = "已将第 ${(item.chapterIndex ?: 0) + 1} 章插图设为封面", galleryNoticeIsError = false)
+                mutable.value = mutable.value.copy(galleryNotice = context.getString(R.string.i18n_cleanup_cover_set_chapter, (item.chapterIndex ?: 0) + 1), galleryNoticeIsError = false)
             }.onFailure { error ->
-                mutable.value = mutable.value.copy(galleryNotice = error.message ?: "设置封面失败", galleryNoticeIsError = true)
+                mutable.value = mutable.value.copy(galleryNotice = error.message ?: context.getString(R.string.i18n_cleanup_cover_set_failed), galleryNoticeIsError = true)
             }
         }
     }
@@ -211,7 +211,7 @@ class IllustrationCenterViewModel @Inject constructor(
             runCatching {
                 withContext(Dispatchers.IO) { illustrations.setFavorite(item.id, !item.favorite) }
             }.onFailure { error ->
-                mutable.value = mutable.value.copy(galleryNotice = error.message ?: "收藏操作失败", galleryNoticeIsError = true)
+                mutable.value = mutable.value.copy(galleryNotice = error.message ?: context.getString(R.string.i18n_cleanup_favorite_failed), galleryNoticeIsError = true)
             }
         }
     }
@@ -221,9 +221,9 @@ class IllustrationCenterViewModel @Inject constructor(
             runCatching {
                 withContext(Dispatchers.IO) { illustrations.delete(item, confirmedUses = true) }
             }.onSuccess {
-                mutable.value = mutable.value.copy(galleryNotice = "已删除这张插图", galleryNoticeIsError = false)
+                mutable.value = mutable.value.copy(galleryNotice = context.getString(R.string.i18n_cleanup_illustration_deleted), galleryNoticeIsError = false)
             }.onFailure { error ->
-                mutable.value = mutable.value.copy(galleryNotice = error.message ?: "删除失败", galleryNoticeIsError = true)
+                mutable.value = mutable.value.copy(galleryNotice = error.message ?: context.getString(R.string.i18n_cleanup_delete_failed), galleryNoticeIsError = true)
             }
         }
     }
@@ -236,10 +236,10 @@ class IllustrationCenterViewModel @Inject constructor(
                 withContext(Dispatchers.IO) { items.forEach { illustrations.setFavorite(it.id, favorite) } }
             }.onSuccess {
                 mutable.value = mutable.value.copy(
-                    galleryNotice = if (favorite) "已收藏 ${items.size} 张插图" else "已取消收藏 ${items.size} 张插图",
+                    galleryNotice = context.getString(if (favorite) R.string.i18n_cleanup_favorited_count else R.string.i18n_cleanup_unfavorited_count, items.size),
                     galleryNoticeIsError = false)
             }.onFailure { error ->
-                mutable.value = mutable.value.copy(galleryNotice = error.message ?: "批量收藏失败", galleryNoticeIsError = true)
+                mutable.value = mutable.value.copy(galleryNotice = error.message ?: context.getString(R.string.i18n_cleanup_batch_favorite_failed), galleryNoticeIsError = true)
             }
         }
     }
@@ -254,11 +254,11 @@ class IllustrationCenterViewModel @Inject constructor(
                 items.forEach { item ->
                     runCatching { illustrations.delete(item, confirmedUses = true) }
                         .onSuccess { deleted++ }
-                        .onFailure { failure = it.message ?: "删除失败" }
+                        .onFailure { failure = it.message ?: context.getString(R.string.i18n_cleanup_delete_failed) }
                 }
             }
             mutable.value = mutable.value.copy(
-                galleryNotice = failure?.let { "已删除 $deleted 张，其余失败：$it" } ?: "已删除 $deleted 张插图",
+                galleryNotice = failure?.let { context.getString(R.string.i18n_cleanup_delete_partial_failed, deleted, it) } ?: context.getString(R.string.i18n_cleanup_deleted_count, deleted),
                 galleryNoticeIsError = failure != null)
         }
     }
@@ -268,7 +268,7 @@ class IllustrationCenterViewModel @Inject constructor(
         val bookId = mutable.value.bookId
         if (bookId <= 0L || mutable.value.galleryBusyId != null) return
         if (!File(item.imagePath).isFile) {
-            mutable.value = mutable.value.copy(galleryNotice = "原图文件不存在，无法重绘", galleryNoticeIsError = true)
+            mutable.value = mutable.value.copy(galleryNotice = context.getString(R.string.i18n_cleanup_redraw_source_missing), galleryNoticeIsError = true)
             return
         }
         mutable.value = mutable.value.copy(galleryBusyId = item.id, galleryNotice = null)
@@ -278,7 +278,7 @@ class IllustrationCenterViewModel @Inject constructor(
                 withContext(Dispatchers.IO) {
                     val mask = runtime.maskFile(bookId).takeIf { it.isFile }?.absolutePath
                     usedMask = mask != null
-                    val fallback = item.sourceText.ifBlank { item.displayName.ifBlank { "插图" } }
+                    val fallback = item.sourceText.ifBlank { item.displayName.ifBlank { context.getString(R.string.i18n_cleanup_label_illustration) } }
                     val recipe = runCatching { ImageRecipeCodec.decode(item.recipeJson) }.getOrNull()
                     media.generateIllustration(
                         bookId = bookId,
@@ -299,13 +299,13 @@ class IllustrationCenterViewModel @Inject constructor(
             result.onSuccess {
                 mutable.value = mutable.value.copy(
                     galleryBusyId = null,
-                    galleryNotice = if (usedMask) "已按蒙版局部重绘并保存为新版本" else "已基于原图重绘并保存为新版本",
+                    galleryNotice = context.getString(if (usedMask) R.string.i18n_cleanup_redraw_mask_saved else R.string.i18n_cleanup_redraw_saved),
                     galleryNoticeIsError = false
                 )
             }.onFailure { error ->
                 mutable.value = mutable.value.copy(
                     galleryBusyId = null,
-                    galleryNotice = error.message ?: "重绘失败，请检查生图配置或额度",
+                    galleryNotice = error.message ?: context.getString(R.string.i18n_cleanup_redraw_failed),
                     galleryNoticeIsError = true
                 )
             }

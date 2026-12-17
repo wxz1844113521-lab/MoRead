@@ -139,7 +139,7 @@ internal fun FoldSection(
             }
             Icon(
                 if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                contentDescription = if (expanded) "收起" else "展开",
+                contentDescription = stringResource(if (expanded) R.string.i18n_cleanup_collapse else R.string.i18n_cleanup_expand),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

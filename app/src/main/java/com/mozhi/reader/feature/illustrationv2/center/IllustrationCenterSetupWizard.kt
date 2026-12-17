@@ -110,7 +110,7 @@ internal fun IllustrationCenterSetupWizard(
                 Text(stringResource(R.string.vision_wizard_style_note), style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = { onDismiss(); onOpenSection(IllustrationCenterSection.SETTINGS) },
                     modifier = Modifier.testTag("vision-wizard-open-settings")) {
-                    Text("前往设置修改画风与参数")
+                    Text(stringResource(R.string.i18n_cleanup_wizard_open_settings))
                 }
 
                 WizardSection(stringResource(R.string.vision_wizard_preset_title))
@@ -179,13 +179,13 @@ internal fun IllustrationCenterSetupWizard(
                 }
 
                 WizardSection(stringResource(R.string.vision_wizard_quota_title))
-                Text(stringResource(R.string.illustration_automation_prefetch_title) + "（${pregen} 章）",
+                Text(stringResource(R.string.illustration_automation_prefetch_title) + stringResource(R.string.i18n_cleanup_chapter_count_paren, pregen),
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(0, 1, 3, 5, 10).forEach { value ->
                         FilterChip(selected = pregen == value, onClick = { pregen = value },
-                            label = { Text("$value 章") },
+                            label = { Text(stringResource(R.string.i18n_cleanup_chapters_value_suffix, value)) },
                             modifier = Modifier.testTag("vision-wizard-pregen-$value"))
                     }
                 }

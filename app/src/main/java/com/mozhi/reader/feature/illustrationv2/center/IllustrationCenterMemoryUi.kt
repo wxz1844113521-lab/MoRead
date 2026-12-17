@@ -80,12 +80,12 @@ internal fun VisionMemoryCard(
                     Text(stringResource(R.string.iv2_center_characters_edit))
                 }
                 Spacer(Modifier.weight(1f))
-                Text(if (entry.enabled) "启用" else "停用", style = MaterialTheme.typography.labelSmall,
+                Text(stringResource(if (entry.enabled) R.string.i18n_cleanup_enable else R.string.i18n_cleanup_disable), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Switch(checked = entry.enabled, onCheckedChange = { onToggleEnabled() },
                     modifier = Modifier.testTag("vision-memory-enabled-${entry.id}"))
                 Box {
-                    TextButton(onClick = { menuOpen = true }) { Text("更多 ▾") }
+                    TextButton(onClick = { menuOpen = true }) { Text(stringResource(R.string.i18n_cleanup_more_menu)) }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(if (entry.locked) R.string.vision_memory_unlock else R.string.vision_memory_lock)) },

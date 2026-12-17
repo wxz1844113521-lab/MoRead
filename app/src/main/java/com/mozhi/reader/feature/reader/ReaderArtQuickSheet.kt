@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.reader
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -39,9 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.feature.reader.engine.ReaderPageImage
 import com.mozhi.reader.ui.components.ImageExportActions
@@ -49,7 +52,19 @@ import com.mozhi.reader.ui.components.MoReadBottomSheet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private val quickEditLabels = listOf("再画一张", "换个构图", "换个表情", "修改服装", "修改画风", "局部重绘")
+private data class QuickEditOption(
+    @StringRes val labelRes: Int,
+    @StringRes val hintRes: Int
+)
+
+private val quickEditOptions = listOf(
+    QuickEditOption(R.string.i18n_cleanup_art_quick_redraw, R.string.i18n_cleanup_art_quick_redraw_hint),
+    QuickEditOption(R.string.i18n_cleanup_art_quick_composition, R.string.i18n_cleanup_art_quick_composition_hint),
+    QuickEditOption(R.string.i18n_cleanup_art_quick_expression, R.string.i18n_cleanup_art_quick_expression_hint),
+    QuickEditOption(R.string.i18n_cleanup_art_quick_outfit, R.string.i18n_cleanup_art_quick_outfit_hint),
+    QuickEditOption(R.string.i18n_cleanup_art_quick_style, R.string.i18n_cleanup_art_quick_style_hint),
+    QuickEditOption(R.string.i18n_cleanup_redraw_local, R.string.i18n_cleanup_art_quick_inpaint_hint)
+)
 
 /** 长按正文插图后的轻量操作菜单；重操作仍交给智绘中心。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,13 +97,13 @@ internal fun ReaderArtQuickSheet(
             .testTag("reader-art-quick-sheet")) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("插图操作", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.i18n_cleanup_illustration_actions), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     val chapter = art?.chapterIndex?.plus(1) ?: (image.chapterIndex + 1)
-                    Text("第 $chapter 章", style = MaterialTheme.typography.bodySmall,
+                    Text(stringResource(R.string.i18n_cleanup_chapter_number, chapter), style = MaterialTheme.typography.bodySmall,
                         color = palette.onBackground.copy(alpha = .65f))
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("reader-art-quick-close")) {
-                    Icon(Icons.Outlined.Close, "关闭")
+                    Icon(Icons.Outlined.Close, stringResource(R.string.i18n_cleanup_close))
                 }
             }
             art?.sourceText?.takeIf { it.isNotBlank() }?.let { snippet ->
@@ -96,11 +111,13 @@ internal fun ReaderArtQuickSheet(
                     color = palette.onBackground.copy(alpha = .72f), maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
             }
-            Text("快速修改", style = MaterialTheme.typography.labelMedium,
+            Text(stringResource(R.string.i18n_cleanup_quick_edit), style = MaterialTheme.typography.labelMedium,
                 color = palette.onBackground.copy(alpha = .65f), modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                quickEditLabels.forEach { label ->
-                    Surface(onClick = { onDismiss(); onQuickEdit(label) },
+                quickEditOptions.forEach { option ->
+                    val label = stringResource(option.labelRes)
+                    val hint = stringResource(option.hintRes)
+                    Surface(onClick = { onDismiss(); onQuickEdit(hint) },
                         shape = RoundedCornerShape(16.dp),
                         color = palette.onBackground.copy(alpha = .07f),
                         contentColor = palette.onBackground,
@@ -111,19 +128,19 @@ internal fun ReaderArtQuickSheet(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            QuickActionRow("查看大图", Icons.Outlined.ZoomIn, onOpenViewer, "reader-art-quick-viewer")
-            if (!art?.prompt.isNullOrBlank()) QuickActionRow("查看提示词", Icons.Outlined.Description, { showPrompt = true }, "reader-art-quick-prompt")
-            QuickActionRow("定位原文", Icons.AutoMirrored.Outlined.ArrowBack, { onDismiss(); onLocate() }, "reader-art-quick-locate")
-            onSetCover?.let { cover -> QuickActionRow("设为封面", Icons.Outlined.Image, { onDismiss(); cover() }, "reader-art-set-cover") }
+            QuickActionRow(stringResource(R.string.i18n_cleanup_view_full_image), Icons.Outlined.ZoomIn, onOpenViewer, "reader-art-quick-viewer")
+            if (!art?.prompt.isNullOrBlank()) QuickActionRow(stringResource(R.string.i18n_cleanup_view_prompt), Icons.Outlined.Description, { showPrompt = true }, "reader-art-quick-prompt")
+            QuickActionRow(stringResource(R.string.i18n_cleanup_locate_in_text), Icons.AutoMirrored.Outlined.ArrowBack, { onDismiss(); onLocate() }, "reader-art-quick-locate")
+            onSetCover?.let { cover -> QuickActionRow(stringResource(R.string.i18n_cleanup_set_as_cover), Icons.Outlined.Image, { onDismiss(); cover() }, "reader-art-set-cover") }
             ImageExportActions(path = image.imagePath, equalWidth = true,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { removeConfirm = false }, modifier = Modifier.testTag("reader-art-quick-detach")) {
-                    Text("从正文移除")
+                    Text(stringResource(R.string.i18n_cleanup_remove_from_text))
                 }
                 TextButton(onClick = { removeConfirm = true }, modifier = Modifier.testTag("reader-art-quick-delete")) {
-                    Text("删除图片", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.i18n_cleanup_delete_image), color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -132,23 +149,23 @@ internal fun ReaderArtQuickSheet(
         val prompt = art?.prompt.orEmpty()
         AlertDialog(
             onDismissRequest = { showPrompt = false },
-            title = { Text("提示词") },
+            title = { Text(stringResource(R.string.i18n_cleanup_prompt_label)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(prompt, style = MaterialTheme.typography.bodySmall)
             } },
-            confirmButton = { TextButton(onClick = { showPrompt = false }) { Text("关闭") } }
+            confirmButton = { TextButton(onClick = { showPrompt = false }) { Text(stringResource(R.string.i18n_cleanup_close)) } }
         )
     }
     removeConfirm?.let { permanent ->
         val close = { if (!saving) { removeConfirm = null; failed = false } }
-        val label = if (permanent) "删除图片" else "从正文移除"
+        val label = stringResource(if (permanent) R.string.i18n_cleanup_delete_image else R.string.i18n_cleanup_remove_from_text)
         AlertDialog(
             onDismissRequest = close,
             title = { Text(label) },
             text = { Text(when {
-                failed -> "操作失败，请重试"
-                permanent -> "删除后这张插图将从图库和正文中永久移除。"
-                else -> "这张插图会保留在图库，但不再显示在正文中。"
+                failed -> stringResource(R.string.i18n_cleanup_operation_failed_retry)
+                permanent -> stringResource(R.string.i18n_cleanup_delete_image_confirm_message)
+                else -> stringResource(R.string.i18n_cleanup_remove_from_text_confirm_message)
             }) },
             confirmButton = {
                 TextButton(enabled = !saving, onClick = {
@@ -161,7 +178,7 @@ internal fun ReaderArtQuickSheet(
                     }
                 }) { Text(label) }
             },
-            dismissButton = { TextButton(enabled = !saving, onClick = close) { Text("取消") } }
+            dismissButton = { TextButton(enabled = !saving, onClick = close) { Text(stringResource(R.string.i18n_cleanup_cancel)) } }
         )
     }
 }

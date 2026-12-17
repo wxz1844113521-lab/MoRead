@@ -164,7 +164,7 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
                 onClick = { viewModel.newPreset(ImageApiProvider.NOVELAI, "NovelAI ${state.presets.size + 1}") },
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 modifier = Modifier.testTag("center-settings-new-preset")
-            ) { Text("＋ 新建", style = MaterialTheme.typography.labelMedium) }
+            ) { Text(stringResource(R.string.i18n_cleanup_create_new), style = MaterialTheme.typography.labelMedium) }
         }
     ) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -235,7 +235,7 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(apiKey, { apiKey = it }, placeholder = { Text("输入新 Key 替换", style = MaterialTheme.typography.bodyMedium) },
+            OutlinedTextField(apiKey, { apiKey = it }, placeholder = { Text(stringResource(R.string.i18n_cleanup_enter_new_key_to_replace), style = MaterialTheme.typography.bodyMedium) },
                 singleLine = true, shape = RoundedCornerShape(12.dp),
                 textStyle = MaterialTheme.typography.bodyMedium,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

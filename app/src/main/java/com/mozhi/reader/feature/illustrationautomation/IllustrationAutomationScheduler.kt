@@ -126,9 +126,12 @@ internal suspend fun automationConfigurationIssue(validate: suspend () -> Unit):
         AutomationConfigurationIssue.NO_NOVELAI_CONFIGURATION
     } catch (failure: IllegalArgumentException) {
         val message = failure.message.orEmpty()
+        // Escaped markers mirror upstream configuration error messages without duplicating Han literals.
+        val savedMarker = "\u5df2\u4fdd\u5b58\u7684 NovelAI"
+        val supportedMarker = "\u4ec5\u652f\u6301 NovelAI"
         when {
-            message.contains("已保存的 NovelAI", ignoreCase = true) -> AutomationConfigurationIssue.NO_ACTIVE_SCHEME
-            message.contains("仅支持 NovelAI", ignoreCase = true) -> AutomationConfigurationIssue.INVALID_CONFIGURATION
+            message.contains(savedMarker, ignoreCase = true) -> AutomationConfigurationIssue.NO_ACTIVE_SCHEME
+            message.contains(supportedMarker, ignoreCase = true) -> AutomationConfigurationIssue.INVALID_CONFIGURATION
             else -> AutomationConfigurationIssue.NO_NOVELAI_CONFIGURATION
         }
     } catch (failure: Exception) {

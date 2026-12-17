@@ -71,7 +71,7 @@ internal fun ReviewStage(
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text(
-                    if (adopted > 0) "待审核 $reviewable · 已采用 $adopted · 需更新 $stale"
+                    if (adopted > 0) stringResource(R.string.i18n_cleanup_stages_summary_counts, reviewable, adopted, stale)
                     else stringResource(R.string.iv2_center_review_summary, reviewable, approved, stale),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -110,9 +110,9 @@ private fun SnapshotUpdateBanner(onClick: () -> Unit, enabled: Boolean) {
         modifier = Modifier.fillMaxWidth().testTag("center-update-snapshot-banner")) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("配置已变化，当前会话仍使用旧快照。", style = MaterialTheme.typography.bodySmall,
+            Text(stringResource(R.string.i18n_cleanup_snapshot_stale_notice), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
-            TextButton(onClick = onClick, enabled = enabled) { Text("更新快照") }
+            TextButton(onClick = onClick, enabled = enabled) { Text(stringResource(R.string.i18n_cleanup_update_snapshot)) }
         }
     }
 }
@@ -202,7 +202,7 @@ internal fun GenerateStage(
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(R.string.iv2_center_generate_empty), style = MaterialTheme.typography.bodyMedium)
                     OutlinedButton(onClick = onGoReview,
-                        modifier = Modifier.testTag("center-generate-go-review")) { Text("去审核步骤") }
+                        modifier = Modifier.testTag("center-generate-go-review")) { Text(stringResource(R.string.i18n_cleanup_go_to_review_stage)) }
                 }
             }
             if (plan != null || running) items(shots, key = { it.id }) { shot ->

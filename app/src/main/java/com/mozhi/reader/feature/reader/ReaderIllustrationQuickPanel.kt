@@ -80,10 +80,10 @@ internal fun ReaderIllustrationQuickPanel(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                         TextButton(onClick = onOpenStudio, modifier = Modifier.testTag("reader-illustration-open-studio")) {
-                            Text("智绘中心 ›", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.i18n_cleanup_illustration_center_entry), style = MaterialTheme.typography.labelLarge)
                         }
                         IconButton(onClick = onDismiss, modifier = Modifier.testTag("reader-illustration-quick-close")) {
-                            Icon(Icons.Outlined.Close, "关闭")
+                            Icon(Icons.Outlined.Close, stringResource(R.string.i18n_cleanup_close))
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

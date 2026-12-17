@@ -74,25 +74,25 @@ internal fun LookEditDialog(
     val ownChapter = edit.existing?.let { it.sinceChapter + 1 }
     val overwrite = chapterIndex != null && chapterIndex != ownChapter && (chapterIndex - 1) in existingChapters
     AlertDialog(onDismissRequest = onDismiss,
-        title = { Text((if (isEdit) "编辑造型 · " else "新增造型 · ") + edit.name) },
+        title = { Text(stringResource(if (isEdit) R.string.i18n_cleanup_look_edit_prefix else R.string.i18n_cleanup_look_add_prefix) + " · " + edit.name) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(chapter, { input -> chapter = input.filter(Char::isDigit).take(5) },
-                    enabled = !busy && !isEdit, singleLine = true, label = { Text("起始章节（从 1 开始）") },
+                    enabled = !busy && !isEdit, singleLine = true, label = { Text(stringResource(R.string.i18n_cleanup_look_start_chapter_label)) },
                     modifier = Modifier.testTag("character-look-chapter"))
                 if (overwrite) {
-                    Text("第 $chapterIndex 章起已有造型，保存将覆盖该章之后的旧设定。",
+                    Text(stringResource(R.string.i18n_cleanup_look_overwrite_warning, chapterIndex ?: 0),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
                 OutlinedTextField(natural, { natural = it }, enabled = !busy, minLines = 3,
-                    label = { Text("该阶段的服装 / 外貌描述") },
+                    label = { Text(stringResource(R.string.i18n_cleanup_look_description_hint)) },
                     modifier = Modifier.testTag("character-look-natural"))
                 OutlinedTextField(tags, { tags = it }, enabled = !busy, singleLine = true,
-                    label = { Text("同框独立提示词标签（逗号分隔，可空）") },
+                    label = { Text(stringResource(R.string.i18n_cleanup_look_tags_hint)) },
                     modifier = Modifier.testTag("character-look-tags"))
-                Text("角色参考图（最多 3 张，从图库选择）", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.i18n_cleanup_look_reference_picker_label), style = MaterialTheme.typography.labelLarge)
                 if (referenceOptions.isEmpty()) {
-                    Text("图库暂无可用插图，先生成并保存插图后可在这里选用。",
+                    Text(stringResource(R.string.i18n_cleanup_look_reference_empty),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -116,7 +116,7 @@ internal fun LookEditDialog(
                                     AsyncImage(model = File(art.imagePath), contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.size(60.dp).clip(RoundedCornerShape(8.dp)))
-                                    Text("第 ${(art.chapterIndex ?: 0) + 1} 章" + if (chosen) " ✓" else "",
+                                    Text(stringResource(R.string.i18n_cleanup_chapter_number, (art.chapterIndex ?: 0) + 1) + if (chosen) " ✓" else "",
                                         style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                             }
@@ -130,7 +130,7 @@ internal fun LookEditDialog(
             TextButton(enabled = !busy && chapterIndex != null && chapterIndex >= 1 && natural.isNotBlank(),
                 onClick = { onSave(chapterIndex!! - 1, natural, tags, selectedRefs.joinToString(",")) },
                 modifier = Modifier.testTag("character-look-save")) {
-                Text(if (overwrite) "覆盖该章造型" else if (isEdit) "保存修改" else "保存造型")
+                Text(stringResource(if (overwrite) R.string.i18n_cleanup_look_overwrite_action else if (isEdit) R.string.i18n_cleanup_save_changes else R.string.i18n_cleanup_save_look))
             }
         },
         dismissButton = {
@@ -147,17 +147,17 @@ internal fun CharacterEditDialog(edit: CharacterEdit, busy: Boolean, error: Stri
     var aliases by remember(edit) { mutableStateOf(edit.aliases) }
     AlertDialog(onDismissRequest = onDismiss,
         title = {
-            Text(when {
-                edit.outfit -> if (edit.id == null) "新增服装" else "编辑服装"
-                else -> if (edit.id == null) "新增人物" else "编辑人物"
-            })
+            Text(stringResource(when {
+                edit.outfit -> if (edit.id == null) R.string.i18n_cleanup_add_outfit else R.string.i18n_cleanup_edit_outfit
+                else -> if (edit.id == null) R.string.i18n_cleanup_add_character else R.string.i18n_cleanup_edit_character
+            }))
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, enabled = !busy,
                     label = { Text(stringResource(R.string.nai_library_name)) }, singleLine = true)
                 if (!edit.outfit) OutlinedTextField(aliases, { aliases = it }, enabled = !busy,
-                    label = { Text("别名（用逗号分隔）") }, singleLine = true,
+                    label = { Text(stringResource(R.string.i18n_cleanup_character_aliases_hint)) }, singleLine = true,
                     modifier = Modifier.testTag("character-edit-aliases"))
                 OutlinedTextField(detail, { detail = it }, enabled = !busy, minLines = 4,
                     label = { Text(stringResource(if (edit.outfit) R.string.nai_library_outfit_detail else R.string.nai_library_fixed_detail)) })
@@ -170,7 +170,7 @@ internal fun CharacterEditDialog(edit: CharacterEdit, busy: Boolean, error: Stri
         },
         confirmButton = {
             TextButton(enabled = !busy && name.isNotBlank() && detail.isNotBlank(),
-                onClick = { onSave(name, detail, enabled, aliases) }) { Text("保存") }
+                onClick = { onSave(name, detail, enabled, aliases) }) { Text(stringResource(R.string.i18n_cleanup_save)) }
         },
         dismissButton = {
             TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
