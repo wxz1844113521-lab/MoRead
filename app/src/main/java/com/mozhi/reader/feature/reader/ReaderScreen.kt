@@ -5,8 +5,6 @@ import com.mozhi.reader.ui.components.VoiceChoice
 import com.mozhi.reader.ui.components.VoiceChoiceDialog
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
-import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -14,26 +12,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -46,9 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -1373,90 +1361,10 @@ fun ReaderScreen(
             )
         }
         screenState.linkPreview?.let { preview ->
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(24.dp)
-                    .widthIn(max = 340.dp),
-                shape = RoundedCornerShape(18.dp),
-                color = palette.glassStrong.compositeOver(palette.background),
-                contentColor = palette.onBackground,
-                border = androidx.compose.foundation.BorderStroke(1.dp, palette.glassBorder),
-                shadowElevation = 0.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        preview.label.ifBlank { stringResource(R.string.i18n_cleanup_reader_inbook_link) },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.accent
-                    )
-                    if (preview.targetTitle.isNotBlank()) {
-                        Text(
-                            preview.targetTitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.muted
-                        )
-                    }
-                    Text(
-                        preview.content,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 9
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = { screenState.linkPreview = null }) { Text(stringResource(R.string.i18n_cleanup_close)) }
-                        TextButton(onClick = {
-                            val externalUrl = preview.externalUrl
-                            val targetChapter = preview.targetChapterIndex
-                            screenState.linkPreview = null
-                            if (externalUrl != null) {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl))
-                                    )
-                                }
-                            } else if (targetChapter != null) {
-                                screenState.returnPosition = ReaderReturnPosition(
-                                    state.currentChapterIndex,
-                                    state.currentCharOffset
-                                )
-                                viewModel.goToEpubLink(preview)
-                            }
-                        }) { Text(stringResource(R.string.i18n_cleanup_reader_jump)) }
-                    }
-                }
-            }
+            ReaderLinkPreviewOverlay(preview, palette, screenState, state, viewModel, context)
         }
         screenState.returnPosition?.let { origin ->
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (screenState.chromeVisible && !screenState.detailsVisible) 150.dp else 20.dp)
-                    .navigationBarsPadding(),
-                shape = RoundedCornerShape(14.dp),
-                color = palette.glassStrong.compositeOver(palette.background),
-                contentColor = palette.onBackground,
-                border = androidx.compose.foundation.BorderStroke(1.dp, palette.glassBorder),
-                shadowElevation = 0.dp
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        viewModel.goToPosition(origin.chapterIndex, origin.charOffset)
-                        screenState.returnPosition = null
-                    }) { Text(stringResource(R.string.i18n_cleanup_reader_return_to_progress)) }
-                    Box(
-                        modifier = Modifier
-                            .size(width = 1.dp, height = 22.dp)
-                            .background(palette.glassBorder)
-                    )
-                    TextButton(onClick = { screenState.returnPosition = null }) { Text(stringResource(R.string.i18n_cleanup_close)) }
-                }
-            }
+            ReaderReturnPositionChip(origin, palette, screenState, viewModel)
         }
         SnackbarHost(
             hostState = snackbarHostState,
@@ -1763,87 +1671,33 @@ fun ReaderScreen(
         }
     }
     screenState.epubImage?.let { image ->
-        ReaderEpubImageDialog(
+        ReaderScreenEpubImageHost(
             image = image,
-            artTools = {
-                visibleIllustrations.firstOrNull { it.id == image.illustrationId && it.chapterIndex == image.chapterIndex &&
-                    it.charOffset == image.sourceOffset && it.imagePath == image.imagePath }?.let { art ->
-                    androidx.compose.foundation.layout.Column {
-                        TextButton(onClick = {
-                            val chapterImages = visibleIllustrations
-                                .filter { it.chapterIndex == image.chapterIndex && it.imagePath.isNotBlank() }
-                                .sortedBy { it.charOffset ?: 0 }
-                                .map { item ->
-                                    val versionId = item.id.toString()
-                                    ReaderIllustrationViewerImage(versionId,
-                                        listOf(ReaderIllustrationViewerVersion(versionId, item.imagePath)))
-                                }
-                            if (chapterImages.isNotEmpty()) {
-                                illustrationViewer = ReaderIllustrationViewerState(
-                                    chapterImages, art.id.toString(), art.id.toString())
-                            }
-                        }, modifier = Modifier.testTag("reader-art-open-viewer")) { Text(stringResource(R.string.i18n_cleanup_reader_fullscreen_chapter_art)) }
-                        ReaderArtTools(onEdit = {
-                            screenState.epubImage = null
-                            onOpenIllustration(ReaderIllustrationRequest(bookId, art.chapterIndex ?: state.currentChapterIndex, emptyList()))
-                        }, onRemove = { delete ->
-                            viewModel.removeReaderArt(art, delete)
-                            screenState.epubImage = null
-                        }, onSetCover = {
-                            viewModel.setReaderArtAsCover(art.imagePath)
-                            screenState.epubImage = null
-                        })
-                    }
-                }
-            },
-            onDismiss = { screenState.epubImage = null },
-            onLocate = {
-                coroutineScope.launch {
-                    // The layout anchor is in display coordinates (conversion may change length).
-                    val sourceOffset = viewModel.sourceOffsetForDisplayed(image.chapterIndex, image.charOffset)
-                    if (sourceOffset != null) {
-                        screenState.epubImage = null
-                        viewModel.goToPosition(image.chapterIndex, sourceOffset)
-                    } else snackbarHostState.showSnackbar(context.getString(R.string.i18n_cleanup_reader_source_position_unavailable))
-                }
-            }
+            visibleIllustrations = visibleIllustrations,
+            bookId = bookId,
+            currentChapterIndex = state.currentChapterIndex,
+            viewModel = viewModel,
+            scope = coroutineScope,
+            context = context,
+            snackbarHostState = snackbarHostState,
+            onOpenIllustration = onOpenIllustration,
+            onViewerChange = { illustrationViewer = it },
+            onDismiss = { screenState.epubImage = null }
         )
     }
     artQuickSheet?.let { image ->
-        val art = visibleIllustrations.firstOrNull {
-            it.id == image.illustrationId && (image.illustrationId != null)
-        } ?: visibleIllustrations.firstOrNull {
-            it.imagePath == image.imagePath && it.chapterIndex == image.chapterIndex
-        }
-        ReaderArtQuickSheet(
+        ReaderScreenArtQuickSheetHost(
             image = image,
-            art = art,
+            visibleIllustrations = visibleIllustrations,
+            bookId = bookId,
             palette = palette,
+            viewModel = viewModel,
+            scope = coroutineScope,
+            context = context,
+            snackbarHostState = snackbarHostState,
             onDismiss = { artQuickSheet = null },
-            onOpenViewer = {
-                artQuickSheet = null
-                art?.let { openIllustrationViewer(it.id) }
-            },
-            onQuickEdit = { hint ->
-                artQuickSheet = null
-                val chapter = art?.chapterIndex ?: image.chapterIndex
-                onOpenIllustration(ReaderIllustrationRequest(bookId, chapter, emptyList(),
-                    editHint = hint))
-            },
-            onLocate = {
-                coroutineScope.launch {
-                    val sourceOffset = viewModel.sourceOffsetForDisplayed(image.chapterIndex, image.charOffset)
-                    if (sourceOffset != null) viewModel.goToPosition(image.chapterIndex, sourceOffset)
-                    else snackbarHostState.showSnackbar(context.getString(R.string.i18n_cleanup_reader_source_position_unavailable))
-                }
-            },
-            onRemove = { delete ->
-                if (art != null) viewModel.removeReaderArt(art, delete)
-                artQuickSheet = null
-            },
-            onSetCover = art?.let { current ->
-                { viewModel.setReaderArtAsCover(current.imagePath); artQuickSheet = null }
-            }
+            onOpenViewer = openIllustrationViewer,
+            onOpenIllustration = onOpenIllustration
         )
     }
     illustrationViewer?.let { viewer ->

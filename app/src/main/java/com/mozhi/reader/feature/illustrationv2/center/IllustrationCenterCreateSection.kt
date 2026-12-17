@@ -19,13 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,10 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.lorebook.LoreScope
-import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.SessionStatus
 import com.mozhi.reader.ai.illustrationv2.ShotStatus as SessionShotStatus
-import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.feature.illustrationv2.IllustrationNotice
 import com.mozhi.reader.feature.illustrationv2.ShotStatus
 import com.mozhi.reader.feature.illustrationv2.SplitProposalUi
@@ -357,187 +353,6 @@ internal fun CenterStageRail(stage: Int, hasSession: Boolean, hasSplit: Boolean,
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun DraftStage(
-    state: IllustrationHostState,
-    splitUi: List<SplitProposalUi>,
-    castSummary: String,
-    schemeSummary: String,
-    loreSummary: String,
-    error: String?,
-    notices: List<String>,
-    blockers: List<String>,
-    canAnalyze: Boolean,
-    onChapter: () -> Unit,
-    onEdit: (String) -> Unit,
-    onRemove: (String) -> Unit,
-    onMoveUp: (String) -> Unit,
-    onOpenCast: () -> Unit,
-    onOpenSection: (IllustrationCenterSection) -> Unit,
-    onSelectSession: (String) -> Unit,
-    onDeleteSession: (String) -> Unit,
-    onAnalyze: () -> Unit,
-    onGoSplit: () -> Unit
-) {
-    var pendingDeleteSession by remember { mutableStateOf<GenerationSession?>(null) }
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f)) {
-                        CenterStageHeader(stringResource(R.string.iv2_center_drafts_title), state.drafts.size)
-                    }
-                    ChapterPlanButton(state, onChapter)
-                }
-            }
-            if (state.drafts.isEmpty()) item {
-                Text(stringResource(R.string.iv2_center_drafts_empty), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            itemsIndexed(state.drafts, key = { _, passage -> passage.id }) { index, passage ->
-                Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.iv2_host_shot_number, index + 1),
-                                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            TextButton(enabled = index > 0 && !state.busy, onClick = { onMoveUp(passage.id) }) {
-                                Text(stringResource(R.string.iv2_host_reorder_up))
-                            }
-                            TextButton(enabled = !state.busy, onClick = { onRemove(passage.id) }) {
-                                Text(stringResource(R.string.iv2_host_remove_draft))
-                            }
-                        }
-                        Text(passage.text, style = MaterialTheme.typography.bodyMedium, maxLines = 3,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            item {
-                OutlinedTextField(value = state.instruction, onValueChange = onEdit,
-                    label = { Text(stringResource(R.string.iv2_instruction)) }, enabled = !state.busy,
-                    shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().testTag("center-instruction"), minLines = 1, maxLines = 3)
-            }
-            item {
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                        CenterSummaryRow(stringResource(R.string.iv2_center_summary_scheme),
-                            schemeSummary.ifBlank { stringResource(R.string.iv2_not_configured) }) {
-                            onOpenSection(IllustrationCenterSection.SETTINGS)
-                        }
-                        CenterSummaryRow(stringResource(R.string.iv2_center_summary_lore), loreSummary) {
-                            onOpenSection(IllustrationCenterSection.LORE)
-                        }
-                        CenterSummaryRow(stringResource(R.string.iv2_center_summary_characters), castSummary) { onOpenCast() }
-                    }
-                }
-            }
-            if (error != null || blockers.isNotEmpty() || notices.isNotEmpty()) {
-                item {
-                    DraftWarnings(error, blockers, notices)
-                }
-            }
-            if (state.pendingSuggestions > 0) item {
-                Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(12.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.iv2_pending_suggestions_banner, state.pendingSuggestions),
-                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton({ onOpenSection(IllustrationCenterSection.CHARACTERS) }) {
-                            Text(stringResource(R.string.iv2_pending_suggestions_action))
-                        }
-                    }
-                }
-            }
-            if (splitUi.isNotEmpty()) item {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.iv2_split_title), Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleSmall)
-                        TextButton(onClick = onGoSplit) { Text(stringResource(R.string.iv2_split_confirm)) }
-                    }
-                }
-            }
-            if (state.sessions.isNotEmpty()) item {
-                FoldSection(
-                    title = stringResource(R.string.iv2_center_sessions_title),
-                    summary = stringResource(R.string.i18n_cleanup_sessions_count, state.sessions.size),
-                    count = state.sessions.size,
-                    initiallyExpanded = state.sessions.size <= 2,
-                    testTag = "center-sessions-section"
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.sessions.forEachIndexed { index, saved ->
-                            val current = state.session?.id == saved.id
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Surface(onClick = { onSelectSession(saved.id) }, enabled = !state.busy,
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (current) MaterialTheme.colorScheme.secondaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = BorderStroke(1.dp, if (current)
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                                    modifier = Modifier.weight(1f).testTag("center-session-$index")) {
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        Text(stringResource(R.string.iv2_center_session_open, index + 1, saved.shots.size),
-                                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                                            modifier = Modifier.weight(1f))
-                                        if (current) {
-                                            Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary) {
-                                                Text(stringResource(R.string.i18n_cleanup_session_in_use), style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                            }
-                                        } else Text("›", style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                TextButton(enabled = !state.busy && saved.status != SessionStatus.RUNNING,
-                                    onClick = { pendingDeleteSession = saved },
-                                    contentPadding = PaddingValues(horizontal = 6.dp),
-                                    modifier = Modifier.testTag("center-session-delete-$index")) {
-                                    Text(stringResource(R.string.i18n_cleanup_delete), style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        CenterBottomBar {
-            if (splitUi.isNotEmpty()) {
-                Button(onClick = onGoSplit, enabled = !state.busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("center-go-split")) {
-                    Text(stringResource(R.string.iv2_split_title))
-                }
-            } else {
-                Button(onClick = onAnalyze, enabled = canAnalyze,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("iv2-analyze")) {
-                    Text(stringResource(R.string.iv2_analyze))
-                }
-            }
-        }
-    }
-    pendingDeleteSession?.let { saved ->
-        AlertDialog(onDismissRequest = { pendingDeleteSession = null },
-            title = { Text(stringResource(R.string.i18n_cleanup_delete_session_title)) },
-            text = { Text(stringResource(R.string.i18n_cleanup_delete_session_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDeleteSession(saved.id); pendingDeleteSession = null
-                }, modifier = Modifier.testTag("center-session-delete-confirm")) {
-                    Text(stringResource(R.string.i18n_cleanup_delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteSession = null }) { Text(stringResource(R.string.i18n_cleanup_cancel)) }
-            })
     }
 }
 
