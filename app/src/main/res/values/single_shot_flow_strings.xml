@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="single_shot_merge_to_one">合并为 1 镜</string>
+    <string name="single_shot_split_to_paragraphs">拆分为 %1$d 段</string>
+    <string name="single_shot_clear">清空</string>
+    <string name="single_shot_direct_generate">直出单图提示词 · 跳过分镜</string>
+    <string name="single_shot_ai_split">AI 拆分分镜</string>
+    <string name="single_shot_need_one_draft">请只保留 1 段选文后再直出单图。</string>
+</resources>

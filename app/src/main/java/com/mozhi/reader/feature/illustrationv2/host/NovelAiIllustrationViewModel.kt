@@ -39,6 +39,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
     private var bookId = -1L
     private var chapterIndex = -1
     private var pendingEditHint: String? = null
+    internal var unmergedDrafts: List<SelectedPassage> = emptyList()
     private val codec = Json { ignoreUnknownKeys = true }
     private val confirmPreferences = GenerateConfirmPreferences(context)
 
@@ -56,9 +57,8 @@ class NovelAiIllustrationViewModel @Inject constructor(
         bookId = book
         chapterIndex = chapter
         pendingEditHint = null
-        val drafts = runCatching {
-            codec.decodeFromString<List<SelectedPassage>>(saved.get<String>("nai-drafts").orEmpty())
-        }.getOrDefault(emptyList())
+        val drafts = runCatching { codec.decodeFromString<List<SelectedPassage>>(saved.get<String>("nai-drafts").orEmpty()) }.getOrDefault(emptyList())
+        unmergedDrafts = emptyList()
         mutable.value = mutable.value.copy(drafts = drafts, instruction = saved["nai-instruction"] ?: "")
         execute {
             val warnings = runtime.service.recover()
@@ -71,33 +71,34 @@ class NovelAiIllustrationViewModel @Inject constructor(
 
     fun accept(request: ReaderIllustrationRequest) {
         if (request.bookId != bookId || request.chapterIndex != chapterIndex) return
-        val incoming = request.passages.map { SelectedPassage(it.id, chapterIndex, it.startOffset,
-            it.endOffset, it.text, it.stableAnchorJson) }
-        val drafts = (mutable.value.drafts + incoming).distinctBy { it.startOffset to it.endOffset }
-        saved["nai-drafts"] = codec.encodeToString(drafts)
+        val incoming = request.passages.map { SelectedPassage(it.id, chapterIndex, it.startOffset, it.endOffset, it.text, it.stableAnchorJson) }
+        val next = DraftPassageMerger.acceptIncoming(DraftMergeState(mutable.value.drafts, unmergedDrafts), incoming)
+        unmergedDrafts = next.unmergedDrafts
+        saved["nai-drafts"] = codec.encodeToString(next.drafts)
         val hint = request.editHint?.trim()?.takeIf { it.isNotEmpty() }
-        if (hint != null) {
-            pendingEditHint = hint
-            saved["nai-instruction"] = hint
-        }
-        mutable.value = mutable.value.copy(drafts = drafts, splitProposals = emptyList(), splitInput = null,
+        if (hint != null) { pendingEditHint = hint; saved["nai-instruction"] = hint }
+        mutable.value = mutable.value.copy(drafts = next.drafts, splitProposals = emptyList(), splitInput = null,
             instruction = hint ?: mutable.value.instruction)
     }
 
     fun removeDraft(id: String) = setDrafts(mutable.value.drafts.filterNot { it.id == id })
     fun moveDraftUp(id: String) {
-        val drafts = mutable.value.drafts.toMutableList()
-        val index = drafts.indexOfFirst { it.id == id }
+        val drafts = mutable.value.drafts.toMutableList(); val index = drafts.indexOfFirst { it.id == id }
         if (index > 0) { val passage = drafts.removeAt(index); drafts.add(index - 1, passage); setDrafts(drafts) }
     }
-    private fun setDrafts(drafts: List<SelectedPassage>) {
-        saved["nai-drafts"] = codec.encodeToString(drafts)
+    /** Number of remembered original segments when the current single draft is a merge; otherwise 0. */
+    val splitMergedCount: Int get() = if (mutable.value.drafts.size == 1 && unmergedDrafts.size > 1) unmergedDrafts.size else 0
+    fun mergeDraftsToSingle() = DraftPassageMerger.mergeToSingle(mutable.value.drafts, unmergedDrafts)
+        .let { applyDrafts(it.drafts, it.unmergedDrafts) }
+    fun splitDraftsToParagraphs() = DraftPassageMerger.splitToParagraphs(mutable.value.drafts, unmergedDrafts)
+        .let { applyDrafts(it.drafts, it.unmergedDrafts) }
+    fun clearDrafts() = applyDrafts(emptyList(), emptyList())
+    private fun setDrafts(drafts: List<SelectedPassage>) = applyDrafts(drafts, emptyList())
+    private fun applyDrafts(drafts: List<SelectedPassage>, unmerged: List<SelectedPassage>) {
+        unmergedDrafts = unmerged; saved["nai-drafts"] = codec.encodeToString(drafts)
         mutable.value = mutable.value.copy(drafts = drafts, splitProposals = emptyList(), splitInput = null)
     }
-    fun instruction(text: String) {
-        saved["nai-instruction"] = text
-        mutable.value = mutable.value.copy(instruction = text)
-    }
+    fun instruction(text: String) { saved["nai-instruction"] = text; mutable.value = mutable.value.copy(instruction = text) }
     fun scheme(id: String) { mutable.value = mutable.value.copy(schemeId = id); reload() }
     fun chooseCharacter(key: String, selected: Boolean) {
         val current = mutable.value
@@ -109,15 +110,11 @@ class NovelAiIllustrationViewModel @Inject constructor(
         reload()
     }
     fun appearance(key: String, id: String) {
-        mutable.value = mutable.value.copy(selections = mutable.value.selections.map {
-            if (it.characterKey == key) it.copy(appearanceId = id) else it
-        })
+        mutable.value = mutable.value.copy(selections = mutable.value.selections.map { if (it.characterKey == key) it.copy(appearanceId = id) else it })
         reload()
     }
     fun outfit(key: String, id: String) {
-        mutable.value = mutable.value.copy(selections = mutable.value.selections.map {
-            if (it.characterKey == key) it.copy(outfitId = id.takeIf(String::isNotBlank)) else it
-        })
+        mutable.value = mutable.value.copy(selections = mutable.value.selections.map { if (it.characterKey == key) it.copy(outfitId = id.takeIf(String::isNotBlank)) else it })
         reload()
     }
     fun selectSession(id: String) {
@@ -282,11 +279,20 @@ class NovelAiIllustrationViewModel @Inject constructor(
     // ---- Stage 1: AI storyboard split ----
     fun splitDrafts() = execute {
         val current = mutable.value
-        val input = runtime.snapshot(bookId, chapterIndex, current.drafts, current.selections,
-            current.schemeId, current.instruction)
-        val proposals = runtime.service.split(input, current.drafts)
+        val passages = DraftPassageMerger.snapshotPassages(current.drafts, unmergedDrafts)
+        val input = runtime.snapshot(bookId, chapterIndex, passages, current.selections, current.schemeId, current.instruction)
+        val proposals = runtime.service.split(input, passages)
         require(proposals.isNotEmpty()) { context.getString(R.string.iv2_host_split_empty) }
         mutable.value = mutable.value.copy(splitProposals = proposals, splitInput = input)
+    }
+    /** Single-image fast lane: skips the split review page and freezes one shot straight from the single draft. */
+    fun directGenerateSingleDraft() = execute {
+        val current = mutable.value
+        val draft = current.drafts.singleOrNull() ?: error(context.getString(R.string.single_shot_need_one_draft))
+        val source = DraftPassageMerger.snapshotPassages(current.drafts, unmergedDrafts)
+        val input = runtime.snapshot(bookId, chapterIndex, source, current.selections, current.schemeId, current.instruction)
+        mutable.value = mutable.value.copy(splitInput = input, splitProposals = listOf(ProposedShot(source.map { it.id }, summary = draft.text.take(80))))
+        prepareSplit()
     }
     fun splitRemove(index: Int) {
         val proposals = mutable.value.splitProposals.toMutableList()
@@ -327,9 +333,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
             val input = runtime.snapshot(bookId, chapterIndex, passages, current.selections,
                 current.schemeId, current.instruction)
             val latest = mutable.value
-            require(latest.drafts == current.drafts && latest.selections == current.selections &&
-                latest.instruction == current.instruction && latest.schemeId == current.schemeId &&
-                latest.splitProposals == current.splitProposals) { context.getString(R.string.chapter_plan_changed) }
+            require(latest.drafts == current.drafts && latest.selections == current.selections && latest.instruction == current.instruction && latest.schemeId == current.schemeId && latest.splitProposals == current.splitProposals) { context.getString(R.string.chapter_plan_changed) }
             setDrafts(passages)
             mutable.value = mutable.value.copy(splitInput = input, splitProposals = passages.map {
                 ProposedShot(listOf(it.id), summary = it.text.take(80))
