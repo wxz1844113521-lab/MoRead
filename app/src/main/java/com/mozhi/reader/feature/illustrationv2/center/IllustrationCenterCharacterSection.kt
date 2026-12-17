@@ -18,6 +18,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -129,24 +130,45 @@ internal fun IllustrationCenterCharacterSection(
         item {
             var confirmAcceptAll by remember { mutableStateOf(false) }
             var lockAcceptedAppearance by remember { mutableStateOf(true) }
+            val pendingReview = state.suggestions.size
             val analysisSummary = buildString {
                 append(if (state.analysis.analyzedThroughChapter >= 0) stringResource(R.string.i18n_cleanup_character_analyzed_through, state.analysis.analyzedThroughChapter + 1) else stringResource(R.string.i18n_cleanup_character_not_analyzed))
-                if (state.pendingCount > 0) {
+                if (!state.autoApplyNonCriticalSuggestions && state.pendingCount > 0) {
                     append(" · ")
                     append(stringResource(R.string.i18n_cleanup_character_analysis_paused))
+                } else if (pendingReview > 0) {
+                    append(" · ")
+                    append(stringResource(R.string.character_quiet_analysis_pending_summary, pendingReview))
                 } else if (state.analysis.backlogChapters.isNotEmpty()) {
                     append(" · ")
                     append(stringResource(R.string.i18n_cleanup_character_analysis_backlog, state.analysis.backlogChapters.size))
                 }
             }
             FoldSection(title = stringResource(R.string.nai_analysis_title), summary = analysisSummary,
-                count = state.pendingCount.takeIf { it > 0 }, initiallyExpanded = false,
+                count = pendingReview.takeIf { it > 0 }, initiallyExpanded = false,
                 expandSignal = analysisExpandSignal,
                 testTag = "character-analysis-section") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (state.pendingCount > 0) {
-                        Text(stringResource(R.string.nai_analysis_paused, state.pendingCount),
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.character_quiet_auto_apply_title),
+                                style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.character_quiet_auto_apply_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = state.autoApplyNonCriticalSuggestions,
+                            onCheckedChange = viewModel::setAutoApplyNonCritical,
+                            enabled = state.ready && !state.busy,
+                            modifier = Modifier.testTag("character-quiet-auto-apply"))
+                    }
+                    if (!state.autoApplyNonCriticalSuggestions && state.pendingCount > 0) {
+                        Text(stringResource(R.string.character_quiet_analysis_strict_paused, state.pendingCount),
                             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    } else if (pendingReview > 0) {
+                        Text(stringResource(R.string.character_quiet_analysis_pending_hint, pendingReview),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         val status = state.analysisNote ?: if (state.analysis.analyzedThroughChapter >= 0)
                             stringResource(R.string.nai_analysis_status, state.analysis.analyzedThroughChapter + 1,

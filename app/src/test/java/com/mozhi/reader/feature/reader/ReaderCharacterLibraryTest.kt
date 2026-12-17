@@ -255,6 +255,7 @@ class ReaderCharacterLibraryTest {
 
     @Test
     fun immediateAnalysisCheckExplainsWhenSuggestionsPauseTheQueue() = runBlocking {
+        runtime.characterAnalysis.updateSettings(autoApplyNonCriticalSuggestions = false)
         runtime.analysisStore.update { document -> document.copy(suggestions = listOf(
             CharacterSuggestion("pending", bookId, "character", "人物", "appearance", "旧", "新", 0, 4)
         )) }
@@ -262,6 +263,34 @@ class ReaderCharacterLibraryTest {
         withTimeout(10_000) { viewModel.state.first { it.analysisNote != null && !it.analyzing } }
         assertEquals(ApplicationProvider.getApplicationContext<Context>().getString(
             R.string.nai_analysis_result_paused, 1), viewModel.state.value.analysisNote)
+    }
+
+    @Test
+    fun quietModeSwitchPersistsAndPendingSuggestionsNeverPauseOrWarn() = runBlocking {
+        val stored = database.bookDao().getBook(bookId)!!
+        coEvery { library.getBook(bookId) } returns stored.copy(maxReachedChapterIndex = 0)
+        runtime.analysisStore.update { document -> document.copy(suggestions = listOf(
+            CharacterSuggestion("pending", bookId, "character", "人物", SuggestionFields.APPEARANCE, "旧", "新", 0, 4)
+        )) }
+        open()
+        withTimeout(10_000) { viewModel.state.first { it.analysisNote != null && !it.analyzing && !it.busy } }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertTrue(viewModel.state.value.autoApplyNonCriticalSuggestions)
+        assertEquals(0, viewModel.state.value.pendingCount)
+        assertEquals(1, viewModel.state.value.suggestions.size)
+        assertFalse(viewModel.state.value.analysis.paused)
+        assertEquals(context.getString(R.string.character_quiet_analysis_result_pending, 1), viewModel.state.value.analysisNote)
+
+        viewModel.setAutoApplyNonCritical(false)
+        settled()
+        assertFalse(viewModel.state.value.autoApplyNonCriticalSuggestions)
+        assertFalse(runtime.characterAnalysis.autoApplyNonCriticalSuggestions())
+        assertEquals(1, viewModel.state.value.pendingCount)
+        viewModel.setAutoApplyNonCritical(true)
+        settled()
+        assertTrue(viewModel.state.value.autoApplyNonCriticalSuggestions)
+        assertTrue(runtime.characterAnalysis.autoApplyNonCriticalSuggestions())
+        assertEquals(0, viewModel.state.value.pendingCount)
     }
 
     @Test

@@ -16,6 +16,7 @@ import com.mozhi.reader.core.characteranalysis.CharacterSuggestion
 import com.mozhi.reader.core.characteranalysis.CharacterRole
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.characteranalysis.SuggestionStatus
+import com.mozhi.reader.core.characteranalysis.autoApplyNonCriticalSuggestions
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
 import com.mozhi.reader.core.database.entity.StudioMaterialEntity
@@ -51,7 +52,9 @@ data class ReaderCharacterLibraryState(
     val analysis: BookAnalysisState = BookAnalysisState(),
     val settings: AutoAnalysisSettings = AutoAnalysisSettings(),
     val bookOverride: BookAutoAnalysisOverride? = null,
+    /** Blocking pending suggestions only: quiet mode keeps them non-blocking. */
     val pendingCount: Int = 0,
+    val autoApplyNonCriticalSuggestions: Boolean = true,
     val analyzing: Boolean = false,
     val analysisNote: String? = null,
     /** Outfit / appearance timeline read from character_looks (DNA 2.0). */
@@ -116,20 +119,14 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         runCatching { runtime.characterAnalysis.document() }.onSuccess { document ->
             val pending = document.pendingFor(bookId)
             val roles = document.rolesFor(bookId)
+            val quiet = document.autoApplyNonCriticalSuggestions()
             mutable.update {
-                it.copy(
-                    suggestions = pending,
-                    analysis = document.stateFor(bookId),
-                    settings = document.settingsFor(bookId),
-                    bookOverride = document.bookOverrides[bookId],
-                    pendingCount = pending.size,
-                    roles = roles
-                )
+                it.copy(suggestions = pending, analysis = document.stateFor(bookId),
+                    settings = document.settingsFor(bookId), bookOverride = document.bookOverrides[bookId],
+                    pendingCount = if (quiet) 0 else pending.size, roles = roles,
+                    autoApplyNonCriticalSuggestions = quiet)
             }
-            if (!roleAutoTried && mutable.value.characters.isNotEmpty() && roles.isEmpty()) {
-                roleAutoTried = true
-                classifyRoles()
-            }
+            if (!roleAutoTried && mutable.value.characters.isNotEmpty() && roles.isEmpty()) { roleAutoTried = true; classifyRoles() }
         }
     }
     /** Asks the text model to auto-classify all known characters as protagonist/supporting. */
@@ -161,6 +158,7 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
                     R.string.nai_analysis_result_completed, outcome.ranChapters.size, outcome.backlogCount)
                 outcome.disabled -> context.getString(R.string.nai_analysis_result_disabled)
                 outcome.paused -> context.getString(R.string.nai_analysis_result_paused, outcome.pendingCount)
+                outcome.pendingCount > 0 -> context.getString(R.string.character_quiet_analysis_result_pending, outcome.pendingCount)
                 outcome.deferredByNetwork -> context.getString(R.string.nai_analysis_network_deferred)
                 else -> context.getString(R.string.nai_analysis_result_waiting, outcome.backlogCount)
             }
@@ -217,13 +215,14 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         }
     }
     fun setGlobalSettings(enabled: Boolean, allowMobile: Boolean) = execute {
-        runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled, allowMobile))
-        refreshAnalysis()
+        runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled, allowMobile)); refreshAnalysis()
+    }
+    fun setAutoApplyNonCritical(enabled: Boolean) = execute {
+        runtime.characterAnalysis.updateSettings(autoApplyNonCriticalSuggestions = enabled); refreshAnalysis()
     }
     fun setBookOverride(useOverride: Boolean, enabled: Boolean, allowMobile: Boolean) = execute {
         runtime.characterAnalysis.updateSettings(bookId = bookId,
-            override = if (useOverride) BookAutoAnalysisOverride(enabled, allowMobile) else null)
-        refreshAnalysis()
+            override = if (useOverride) BookAutoAnalysisOverride(enabled, allowMobile) else null); refreshAnalysis()
     }
     fun saveCharacter(key: String?, name: String, appearance: String, locked: Boolean, aliases: String? = null) = execute {
         val scope = scope()
