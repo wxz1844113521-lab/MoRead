@@ -14,7 +14,6 @@ import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.R
 import com.mozhi.reader.core.novel.NovelVnActor
 import com.mozhi.reader.core.novel.NovelVnBeat
-import com.mozhi.reader.feature.workbench.WorkbenchVisualApplication
 import com.mozhi.reader.ui.theme.MoReadTheme
 import java.io.File
 import org.junit.*
@@ -26,11 +25,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = WorkbenchVisualApplication::class, qualifiers = "zh-rCN-w411dp-h891dp-mdpi")
+@Config(sdk = [35], application = VnVisualTestApplication::class, qualifiers = "zh-rCN-w411dp-h891dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VnStageUiTest {
     @get:Rule val compose = createComposeRule()
-    private val app get() = RuntimeEnvironment.getApplication() as WorkbenchVisualApplication
+    private val app get() = RuntimeEnvironment.getApplication() as VnVisualTestApplication
     private var loader: coil3.ImageLoader? = null
     @Before fun images() { loader = app.newImageLoader(app); SingletonImageLoader.setUnsafe(loader!!) }
     @After fun close() { SingletonImageLoader.reset(); loader?.shutdown() }
