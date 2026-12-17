@@ -1,5 +1,21 @@
 # MoRead NovelAI 重构进度
 
+## 2026-12-17 22:25 · 真机测试问题修复 + 角色主配角 AI 自动划分（已构建并安装新性能包）
+
+- **问题 1（高）异步状态文案污染提示词**：新增 `AsyncStatusReplyGuard`，拦截「请求已进入后台并发处理 / 请稍后重新发送」等排队状态文案；接入 `VisualDirectorPlanner.analyze`、`freezeDirectedPrompt`（含英文重写结果过滤，绝不进入 draft）、`DirectorLlmPolisher.polish`、`NovelAiIllustrationRuntime.startStDirectorChapter` 与 `StPresetFrozenPrompt.validateStFields`。命中时直接报错提示切换同步直出模型，不再把状态文案冻结成导演预设提示词。
+- **问题 2（高）蒙版编辑器超屏**：`MaskEditorDialog` 改为 92% 屏高固定底部布局：标题/说明固定顶部，中间参数+画布+笔刷+强度可滚动，底部「撤销/清空/全选」与「关闭/保存」固定可见。
+- **问题 3（中）审核汇总矛盾**：`ReviewStage` 顶部计数改为按卡片状态统计（待审核=`NEEDS_REVIEW`；已通过含 `REVIEWED/CANDIDATE/ADOPTED`；已采用分支同步），不再出现「待审核 0」但卡片待审核。
+- **问题 4（中）生图前确认弹窗**：高度提到 90% 屏高、内容区 `weight(1f)` 可滚动；提示词预览移到导演预设之后优先可见，输入框不再被压扁；标题改为「视觉设定（已选 x / 共 y 条）」，未命中可选条目文案由「补选」改为「未命中·可选」。
+- **问题 5/6（中）镜头详情与提示词编辑**：`iv2_review_confirm` 缩短为「确认审核 / Review & confirm」避免折行裁字；`editPrompt` 前用 `normalizeEditedTags` 将 `1girl,solo`、中文逗号、多余空白规范为 `, `，校验错误明确给出 `1girl, solo` 格式示例。
+- **问题 7（中）章节编号口径**：新增 `ChapterLabel` 从章节自身标题提取「第6章」（兼容前导空格/序章），图库卡片/筛选/详情、角色造型时间线、六层预览统一使用；`ChapterLabelTest` 覆盖 5 种输入。
+- **问题 8（中）生效设定计数**：创作页摘要改用当前章节 `state.chapter.lore`（含变量与视觉记忆）统计生效条目，与设置→最终提示词预览「已启用条目 2 条（含变量与视觉记忆）」一致。
+- **问题 9（中）自动配图风险提示**：阅读页快捷面板策略摘要在前缀展示「自动配图运行中（N 项待处理）」，明确非手动模式仍有排队任务；本次未取消用户原有 8 项历史任务。
+- **低优先级顺手修复**：设置页 NovelAI 方案 chips 改 `FlowRow` 不再截断；镜头详情提示词来源副标题按实际来源类型动态拼接（`PromptSourceSummary`）；伴读悬浮球收起遮出比例由 60% 降至 42%（露出约 58%）。**未改**：全局暖色主题选中态统一（涉及全局 theme，低优先级留待设计确认）、图库单候选留白。
+- **角色主/配角 AI 自动划分**：新增 `core.characteranalysis.CharacterRole(PROTAGONIST/SUPPORTING)`，分类结果存 `CharacterAnalysisDocument.characterRoles`（JSON 文件默认空字段，兼容旧数据，不改 Room 表结构/不升 DB 版本）；`NovelAiCharacterAnalyzer` 同一次 CHEAP 模型调用返回 `suggestions + roles`，`parseCharacterAnalysis/parseCharacterRoles` 容错解析 key/name 与中文标签；`CharacterAutoAnalysisCoordinator.analyzeBatches` 自动合并角色，新增 `classifyRoles(bookId, chapterIndex)` 仅刷新角色不产生建议；`ReaderCharacterLibraryViewModel` 新增 `roles/classifyingRoles`，进入角色页且角色非空、尚无分类时自动调用一次，也可点「AI 划分」重划；智绘中心角色页新增「全部/主角/配角」筛选 chips（带数量）与卡片主角/配角徽标，中英文案齐备。
+- **验证**：`py -3 scripts/check_governance.py` PASS（1778 源码文件）；定向回归 `CharacterAutoAnalysisCoordinatorTest`（含新增角色解析/自动持久化 2 项）、`IllustrationPromptDraftRecoveryTest`（新增状态拦截/重写过滤/逗号规范化 3 项）、`GenerateConfirmCoordinatorTest`、`GenerateConfirmDialogTest`、`IllustrationCenterShotDetailAuditTest`、`IllustrationCenterViewModelTest`、`ReaderCharacterLibraryTest`、`MaskCanvasModelTest`、`ChapterLabelTest`、`HardcodedTextRatchetTest` 全部通过（首轮 50 项仅旧摘要文案断言 1 项失败，已更新断言后复跑通过）。
+- **性能包与安装**：`:app:assemblePerformance` BUILD SUCCESSFUL（4m46s）；`app/build/outputs/apk/performance/app-performance.apk`，2026-12-17 22:22:10，**28,890,591 字节**，SHA-256 `975E48EEC8B47A8BE21C164A1B36D34312371859C7CEEECE3C11265CAE21AAB5`；`adb install -r` 真机 `6e2aaa98` 成功（数据保留，lastUpdateTime 22:22:31，versionName 1.29.0/vc126）；未启动 App、未发起任何付费/文本/生图请求。
+- 主提交：`bd269d6`（前序 `071b8b6`、`76eeaae`、`e57c045`）。
+
 ## 2026-12-17 20:52 · 整合 h/i/j/k 四个 sprint 并构建真机性能包
 
 - **整合**：`feature/novelai-worldbook-rebuild` 基于 `54b2a54` 依次 `--no-ff` 合并 `sprint/h-advanced-art`（自适应画幅蒙版编辑与 NovelAI Vibe Transfer）、`sprint/i-export-v2`（便携配置恢复与 EPUB 导出格式/体积预估/扉页开关）、`sprint/j-quality-zero`（i18n 提取与超限文件清零）、`sprint/k-stability-e2e`（原子 JSON 持久化、审计日志与离线回归套件），均无文本冲突。
