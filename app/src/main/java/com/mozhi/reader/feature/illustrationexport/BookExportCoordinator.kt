@@ -1,6 +1,10 @@
 package com.mozhi.reader.feature.illustrationexport
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.net.Uri
 import com.mozhi.reader.ai.director.DirectorPresetStore
 import com.mozhi.reader.core.backup.PortableBookArchive
@@ -66,43 +70,97 @@ class BookExportCoordinator @Inject constructor(
 ) {
     /**
      * Exports an EPUB. [chapterRange] limits chapters (and their adopted illustrations) to an inclusive
-     * chapterIndex range; null keeps the whole book.
+     * chapterIndex range; null keeps the whole book. [options] defaults preserve legacy behavior
+     * (original images, cover and chapter title-page illustrations included).
      */
-    suspend fun exportEpub(bookId: Long, destination: Uri, chapterRange: IntRange? = null) = withContext(Dispatchers.IO) {
+    suspend fun exportEpub(
+        bookId: Long,
+        destination: Uri,
+        chapterRange: IntRange? = null,
+        options: EpubExportOptions = EpubExportOptions()
+    ) = withContext(Dispatchers.IO) {
         val snapshot = snapshot(bookId)
         val chapters = snapshot.chapters.filter { chapterRange == null || it.chapterIndex in chapterRange }
         require(chapters.isNotEmpty()) { "EXPORT_NO_CHAPTERS" }
-        val selected = snapshot.adopted.filter { it.chapterIndex in chapters.map(ChapterEntity::chapterIndex) }
-        val images = selected.map { image ->
-            EpubExportImage(
-                id = image.exportItemId(),
-                chapterIndex = requireNotNull(image.chapterIndex),
-                charOffset = requireNotNull(image.charOffset),
-                file = existingFile(image.imagePath),
-                mediaType = image.mediaTypeOrInfer(),
-                altText = image.displayName.ifBlank { image.prompt.take(120) }
-            )
+        val chapterIndices = chapters.mapTo(hashSetOf(), ChapterEntity::chapterIndex)
+        val selected = snapshot.adopted.filter { image ->
+            image.chapterIndex in chapterIndices && options.includesIllustration(requireNotNull(image.charOffset))
         }
-        val cover = snapshot.book.coverPath?.let(::existingFile)?.let { file ->
-            mediaType(file)?.let { EpubExportCover(file, it) }
-        }
-        val output = File.createTempFile("moread-epub-", ".epub", context.cacheDir)
+        val tempFiles = mutableListOf<File>()
         try {
-            epubGenerator.generate(
-                outputFile = output,
-                title = snapshot.book.title,
-                author = snapshot.book.author,
-                chapters = chapters.map { chapter ->
-                    TxtChapter(chapter.chapterIndex, chapter.title, snapshot.text.getValue(chapter.chapterIndex), 0,
-                        snapshot.text.getValue(chapter.chapterIndex).length)
-                },
-                images = images,
-                cover = cover
-            )
-            copyToDestination(output, destination)
+            val images = selected.map { image ->
+                val originalFile = existingFile(image.imagePath)
+                val originalType = image.mediaTypeOrInfer()
+                val prepared = prepareExportImage(
+                    originalFile, originalType, options.imageFormat, options.jpegQuality, tempFiles
+                )
+                EpubExportImage(
+                    id = image.exportItemId(),
+                    chapterIndex = requireNotNull(image.chapterIndex),
+                    charOffset = requireNotNull(image.charOffset),
+                    file = prepared.file,
+                    mediaType = prepared.mediaType,
+                    altText = image.displayName.ifBlank { image.prompt.take(120) }
+                )
+            }
+            val cover = if (!options.includeCoverAndTitlePage) {
+                null
+            } else {
+                snapshot.book.coverPath?.let(::existingFile)?.let { file ->
+                    mediaType(file)?.let { type ->
+                        val prepared = prepareExportImage(
+                            file, type, options.imageFormat, options.jpegQuality, tempFiles
+                        )
+                        EpubExportCover(prepared.file, prepared.mediaType)
+                    }
+                }
+            }
+            val output = File.createTempFile("moread-epub-", ".epub", context.cacheDir)
+            try {
+                epubGenerator.generate(
+                    outputFile = output,
+                    title = snapshot.book.title,
+                    author = snapshot.book.author,
+                    chapters = chapters.map { chapter ->
+                        val text = snapshot.text.getValue(chapter.chapterIndex)
+                        TxtChapter(chapter.chapterIndex, chapter.title, text, 0, text.length)
+                    },
+                    images = images,
+                    cover = cover
+                )
+                copyToDestination(output, destination)
+            } finally {
+                output.delete()
+            }
         } finally {
-            output.delete()
+            tempFiles.forEach { it.delete() }
         }
+    }
+
+    /** Pure pre-export size estimate for the selected chapter range and EPUB options. */
+    suspend fun estimateEpubSize(
+        bookId: Long,
+        chapterRange: IntRange? = null,
+        options: EpubExportOptions = EpubExportOptions()
+    ): EpubExportSizeEstimate = withContext(Dispatchers.IO) {
+        val snapshot = snapshot(bookId)
+        val coverFile = snapshot.book.coverPath?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L }
+        val source = EpubExportEstimateSource(
+            chapters = snapshot.chapters.map { chapter ->
+                EpubExportChapterInput(chapter.chapterIndex, snapshot.text.getValue(chapter.chapterIndex).length)
+            },
+            illustrations = snapshot.adopted.map { image ->
+                EpubExportIllustrationInput(
+                    chapterIndex = requireNotNull(image.chapterIndex),
+                    charOffset = requireNotNull(image.charOffset),
+                    fileSizeBytes = File(image.imagePath).length(),
+                    mediaType = image.mediaTypeOrInfer()
+                )
+            },
+            coverSizeBytes = coverFile?.length(),
+            coverMediaType = coverFile?.let { mediaType(it) }
+        )
+        EpubExportSizeEstimator.estimate(source, chapterRange, options)
     }
 
     suspend fun exportAlbum(bookId: Long, destination: Uri) = withContext(Dispatchers.IO) {
@@ -275,6 +333,82 @@ class BookExportCoordinator @Inject constructor(
         source.inputStream().buffered().use { input -> output.buffered().use { target -> input.copyTo(target) } }
     }
 
+    /**
+     * Converts one image to the requested format. Any decode/encode failure safely falls back to
+     * the original file and media type so illustrations are never dropped from the EPUB.
+     */
+    private fun prepareExportImage(
+        source: File,
+        sourceMediaType: String,
+        format: EpubImageFormat,
+        jpegQuality: EpubJpegQuality,
+        tempFiles: MutableList<File>
+    ): PreparedEpubImage {
+        if (format == EpubImageFormat.ORIGINAL) return PreparedEpubImage(source, sourceMediaType)
+        val targetMediaType = when (format) {
+            EpubImageFormat.JPEG -> "image/jpeg"
+            EpubImageFormat.PNG -> "image/png"
+            EpubImageFormat.ORIGINAL -> sourceMediaType
+        }
+        if (format == EpubImageFormat.PNG && sourceMediaType == "image/png") {
+            return PreparedEpubImage(source, sourceMediaType)
+        }
+        val converted = try {
+            transcodeImage(source, format, jpegQuality)
+        } catch (_: Exception) {
+            null
+        }
+        if (converted != null && converted.isFile && converted.length() > 0L) {
+            tempFiles += converted
+            return PreparedEpubImage(converted, targetMediaType)
+        }
+        converted?.delete()
+        return PreparedEpubImage(source, sourceMediaType)
+    }
+
+    private fun transcodeImage(source: File, format: EpubImageFormat, jpegQuality: EpubJpegQuality): File? {
+        val decoded = BitmapFactory.decodeFile(source.absolutePath) ?: return null
+        var flattened: Bitmap? = null
+        val output = File.createTempFile(
+            "moread-epub-image-",
+            if (format == EpubImageFormat.PNG) ".png" else ".jpg",
+            context.cacheDir
+        )
+        try {
+            val bitmap = if (format == EpubImageFormat.JPEG && decoded.hasAlpha()) {
+                flattenOntoWhite(decoded).also { flattened = it }
+            } else {
+                decoded
+            }
+            val compressFormat = if (format == EpubImageFormat.PNG) {
+                Bitmap.CompressFormat.PNG
+            } else {
+                Bitmap.CompressFormat.JPEG
+            }
+            val quality = if (format == EpubImageFormat.JPEG) jpegQuality.quality else 100
+            val written = output.outputStream().buffered().use { out -> bitmap.compress(compressFormat, quality, out) }
+            if (!written || output.length() <= 0L) {
+                output.delete()
+                return null
+            }
+            return output
+        } catch (error: Exception) {
+            output.delete()
+            throw error
+        } finally {
+            flattened?.recycle()
+            decoded.recycle()
+        }
+    }
+
+    private fun flattenOntoWhite(source: Bitmap): Bitmap {
+        val result = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        canvas.drawColor(Color.WHITE)
+        canvas.drawBitmap(source, 0f, 0f, null)
+        return result
+    }
+
     private fun existingFile(path: String): File = File(path).also {
         require(it.isFile && it.length() > 0L) { "EXPORT_IMAGE_MISSING_OR_EMPTY" }
     }
@@ -307,6 +441,8 @@ class BookExportCoordinator @Inject constructor(
         val text: Map<Int, String>,
         val adopted: List<IllustrationEntity>
     )
+
+    private data class PreparedEpubImage(val file: File, val mediaType: String)
 
     private companion object {
         val IMAGE_TYPES = setOf("image/jpeg", "image/png")

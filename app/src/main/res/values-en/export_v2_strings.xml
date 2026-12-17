@@ -24,4 +24,32 @@
     <string name="portable_config_error_malformed">The configuration JSON is corrupted or malformed.</string>
     <string name="portable_config_error_invalid_content">The configuration content is incomplete or invalid.</string>
     <string name="portable_config_error_unsupported_schema">Unsupported configuration schema version (%1$d).</string>
+    <string name="book_export_range_label">Chapter range (leave blank for the whole book, %1$d chapters)</string>
+    <string name="book_export_range_start">Start chapter</string>
+    <string name="book_export_range_end">End chapter</string>
+    <string name="book_export_range_start_hint">Blank = 1</string>
+    <string name="book_export_range_end_hint">Blank = %1$d</string>
+    <string name="book_export_range_error_start_invalid">Start chapter must be a number from 1 to %1$d</string>
+    <string name="book_export_range_error_end_invalid">End chapter must be a number from 1 to %1$d</string>
+    <string name="book_export_range_error_start_out_of_range">Start chapter is beyond the book (only %1$d chapters)</string>
+    <string name="book_export_range_error_end_out_of_range">End chapter is beyond the book (only %1$d chapters)</string>
+    <string name="book_export_range_error_start_after_end">Start chapter cannot be greater than end chapter</string>
+    <string name="book_export_range_current_all">Current: whole book, chapters 1–%1$d</string>
+    <string name="book_export_range_current">Current: chapters %1$d–%2$d</string>
+    <string name="book_export_format_title">Image export format</string>
+    <string name="book_export_format_original">Original</string>
+    <string name="book_export_format_original_desc">No transcoding; keep source files as-is.</string>
+    <string name="book_export_format_jpeg">JPEG</string>
+    <string name="book_export_format_jpeg_desc">Lossy compression for smaller files; transparency is flattened onto white.</string>
+    <string name="book_export_format_png">PNG</string>
+    <string name="book_export_format_png_desc">Lossless format for line art and transparent details.</string>
+    <string name="book_export_quality_title">JPEG quality</string>
+    <string name="book_export_quality_high">High (92)</string>
+    <string name="book_export_quality_balanced">Balanced (82)</string>
+    <string name="book_export_quality_compact">Compact (70)</string>
+    <string name="book_export_title_page_toggle">Include cover and chapter title-page illustrations</string>
+    <string name="book_export_title_page_toggle_desc">When off, only in-body illustrations are exported; the cover and chapter-opening title-page illustrations are omitted.</string>
+    <string name="book_export_estimate_title">Estimated export size</string>
+    <string name="book_export_estimate_summary">%1$s · %2$d illustrations</string>
+    <string name="book_export_estimate_unavailable">Shown live once estimate data is available</string>
 </resources>

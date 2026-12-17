@@ -24,4 +24,32 @@
     <string name="portable_config_error_malformed">配置包 JSON 已损坏或格式不受支持。</string>
     <string name="portable_config_error_invalid_content">配置内容不完整或无效。</string>
     <string name="portable_config_error_unsupported_schema">不支持的配置版本（schemaVersion=%1$d）。</string>
+    <string name="book_export_range_label">导出章节范围（留空为全书，共 %1$d 章）</string>
+    <string name="book_export_range_start">起始章</string>
+    <string name="book_export_range_end">结束章</string>
+    <string name="book_export_range_start_hint">留空 = 1</string>
+    <string name="book_export_range_end_hint">留空 = %1$d</string>
+    <string name="book_export_range_error_start_invalid">起始章需为 1–%1$d 之间的数字</string>
+    <string name="book_export_range_error_end_invalid">结束章需为 1–%1$d 之间的数字</string>
+    <string name="book_export_range_error_start_out_of_range">起始章超出全书范围（共 %1$d 章）</string>
+    <string name="book_export_range_error_end_out_of_range">结束章超出全书范围（共 %1$d 章）</string>
+    <string name="book_export_range_error_start_after_end">起始章不能大于结束章</string>
+    <string name="book_export_range_current_all">当前：全书 1–%1$d 章</string>
+    <string name="book_export_range_current">当前：第 %1$d–%2$d 章</string>
+    <string name="book_export_format_title">图片导出格式</string>
+    <string name="book_export_format_original">原始格式</string>
+    <string name="book_export_format_original_desc">不转码，完整保留源文件。</string>
+    <string name="book_export_format_jpeg">JPEG</string>
+    <string name="book_export_format_jpeg_desc">有损压缩，体积更小；透明区域铺白底。</string>
+    <string name="book_export_format_png">PNG</string>
+    <string name="book_export_format_png_desc">无损格式，适合线条与透明细节。</string>
+    <string name="book_export_quality_title">JPEG 质量档位</string>
+    <string name="book_export_quality_high">高清（92）</string>
+    <string name="book_export_quality_balanced">均衡（82）</string>
+    <string name="book_export_quality_compact">紧凑（70）</string>
+    <string name="book_export_title_page_toggle">包含封面与章节扉页插图</string>
+    <string name="book_export_title_page_toggle_desc">关闭后仅导出正文插图，不写入封面与章节开头（扉页）插图。</string>
+    <string name="book_export_estimate_title">导出体积预估</string>
+    <string name="book_export_estimate_summary">%1$s · %2$d 张插图</string>
+    <string name="book_export_estimate_unavailable">预估数据加载后实时显示</string>
 </resources>
