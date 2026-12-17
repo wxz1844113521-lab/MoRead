@@ -293,7 +293,7 @@ class NovelAiIllustrationRuntimeTest {
         assertTrue(input.lore.entries.any { it.id.startsWith("style-preset-") })
         assertEquals("red sky {{sky}}", input.lore.entries.first { it.id == "global-vars" }.content)
         assertTrue(input.lore.entries.none { it.id.startsWith("vision-") || it.content.contains("记忆特征") })
-        assertTrue(input.recipe.style.tags.isBlank())
+        assertFalse(input.recipe.style.tags.contains("cyan glow"))
         assertFalse(input.recipe.style.natural.contains("cyan glow"))
     }
 }

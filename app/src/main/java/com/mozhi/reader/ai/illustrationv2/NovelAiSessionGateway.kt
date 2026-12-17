@@ -64,7 +64,8 @@ class NovelAiSessionGateway(
         val planned = plan.recipe
         val api = resolved.settings!!
         val aspectOnly = api.provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK)
-        val requested = api.workbenchSize(planned.size ?: api.effectiveSize)
+        val requested = planned.size?.let(api::workbenchSize).orEmpty()
+            .ifBlank { api.workbenchSize(api.effectiveSize) }
         require(requested.isNotBlank() || aspectOnly) { "尺寸无效，请重新选择尺寸。" }
         val size = if (requested.isNotBlank()) media.authorizeImageRequest(requested, resolved = resolved).effectiveSize else ""
         val source = planned.generation
