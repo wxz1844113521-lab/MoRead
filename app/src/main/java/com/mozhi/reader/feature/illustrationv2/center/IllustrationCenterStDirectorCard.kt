@@ -34,7 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * 精简后的 ST 多图导演卡：只保留「当前预设 + 规划整章 + 管理」，导入统一收口到顶部「导入预设」。
+ * 整章多图模板（ST）分组：展示当前 ST 预设与启用条数，提供「管理预设」与「规划整章多图」。
  */
 @Composable
 internal fun StDirectorPresetCard(
@@ -46,14 +46,11 @@ internal fun StDirectorPresetCard(
 ) {
     val active = presets.firstOrNull { it.id == activeId }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.st_director_title), style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onManage, enabled = !busy,
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.testTag("st-director-manage")) {
-                Text(stringResource(R.string.st_manager_manage), style = MaterialTheme.typography.labelMedium)
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(stringResource(R.string.dual_director_st_title), style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.dual_director_st_desc), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
             if (active == null) stringResource(R.string.st_director_none)
@@ -66,10 +63,17 @@ internal fun StDirectorPresetCard(
             Text(stringResource(R.string.st_manager_empty), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        FilledTonalButton(onClick = onRun, enabled = !busy && active != null,
-            contentPadding = PaddingValues(horizontal = 14.dp),
-            modifier = Modifier.height(38.dp).testTag("st-director-run")) {
-            Text(stringResource(R.string.st_director_run), style = MaterialTheme.typography.labelMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onManage, enabled = !busy,
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.testTag("st-director-manage")) {
+                Text(stringResource(R.string.st_manager_manage), style = MaterialTheme.typography.labelMedium)
+            }
+            FilledTonalButton(onClick = onRun, enabled = !busy && active != null,
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                modifier = Modifier.height(38.dp).testTag("st-director-run")) {
+                Text(stringResource(R.string.st_director_run), style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }

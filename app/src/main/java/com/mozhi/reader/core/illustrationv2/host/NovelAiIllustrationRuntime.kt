@@ -248,7 +248,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
             constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText
         )
         val rendered = com.mozhi.reader.ai.stpreset.StPresetDirector.buildMessages(document, variablesInput, random)
-        val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
+        val chat = clients.forRole(ModelRole.ST_MULTI_DIRECTOR)
         val raw = chat.client.chat(rendered.messages, chat.options.copy(reasoning = null))
         val outcome = com.mozhi.reader.ai.stpreset.StPresetDirector.parseOutcome(
             document, raw, body, chapterIndex, readableEnd, frozenLoreHits)
