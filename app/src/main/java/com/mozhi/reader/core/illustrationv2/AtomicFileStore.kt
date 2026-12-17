@@ -28,7 +28,7 @@ object AtomicFileStore {
 
     fun defaultBackupFile(target: File): File = File(target.absoluteFile.parentFile, "${target.name}.bak")
 
-    fun withFileLock(target: File, block: () -> T): T =
+    fun <T> withFileLock(target: File, block: () -> T): T =
         locks.computeIfAbsent(target.absoluteFile.toPath().normalize().toString()) { ReentrantLock() }.withLock(block)
 
     fun writeText(

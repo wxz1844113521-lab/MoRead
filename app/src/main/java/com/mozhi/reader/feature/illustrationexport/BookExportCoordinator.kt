@@ -6,7 +6,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
-import com.mozhi.reader.ai.director.DirectorPresetStore
+import com.mozhi.reader.ai.lorebook.LoreScope
+import com.mozhi.reader.core.director.DirectorPresetStore
 import com.mozhi.reader.core.backup.PortableBookArchive
 import com.mozhi.reader.core.backup.PortableBookArchiveInput
 import com.mozhi.reader.core.backup.PortableBookArchiveInputResource
@@ -22,7 +23,6 @@ import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.lorebook.LoreRepository
-import com.mozhi.reader.core.lorebook.LoreScope
 import com.mozhi.reader.core.media.AdoptedIllustrationAlbumItem
 import com.mozhi.reader.core.media.IllustrationAlbumExporter
 import com.mozhi.reader.core.media.IllustrationAlbumSelection
