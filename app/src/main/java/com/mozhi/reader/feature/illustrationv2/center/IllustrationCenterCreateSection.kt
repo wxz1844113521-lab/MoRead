@@ -188,9 +188,10 @@ internal fun IllustrationCenterCreateSection(
     }
     val topNotices = (state.warnings + chapter?.notices.orEmpty()).distinct()
     val visibleNotices = topNotices
-    val activeLoreCount = state.lore.entries.count {
+    val lockedLibraryCount = state.lore.entries.count {
         it.enabled && (it.scope == LoreScope.GLOBAL || it.bookId == center.bookId)
     }
+    val activeLoreCount = chapter?.lore?.count { it.enabled && it.content.isNotBlank() } ?: lockedLibraryCount
     val loreSummary = stringResource(
         R.string.iv2_center_summary_lore_value,
         activeLoreCount,

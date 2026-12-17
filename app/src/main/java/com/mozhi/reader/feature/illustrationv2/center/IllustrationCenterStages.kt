@@ -63,7 +63,8 @@ internal fun ReviewStage(
     onNext: () -> Unit
 ) {
     val reviewable = shots.count { it.canReview }
-    val approved = shots.count { it.status == ShotStatus.REVIEWED }
+    val pendingReview = shots.count { it.status == ShotStatus.NEEDS_REVIEW }
+    val approved = shots.count { it.status in setOf(ShotStatus.REVIEWED, ShotStatus.CANDIDATE, ShotStatus.ADOPTED) }
     val adopted = shots.count { it.status == ShotStatus.ADOPTED }
     val stale = shots.count { it.review == ReviewStatus.STALE }
     Column(Modifier.fillMaxSize()) {
@@ -71,8 +72,8 @@ internal fun ReviewStage(
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text(
-                    if (adopted > 0) stringResource(R.string.i18n_cleanup_stages_summary_counts, reviewable, adopted, stale)
-                    else stringResource(R.string.iv2_center_review_summary, reviewable, approved, stale),
+                    if (adopted > 0) stringResource(R.string.i18n_cleanup_stages_summary_counts, pendingReview, adopted, stale)
+                    else stringResource(R.string.iv2_center_review_summary, pendingReview, approved, stale),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (state.error != null) item { CenterBanner(state.error, error = true) }

@@ -70,12 +70,17 @@ data class CharacterAnalysisDocument(
     val settings: AutoAnalysisSettings = AutoAnalysisSettings(),
     val bookOverrides: Map<Long, BookAutoAnalysisOverride> = emptyMap(),
     val books: Map<Long, BookAnalysisState> = emptyMap(),
-    val suggestions: List<CharacterSuggestion> = emptyList()
+    val suggestions: List<CharacterSuggestion> = emptyList(),
+    /** bookId -> normalized character name -> [CharacterRole.wire], filled automatically by the analyzer. */
+    val characterRoles: Map<Long, Map<String, String>> = emptyMap()
 ) {
     fun settingsFor(bookId: Long): AutoAnalysisSettings = bookOverrides[bookId]?.resolve(settings) ?: settings
     fun pendingFor(bookId: Long): List<CharacterSuggestion> =
         suggestions.filter { it.bookId == bookId && it.status == SuggestionStatus.PENDING }
     fun stateFor(bookId: Long): BookAnalysisState = books[bookId] ?: BookAnalysisState()
+    fun rolesFor(bookId: Long): Map<String, CharacterRole> = characterRoles[bookId].orEmpty()
+        .mapNotNull { (name, raw) -> CharacterRole.fromWire(raw)?.let { name.trim() to it } }
+        .toMap()
 }
 
 /** Durable JSON store for analysis cursor, backlog, settings and pending suggestions. */

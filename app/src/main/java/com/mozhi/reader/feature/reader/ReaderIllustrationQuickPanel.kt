@@ -37,6 +37,7 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.IllustrationDensity
+import com.mozhi.reader.core.illustration.automation.isResumable
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationPolicyCard
 import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.R
@@ -128,10 +129,14 @@ internal fun ReaderIllustrationQuickPanel(
                         IllustrationDensity.ADAPTIVE -> R.string.illustration_automation_density_adaptive
                         IllustrationDensity.CUSTOM -> R.string.illustration_automation_density_custom
                     })
+                    val activeTaskCount = tasks.count { it.status.isResumable() }
+                    val autoRunningLabel = if (policy.mode != IllustrationAutomationMode.MANUAL && activeTaskCount > 0)
+                        stringResource(R.string.reader_illustration_auto_running, activeTaskCount) else null
                     FoldSection(
                         title = stringResource(R.string.illustration_automation_title),
-                        summary = listOf(modeLabel, densityLabel,
-                            stringResource(R.string.ui_r3_task_count, tasks.size)).joinToString(" · "),
+                        summary = listOfNotNull(autoRunningLabel, modeLabel, densityLabel,
+                            stringResource(R.string.ui_r3_task_count, tasks.size).takeIf { autoRunningLabel == null })
+                            .joinToString(" · "),
                         count = tasks.size.takeIf { it > 0 },
                         initiallyExpanded = false,
                         bordered = false,

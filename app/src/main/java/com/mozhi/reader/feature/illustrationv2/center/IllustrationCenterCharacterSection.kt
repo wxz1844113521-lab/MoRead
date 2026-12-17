@@ -36,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.core.characteranalysis.CharacterRole
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.database.entity.StudioMaterialEntity
 import com.mozhi.reader.core.illustration.vision.DnaCharacter
@@ -75,6 +76,7 @@ internal fun IllustrationCenterCharacterSection(
     var deletingCharacter by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deletingOutfit by remember { mutableStateOf<StudioMaterialEntity?>(null) }
     var subTab by rememberSaveable { mutableStateOf(0) }
+    var roleFilter by rememberSaveable { mutableStateOf(0) }
     var memoryCategory by remember { mutableStateOf<VisionMemoryCategory?>(null) }
     var memoryManage by remember { mutableStateOf(false) }
     var selectedMemory by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -105,6 +107,30 @@ internal fun IllustrationCenterCharacterSection(
             }
         }
         if (subTab == 0) {
+        item {
+            val protagonistCount = state.characters.count { state.roles[it.name.trim()] == CharacterRole.PROTAGONIST }
+            val supportingCount = state.characters.count { state.roles[it.name.trim()] == CharacterRole.SUPPORTING }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    stringResource(R.string.iv2_center_character_role_all, state.characters.size) to 0,
+                    stringResource(R.string.iv2_center_character_role_protagonist, protagonistCount) to 1,
+                    stringResource(R.string.iv2_center_character_role_supporting, supportingCount) to 2
+                ).forEach { (label, index) ->
+                    FilterChip(selected = roleFilter == index, onClick = { roleFilter = index },
+                        label = { Text(label, maxLines = 1) },
+                        modifier = Modifier.weight(1f).testTag("character-role-filter-$index"))
+                }
+                TextButton(enabled = state.ready && !state.busy && !state.classifyingRoles,
+                    onClick = viewModel::classifyRoles,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    modifier = Modifier.height(32.dp).testTag("character-role-classify")) {
+                    Text(stringResource(if (state.classifyingRoles) R.string.iv2_center_character_role_classifying
+                        else R.string.iv2_center_character_role_classify),
+                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+            }
+        }
         item {
             var confirmAcceptAll by remember { mutableStateOf(false) }
             var lockAcceptedAppearance by remember { mutableStateOf(true) }
@@ -265,9 +291,20 @@ internal fun IllustrationCenterCharacterSection(
             Text(stringResource(R.string.nai_library_empty_characters), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        items(state.characters, key = { "character-${it.characterKey}" }) { character ->
+        val visibleCharacters = when (roleFilter) {
+            1 -> state.characters.filter { state.roles[it.name.trim()] == CharacterRole.PROTAGONIST }
+            2 -> state.characters.filter { state.roles[it.name.trim()] == CharacterRole.SUPPORTING }
+            else -> state.characters
+        }
+        if (state.characters.isNotEmpty() && visibleCharacters.isEmpty()) item {
+            Text(stringResource(R.string.iv2_center_character_role_empty), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(visibleCharacters, key = { "character-${it.characterKey}" }) { character ->
             CharacterCard(
                 character = character,
+                role = state.roles[character.name.trim()],
+                chapterTitles = center.chapterTitles,
                 looks = state.looks,
                 busy = state.busy,
                 onEdit = {

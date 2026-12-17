@@ -96,6 +96,7 @@ object StPresetFrozenPrompt {
     }
 
     fun validateStFields(positive: String, negative: String, characters: List<String>, caps: ImageCapabilities) {
+        com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard.requireNotStatusReply(positive, "场景提示词")
         require(positive.isNotBlank()) { "ST 导演场景提示词不能为空。" }
         require(characters.all { it.isNotBlank() }) { "ST 角色槽位提示词不能为空。" }
         require(characters.size <= caps.maxCharacters && (characters.isEmpty() || caps.perCharacterPrompt)) {

@@ -1,9 +1,12 @@
 package com.mozhi.reader.core.characteranalysis
 
 import com.mozhi.reader.ai.characteranalysis.AnalysisChapter
+import com.mozhi.reader.ai.characteranalysis.CharacterAnalysisResult
 import com.mozhi.reader.ai.characteranalysis.CharacterAnalyzer
 import com.mozhi.reader.ai.characteranalysis.CharacterProfile
+import com.mozhi.reader.ai.characteranalysis.CharacterRoleAssignment
 import com.mozhi.reader.ai.characteranalysis.RawCharacterSuggestion
+import com.mozhi.reader.ai.characteranalysis.parseCharacterRoles
 import com.mozhi.reader.ai.characteranalysis.parseCharacterSuggestions
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -31,7 +34,8 @@ class CharacterAutoAnalysisCoordinatorTest {
         var ids = 0
         val analyzer = CharacterAnalyzer { _, _ ->
             batches++
-            listOf(RawCharacterSuggestion(null, "沈棠", SuggestionFields.APPEARANCE, "", "黑发"))
+            CharacterAnalysisResult(suggestions = listOf(RawCharacterSuggestion(null, "沈棠", SuggestionFields.APPEARANCE, "", "黑发")),
+                roles = listOf(CharacterRoleAssignment("沈棠", CharacterRole.PROTAGONIST)))
         }
         val coordinator = CharacterAutoAnalysisCoordinator(store, analyzer, gateway,
             clock = { 100 }, idFactory = { "s-${ids++}" })
@@ -88,7 +92,7 @@ class CharacterAutoAnalysisCoordinatorTest {
         var runs = 0
         val coordinator = CharacterAutoAnalysisCoordinator(store, CharacterAnalyzer { _, _ ->
             runs++
-            listOf(RawCharacterSuggestion(null, "新角色", SuggestionFields.DESCRIPTION, "", "描述"))
+            CharacterAnalysisResult(suggestions = listOf(RawCharacterSuggestion(null, "新角色", SuggestionFields.DESCRIPTION, "", "描述")))
         }, gateway, clock = { 10 }, idFactory = { "id-$runs-${System.nanoTime()}" })
 
         // 即使旧设置里写着“仅 Wi-Fi / 不允许移动网络”，也不再因网络类型推迟；首次分析从第 1 章开始。
@@ -150,5 +154,54 @@ class CharacterAutoAnalysisCoordinatorTest {
         assertEquals("新人物", parsed[1].name)
         assertNull(parsed[1].characterKey)
         assertEquals("蓝衣", parsed[1].newValue)
+    }
+
+    @Test fun analyzerParsesAutomaticRolesAndClassifyRolesPersistsWithoutSuggestions() = runBlocking {
+        val existing = listOf(CharacterProfile("shen", "沈棠", "旧描述", "黑发", appearanceLocked = true))
+        val parsed = parseCharacterRoles(existing, """
+            {"suggestions":[],
+             "roles":[
+               {"key":"shen","name":"别名","role":"protagonist"},
+               {"key":"","name":"陆沉","role":"配角"},
+               {"key":"","name":"无名","role":"unknown"},
+               {"key":"shen","name":"沈棠","role":"supporting"}
+             ]}
+        """.trimIndent())
+        assertEquals(2, parsed.size)
+        assertEquals("沈棠", parsed[0].name)
+        assertEquals(CharacterRole.PROTAGONIST, parsed[0].role)
+        assertEquals("陆沉", parsed[1].name)
+        assertEquals(CharacterRole.SUPPORTING, parsed[1].role)
+
+        val store = CharacterAnalysisStore(File(temporary.root, "roles.json"))
+        val gateway = FakeGateway().apply {
+            chapters[0] = AnalysisChapter(0, "第一章", "正文")
+            profiles += existing
+        }
+        val coordinator = CharacterAutoAnalysisCoordinator(store, CharacterAnalyzer { _, _ ->
+            CharacterAnalysisResult(roles = listOf(
+                CharacterRoleAssignment("沈棠", CharacterRole.PROTAGONIST, "shen"),
+                CharacterRoleAssignment("陆沉", CharacterRole.SUPPORTING)
+            ))
+        }, gateway)
+        assertTrue(coordinator.classifyRoles(1, 0))
+        val roles = store.load().rolesFor(1)
+        assertEquals(CharacterRole.PROTAGONIST, roles["沈棠"])
+        assertEquals(CharacterRole.SUPPORTING, roles["陆沉"])
+        assertTrue(store.load().suggestions.isEmpty())
+    }
+
+    @Test fun analysisBatchStoresAutoRolesAlongsideSuggestions() = runBlocking {
+        val store = CharacterAnalysisStore(File(temporary.root, "auto-roles.json"))
+        val gateway = FakeGateway().apply { chapters[0] = AnalysisChapter(0, "第一章", "正文") }
+        val coordinator = CharacterAutoAnalysisCoordinator(store, CharacterAnalyzer { _, _ ->
+            CharacterAnalysisResult(
+                suggestions = listOf(RawCharacterSuggestion(null, "沈棠", SuggestionFields.DESCRIPTION, "", "描述")),
+                roles = listOf(CharacterRoleAssignment("沈棠", CharacterRole.PROTAGONIST))
+            )
+        }, gateway)
+        coordinator.onProgress(1, completedChapters = 1, networkAllowed = true)
+        assertEquals(CharacterRole.PROTAGONIST, store.load().rolesFor(1)["沈棠"])
+        assertEquals(1, store.load().pendingFor(1).size)
     }
 }

@@ -132,7 +132,9 @@ internal fun IllustrationCenterGallerySection(
                 GalleryChip(stringResource(R.string.i18n_cleanup_gallery_filter_favorites), favoritesOnly, "gallery-filter-favorite") { favoritesOnly = !favoritesOnly }
                 Box {
                     GalleryChip(
-                        label = selectedChapter?.let { stringResource(R.string.i18n_cleanup_chapter_option, it + 1) } ?: stringResource(R.string.i18n_cleanup_all_chapters_option),
+                        label = selectedChapter?.let { index ->
+                            chapterTitleLabel(center.chapterTitles[index]) ?: stringResource(R.string.i18n_cleanup_chapter_option, index + 1)
+                        } ?: stringResource(R.string.i18n_cleanup_all_chapters_option),
                         selected = selectedChapter != null,
                         tag = "gallery-filter-chapter-menu"
                     ) { chapterMenu = true }
@@ -141,7 +143,10 @@ internal fun IllustrationCenterGallerySection(
                             selectedChapter = null; chapterMenu = false
                         })
                         chapters.forEach { chapter ->
-                            DropdownMenuItem(text = { Text(stringResource(R.string.i18n_cleanup_chapter_number, chapter + 1)) }, onClick = {
+                            DropdownMenuItem(text = {
+                                Text(chapterTitleLabel(center.chapterTitles[chapter])
+                                    ?: stringResource(R.string.i18n_cleanup_chapter_number, chapter + 1))
+                            }, onClick = {
                                 selectedChapter = chapter; chapterMenu = false
                             }, modifier = Modifier.testTag("gallery-filter-chapter-$chapter"))
                         }
@@ -177,6 +182,7 @@ internal fun IllustrationCenterGallerySection(
                 modifier = Modifier.fillMaxWidth().weight(1f)) {
                 items(filtered, key = { it.id }) { item ->
                     GalleryCard(item, busy = center.galleryBusyId == item.id,
+                        chapterTitles = center.chapterTitles,
                         selectable = manageMode,
                         selected = item.id in selectedIds,
                         onClick = {
@@ -238,7 +244,7 @@ internal fun IllustrationCenterGallerySection(
         val item = center.gallery.firstOrNull { it.id == id }
         if (item != null) {
             GalleryDetailDialog(item, busy = center.galleryBusyId == id, viewModel = viewModel,
-                onDismiss = { detailId = null })
+                chapterTitles = center.chapterTitles, onDismiss = { detailId = null })
         }
     }
 }
@@ -256,6 +262,7 @@ private fun GalleryChip(label: String, selected: Boolean, tag: String, onClick: 
 
 @Composable
 private fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> Unit,
+    chapterTitles: Map<Int, String> = emptyMap(),
     selectable: Boolean = false, selected: Boolean = false, onSelectChange: () -> Unit = {},
     onToggleFavorite: () -> Unit = {}) {
     val summary = item.displayName.trim().takeIf { it.isNotEmpty() }
@@ -296,7 +303,9 @@ private fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> 
                 }
             }
             Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val chapter = item.chapterIndex?.let { stringResource(R.string.i18n_cleanup_chapter_number, it + 1) } ?: stringResource(R.string.iv2_center_no_book)
+                val chapter = item.chapterIndex?.let { index ->
+                    chapterTitleLabel(chapterTitles[index]) ?: stringResource(R.string.i18n_cleanup_chapter_number, index + 1)
+                } ?: stringResource(R.string.iv2_center_no_book)
                 Text(chapter, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Text(summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
@@ -311,6 +320,7 @@ private fun GalleryDetailDialog(
     item: IllustrationEntity,
     busy: Boolean,
     viewModel: IllustrationCenterViewModel,
+    chapterTitles: Map<Int, String> = emptyMap(),
     onDismiss: () -> Unit
 ) {
     var confirmRepaint by remember { mutableStateOf(false) }
@@ -348,7 +358,8 @@ private fun GalleryDetailDialog(
                     style = MaterialTheme.typography.titleMedium)
                 if (item.displayName.isNotBlank()) {
                     item.chapterIndex?.let {
-                        Text(stringResource(R.string.i18n_cleanup_chapter_number, it + 1), style = MaterialTheme.typography.labelSmall,
+                        Text(chapterTitleLabel(chapterTitles[it])
+                            ?: stringResource(R.string.i18n_cleanup_chapter_number, it + 1), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

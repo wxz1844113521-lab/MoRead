@@ -167,9 +167,9 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
             ) { Text(stringResource(R.string.i18n_cleanup_create_new), style = MaterialTheme.typography.labelMedium) }
         }
     ) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        FlowRow(Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             state.presets.forEach { preset ->
                 FilterChip(selected = preset.id == settings.activePresetId,
                     onClick = { viewModel.applyPreset(preset.id) },

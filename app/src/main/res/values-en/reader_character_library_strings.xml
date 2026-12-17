@@ -48,4 +48,7 @@
     <string name="nai_suggestion_accept">Accept</string>
     <string name="nai_suggestion_reject">Reject</string>
     <string name="nai_suggestion_new_character">New character</string>
+    <string name="nai_roles_classified">Updated lead/support roles automatically</string>
+    <string name="nai_roles_empty">The model returned no usable lead/support roles</string>
+    <string name="nai_roles_failed">Role classification failed: %1$s</string>
 </resources>

@@ -110,7 +110,13 @@
     <string name="iv2_center_prompt_kind_model">Model default</string>
     <string name="iv2_center_prompt_effective_preset">Active preset: %1$s</string>
     <string name="iv2_center_prompt_effective_preset_unknown">Not recorded</string>
-    <string name="iv2_center_prompt_sources_summary">%1$d entries · director preset / lorebook / character snapshot / quality prefix</string>
+    <string name="iv2_center_prompt_sources_summary">%1$d entries</string>
+    <string name="iv2_center_prompt_short_director">Director preset</string>
+    <string name="iv2_center_prompt_short_lore">Lorebook</string>
+    <string name="iv2_center_prompt_short_character">Character snapshot</string>
+    <string name="iv2_center_prompt_short_quality">Quality prefix</string>
+    <string name="iv2_center_prompt_short_user">Manual edit</string>
+    <string name="iv2_center_prompt_short_negative">Negative prompt</string>
     <string name="iv2_center_prompt_sources_list_title">Source details (%1$d)</string>
     <string name="iv2_center_prompt_lore_hits_title">Visual lore hits (%1$d always-on · %2$d triggered)</string>
     <string name="iv2_center_prompt_lore_hits_empty">No visual lore matched</string>

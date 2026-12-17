@@ -338,7 +338,7 @@ private fun PromptSourcesCard(shot: IllustrationShotUi) {
         .ifBlank { stringResource(R.string.iv2_center_prompt_effective_preset_unknown) }
     FoldSection(
         title = stringResource(R.string.iv2_center_prompt_sources),
-        summary = stringResource(R.string.iv2_center_prompt_sources_summary, totalSourceCount),
+        summary = promptSourcesSummary(shot, totalSourceCount),
         count = totalSourceCount,
         initiallyExpanded = true,
         testTag = "shot-prompt-sources"

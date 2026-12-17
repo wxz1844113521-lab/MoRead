@@ -6,12 +6,12 @@
     <string name="generate_confirm_preset_title">Director preset</string>
     <string name="generate_confirm_repolish_needed">Preset or visual lore changed. Tap “Re-polish” to refresh the prompt.</string>
     <string name="generate_confirm_repolished">Re-polished with the current preset and visual lore.</string>
-    <string name="generate_confirm_lore_title">Visual lore (%1$d selected)</string>
+    <string name="generate_confirm_lore_title">Visual lore (%1$d of %2$d selected)</string>
     <string name="generate_confirm_lore_empty">No visual lore entries available.</string>
     <string name="generate_confirm_chip_constant">Constant · %1$s</string>
     <string name="generate_confirm_chip_triggered">Triggered · %1$s</string>
-    <string name="generate_confirm_chip_constant_manual">Constant (added) · %1$s</string>
-    <string name="generate_confirm_chip_triggered_manual">Triggered (added) · %1$s</string>
+    <string name="generate_confirm_chip_constant_manual">Constant (optional, not matched) · %1$s</string>
+    <string name="generate_confirm_chip_triggered_manual">Triggered (optional, not matched) · %1$s</string>
     <string name="generate_confirm_prompt_title">Final prompt preview (editable)</string>
     <string name="generate_confirm_prompt_changed">Prompt changed. Confirming will save it and re-approve the shot first.</string>
     <string name="generate_confirm_positive">Final positive prompt</string>

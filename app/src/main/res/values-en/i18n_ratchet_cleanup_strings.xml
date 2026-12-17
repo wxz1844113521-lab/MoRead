@@ -222,4 +222,5 @@
     <string name="i18n_cleanup_vision_memory_extracted_count">Extracted %1$d visual memories near your current reading position</string>
     <string name="i18n_cleanup_vision_memory_none">No new visual memories near your current reading position</string>
     <string name="i18n_cleanup_wizard_open_settings">Go to settings to change style and parameters</string>
+    <string name="i18n_cleanup_character_look_range_titled">From %1$s · %2$s</string>
 </resources>

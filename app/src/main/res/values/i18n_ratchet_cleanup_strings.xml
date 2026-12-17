@@ -222,4 +222,5 @@
     <string name="i18n_cleanup_vision_memory_extracted_count">从当前阅读进度附近提取了 %1$d 条视觉记忆</string>
     <string name="i18n_cleanup_vision_memory_none">当前阅读进度附近没有新的视觉记忆</string>
     <string name="i18n_cleanup_wizard_open_settings">前往设置修改画风与参数</string>
+    <string name="i18n_cleanup_character_look_range_titled">%1$s起 · %2$s</string>
 </resources>

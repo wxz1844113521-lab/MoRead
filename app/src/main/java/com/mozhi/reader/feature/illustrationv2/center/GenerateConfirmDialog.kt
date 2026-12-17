@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -85,7 +86,7 @@ internal fun GenerateConfirmDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp)
-                .heightIn(max = 640.dp)
+                .fillMaxHeight(0.9f)
                 .testTag("generate-confirm-dialog")
         ) {
             Column(
@@ -130,14 +131,14 @@ internal fun GenerateConfirmDialog(
                 }
                 Column(
                     modifier = Modifier
-                        .weight(1f, fill = false)
+                        .weight(1f)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     state.active?.let { shot ->
                         PresetSection(state, shot, busy, coordinator)
-                        LoreSection(shot, busy, coordinator)
                         PromptSection(shot, busy, coordinator)
+                        LoreSection(shot, busy, coordinator)
                     }
                 }
                 state.error?.let { message ->
@@ -274,7 +275,8 @@ private fun LoreSection(
     Text(
         text = stringResource(
             R.string.generate_confirm_lore_title,
-            shot.chips.count { it.selected }
+            shot.chips.count { it.selected },
+            shot.chips.size
         ),
         style = MaterialTheme.typography.titleSmall
     )

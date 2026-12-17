@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.media.LookSpec
+import com.mozhi.reader.core.characteranalysis.CharacterRole
 import com.mozhi.reader.core.characteranalysis.CharacterSuggestion
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
@@ -49,7 +51,9 @@ internal fun CharacterCard(
     onDelete: () -> Unit,
     onToggleLock: () -> Unit,
     onEditLook: (LookSpec) -> Unit,
-    onDeleteLook: (String) -> Unit
+    onDeleteLook: (String) -> Unit,
+    role: CharacterRole? = null,
+    chapterTitles: Map<Int, String> = emptyMap()
 ) {
     var menuOpen by remember(character.characterKey) { mutableStateOf(false) }
     val locked = character.appearanceLocked && character.confirmed
@@ -60,6 +64,20 @@ internal fun CharacterCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(character.name, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (role != null) {
+                    Surface(shape = RoundedCornerShape(6.dp),
+                        color = if (role == CharacterRole.PROTAGONIST) MaterialTheme.colorScheme.tertiaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(stringResource(if (role == CharacterRole.PROTAGONIST)
+                            R.string.iv2_center_character_role_badge_protagonist
+                            else R.string.iv2_center_character_role_badge_supporting),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (role == CharacterRole.PROTAGONIST) MaterialTheme.colorScheme.onTertiaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
                 TextButton(enabled = !busy, onClick = onToggleLock,
                     contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.height(32.dp).testTag("center-character-lock-${character.characterKey}")) {
@@ -113,7 +131,11 @@ internal fun CharacterCard(
                         val naturalText = point.natural.ifBlank { stringResource(R.string.i18n_cleanup_not_filled) }
                         val referenceText = if (point.referenceCount > 0) " · " +
                             stringResource(R.string.i18n_cleanup_character_look_reference_images, point.referenceCount) else ""
-                        Text(stringResource(R.string.i18n_cleanup_character_look_range, point.sinceChapter + 1, naturalText) + referenceText,
+                        val titled = chapterTitleLabel(chapterTitles[point.sinceChapter])
+                        val rangeText = if (titled != null) stringResource(R.string.i18n_cleanup_character_look_range_titled,
+                            titled, naturalText) + referenceText
+                        else stringResource(R.string.i18n_cleanup_character_look_range, point.sinceChapter + 1, naturalText) + referenceText
+                        Text(rangeText,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                         if (lookSpec != null) TextButton(enabled = !busy,

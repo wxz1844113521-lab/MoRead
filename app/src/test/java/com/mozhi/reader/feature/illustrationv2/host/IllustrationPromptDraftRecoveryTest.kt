@@ -235,4 +235,46 @@ class IllustrationPromptDraftRecoveryTest {
         assertFalse(editedUi.promptDraft)
         assertTrue(editedUi.canReview)
     }
+
+    @Test fun editedTagsWithoutSpaceAfterCommaAreNormalizedBeforeReview() = runBlocking {
+        val harness = Harness(temporary.newFolder())
+        val session = harness.repository.create(harness.live, listOf(listOf("one")))
+        val shotId = session.shots.first().id
+        harness.service.analyze(session.id, shotId)
+        harness.service.editPrompt(session.id, shotId, "white dress girl,rainy night", "text", emptyList())
+        val edited = harness.repository.get(session.id).shots.first().activeVersion()
+        assertEquals("white dress girl, rainy night", edited.frozenPrompt.positive)
+        assertFalse(edited.frozenPrompt.draft)
+        assertTrue(edited.manualPromptEdited)
+    }
+
+    @Test fun asyncQueueStatusReplyNeverBecomesDraft() = runBlocking {
+        val input = draftInput()
+        val status = "✅ 请求已进入后台并发处理（并发路数：1），请稍后重新发送本条消息获取结果。"
+        val plan = DirectorPlan(recipe = input.recipe, scene = status, hits = LoreHits())
+        var rewrites = 0
+        val error = runCatching {
+            freezeDirectedPrompt(input, plan, sessionCaps) {
+                rewrites++
+                status
+            }
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error!!.message.orEmpty().contains("异步排队状态文案"))
+        assertEquals(0, rewrites)
+    }
+
+    @Test fun asyncStatusRewriteReplyIsDiscardedAndOriginalSceneKeptAsDraft() = runBlocking {
+        val input = draftInput()
+        val plan = DirectorPlan(recipe = input.recipe, scene = "月光下的白衣少女，雨夜", hits = LoreHits())
+        var rewrites = 0
+        val frozen = freezeDirectedPrompt(input, plan, sessionCaps) {
+            rewrites++
+            "✅ 请求已进入后台并发处理（并发路数：1），请稍后重新发送本条消息获取结果。"
+        }
+        assertTrue(frozen.draft)
+        assertTrue(frozen.positive.contains("月光下的白衣少女"))
+        assertFalse(frozen.positive.contains("后台并发"))
+        assertEquals(1, rewrites)
+    }
 }

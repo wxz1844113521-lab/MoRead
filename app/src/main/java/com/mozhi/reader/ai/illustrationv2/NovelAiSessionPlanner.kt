@@ -129,6 +129,7 @@ class VisualDirectorPlanner(private val clients: AiClientFactory) : SessionPlann
         )
         val raw = callDirector(chat, messages, options, input.director)
         val scene = DirectorPromptBuilder.cleanOutput(input.director, raw)
+        AsyncStatusReplyGuard.requireNotStatusReply(scene, "画面描述")
         require(scene.isNotBlank()) { "导演层未返回可用的画面描述，请重试或调整导演预设。" }
         val allowedKeys = input.characterSnapshot.map { it.key }.toSet()
         val references = input.recipe.references.filter { reference ->
@@ -191,6 +192,7 @@ internal suspend fun freezeDirectedPrompt(
     rewrite: suspend (List<ChatMessage>) -> String
 ): FrozenPrompt {
     val preset = input.director
+    AsyncStatusReplyGuard.requireNotStatusReply(plan.scene, "画面描述")
     fun attempt(scene: String, allowDraft: Boolean): FrozenPrompt {
         require(capabilities.tags) { "本会话只支持 NovelAI tags 方案。" }
         validateNovelAiReferences(plan.recipe, capabilities)
@@ -205,7 +207,7 @@ internal suspend fun freezeDirectedPrompt(
         val rewritten = runCatching {
             val reply = rewrite(buildDirectedRewriteRequest(preset, plan.scene))
             cleanDirectedRewrite(preset, reply)
-        }.getOrNull()?.takeIf { it.isNotBlank() }
+        }.getOrNull()?.takeIf { it.isNotBlank() && !AsyncStatusReplyGuard.isStatusReply(it) }
         val fixed = rewritten?.let { candidate -> runCatching { attempt(candidate, false) }.getOrNull() }
         fixed ?: attempt(plan.scene, true)
     }
@@ -302,6 +304,13 @@ fun userOverridePromptSources(positive: String, negative: String): List<FrozenPr
     addSource("user:manual-negative", "手动编辑负向提示词", PromptSourceField.NEGATIVE, negative)
 }
 
+/** Normalizes hand-edited tags to the exact `, ` format used by the NovelAI request serializer. */
+internal fun normalizeEditedTags(text: String): String =
+    text.trim().split(',', '\uFF0C', '\n')
+        .map { it.trim().replace(Regex("\\s+"), " ") }
+        .filter { it.isNotEmpty() }
+        .joinToString(", ")
+
 internal fun validateDirectedFields(positive: String, negative: String, mode: DirectorModelType,
     caps: ImageCapabilities, requireEnglish: Boolean = true) {
     require(positive.isNotBlank()) { "主提示词不能为空。" }
@@ -310,7 +319,7 @@ internal fun validateDirectedFields(positive: String, negative: String, mode: Di
             ImageClientSupport.requireEnglishTags(text)
             if (mode == DirectorModelType.TAG) {
                 require(ImageClientSupport.sanitizeEnglishTags(text) == text) {
-                    "提示词包含底层会清理的重复词、空白或非英文符号，请整理为实际英文 tags 后重新审核。"
+                    "提示词包含底层会清理的重复词、多余空白或非英文标点；请改为英文 tags，用英文逗号加一个空格分隔（例如 1girl, solo）后重新审核。"
                 }
             }
         }
@@ -328,7 +337,7 @@ internal fun validateFrozenFields(positive: String, negative: String, characters
         if (requireEnglish) {
             ImageClientSupport.requireEnglishTags(text)
             require(ImageClientSupport.sanitizeEnglishTags(text) == text) {
-                "提示词包含底层会清理的重复词、空白或非英文符号，请整理为实际英文 tags 后重新审核。"
+                "提示词包含底层会清理的重复词、多余空白或非英文标点；请改为英文 tags，用英文逗号加一个空格分隔（例如 1girl, solo）后重新审核。"
             }
         }
         require(limit == null || text.length <= limit) { "提示词超出模型预算，请缩短后重新审核。" }

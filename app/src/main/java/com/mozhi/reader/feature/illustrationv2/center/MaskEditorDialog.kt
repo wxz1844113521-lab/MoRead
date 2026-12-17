@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -88,15 +89,13 @@ internal fun MaskEditorDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.94f).padding(vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.92f).padding(vertical = 12.dp),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 3.dp
         ) {
             Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+                modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
@@ -109,6 +108,10 @@ internal fun MaskEditorDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Column(
+                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                 Text(
                     stringResource(R.string.advanced_mask_ratio_label),
                     style = MaterialTheme.typography.labelMedium,
@@ -308,6 +311,35 @@ internal fun MaskEditorDialog(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.advanced_mask_painted_summary,
+                            displayedGrid.paintedCount, displayedGrid.totalCells
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        stringResource(
+                            R.string.advanced_mask_strength_label,
+                            String.format(Locale.US, "%.2f", strength)
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Slider(
+                    value = strength,
+                    onValueChange = { strength = it.coerceIn(0f, 1f) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.fillMaxWidth().testTag("advanced-mask-strength")
+                )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -345,34 +377,6 @@ internal fun MaskEditorDialog(
                         Text(stringResource(R.string.advanced_mask_select_all))
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        stringResource(
-                            R.string.advanced_mask_painted_summary,
-                            displayedGrid.paintedCount, displayedGrid.totalCells
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        stringResource(
-                            R.string.advanced_mask_strength_label,
-                            String.format(Locale.US, "%.2f", strength)
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Slider(
-                    value = strength,
-                    onValueChange = { strength = it.coerceIn(0f, 1f) },
-                    valueRange = 0f..1f,
-                    modifier = Modifier.fillMaxWidth().testTag("advanced-mask-strength")
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,

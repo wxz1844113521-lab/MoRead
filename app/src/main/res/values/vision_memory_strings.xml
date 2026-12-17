@@ -110,7 +110,13 @@
     <string name="iv2_center_prompt_kind_model">模型默认</string>
     <string name="iv2_center_prompt_effective_preset">生效预设：%1$s</string>
     <string name="iv2_center_prompt_effective_preset_unknown">未记录</string>
-    <string name="iv2_center_prompt_sources_summary">共 %1$d 条 · 导演预设 / 世界书 / 角色快照 / 质量前缀</string>
+    <string name="iv2_center_prompt_sources_summary">共 %1$d 条</string>
+    <string name="iv2_center_prompt_short_director">导演预设</string>
+    <string name="iv2_center_prompt_short_lore">世界书</string>
+    <string name="iv2_center_prompt_short_character">角色快照</string>
+    <string name="iv2_center_prompt_short_quality">质量前缀</string>
+    <string name="iv2_center_prompt_short_user">手动编辑</string>
+    <string name="iv2_center_prompt_short_negative">负面词</string>
     <string name="iv2_center_prompt_sources_list_title">来源明细（%1$d）</string>
     <string name="iv2_center_prompt_lore_hits_title">视觉设定命中（常驻 %1$d · 触发 %2$d）</string>
     <string name="iv2_center_prompt_lore_hits_empty">本次未命中视觉设定</string>

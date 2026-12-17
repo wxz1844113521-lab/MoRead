@@ -85,4 +85,12 @@
     <string name="iv2_center_settings_analysis_mobile">允许移动网络</string>
     <string name="iv2_center_settings_analysis_note">每读完 1 章自动分析；有建议待确认时暂停，审完自动补跑。</string>
     <string name="iv2_center_book_missing">书籍不存在或已移除。</string>
+    <string name="iv2_center_character_role_all">全部 %1$d</string>
+    <string name="iv2_center_character_role_protagonist">主角 %1$d</string>
+    <string name="iv2_center_character_role_supporting">配角 %1$d</string>
+    <string name="iv2_center_character_role_badge_protagonist">主角</string>
+    <string name="iv2_center_character_role_badge_supporting">配角</string>
+    <string name="iv2_center_character_role_classify">AI 划分</string>
+    <string name="iv2_center_character_role_classifying">划分中…</string>
+    <string name="iv2_center_character_role_empty">该分类下暂无角色，可点「AI 划分」自动分类。</string>
 </resources>

@@ -390,13 +390,15 @@ class IllustrationSessionService(
         val input = session.input
         require(shot.status == ShotStatus.REVIEW)
         val current = shot.activeVersion()
-        val recipe = current.frozenPrompt.recipe.copy(promptOverride = positive,
-            style = current.frozenPrompt.recipe.style.copy(negative = negative),
+        val cleanPositive = normalizeEditedTags(positive)
+        val cleanNegative = normalizeEditedTags(negative)
+        val recipe = current.frozenPrompt.recipe.copy(promptOverride = cleanPositive,
+            style = current.frozenPrompt.recipe.style.copy(negative = cleanNegative),
             frozenCharacterPrompts = characters, exactRequest = true, savedAudit = null)
-        val frozen = current.frozenPrompt.copy(recipe = recipe, positive = positive, negative = negative,
+        val frozen = current.frozenPrompt.copy(recipe = recipe, positive = cleanPositive, negative = cleanNegative,
             character = emptyList(), fingerprint = fingerprint(sessionFingerprint(input) + recipe.encode()),
             approvedInputFingerprint = sessionFingerprint(input),
-            promptSources = userOverridePromptSources(positive, negative), draft = false)
+            promptSources = userOverridePromptSources(cleanPositive, cleanNegative), draft = false)
         gateway.validateReview(input, frozen)
         setVersion(sessionId, shotId, current.copy(frozenPrompt = frozen, status = ShotStatus.REVIEW, manualPromptEdited = true))
         preview(sessionId, shotId)

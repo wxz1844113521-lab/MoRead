@@ -121,12 +121,13 @@ class CharacterAutoAnalysisCoordinator(
             val batch = state.backlogChapters.take(BATCH)
             val chapters = batch.map { index -> gateway.chapter(bookId, index) ?: error("章节 $index 不存在，无法分析。") }
             val profiles = gateway.profiles(bookId)
-            val raw = analyzer.analyze(chapters, profiles)
+            val result = analyzer.analyze(chapters, profiles)
             val now = clock()
-            val created = raw.map { item ->
+            val created = result.suggestions.map { item ->
                 CharacterSuggestion(idFactory(), bookId, item.characterKey, item.name, item.field, item.oldValue,
                     item.newValue, batch.first(), batch.last(), createdAt = now)
             }
+            val roles = result.roles.associate { it.name.trim() to it.role.wire }.filterKeys { it.isNotEmpty() }
             store.update { current ->
                 val currentState = current.stateFor(bookId)
                 val remaining = currentState.backlogChapters.filterNot { it in batch }
@@ -143,11 +144,27 @@ class CharacterAutoAnalysisCoordinator(
                         analyzedThroughChapter = maxOf(currentState.analyzedThroughChapter, batch.max()),
                         backlogChapters = remaining, lastRunAt = now,
                         paused = suggestions.count { it.bookId == bookId && it.status == SuggestionStatus.PENDING } > 0)),
-                    suggestions = suggestions
+                    suggestions = suggestions,
+                    characterRoles = if (roles.isEmpty()) current.characterRoles
+                    else current.characterRoles + (bookId to (current.characterRoles[bookId].orEmpty() + roles))
                 )
             }
             ran += batch
         }
+    }
+
+    /** Asks the analyzer to classify every known character as protagonist/supporting without touching suggestions. */
+    suspend fun classifyRoles(bookId: Long, chapterIndex: Int): Boolean {
+        val chapter = gateway.chapter(bookId, chapterIndex) ?: return false
+        val profiles = gateway.profiles(bookId)
+        val result = analyzer.analyze(listOf(chapter), profiles)
+        val roles = result.roles.associate { it.name.trim() to it.role.wire }.filterKeys { it.isNotEmpty() }
+        if (roles.isEmpty()) return false
+        store.update { current ->
+            current.copy(characterRoles = current.characterRoles +
+                (bookId to (current.characterRoles[bookId].orEmpty() + roles)))
+        }
+        return true
     }
 
     private companion object {

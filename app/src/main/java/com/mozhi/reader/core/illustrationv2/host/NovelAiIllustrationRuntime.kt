@@ -250,6 +250,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
         val rendered = com.mozhi.reader.ai.stpreset.StPresetDirector.buildMessages(document, variablesInput, random)
         val chat = clients.forRole(ModelRole.ST_MULTI_DIRECTOR)
         val raw = chat.client.chat(rendered.messages, chat.options.copy(reasoning = null))
+        com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
         val outcome = com.mozhi.reader.ai.stpreset.StPresetDirector.parseOutcome(
             document, raw, body, chapterIndex, readableEnd, frozenLoreHits)
         val base = snapshot(bookId, chapterIndex, outcome.passages, selections, schemeId, instruction, fullChapterAuthorized)
@@ -318,6 +319,9 @@ class NovelAiIllustrationRuntime @Inject constructor(
     suspend fun resumeCharacterAnalysis(bookId: Long, networkAllowed: Boolean): com.mozhi.reader.core.characteranalysis.AutoAnalysisOutcome =
         characterAnalysis.resumeAfterReview(bookId, networkAllowed)
 
+    suspend fun classifyCharacterRoles(bookId: Long, chapterIndex: Int): Boolean =
+        withContext(Dispatchers.IO) { characterAnalysis.classifyRoles(bookId, chapterIndex) }
+
     fun networkAllowsAutoAnalysis(): Boolean = true
 
     /** 本书局部重绘蒙版固定路径；存在即表示有可用蒙版。 */
@@ -341,6 +345,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
             val look = character.appearances.firstOrNull()
             "${character.name}: ${look?.natural?.ifBlank { look.tags }.orEmpty()}"
         }
+        val chapterText = current.chapterTitle.ifBlank { "第 ${chapterIndex + 1} 章" }
         val layers = listOf(
             PromptLayerInput(PromptLayer.GLOBAL, "全局规则", "内置通用规则",
                 "清晰主体、完整构图、正确人体结构；避免水印、文字与多余肢体。导演预设：${current.directorName.ifBlank { "默认" }}"),
@@ -351,9 +356,9 @@ class NovelAiIllustrationRuntime @Inject constructor(
                 ).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "（尚未设置画风标签）" }),
             PromptLayerInput(PromptLayer.BOOK_LORE, "本书世界书", "已启用条目 ${current.lore.size} 条（含变量与视觉记忆）",
                 loreText.ifBlank { "（当前章节未命中世界书或视觉记忆）" }),
-            PromptLayerInput(PromptLayer.CHARACTER_DNA, "角色 DNA", "第 ${chapterIndex + 1} 章生效的锁定角色 ${current.characters.size} 位",
+            PromptLayerInput(PromptLayer.CHARACTER_DNA, "角色 DNA", "${chapterText}生效的锁定角色 ${current.characters.size} 位",
                 characterText.ifBlank { "（当前时间线没有已锁定角色）" }),
-            PromptLayerInput(PromptLayer.CHAPTER_STATE, "章节状态", "第 ${chapterIndex + 1} 章 · ${current.chapterTitle}",
+            PromptLayerInput(PromptLayer.CHAPTER_STATE, "章节状态", chapterText,
                 "章节正文 ${current.body.length} 字；地点、服装变化与剧情状态会在镜头分析时从本章原文冻结。"),
             PromptLayerInput(PromptLayer.SHOT_OVERRIDE, "单张插图覆盖", "镜头分析阶段写入",
                 "（尚未选择镜头：姿势、表情、构图与临时覆盖在生成镜头时写入此层）")

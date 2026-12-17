@@ -13,6 +13,7 @@ import com.mozhi.reader.core.characteranalysis.AutoAnalysisSettings
 import com.mozhi.reader.core.characteranalysis.BookAnalysisState
 import com.mozhi.reader.core.characteranalysis.BookAutoAnalysisOverride
 import com.mozhi.reader.core.characteranalysis.CharacterSuggestion
+import com.mozhi.reader.core.characteranalysis.CharacterRole
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.characteranalysis.SuggestionStatus
 import com.mozhi.reader.core.database.MoReadDatabase
@@ -50,7 +51,10 @@ data class ReaderCharacterLibraryState(
     val analyzing: Boolean = false,
     val analysisNote: String? = null,
     /** Outfit / appearance timeline read from character_looks (DNA 2.0). */
-    val looks: List<LookSpec> = emptyList()
+    val looks: List<LookSpec> = emptyList(),
+    /** AI-assigned protagonist/supporting roles keyed by normalized character name. */
+    val roles: Map<String, CharacterRole> = emptyMap(),
+    val classifyingRoles: Boolean = false
 )
 
 /** True when the character has appearance text that still needs one-tap locking. */
@@ -71,11 +75,13 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
     val state = mutable.asStateFlow()
     private var bookId = -1L
     private var chapterIndex = -1
+    private var roleAutoTried = false
 
     fun open(book: Long, chapter: Int) {
         if (bookId == book && chapterIndex == chapter && mutable.value.ready) return
         bookId = book
         chapterIndex = chapter
+        roleAutoTried = false
         execute { refresh() }
         checkAnalysis()
     }
@@ -102,15 +108,40 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
     private suspend fun refreshAnalysis() {
         runCatching { runtime.characterAnalysis.document() }.onSuccess { document ->
             val pending = document.pendingFor(bookId)
+            val roles = document.rolesFor(bookId)
             mutable.update {
                 it.copy(
                     suggestions = pending,
                     analysis = document.stateFor(bookId),
                     settings = document.settingsFor(bookId),
                     bookOverride = document.bookOverrides[bookId],
-                    pendingCount = pending.size
+                    pendingCount = pending.size,
+                    roles = roles
                 )
             }
+            if (!roleAutoTried && mutable.value.characters.isNotEmpty() && roles.isEmpty()) {
+                roleAutoTried = true
+                classifyRoles()
+            }
+        }
+    }
+
+    /** Asks the text model to auto-classify all known characters as protagonist/supporting. */
+    fun classifyRoles() {
+        if (bookId < 0 || mutable.value.classifyingRoles) return
+        mutable.update { it.copy(classifyingRoles = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val outcome = runCatching { runtime.classifyCharacterRoles(bookId, chapterIndex) }
+            val note = outcome.fold(
+                onSuccess = { updated ->
+                    context.getString(if (updated) R.string.nai_roles_classified else R.string.nai_roles_empty)
+                },
+                onFailure = { error ->
+                    context.getString(R.string.nai_roles_failed, error.message ?: error.javaClass.simpleName)
+                }
+            )
+            mutable.update { it.copy(classifyingRoles = false, analysisNote = note) }
+            refreshAnalysis()
         }
     }
 

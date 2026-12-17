@@ -1438,4 +1438,5 @@
     <string name="illustration_automation_auth_adoption_message">Generated images are inserted into the text without individual confirmation. Immersive mode activates only after your explicit authorization, and you can switch modes later.</string>
     <string name="illustration_automation_auth_generation_confirm">Continue to adoption authorization</string>
     <string name="illustration_automation_auth_adoption_confirm">Authorize and enable immersive mode</string>
+    <string name="reader_illustration_auto_running">Auto illustration running (%1$d pending)</string>
 </resources>

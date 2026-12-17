@@ -1435,4 +1435,5 @@
     <string name="illustration_automation_auth_adoption_message">生成结果将自动加入正文，无需逐张确认。只有在你再次明确授权后，沉浸模式才会启用；之后可随时切回其他模式。</string>
     <string name="illustration_automation_auth_generation_confirm">继续到自动采用确认</string>
     <string name="illustration_automation_auth_adoption_confirm">授权并启用沉浸模式</string>
+    <string name="reader_illustration_auto_running">自动配图运行中（%1$d 项待处理）</string>
 </resources>

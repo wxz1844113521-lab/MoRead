@@ -48,4 +48,7 @@
     <string name="nai_suggestion_accept">接受</string>
     <string name="nai_suggestion_reject">拒绝</string>
     <string name="nai_suggestion_new_character">新角色</string>
+    <string name="nai_roles_classified">已按 AI 判断更新主角/配角分类</string>
+    <string name="nai_roles_empty">AI 未返回可用的主配角分类</string>
+    <string name="nai_roles_failed">主配角分类失败：%1$s</string>
 </resources>

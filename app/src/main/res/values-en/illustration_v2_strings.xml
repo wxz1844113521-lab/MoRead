@@ -55,7 +55,7 @@
     <string name="iv2_negative">Final negative prompt</string>
     <string name="iv2_no_character_fields">No outgoing character fields supplied</string>
     <string name="iv2_fingerprint">Frozen recipe fingerprint: %1$s</string>
-    <string name="iv2_review_confirm">Confirm review of these outgoing fields</string>
+    <string name="iv2_review_confirm">Review &amp; confirm</string>
     <string name="iv2_empty_characters">No characters supplied. Use existing profiles within the authorized reading range.</string>
     <string name="iv2_in_scene">Present in this scene</string>
     <string name="iv2_fixed_appearance">Fixed appearance</string>

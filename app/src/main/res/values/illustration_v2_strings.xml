@@ -55,7 +55,7 @@
     <string name="iv2_negative">最终负向</string>
     <string name="iv2_no_character_fields">未提供角色发送字段</string>
     <string name="iv2_fingerprint">冻结配方指纹：%1$s</string>
-    <string name="iv2_review_confirm">确认审核这些发送字段</string>
+    <string name="iv2_review_confirm">确认审核</string>
     <string name="iv2_empty_characters">没有可选角色。请由已有角色库提供已授权范围内的档案。</string>
     <string name="iv2_in_scene">本场出场</string>
     <string name="iv2_fixed_appearance">固定外貌</string>

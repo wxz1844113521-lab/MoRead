@@ -453,6 +453,7 @@ internal class DirectorLlmPolisher(private val clients: AiClientFactory) : Gener
         )
         val raw = callDirector(chat, messages, options, preset)
         val scene = DirectorPromptBuilder.cleanOutput(preset, raw)
+        AsyncStatusReplyGuard.requireNotStatusReply(scene)
         require(scene.isNotBlank()) { "Director returned an empty prompt." }
         val capabilities = clients.imageGeneration(request.schemeId).client.capabilities
         val positive = DirectorPromptBuilder.composePositive(preset, scene)

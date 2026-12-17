@@ -85,4 +85,12 @@
     <string name="iv2_center_settings_analysis_mobile">Allow mobile network</string>
     <string name="iv2_center_settings_analysis_note">Runs after every completed chapter. Pauses while suggestions are pending, then drains the backlog after review.</string>
     <string name="iv2_center_book_missing">Book not found or removed.</string>
+    <string name="iv2_center_character_role_all">All %1$d</string>
+    <string name="iv2_center_character_role_protagonist">Lead %1$d</string>
+    <string name="iv2_center_character_role_supporting">Support %1$d</string>
+    <string name="iv2_center_character_role_badge_protagonist">Lead</string>
+    <string name="iv2_center_character_role_badge_supporting">Support</string>
+    <string name="iv2_center_character_role_classify">AI classify</string>
+    <string name="iv2_center_character_role_classifying">Classifying…</string>
+    <string name="iv2_center_character_role_empty">No characters in this group yet. Tap AI classify to sort them automatically.</string>
 </resources>

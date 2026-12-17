@@ -42,6 +42,8 @@ data class IllustrationCenterState(
     val chapterIndex: Int = -1,
     val bookTitle: String = "",
     val chapterTitle: String = "",
+    /** Chapter index -> chapter title for consistent labels across gallery/history UI. */
+    val chapterTitles: Map<Int, String> = emptyMap(),
     val gallery: List<IllustrationEntity> = emptyList(),
     val error: String? = null,
     /** False until the book completed (or dismissed) the 「智绘阅读」 onboarding wizard. */
@@ -94,8 +96,10 @@ class IllustrationCenterViewModel @Inject constructor(
             }
             val resolved = (if (chapter >= 0) chapter else book.maxReachedChapterIndex).coerceAtLeast(0)
             val chapterEntity = library.getChapter(bookId, resolved)
+            val chapterTitles = runCatching { library.getChapters(bookId) }.getOrDefault(emptyList())
+                .associate { it.chapterIndex to it.title }
             mutable.value = IllustrationCenterState(ready = true, bookId = bookId, chapterIndex = resolved,
-                bookTitle = book.title, chapterTitle = chapterEntity?.title.orEmpty())
+                bookTitle = book.title, chapterTitle = chapterEntity?.title.orEmpty(), chapterTitles = chapterTitles)
             if (observedBook != bookId) {
                 observedBook = bookId
                 launch {

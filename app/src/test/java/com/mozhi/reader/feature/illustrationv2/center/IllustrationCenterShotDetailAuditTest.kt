@@ -112,7 +112,7 @@ class IllustrationCenterShotDetailAuditTest {
         setDetail(shot(promptSources = sources, loreHits = hits))
         compose.onNodeWithTag("center-shot-detail-list")
             .performScrollToNode(hasTestTag("shot-prompt-sources"))
-        compose.onNodeWithText("共 3 条 · 导演预设 / 世界书 / 角色快照 / 质量前缀").assertExists()
+        compose.onNodeWithText("共 3 条 · 导演预设 / 世界书").assertExists()
         compose.onNodeWithText("视觉设定命中（常驻 1 · 触发 1）").assertExists()
     }
 }
