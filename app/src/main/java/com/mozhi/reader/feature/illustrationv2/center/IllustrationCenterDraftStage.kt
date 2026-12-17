@@ -59,7 +59,12 @@ internal fun DraftStage(
     onSelectSession: (String) -> Unit,
     onDeleteSession: (String) -> Unit,
     onAnalyze: () -> Unit,
-    onGoSplit: () -> Unit
+    onGoSplit: () -> Unit,
+    splitMergedCount: Int = 0,
+    onMergeDrafts: () -> Unit = {},
+    onSplitDrafts: () -> Unit = {},
+    onClearDrafts: () -> Unit = {},
+    onDirectGenerate: () -> Unit = {}
 ) {
     var pendingDeleteSession by remember { mutableStateOf<GenerationSession?>(null) }
     Column(Modifier.fillMaxSize()) {
@@ -72,6 +77,30 @@ internal fun DraftStage(
                         CenterStageHeader(stringResource(R.string.iv2_center_drafts_title), state.drafts.size)
                     }
                     ChapterPlanButton(state, onChapter)
+                }
+            }
+            if (state.drafts.isNotEmpty()) item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (state.drafts.size > 1) {
+                            TextButton(enabled = !state.busy, onClick = onMergeDrafts,
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                modifier = Modifier.testTag("single-shot-merge")) {
+                                Text(stringResource(R.string.single_shot_merge_to_one))
+                            }
+                        } else if (splitMergedCount > 1) {
+                            TextButton(enabled = !state.busy, onClick = onSplitDrafts,
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                modifier = Modifier.testTag("single-shot-split")) {
+                                Text(stringResource(R.string.single_shot_split_to_paragraphs, splitMergedCount))
+                            }
+                        }
+                    }
+                    TextButton(enabled = !state.busy, onClick = onClearDrafts,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.testTag("single-shot-clear")) {
+                        Text(stringResource(R.string.single_shot_clear))
+                    }
                 }
             }
             if (state.drafts.isEmpty()) item {
@@ -190,13 +219,22 @@ internal fun DraftStage(
             }
         }
         CenterBottomBar {
-            if (splitUi.isNotEmpty()) {
-                Button(onClick = onGoSplit, enabled = !state.busy,
+            when {
+                splitUi.isNotEmpty() -> Button(onClick = onGoSplit, enabled = !state.busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("center-go-split")) {
                     Text(stringResource(R.string.iv2_split_title))
                 }
-            } else {
-                Button(onClick = onAnalyze, enabled = canAnalyze,
+                state.drafts.size == 1 -> {
+                    Button(onClick = onDirectGenerate, enabled = canAnalyze,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("single-shot-direct-generate")) {
+                        Text(stringResource(R.string.single_shot_direct_generate))
+                    }
+                    TextButton(onClick = onAnalyze, enabled = canAnalyze,
+                        modifier = Modifier.fillMaxWidth().testTag("single-shot-ai-split")) {
+                        Text(stringResource(R.string.single_shot_ai_split))
+                    }
+                }
+                else -> Button(onClick = onAnalyze, enabled = canAnalyze,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("iv2-analyze")) {
                     Text(stringResource(R.string.iv2_analyze))
                 }

@@ -261,7 +261,12 @@ internal fun IllustrationCenterCreateSection(
                     onSelectSession = { viewModel.selectSession(it); stageOverride = null },
                     onDeleteSession = viewModel::deleteSession,
                     onAnalyze = { viewModel.splitDrafts(); stageOverride = 1 },
-                    onGoSplit = { stageOverride = 1 })
+                    onGoSplit = { stageOverride = 1 },
+                    splitMergedCount = viewModel.splitMergedCount,
+                    onMergeDrafts = viewModel::mergeDraftsToSingle,
+                    onSplitDrafts = viewModel::splitDraftsToParagraphs,
+                    onClearDrafts = viewModel::clearDrafts,
+                    onDirectGenerate = { viewModel.directGenerateSingleDraft(); stageOverride = 2 })
                 1 -> SplitStage(splitUi, state.busy, state.error, existingShotCount = uiShots.size,
                     onMoveUp = viewModel::splitMoveUp, onMerge = viewModel::splitMergePrevious,
                     onRemove = viewModel::splitRemove,
