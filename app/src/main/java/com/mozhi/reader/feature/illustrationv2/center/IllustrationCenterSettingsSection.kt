@@ -34,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,11 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationDensity
 import com.mozhi.reader.core.media.ImageApiProvider
+import com.mozhi.reader.core.media.aspectRatioOptions
+import com.mozhi.reader.core.media.requiresApiKey
+import com.mozhi.reader.core.media.requiresModel
+import com.mozhi.reader.core.media.resolutionOptions
+import com.mozhi.reader.core.media.sizeOptions
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryState
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
 import com.mozhi.reader.feature.settings.ImageGenSettingsUiState
@@ -150,37 +156,89 @@ private fun densityLabel(density: IllustrationDensity): String = stringResource(
 private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenSettingsViewModel) {
     val settings = state.settings
     val activePreset = state.presets.firstOrNull { it.id == settings.activePresetId }
-    var baseUrl by remember(settings.activePresetId) { mutableStateOf(settings.baseUrl) }
-    var model by remember(settings.activePresetId) { mutableStateOf(settings.model) }
-    var size by remember(settings.activePresetId) { mutableStateOf(settings.effectiveSize) }
-    var steps by remember(settings.activePresetId) { mutableStateOf(settings.steps.toString()) }
-    var sampler by remember(settings.activePresetId) { mutableStateOf(settings.sampler) }
-    var scale by remember(settings.activePresetId) { mutableStateOf(String.format(Locale.ROOT, "%.1f", settings.scale)) }
+    val provider = settings.provider
+    val providerName = stringResource(providerNameRes(provider))
+    var showProviderChooser by remember { mutableStateOf(false) }
+    var baseUrl by remember(settings.activePresetId, provider) { mutableStateOf(settings.baseUrl) }
+    var model by remember(settings.activePresetId, provider) { mutableStateOf(settings.model) }
+    var size by remember(settings.activePresetId, provider) { mutableStateOf(settings.effectiveSize) }
+    var steps by remember(settings.activePresetId, provider) { mutableStateOf(settings.steps.toString()) }
+    var sampler by remember(settings.activePresetId, provider) {
+        mutableStateOf(if (provider == ImageApiProvider.NOVELAI) {
+            settings.sampler.ifBlank { "k_euler_ancestral" }
+        } else settings.sampler)
+    }
+    var scale by remember(settings.activePresetId, provider) {
+        mutableStateOf(String.format(Locale.ROOT, "%.1f", settings.scale))
+    }
+    var aspectRatio by remember(settings.activePresetId, provider) { mutableStateOf(settings.aspectRatio) }
+    var resolution by remember(settings.activePresetId, provider) {
+        mutableStateOf(settings.resolution.ifBlank { provider.resolutionOptions().firstOrNull().orEmpty() })
+    }
+    var workflow by remember(settings.activePresetId, provider) { mutableStateOf(settings.workflow) }
+    var freeTierOnly by remember(settings.activePresetId, provider) { mutableStateOf(settings.freeTierOnly) }
     var apiKey by remember(settings.activePresetId) { mutableStateOf("") }
+    LaunchedEffect(settings.model) { model = settings.model }
+    fun applyFields() {
+        viewModel.setBaseUrl(baseUrl.trim())
+        viewModel.setModel(model.trim())
+        if (provider.sizeOptions().isNotEmpty()) viewModel.setSize(size.trim())
+        if (provider.aspectRatioOptions().isNotEmpty()) {
+            viewModel.setAspectRatio(aspectRatio.trim())
+            viewModel.setResolution(resolution.trim())
+        }
+        if (provider == ImageApiProvider.NOVELAI) {
+            viewModel.setFreeTierOnly(freeTierOnly)
+            steps.toIntOrNull()?.let(viewModel::setSteps)
+            viewModel.setSampler(sampler.trim())
+            scale.toFloatOrNull()?.let(viewModel::setScale)
+        }
+        if (provider == ImageApiProvider.COMFYUI) viewModel.setWorkflow(workflow)
+    }
     IllustrationSettingsCard(
-        title = stringResource(R.string.iv2_center_settings_api),
-        subtitle = activePreset?.name ?: settings.provider.name,
+        title = stringResource(R.string.multiprovider_center_title),
+        subtitle = activePreset?.name ?: providerName,
         trailing = {
             TextButton(
-                onClick = { viewModel.newPreset(ImageApiProvider.NOVELAI, "NovelAI ${state.presets.size + 1}") },
+                onClick = { showProviderChooser = true },
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 modifier = Modifier.testTag("center-settings-new-preset")
             ) { Text(stringResource(R.string.i18n_cleanup_create_new), style = MaterialTheme.typography.labelMedium) }
         }
     ) {
+        if (state.presets.isEmpty()) {
+            Text(stringResource(R.string.multiprovider_center_no_presets),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            FlowRow(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.presets.forEach { preset ->
+                    FilterChip(selected = preset.id == settings.activePresetId,
+                        onClick = { viewModel.applyPreset(preset.id) },
+                        label = { Text(preset.name, maxLines = 1) },
+                        modifier = Modifier.testTag("center-preset-${preset.id}"))
+                }
+            }
+        }
+        Text(stringResource(R.string.multiprovider_center_provider_switch),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            state.presets.forEach { preset ->
-                FilterChip(selected = preset.id == settings.activePresetId,
-                    onClick = { viewModel.applyPreset(preset.id) },
-                    label = { Text(preset.name, maxLines = 1) },
-                    modifier = Modifier.testTag("center-preset-${preset.id}"))
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            providerChoices.forEach { option ->
+                FilterChip(selected = provider == option,
+                    onClick = { if (provider != option) viewModel.setProvider(option) },
+                    label = { Text(stringResource(providerNameRes(option)), maxLines = 1) },
+                    modifier = Modifier.testTag("center-provider-${option.name.lowercase()}"))
             }
         }
         FoldSection(
             title = stringResource(R.string.iv2_center_settings_connection),
-            summary = "${settings.baseUrl} · ${settings.model} · ${settings.effectiveSize}",
+            summary = listOf(settings.baseUrl, settings.model, settings.effectiveSize)
+                .filter(String::isNotBlank).joinToString(" · ").ifBlank { providerName },
             initiallyExpanded = false,
             bordered = false,
             testTag = "center-settings-connection"
@@ -190,32 +248,41 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
                     singleLine = true, modifier = Modifier.fillMaxWidth().testTag("center-settings-base-url"))
                 OutlinedTextField(model, { model = it }, label = { Text(stringResource(R.string.iv2_center_settings_model)) },
                     singleLine = true, modifier = Modifier.fillMaxWidth().testTag("center-settings-model"))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(size, { size = it }, label = { Text(stringResource(R.string.iv2_center_settings_size)) },
-                        singleLine = true, modifier = Modifier.weight(1.15f).testTag("center-settings-size"))
-                    OutlinedTextField(steps, { steps = it.filter(Char::isDigit).take(4) },
-                        label = { Text(stringResource(R.string.iv2_center_settings_steps)) },
-                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(0.85f).testTag("center-settings-steps"))
+                if (!provider.requiresModel()) {
+                    Text(stringResource(R.string.multiprovider_center_local_model_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = { viewModel.fetchModelCatalog(settings.activePresetId, provider) },
+                        enabled = !state.modelCatalog.loading,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.testTag("center-settings-fetch-models")
+                    ) { Text(stringResource(R.string.multiprovider_center_fetch_models), style = MaterialTheme.typography.labelMedium) }
+                }
+                ProviderSizeFields(provider, size, { size = it }, aspectRatio, { aspectRatio = it }, resolution, { resolution = it })
+                if (provider == ImageApiProvider.NOVELAI) {
+                    NovelAiSamplingFields(sampler, { sampler = it }, steps, { steps = it }, scale, { scale = it },
+                        freeTierOnly, { freeTierOnly = it })
+                }
+                if (provider == ImageApiProvider.COMFYUI) {
+                    ComfyUiWorkflowField(workflow, { workflow = it })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(sampler, { sampler = it }, label = { Text(stringResource(R.string.iv2_center_settings_sampler)) },
-                        placeholder = { Text("euler", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        singleLine = true, modifier = Modifier.weight(1.15f).testTag("center-settings-sampler"))
-                    OutlinedTextField(scale, { scale = it }, label = { Text(stringResource(R.string.iv2_center_settings_scale)) },
-                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(0.85f).testTag("center-settings-scale"))
-                }
-                Button(onClick = {
-                    viewModel.setBaseUrl(baseUrl.trim())
-                    viewModel.setModel(model.trim())
-                    viewModel.setSize(size.trim())
-                    steps.toIntOrNull()?.let(viewModel::setSteps)
-                    viewModel.setSampler(sampler.trim())
-                    scale.toFloatOrNull()?.let(viewModel::setScale)
-                    viewModel.saveAllSettings()
-                }, modifier = Modifier.fillMaxWidth().testTag("center-settings-save")) {
-                    Text(stringResource(R.string.iv2_center_settings_save))
+                    OutlinedButton(
+                        onClick = { applyFields(); viewModel.testGenerate() },
+                        enabled = !state.isTesting,
+                        modifier = Modifier.weight(1f).testTag("center-settings-test")
+                    ) {
+                        Text(stringResource(if (state.isTesting) R.string.multiprovider_center_testing
+                            else R.string.multiprovider_center_test_connection),
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                    Button(
+                        onClick = { applyFields(); viewModel.saveAllSettings() },
+                        modifier = Modifier.weight(1f).testTag("center-settings-save")
+                    ) { Text(stringResource(R.string.iv2_center_settings_save), style = MaterialTheme.typography.labelMedium) }
                 }
             }
         }
@@ -248,9 +315,25 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
                 Text(stringResource(R.string.iv2_center_settings_key_save), style = MaterialTheme.typography.labelMedium)
             }
         }
+        if (!provider.requiresApiKey()) {
+            Text(stringResource(R.string.image_gen_key_optional),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
+    if (showProviderChooser) {
+        ProviderChooserDialog(
+            presets = state.presets,
+            onDismiss = { showProviderChooser = false },
+            onPick = { chosen, suggestedName ->
+                showProviderChooser = false
+                viewModel.newPreset(chosen, suggestedName)
+            }
+        )
+    }
+    ModelCatalogDialog(state, viewModel)
 }
 
 @Composable

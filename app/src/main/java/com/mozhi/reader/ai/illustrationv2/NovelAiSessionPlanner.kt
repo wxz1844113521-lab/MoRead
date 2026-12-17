@@ -63,7 +63,7 @@ internal fun storyboardSplitSystemPrompt(): String =
 fun inputIssues(input: GenerationSessionInput): List<GenerationIssue> = buildList {
     if (input.bookId <= 0 || input.stableAnchor.isBlank() || input.bodyHash.isBlank() ||
         input.configFingerprint.isBlank() || input.lore.fingerprint.isBlank()) {
-        add(GenerationIssue("INVALID_INPUT", "请重新选择正文、设定集和 NovelAI 方案。"))
+        add(GenerationIssue("INVALID_INPUT", "请重新选择正文、设定集和生图方案。"))
     }
     if (input.director.systemPrompt.isBlank()) {
         add(GenerationIssue("INVALID_DIRECTOR", "请选择可用的导演预设。"))
@@ -204,15 +204,16 @@ internal suspend fun freezeDirectedPrompt(
     input: GenerationSessionInput,
     plan: DirectorPlan,
     capabilities: ImageCapabilities,
+    novelAiProtocol: Boolean = capabilities.exclusiveCharacterAndStyle,
     rewrite: suspend (List<ChatMessage>) -> String
 ): FrozenPrompt {
     val preset = input.director
     AsyncStatusReplyGuard.requireNotStatusReply(plan.scene, "画面描述")
     fun attempt(scene: String, allowDraft: Boolean): FrozenPrompt {
-        require(capabilities.tags) { "本会话只支持 NovelAI tags 方案。" }
-        validateNovelAiReferences(plan.recipe, capabilities)
         val positive = DirectorPromptBuilder.composePositive(preset, scene)
         val negative = DirectorPromptBuilder.composeNegative(preset, capabilities)
+        if (novelAiProtocol) validateNovelAiReferences(plan.recipe, capabilities)
+        else validateGeneralReferences(plan.recipe, capabilities)
         validateDirectedFields(positive, negative, preset.targetModelType, capabilities, requireEnglish = !allowDraft)
         return buildFrozen(input, plan, positive, negative, allowDraft)
     }
@@ -284,6 +285,22 @@ private fun directedPromptSources(input: GenerationSessionInput, preset: Directo
     add("model-default", PromptSourceKind.MODEL_DEFAULT, "模型默认负面词", PromptSourceField.NEGATIVE, negative)
 }.distinct()
 
+/** Capability-driven guard for non-NovelAI providers: reference count and image-to-image support only. */
+internal fun validateGeneralReferences(recipe: ImageRecipe, capabilities: ImageCapabilities) {
+    val references = recipe.references
+    if (references.isEmpty()) return
+    require(capabilities.maxReferences > 0 && references.size <= capabilities.maxReferences) {
+        "当前生图方案不支持所选参考图数量，请减少参考图或切换支持参考图的方案。"
+    }
+    require(capabilities.imageToImage) {
+        "当前生图方案不支持图生图参考，请移除参考图或切换支持图生图的方案。"
+    }
+    require(recipe.referenceVersions.keys == references.map { it.assetId }.toSet() &&
+        recipe.referenceVersions.values.all { it.matches(Regex("[0-9a-fA-F]{64}")) }) {
+        "参考图文件版本未绑定，请刷新参考图快照后重新审核。"
+    }
+}
+
 internal fun validateNovelAiReferences(recipe: ImageRecipe, capabilities: ImageCapabilities) {
     val references = recipe.references
     if (references.isEmpty()) return
@@ -332,7 +349,7 @@ internal fun validateDirectedFields(positive: String, negative: String, mode: Di
     listOf(positive to caps.maxPromptChars, negative to caps.maxNegativePromptChars).forEach { (text, limit) ->
         if (requireEnglish) {
             ImageClientSupport.requireEnglishTags(text)
-            if (mode == DirectorModelType.TAG) {
+            if (mode == DirectorModelType.TAG && caps.tags) {
                 require(ImageClientSupport.sanitizeEnglishTags(text) == text) {
                     "提示词包含底层会清理的重复词、多余空白或非英文标点；请改为英文 tags，用英文逗号加一个空格分隔（例如 1girl, solo）后重新审核。"
                 }
@@ -351,8 +368,10 @@ internal fun validateFrozenFields(positive: String, negative: String, characters
         characters.map { it to caps.maxCharacterPromptChars }).forEach { (text, limit) ->
         if (requireEnglish) {
             ImageClientSupport.requireEnglishTags(text)
-            require(ImageClientSupport.sanitizeEnglishTags(text) == text) {
-                "提示词包含底层会清理的重复词、多余空白或非英文标点；请改为英文 tags，用英文逗号加一个空格分隔（例如 1girl, solo）后重新审核。"
+            if (caps.tags) {
+                require(ImageClientSupport.sanitizeEnglishTags(text) == text) {
+                    "提示词包含底层会清理的重复词、多余空白或非英文标点；请改为英文 tags，用英文逗号加一个空格分隔（例如 1girl, solo）后重新审核。"
+                }
             }
         }
         require(limit == null || text.length <= limit) { "提示词超出模型预算，请缩短后重新审核。" }

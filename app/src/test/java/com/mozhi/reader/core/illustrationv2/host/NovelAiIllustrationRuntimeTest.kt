@@ -19,6 +19,8 @@ import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetEntry
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.illustration.vision.StylePreset
+import com.mozhi.reader.core.illustration.vision.VisionMemoryEntry
+import com.mozhi.reader.core.illustration.vision.WeightedTag
 import com.mozhi.reader.core.illustration.vision.composeStylePrompt
 import com.mozhi.reader.core.database.entity.AiProviderEntity
 import com.mozhi.reader.core.database.entity.AiProviderType
@@ -237,5 +239,61 @@ class NovelAiIllustrationRuntimeTest {
 
         assertTrue(runtime.stylePresets.clearBookStyle(7L))
         assertEquals("builtin-ink-xianxia", runtime.stylePresets.activeStyleForBook(7L)?.id)
+    }
+
+    @Test fun savedSchemesExposeEveryProviderAndEmptyPresetsShowStoreHint() = runBlocking {
+        every { apiSettings.presets } returns flowOf(listOf(
+            ImageApiPreset("nai", "NovelAI", ImageApiProvider.NOVELAI,
+                ImageProviderProfile(model = "nai-diffusion-4-5-full", size = "832x1216")),
+            ImageApiPreset("openai-images", "OpenAI Images", ImageApiProvider.OPENAI_IMAGES,
+                ImageProviderProfile(model = "gpt-image-1", size = "1024x1024")),
+            ImageApiPreset("openai-chat", "Chat 中转", ImageApiProvider.OPENAI_CHAT,
+                ImageProviderProfile(model = "gpt-image-1", size = "1024x1024")),
+            ImageApiPreset("gemini", "Gemini", ImageApiProvider.GEMINI,
+                ImageProviderProfile(model = "gemini-3-pro-image-preview", aspectRatio = "16:9", resolution = "2K")),
+            ImageApiPreset("grok", "Grok", ImageApiProvider.GROK,
+                ImageProviderProfile(model = "grok-2-image", aspectRatio = "16:9", resolution = "2k")),
+            ImageApiPreset("sd", "SD WebUI", ImageApiProvider.SD_WEBUI,
+                ImageProviderProfile(model = "sd_xl_base_1.0", size = "1024x1024")),
+            ImageApiPreset("comfy", "ComfyUI", ImageApiProvider.COMFYUI,
+                ImageProviderProfile(workflow = "{}"))
+        ))
+        val all = runtime.context(7, 0)
+        assertEquals(setOf("nai", "openai-images", "openai-chat", "gemini", "grok", "sd", "comfy"),
+            all.schemes.map { it.id }.toSet())
+
+        every { apiSettings.presets } returns flowOf(emptyList())
+        val empty = runtime.context(7, 0)
+        assertTrue(empty.schemes.isEmpty())
+        assertTrue(empty.notices.contains("请先在设置中保存一个生图方案。"))
+    }
+
+    @Test fun nonNovelAiSnapshotKeepsStylePresetButDropsMemoryVariablesAndWeights() = runBlocking {
+        every { apiSettings.presets } returns flowOf(listOf(
+            ImageApiPreset("gemini-scheme", "Gemini", ImageApiProvider.GEMINI,
+                ImageProviderProfile(model = "gemini-3-pro-image-preview", aspectRatio = "16:9", resolution = "2K"))
+        ))
+        val imageClient = mockk<ImageGenerationClient>()
+        every { imageClient.capabilities } returns ImageCapabilities(maxReferences = 3, seed = true,
+            multilingual = true, imageToImage = true)
+        coEvery { clients.imageGeneration("gemini-scheme") } returns ResolvedImageGeneration(imageClient, "Gemini",
+            presetId = "gemini-scheme", settings = ImageApiSettings(provider = ImageApiProvider.GEMINI,
+                model = "gemini-3-pro-image-preview", aspectRatio = "16:9", resolution = "2K"))
+        runtime.visionMemory.upsert(VisionMemoryEntry(bookId = 7, name = "雨停了", traits = listOf("记忆特征")))
+        runtime.promptVariables.saveForBook(7, mapOf("sky" to "green sky"))
+        runtime.promptWeights.saveForBook(7, listOf(WeightedTag("cyan glow", 1.4f)))
+        runtime.lore.upsert(LoreEntry(id = "global-vars", title = "变量天空", scope = LoreScope.GLOBAL,
+            isConstant = true, content = "red sky {{sky}}"))
+        assertTrue(runtime.stylePresets.setGlobalStyle("builtin-cyber-neon"))
+
+        val input = runtime.snapshot(7, 0, listOf(SelectedPassage("selected", 0, 0, 3, "雨停了")),
+            emptyList(), "gemini-scheme", "只画此刻")
+
+        assertEquals("gemini-scheme", input.schemeId)
+        assertTrue(input.lore.entries.any { it.id.startsWith("style-preset-") })
+        assertEquals("red sky {{sky}}", input.lore.entries.first { it.id == "global-vars" }.content)
+        assertTrue(input.lore.entries.none { it.id.startsWith("vision-") || it.content.contains("记忆特征") })
+        assertTrue(input.recipe.style.tags.isBlank())
+        assertFalse(input.recipe.style.natural.contains("cyan glow"))
     }
 }

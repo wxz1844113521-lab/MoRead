@@ -34,19 +34,21 @@ class NovelAiSessionGateway(
 ) : SessionGateway {
     suspend fun configurationFingerprint(schemeId: String): String {
         val resolved = clients.imageGeneration(schemeId)
-        val api = resolved.settings ?: error("方案缺少有效配置。")
-        require(api.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(api.model))
+        requireNotNull(resolved.settings) { "方案缺少有效配置。" }
         return resolved.configurationHash()
     }
 
     private suspend fun resolve(input: GenerationSessionInput): ResolvedImageGeneration {
         val resolved = clients.imageGeneration(input.schemeId)
-        val api = resolved.settings ?: error("方案缺少有效配置，请重新选择 NovelAI 方案。")
-        require(api.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(api.model)) {
-            "首版仅支持 NovelAI 原生协议方案，不支持 ComfyUI 或通用中转参数适配。"
-        }
-        require(resolved.configurationHash() == input.configFingerprint) { "NovelAI 配置已变化，请重新分析审核。" }
+        requireNotNull(resolved.settings) { "方案缺少有效配置，请重新选择生图方案。" }
+        require(resolved.configurationHash() == input.configFingerprint) { "生图配置已变化，请重新分析审核。" }
         return resolved
+    }
+
+    /** NovelAI-only validation applies to NovelAI provider schemes; other providers use generic capabilities. */
+    private fun ResolvedImageGeneration.usesNovelAiNativeProtocol(): Boolean {
+        val api = settings ?: return false
+        return api.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(api.model)
     }
 
     override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): FrozenPrompt {
@@ -61,22 +63,29 @@ class NovelAiSessionGateway(
         val plan = planner.analyze(input, shot)
         val planned = plan.recipe
         val api = resolved.settings!!
+        val aspectOnly = api.provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK)
         val requested = api.workbenchSize(planned.size ?: api.effectiveSize)
-        require(requested.isNotBlank()) { "尺寸无效，请重新选择尺寸。" }
-        val size = media.authorizeImageRequest(requested, resolved = resolved).effectiveSize
+        require(requested.isNotBlank() || aspectOnly) { "尺寸无效，请重新选择尺寸。" }
+        val size = if (requested.isNotBlank()) media.authorizeImageRequest(requested, resolved = resolved).effectiveSize else ""
         val source = planned.generation
         val effective = api.copy(steps = source?.steps ?: api.steps, scale = source?.scale ?: api.scale,
             sampler = source?.sampler ?: api.sampler, aspectRatio = source?.aspectRatio ?: api.aspectRatio,
             resolution = source?.resolution ?: api.resolution)
+        val sampling = api.provider in setOf(ImageApiProvider.NOVELAI, ImageApiProvider.SD_WEBUI) ||
+            isNovelAiDialectModel(api.model)
         val recipe = planned.copy(size = size, backend = resolved.label,
             seed = (planned.seed ?: Random.nextLong(0x100000000L)) and 0xffffffffL, seedIsAutomatic = false,
-            generation = RecipeGenerationParameters(effective.effectiveSteps(), effective.sampler.trim().ifBlank { "k_euler_ancestral" },
-                effective.scale.coerceIn(0f, 10f), effective.aspectRatio.takeIf(String::isNotBlank),
-                effective.resolution.takeIf(String::isNotBlank)),
+            generation = RecipeGenerationParameters(
+                steps = effective.effectiveSteps().takeIf { sampling },
+                sampler = effective.sampler.trim().ifBlank { "k_euler_ancestral" }.takeIf { sampling },
+                scale = effective.scale.coerceIn(0f, 10f).takeIf { sampling },
+                aspectRatio = effective.aspectRatio.takeIf(String::isNotBlank),
+                resolution = effective.resolution.takeIf(String::isNotBlank)),
             generationChannelBound = true, generationChannelPresetId = input.schemeId,
             generationChannelConfigHash = input.configFingerprint)
         resolve(input)
-        return freezeDirectedPrompt(input, plan.copy(recipe = recipe), resolved.client.capabilities) { messages ->
+        return freezeDirectedPrompt(input, plan.copy(recipe = recipe), resolved.client.capabilities,
+            novelAiProtocol = resolved.usesNovelAiNativeProtocol()) { messages ->
             val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
             chat.client.chat(messages, chat.options.copy(reasoning = null))
         }
@@ -112,7 +121,11 @@ class NovelAiSessionGateway(
         } else {
             validateDirectedFields(prompt.positive, prompt.negative, prompt.targetModelType, resolved.client.capabilities)
         }
-        validateNovelAiReferences(prompt.recipe, resolved.client.capabilities)
+        if (resolved.usesNovelAiNativeProtocol()) {
+            validateNovelAiReferences(prompt.recipe, resolved.client.capabilities)
+        } else {
+            validateGeneralReferences(prompt.recipe, resolved.client.capabilities)
+        }
         require(prompt.recipe.references.all { selected ->
             input.recipe.references.any { it == selected } &&
                 input.recipe.referenceVersions[selected.assetId] == prompt.recipe.referenceVersions[selected.assetId]
@@ -127,8 +140,8 @@ class NovelAiSessionGateway(
         validateReview(input, prompt)
         val original = resolve(input)
         val parameters = prompt.recipe.generation ?: error("配方尚未冻结参数。")
-        val snapshot = GenerationRequestSnapshot(prompt.recipe, emptyList(), parameters.steps ?: error("缺少步数"),
-            parameters.sampler.orEmpty(), parameters.scale ?: error("缺少 scale"), parameters.aspectRatio.orEmpty(),
+        val snapshot = GenerationRequestSnapshot(prompt.recipe, emptyList(), parameters.steps ?: 0,
+            parameters.sampler.orEmpty(), parameters.scale ?: 0f, parameters.aspectRatio.orEmpty(),
             parameters.resolution.orEmpty(), billingConfirmed = true)
         val exact = clients.imageGenerationForRequest(input.schemeId, snapshot)
             .copy(settings = original.settings, configurationIdentity = original.configurationIdentity)
