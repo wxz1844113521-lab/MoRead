@@ -7,6 +7,7 @@ import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ImageGenerationClient
 import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.ResolvedImageGeneration
+import com.mozhi.reader.ai.director.PromptLayer
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
@@ -17,6 +18,8 @@ import com.mozhi.reader.ai.media.StyleSpec
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetEntry
 import com.mozhi.reader.core.database.MoReadDatabase
+import com.mozhi.reader.core.illustration.vision.StylePreset
+import com.mozhi.reader.core.illustration.vision.composeStylePrompt
 import com.mozhi.reader.core.database.entity.AiProviderEntity
 import com.mozhi.reader.core.database.entity.AiProviderType
 import com.mozhi.reader.core.database.entity.BookEntity
@@ -156,5 +159,83 @@ class NovelAiIllustrationRuntimeTest {
         assertTrue(passages.isNotEmpty())
         coVerify(exactly = 1) { clients.forRole(ModelRole.IMAGE_PROMPT) }
         coVerify(exactly = 0) { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) }
+    }
+
+    @Test fun noActiveStylePresetKeepsPromptLayersAndInputUnchanged() = runBlocking {
+        val passages = listOf(SelectedPassage("selected", 0, 0, 3, "雨停了"))
+        val input = runtime.snapshot(7, 0, passages, emptyList(), "scheme", "只画此刻")
+
+        assertTrue(input.lore.entries.none { it.id.startsWith("style-preset-") })
+        assertFalse(input.lore.fingerprint.contains("+style-"))
+        val preview = runtime.previewPromptLayers(7, 0)
+        val styleLayer = preview.layers.first { it.layer == PromptLayer.STYLE_PRESET }
+        assertFalse(styleLayer.content.contains("画风预设："))
+        assertFalse(styleLayer.content.contains("画风正向："))
+    }
+
+    @Test fun activeStylePresetInjectsStyleLayerLoreEntryAndFingerprint() = runBlocking {
+        val passages = listOf(SelectedPassage("selected", 0, 0, 3, "雨停了"))
+        val before = runtime.snapshot(7, 0, passages, emptyList(), "scheme", "只画此刻")
+        val beforePreview = runtime.previewPromptLayers(7, 0)
+
+        assertTrue(runtime.stylePresets.setGlobalStyle("builtin-cyber-neon"))
+        val preset = runtime.stylePresets.activeStyleForBook(7)!!
+        val after = runtime.snapshot(7, 0, passages, emptyList(), "scheme", "只画此刻")
+        val afterPreview = runtime.previewPromptLayers(7, 0)
+
+        assertNotEquals(sessionFingerprint(before), sessionFingerprint(after))
+        assertEquals(before.lore.fingerprint + "+style-${preset.id}-${preset.updatedAt}", after.lore.fingerprint)
+        assertTrue(before.lore.entries.none { it.id.startsWith("style-preset-") })
+        val entry = after.lore.entries.firstOrNull { it.id == "style-preset-${preset.id}" }
+        assertNotNull(entry)
+        val styleEntry = entry!!
+        assertTrue(styleEntry.isConstant)
+        assertTrue(styleEntry.content.contains(composeStylePrompt(preset)))
+        assertTrue(styleEntry.content.contains(preset.negativeTags))
+        assertEquals(preset.updatedAt, styleEntry.updatedAt)
+
+        val styleLayer = afterPreview.layers.first { it.layer == PromptLayer.STYLE_PRESET }
+        assertTrue(styleLayer.content.contains("画风预设：${preset.name}"))
+        assertTrue(styleLayer.content.contains(composeStylePrompt(preset)))
+        assertTrue(styleLayer.content.contains(preset.negativeTags))
+        assertTrue(styleLayer.content.contains(preset.recommendedAspect!!))
+        val bookLoreLayer = afterPreview.layers.first { it.layer == PromptLayer.BOOK_LORE }
+        assertFalse(bookLoreLayer.content.contains("画风预设："))
+        assertEquals(beforePreview.layers.first { it.layer == PromptLayer.BOOK_LORE }.content, bookLoreLayer.content)
+    }
+
+    @Test fun perBookOverrideAndPresetEditsChangeFingerprint() = runBlocking {
+        val passages = listOf(SelectedPassage("selected", 0, 0, 3, "雨停了"))
+        assertTrue(runtime.stylePresets.setGlobalStyle("builtin-ink-xianxia"))
+        val custom = runtime.stylePresets.savePreset(
+            StylePreset(
+                id = "custom-neon-test",
+                name = "Custom Neon",
+                artistTags = "neon artist",
+                styleTags = "cyan glow",
+                negativeTags = "text"
+            )
+        )
+        assertTrue(runtime.stylePresets.setBookStyle(7L, custom.id))
+
+        assertEquals(custom.id, runtime.stylePresets.activeStyleForBook(7L)?.id)
+        assertEquals("builtin-ink-xianxia", runtime.stylePresets.activeStyleForBook(8L)?.id)
+
+        val before = runtime.snapshot(7, 0, passages, emptyList(), "scheme", "只画此刻")
+        val otherBook = runtime.snapshot(8, 0, passages, emptyList(), "scheme", "只画此刻")
+        assertTrue(before.lore.entries.any { it.id == "style-preset-${custom.id}" && it.content.contains("cyan glow") })
+        assertTrue(otherBook.lore.entries.any { it.id == "style-preset-builtin-ink-xianxia" })
+
+        val edited = runtime.stylePresets.savePreset(custom.copy(styleTags = "magenta glow"))
+        assertTrue(edited.updatedAt > custom.updatedAt)
+        val after = runtime.snapshot(7, 0, passages, emptyList(), "scheme", "只画此刻")
+        assertNotEquals(sessionFingerprint(before), sessionFingerprint(after))
+        assertTrue(after.lore.fingerprint.contains("+style-${custom.id}-${edited.updatedAt}"))
+        val entry = after.lore.entries.first { it.id == "style-preset-${custom.id}" }
+        assertTrue(entry.content.contains("magenta glow"))
+        assertFalse(entry.content.contains("cyan glow"))
+
+        assertTrue(runtime.stylePresets.clearBookStyle(7L))
+        assertEquals("builtin-ink-xianxia", runtime.stylePresets.activeStyleForBook(7L)?.id)
     }
 }

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Art style presets (standalone style & artist combo layer) -->
+    <string name="style_preset_section_title">Art style presets</string>
+    <string name="style_preset_section_desc">Pick a style for this book; switching invalidates old reviews and is re-recorded in prompt sources and fingerprints.</string>
+    <string name="style_preset_section_summary">Current: %1$s · %2$s</string>
+    <string name="style_preset_section_summary_none">No style selected</string>
+    <string name="style_preset_mode_follow_global">Follow global</string>
+    <string name="style_preset_mode_book_specific">This book only</string>
+    <string name="style_preset_new">New style</string>
+    <string name="style_preset_new_title">New style preset</string>
+    <string name="style_preset_edit">Edit style</string>
+    <string name="style_preset_edit_title">Edit style preset</string>
+    <string name="style_preset_duplicate">Duplicate as custom</string>
+    <string name="style_preset_copy_name">%1$s copy</string>
+    <string name="style_preset_delete">Delete style</string>
+    <string name="style_preset_builtin_cannot_delete">Built-in templates cannot be deleted</string>
+    <string name="style_preset_delete_confirm_title">Delete style preset</string>
+    <string name="style_preset_delete_confirm_message">Delete “%1$s”? Books using it will fall back to the global default.</string>
+    <string name="style_preset_cancel">Cancel</string>
+    <string name="style_preset_save">Save</string>
+    <string name="style_preset_action_more">More actions</string>
+    <string name="style_preset_error_generic">Operation failed. Please try again.</string>
+    <string name="style_preset_field_name">Style name</string>
+    <string name="style_preset_field_artist_tags">Artist tags / art movements</string>
+    <string name="style_preset_field_style_tags">Color / lighting / texture</string>
+    <string name="style_preset_field_negative_tags">Style negative tags (optional)</string>
+    <string name="style_preset_field_aspect">Recommended aspect (optional, e.g. 2:3)</string>
+    <string name="style_preset_builtin_notice">Built-in templates cannot be deleted; duplicate one to customize it.</string>
+    <string name="style_preset_builtin_ink_xianxia_name">Ink-Wash Xianxia</string>
+    <string name="style_preset_builtin_anime_impasto_name">Anime Impasto</string>
+    <string name="style_preset_builtin_cinematic_realism_name">Cinematic Realism</string>
+    <string name="style_preset_builtin_cyber_neon_name">Cyber Neon Illustration</string>
+</resources>
