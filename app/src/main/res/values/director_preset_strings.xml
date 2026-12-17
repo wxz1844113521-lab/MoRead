@@ -4,7 +4,7 @@
     <string name="director_preset_intro">导演预设决定模型如何把正文与视觉设定整理成生图提示词。</string>
     <string name="director_preset_current">当前生效：%1$s</string>
     <string name="director_preset_none">未选择</string>
-    <string name="director_preset_follow">跟随当前生图模型</string>
+    <string name="director_preset_follow">跟随生图模型</string>
     <string name="director_preset_follow_hint">开启后自动选择与当前生图模型匹配的内置预设。</string>
     <string name="director_preset_select">切换预设</string>
     <string name="director_preset_edit">编辑</string>

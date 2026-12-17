@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,11 +90,11 @@ fun StPresetEditorDialog(
                 .fillMaxHeight(0.92f)
                 .testTag("st-editor-dialog")
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.st_editor_title),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
@@ -117,7 +118,7 @@ fun StPresetEditorDialog(
                 } else {
                     Column(
                         Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         PresetChipRow(
                             presets = presets,
@@ -157,25 +158,27 @@ fun StPresetEditorDialog(
 
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.st_editor_cancel))
+                        Text(stringResource(R.string.st_editor_cancel), style = MaterialTheme.typography.labelLarge)
                     }
                     OutlinedButton(
                         onClick = { showPreview = true },
                         enabled = !busy && working != null,
-                        modifier = Modifier.testTag("st-editor-preview")
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.height(38.dp).testTag("st-editor-preview")
                     ) {
-                        Text(stringResource(R.string.st_editor_preview))
+                        Text(stringResource(R.string.st_editor_preview), style = MaterialTheme.typography.labelLarge)
                     }
                     Button(
                         onClick = { working?.let { onSavePreset(buildSaved(it)) } },
                         enabled = !busy && working != null && working!!.name.isNotBlank(),
-                        modifier = Modifier.testTag("st-editor-save")
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.height(38.dp).testTag("st-editor-save")
                     ) {
-                        Text(stringResource(R.string.st_editor_save))
+                        Text(stringResource(R.string.st_editor_save), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

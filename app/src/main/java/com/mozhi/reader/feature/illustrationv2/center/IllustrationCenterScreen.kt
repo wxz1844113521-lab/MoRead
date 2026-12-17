@@ -82,6 +82,7 @@ fun IllustrationCenterScreen(
     var chapterDialog by rememberSaveable(bookId, chapterIndex) { mutableStateOf(false) }
     var chapterPlanLimit by rememberSaveable(bookId, chapterIndex) { mutableIntStateOf(5) }
     var chapterPlanPrepare by rememberSaveable(bookId, chapterIndex) { mutableStateOf(false) }
+        var characterAnalysisRequest by remember { mutableIntStateOf(0) }
     var focusSelectionKey by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(bookId, chapterIndex) { centerViewModel.open(bookId, chapterIndex) }
@@ -130,13 +131,17 @@ fun IllustrationCenterScreen(
                         chapterPlanPrepare = chapterPlanPrepare,
                         onChapterPlanPrepare = { chapterPlanPrepare = it },
                         onChapterDialog = { chapterDialog = it },
-                        onOpenSection = { section = it },
+                        onOpenSection = {
+                            if (it == IllustrationCenterSection.CHARACTERS) characterAnalysisRequest++
+                            section = it
+                        },
                         focusSelectionKey = focusSelectionKey,
                         onFocusSelectionConsumed = { focusSelectionKey = null },
                         onDetailOpenChange = { detailOpen = it })
                     IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(center, centerViewModel)
                     IllustrationCenterSection.CHARACTERS -> IllustrationCenterCharacterSection(
-                        center, characters, characterViewModel, memory, memoryViewModel)
+                        center, characters, characterViewModel, memory, memoryViewModel,
+                        analysisExpandSignal = characterAnalysisRequest)
                     IllustrationCenterSection.LORE -> IllustrationCenterLoreSection(center, create, createViewModel)
                     IllustrationCenterSection.SETTINGS -> IllustrationCenterSettingsSection(
                         center, settings, settingsViewModel, characters, characterViewModel,

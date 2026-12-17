@@ -73,7 +73,7 @@
     <string name="iv2_center_settings_sampler">采样器</string>
     <string name="iv2_center_settings_scale">引导强度</string>
     <string name="iv2_center_settings_key">API Key</string>
-    <string name="iv2_center_settings_key_save">保存 Key</string>
+    <string name="iv2_center_settings_key_save">保存</string>
     <string name="iv2_center_settings_key_delete">删除 Key</string>
     <string name="iv2_center_settings_key_saved">已配置 Key</string>
     <string name="iv2_center_settings_key_missing">尚未配置 Key</string>
@@ -83,6 +83,6 @@
     <string name="iv2_center_settings_analysis_book">本书单独设置</string>
     <string name="iv2_center_settings_analysis_enabled">开启自动分析</string>
     <string name="iv2_center_settings_analysis_mobile">允许移动网络</string>
-    <string name="iv2_center_settings_analysis_note">每读完 1 章自动分析一次；有未审核建议时暂停，审完自动补跑积压章节。</string>
+    <string name="iv2_center_settings_analysis_note">每读完 1 章自动分析；有建议待确认时暂停，审完自动补跑。</string>
     <string name="iv2_center_book_missing">书籍不存在或已移除。</string>
 </resources>

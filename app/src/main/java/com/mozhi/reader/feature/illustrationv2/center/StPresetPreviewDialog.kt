@@ -1,21 +1,28 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,7 +46,7 @@ import com.mozhi.reader.ai.stpreset.StPresetTemplateEngine
 import com.mozhi.reader.ai.stpreset.StRenderedEntry
 
 /**
- * 用一组内置示例上下文渲染整份预设，逐条展示渲染结果；渲染失败时在对话框内展示错误文案。
+ * 用一组内置示例上下文渲染整份预设，只展示真正会参与发送的条目；关闭的条目合并成一行计数提示。
  */
 @Composable
 fun StPresetPreviewDialog(
@@ -95,11 +102,11 @@ fun StPresetPreviewDialog(
                 .fillMaxHeight(0.92f)
                 .testTag("st-editor-preview-dialog")
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.st_editor_preview_title),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
@@ -118,38 +125,64 @@ fun StPresetPreviewDialog(
                     )
                 }
                 result?.let { res ->
-                    Text(
-                        stringResource(R.string.st_editor_preview_messages, res.messages.size),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
-                    if (res.warnings.isNotEmpty()) {
+                    val active = res.entries.filter { it.enabled }
+                    val skipped = res.entries.size - active.size
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            stringResource(R.string.st_editor_preview_warnings),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error
+                            stringResource(R.string.st_editor_preview_messages, res.messages.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        res.warnings.forEach {
-                            Text(it, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error)
+                        if (skipped > 0) {
+                            Text(
+                                "  ·  已跳过 $skipped 条关闭条目",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
-                    if (res.entries.isEmpty()) {
+                    if (res.warnings.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    stringResource(R.string.st_editor_preview_warnings),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                res.warnings.forEach {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("·", style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface)
+                                        Text(it, style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val shown = active.filter { it.renderedText.isNotBlank() }
+                    if (shown.isEmpty()) {
                         Text(
                             stringResource(R.string.st_editor_preview_empty),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        LazyColumn(
-                            Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        LazyColumn(Modifier.weight(1f)) {
                             itemsIndexed(
-                                res.entries,
+                                shown,
                                 key = { index, entry -> entry.identifier.ifBlank { index.toString() } }
                             ) { index, entry ->
-                                PreviewEntryCard(entry = entry, index = index)
+                                PreviewEntryRow(entry = entry, index = index)
+                                if (index < shown.lastIndex) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f))
+                                }
                             }
                         }
                     }
@@ -160,64 +193,57 @@ fun StPresetPreviewDialog(
 }
 
 @Composable
-private fun PreviewEntryCard(entry: StRenderedEntry, index: Int) {
+private fun PreviewEntryRow(entry: StRenderedEntry, index: Int) {
     val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${index + 1}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant
-                )
-                RoleBadge(entry.role)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        entry.name.ifBlank { entry.identifier },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        entry.identifier,
+    var expanded by remember(entry.identifier) { mutableStateOf(false) }
+    val full = cleanPreview(entry.renderedText, limit = 4000)
+    val longText = full.length > 72
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${index + 1}",
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.width(20.dp)
+            )
+            Text(
+                entry.name.ifBlank { entry.identifier },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(6.dp))
+            RoleBadge(entry.role)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "${entry.renderedText.length} 字",
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant
+            )
+        }
+        if (full.isNotBlank()) {
+            Text(
+                full,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 20.dp)
+                    .then(if (longText) Modifier.clickable { expanded = !expanded } else Modifier)
+            )
+            if (longText) {
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    contentPadding = PaddingValues(horizontal = 0.dp),
+                    modifier = Modifier.padding(start = 14.dp).height(28.dp)
+                ) {
+                    Text(if (expanded) "收起" else "展开全文",
                         style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                        color = MaterialTheme.colorScheme.primary)
                 }
-                if (!entry.enabled) {
-                    Text(
-                        stringResource(R.string.st_editor_preview_disabled),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.error
-                    )
-                }
-            }
-            val text = entry.renderedText
-            if (text.isBlank()) {
-                Text(
-                    stringResource(R.string.st_editor_preview_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant
-                )
-            } else {
-                Text(
-                    text,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 20,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    stringResource(R.string.st_editor_preview_chars, entry.renderedText.length),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant
-                )
             }
         }
     }
 }
-

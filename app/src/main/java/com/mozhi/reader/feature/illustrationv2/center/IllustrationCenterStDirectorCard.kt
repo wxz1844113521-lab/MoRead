@@ -4,22 +4,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -34,66 +34,48 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * 卡片本体：导入 / 运行 / 管理入口，当前生效预设与启用条目计数，可点击切换的预设 chip。
+ * 精简后的 ST 多图导演卡：只保留「当前预设 + 规划整章 + 管理」，导入统一收口到顶部「导入预设」。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StDirectorPresetCard(
     presets: List<StPresetDocument>,
     activeId: String?,
     busy: Boolean,
-    onImport: () -> Unit,
-    onSelect: (String) -> Unit,
     onRun: () -> Unit,
     onManage: () -> Unit
 ) {
     val active = presets.firstOrNull { it.id == activeId }
-    Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.st_director_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.st_director_intro), style = MaterialTheme.typography.bodySmall,
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.st_director_title), style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onManage, enabled = !busy,
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.testTag("st-director-manage")) {
+                Text(stringResource(R.string.st_manager_manage), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Text(
+            if (active == null) stringResource(R.string.st_director_none)
+            else "${active.name} · ${stringResource(R.string.st_director_entries, active.enabledEntries.size, active.entries.size)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+        if (presets.isEmpty()) {
+            Text(stringResource(R.string.st_manager_empty), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onImport, enabled = !busy, modifier = Modifier.weight(1f).testTag("st-director-import")) {
-                    Text(stringResource(R.string.st_director_import), maxLines = 1)
-                }
-                OutlinedButton(onClick = onRun, enabled = !busy && active != null,
-                    modifier = Modifier.weight(1f).testTag("st-director-run")) {
-                    Text(stringResource(R.string.st_director_run), maxLines = 1)
-                }
-            }
-            OutlinedButton(onClick = onManage, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("st-director-manage")) {
-                Text(stringResource(R.string.st_manager_manage), maxLines = 1)
-            }
-            Text(
-                if (active == null) stringResource(R.string.st_director_none)
-                else stringResource(R.string.st_director_active, active.name),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary
-            )
-            active?.let { document ->
-                Text(stringResource(R.string.st_director_entries, document.enabledEntries.size, document.entries.size),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (presets.isEmpty()) {
-                Text(stringResource(R.string.st_manager_empty), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            presets.forEach { document ->
-                FilterChip(
-                    selected = document.id == activeId,
-                    enabled = !busy,
-                    onClick = { onSelect(document.id) },
-                    label = { Text(document.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.fillMaxWidth().testTag("st-director-preset-${document.id}")
-                )
-            }
+        }
+        FilledTonalButton(onClick = onRun, enabled = !busy && active != null,
+            contentPadding = PaddingValues(horizontal = 14.dp),
+            modifier = Modifier.height(38.dp).testTag("st-director-run")) {
+            Text(stringResource(R.string.st_director_run), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
 
 /**
- * 对外暴露的预设管理区块：包装原卡片，接入编辑器对话框与 JSON 导出。
- * 导入仍走外部传入的 [onImport]（由上层启动文件选择器）。
+ * 对外暴露的预设管理区块：包装精简卡片，接入编辑器对话框与 JSON 导出。
  */
 @Composable
 internal fun StDirectorPresetSection(
@@ -134,18 +116,16 @@ internal fun StDirectorPresetSection(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         StDirectorPresetCard(
             presets = presets,
             activeId = activeId,
             busy = busy,
-            onImport = onImport,
-            onSelect = onSelect,
             onRun = onRun,
             onManage = { editorOpen = true }
         )
         exportStatus?.let { status ->
-            Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
         }
     }
 

@@ -1,14 +1,27 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -43,24 +56,26 @@ internal fun EntryList(
 ) {
     val enabledCount = doc.entries.count { it.enabled && it.content.isNotBlank() }
     val totalChars = doc.entries.filter { it.enabled }.sumOf { it.content.length }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.st_editor_entries_summary, enabledCount, doc.entries.size, totalChars),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onAdd,
                 enabled = !busy,
-                modifier = Modifier.testTag("st-editor-add-entry")
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier.height(32.dp).testTag("st-editor-add-entry")
             ) {
-                Text(stringResource(R.string.st_editor_add_entry))
+                Text("＋ " + stringResource(R.string.st_editor_add_entry), style = MaterialTheme.typography.labelMedium)
             }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
         doc.entries.forEachIndexed { index, entry ->
-            EntryCard(
+            EntryRow(
                 entry = entry,
                 index = index,
                 canMoveUp = index > 0,
@@ -83,12 +98,32 @@ internal fun EntryList(
                     onEditIndexChange(null)
                 }
             )
+            if (index < doc.entries.lastIndex) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f))
+            }
         }
     }
 }
 
+/** 去掉酒馆条目里的注释符、分隔线、Markdown 标题与 XML 标签，只留可读的一句话预览。 */
+internal fun cleanPreview(raw: String, limit: Int = 96): String {
+    val markerOnly = Regex("^[=\\-*_~\\s]+$")
+    val cleaned = raw.lineSequence()
+        .map { it.trim() }
+        .map { it.replace(Regex("^#{1,6}\\s*"), "") }
+        .map { it.replace(Regex("^/\\*+\\s*"), "").replace(Regex("^//\\s*"), "") }
+        .map { it.replace(Regex("\\s*\\*+/$"), "") }
+        .map { it.replace(Regex("</?[a-zA-Z][^>]*>"), "") }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !markerOnly.matches(it) && it != "*/" }
+        .joinToString(" ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    return if (cleaned.length <= limit) cleaned else cleaned.take(limit).trimEnd() + "…"
+}
+
 @Composable
-internal fun EntryCard(
+internal fun EntryRow(
     entry: StPresetEntry,
     index: Int,
     canMoveUp: Boolean,
@@ -102,88 +137,93 @@ internal fun EntryCard(
     onDelete: () -> Unit,
     onApply: (StPresetEntry) -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        tonalElevation = 1.dp,
-        modifier = Modifier
-            .fillMaxWidth()
+    var menu by remember(entry.identifier, index) { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth()
             .testTag("st-editor-entry-${entry.identifier.ifBlank { index.toString() }}")
+            .padding(vertical = 2.dp)
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${index + 1}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                RoleBadge(entry.role)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        displayName(entry),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        entry.identifier,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Switch(
-                    checked = entry.enabled,
-                    onCheckedChange = onToggle,
-                    enabled = !busy,
-                    modifier = Modifier.testTag("st-editor-entry-toggle-$index")
-                )
-            }
-            if (expanded) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${index + 1}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(20.dp)
+            )
+            Text(
+                displayName(entry),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (entry.enabled) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(6.dp))
+            RoleBadge(entry.role)
+            Switch(
+                checked = entry.enabled,
+                onCheckedChange = onToggle,
+                enabled = !busy,
+                modifier = Modifier.testTag("st-editor-entry-toggle-$index")
+            )
+        }
+        if (expanded) {
+            Column(Modifier.padding(start = 20.dp, top = 2.dp, bottom = 6.dp)) {
                 EntryEditorPanel(entry = entry, busy = busy, onApply = onApply, onCollapse = { onExpandedChange(false) })
-            } else {
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp)) {
+                val preview = cleanPreview(entry.content)
                 Text(
-                    entry.content,
+                    preview.ifBlank { "（空条目）" },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    stringResource(R.string.st_editor_entry_chars, entry.content.length),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = onMoveUp,
-                        enabled = !busy && canMoveUp,
-                        modifier = Modifier.testTag("st-editor-entry-up-$index")
-                    ) {
-                        Text(stringResource(R.string.st_editor_entry_up))
-                    }
-                    TextButton(
-                        onClick = onMoveDown,
-                        enabled = !busy && canMoveDown,
-                        modifier = Modifier.testTag("st-editor-entry-down-$index")
-                    ) {
-                        Text(stringResource(R.string.st_editor_entry_down))
-                    }
-                    TextButton(onClick = { onExpandedChange(true) }, enabled = !busy) {
-                        Text(stringResource(R.string.st_editor_entry_edit))
-                    }
-                    TextButton(
-                        onClick = onDelete,
+                if (entry.content.isNotBlank()) {
+                    Text(
+                        stringResource(R.string.st_editor_entry_chars, entry.content.length),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+                Box {
+                    IconButton(
                         enabled = !busy,
-                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                        modifier = Modifier.testTag("st-editor-entry-delete-$index")
+                        onClick = { menu = true },
+                        modifier = Modifier.size(32.dp).testTag("st-editor-entry-more-$index")
                     ) {
-                        Text(stringResource(R.string.st_editor_entry_delete))
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "条目操作",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.st_editor_entry_edit)) },
+                            onClick = { menu = false; onExpandedChange(true) },
+                            modifier = Modifier.testTag("st-editor-entry-edit-$index")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.st_editor_entry_up)) },
+                            enabled = canMoveUp,
+                            onClick = { menu = false; onMoveUp() },
+                            modifier = Modifier.testTag("st-editor-entry-up-$index")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.st_editor_entry_down)) },
+                            enabled = canMoveDown,
+                            onClick = { menu = false; onMoveDown() },
+                            modifier = Modifier.testTag("st-editor-entry-down-$index")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.st_editor_entry_delete), color = MaterialTheme.colorScheme.error) },
+                            onClick = { menu = false; onDelete() },
+                            modifier = Modifier.testTag("st-editor-entry-delete-$index")
+                        )
                     }
                 }
             }
@@ -208,6 +248,7 @@ internal fun EntryEditorPanel(
             onValueChange = { name = it },
             enabled = !busy,
             singleLine = true,
+            shape = RoundedCornerShape(10.dp),
             label = { Text(stringResource(R.string.st_editor_entry_name)) },
             modifier = Modifier.fillMaxWidth()
         )
@@ -226,6 +267,7 @@ internal fun EntryEditorPanel(
             onValueChange = { content = it },
             enabled = !busy,
             minLines = 4,
+            shape = RoundedCornerShape(10.dp),
             label = { Text(stringResource(R.string.st_editor_entry_content)) },
             modifier = Modifier.fillMaxWidth()
         )
@@ -272,7 +314,7 @@ internal fun RoleBadge(role: String) {
         "assistant" -> scheme.tertiary
         else -> scheme.secondary
     }
-    Surface(shape = RoundedCornerShape(6.dp), color = color.copy(alpha = 0.18f)) {
+    Surface(shape = RoundedCornerShape(6.dp), color = color.copy(alpha = 0.14f)) {
         Text(
             stringResource(roleLabel(role)),
             color = color,

@@ -15,12 +15,21 @@ import com.mozhi.reader.R
 import com.mozhi.reader.feature.illustrationv2.host.IllustrationHostState
 
 @Composable
-internal fun ChapterPlanButton(state: IllustrationHostState, onChapter: () -> Unit) {
-    FilledTonalButton(onClick = onChapter, enabled = !state.busy,
-        modifier = Modifier.fillMaxWidth().testTag("chapter-plan")) {
-        Text(stringResource(if (state.pickingChapter) R.string.chapter_plan_progress else R.string.chapter_plan_title))
+internal fun ChapterPlanButton(state: IllustrationHostState, onChapter: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        OutlinedButton(
+            onClick = onChapter,
+            enabled = !state.busy,
+            contentPadding = PaddingValues(horizontal = 10.dp),
+            modifier = Modifier.height(34.dp).testTag("chapter-plan")
+        ) {
+            Text(
+                stringResource(if (state.pickingChapter) R.string.chapter_plan_progress else R.string.chapter_plan_title),
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+        if (state.pickingChapter) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
     }
-    if (state.pickingChapter) LinearProgressIndicator(Modifier.fillMaxWidth())
 }
 
 @Composable

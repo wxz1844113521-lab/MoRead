@@ -1,13 +1,28 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,6 +44,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetTemplateEngine
 import com.mozhi.reader.ai.stpreset.StSetVarDefault
+import com.mozhi.reader.feature.illustrationv2.FoldSection
 
 @Composable
 internal fun EmptyState(busy: Boolean, onImport: () -> Unit) {
@@ -65,30 +81,20 @@ internal fun PresetChipRow(
     busy: Boolean,
     onSelect: (StPresetDocument) -> Unit
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(presets, key = { it.id }) { doc ->
-            val enabledCount = doc.entries.count { it.enabled && it.content.isNotBlank() }
             FilterChip(
                 selected = doc.id == selectedId,
                 enabled = !busy,
                 onClick = { onSelect(doc) },
                 label = {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            stringResource(R.string.st_editor_preset_count, enabledCount, doc.entries.size),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                        if (doc.id == activePresetId) {
-                            Text(
-                                stringResource(R.string.st_editor_active_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary
-                            )
-                        }
-                    }
+                    Text(
+                        if (doc.id == activePresetId) "● " + doc.name else doc.name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 },
-                modifier = Modifier.testTag("st-editor-preset-${doc.id}")
+                modifier = Modifier.widthIn(max = 190.dp).testTag("st-editor-preset-${doc.id}")
             )
         }
     }
@@ -104,35 +110,51 @@ internal fun ActionRow(
     onExport: (StPresetDocument) -> Unit,
     onImport: () -> Unit
 ) {
+    var menu by remember(working?.id) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        OutlinedButton(onClick = onImport, enabled = !busy, modifier = Modifier.testTag("st-editor-import")) {
-            Text(stringResource(R.string.st_editor_import))
-        }
-        OutlinedButton(
-            onClick = { working?.let(onExport) },
-            enabled = !busy && working != null,
-            modifier = Modifier.testTag("st-editor-export")
-        ) {
-            Text(stringResource(R.string.st_editor_export))
-        }
-        OutlinedButton(onClick = onActivate, enabled = !busy && working != null) {
-            Text(stringResource(R.string.st_editor_activate))
-        }
-        TextButton(onClick = { working?.let(onRename) }, enabled = !busy && working != null) {
-            Text(stringResource(R.string.st_editor_rename))
-        }
         TextButton(
-            onClick = { working?.let(onDelete) },
+            onClick = onImport,
+            enabled = !busy,
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            modifier = Modifier.testTag("st-editor-import")
+        ) { Text("导入", style = MaterialTheme.typography.labelMedium) }
+        Spacer(Modifier.weight(1f))
+        FilledTonalButton(
+            onClick = onActivate,
             enabled = !busy && working != null,
-            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                contentColor = MaterialTheme.colorScheme.error
-            )
-        ) {
-            Text(stringResource(R.string.st_editor_delete))
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.height(34.dp).testTag("st-editor-activate")
+        ) { Text(stringResource(R.string.st_editor_activate), style = MaterialTheme.typography.labelMedium) }
+        Box {
+            IconButton(
+                onClick = { menu = true },
+                enabled = !busy && working != null,
+                modifier = Modifier.size(34.dp).testTag("st-editor-more")
+            ) {
+                Icon(Icons.Outlined.MoreVert, contentDescription = "预设操作",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.st_editor_export)) },
+                    onClick = { menu = false; working?.let(onExport) },
+                    modifier = Modifier.testTag("st-editor-export")
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.st_editor_rename)) },
+                    onClick = { menu = false; working?.let(onRename) },
+                    modifier = Modifier.testTag("st-editor-rename")
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.st_editor_delete), color = MaterialTheme.colorScheme.error) },
+                    onClick = { menu = false; working?.let(onDelete) },
+                    modifier = Modifier.testTag("st-editor-delete")
+                )
+            }
         }
     }
 }
@@ -145,12 +167,12 @@ internal fun VariableSection(
     val vars = remember(doc.entries, doc.variableOverrides) {
         StPresetTemplateEngine.collectSetVars(doc)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(R.string.st_editor_vars_title),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
-        )
+    FoldSection(
+        title = stringResource(R.string.st_editor_vars_title),
+        summary = if (vars.isEmpty()) stringResource(R.string.st_editor_vars_empty) else "${vars.size} 个变量",
+        bordered = false,
+        testTag = "st-editor-vars-section"
+    ) {
         if (vars.isEmpty()) {
             Text(
                 stringResource(R.string.st_editor_vars_empty),
@@ -158,16 +180,18 @@ internal fun VariableSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            vars.forEach { def ->
-                VariableRow(
-                    def = def,
-                    override = doc.variableOverrides[def.key],
-                    onOverride = { value ->
-                        val map = doc.variableOverrides.toMutableMap()
-                        if (value.isBlank()) map.remove(def.key) else map[def.key] = value.trim()
-                        onWorkingChange(doc.copy(variableOverrides = map))
-                    }
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                vars.forEach { def ->
+                    VariableRow(
+                        def = def,
+                        override = doc.variableOverrides[def.key],
+                        onOverride = { value ->
+                            val map = doc.variableOverrides.toMutableMap()
+                            if (value.isBlank()) map.remove(def.key) else map[def.key] = value.trim()
+                            onWorkingChange(doc.copy(variableOverrides = map))
+                        }
+                    )
+                }
             }
         }
     }
@@ -180,25 +204,29 @@ internal fun VariableRow(
     onOverride: (String) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(def.key, style = MaterialTheme.typography.labelMedium)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(def.key, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+            Text(
+                stringResource(R.string.st_editor_var_source, def.entryName),
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant
+            )
+        }
         Text(
             stringResource(R.string.st_editor_var_default, def.value.ifBlank { stringResource(R.string.st_editor_var_unset) }),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant
-        )
-        Text(
-            stringResource(R.string.st_editor_var_source, def.entryName),
             style = MaterialTheme.typography.labelSmall,
-            color = scheme.tertiary
+            color = scheme.onSurfaceVariant
         )
         OutlinedTextField(
             value = override.orEmpty(),
             onValueChange = onOverride,
             enabled = true,
             singleLine = true,
-            label = { Text(stringResource(R.string.st_editor_var_hint)) },
-            modifier = Modifier.fillMaxWidth().testTag("st-editor-var-${def.key}")
+            shape = RoundedCornerShape(10.dp),
+            placeholder = { Text(stringResource(R.string.st_editor_var_hint), style = MaterialTheme.typography.bodySmall) },
+            textStyle = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("st-editor-var-${def.key}")
         )
     }
 }

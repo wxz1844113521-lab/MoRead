@@ -405,10 +405,17 @@ private fun DraftStage(
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { ChapterPlanButton(state, onChapter) }
-            item { CenterStageHeader(stringResource(R.string.iv2_center_drafts_title), state.drafts.size) }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        CenterStageHeader(stringResource(R.string.iv2_center_drafts_title), state.drafts.size)
+                    }
+                    ChapterPlanButton(state, onChapter)
+                }
+            }
             if (state.drafts.isEmpty()) item {
-                Text(stringResource(R.string.iv2_center_drafts_empty), style = MaterialTheme.typography.bodyMedium,
+                Text(stringResource(R.string.iv2_center_drafts_empty), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             itemsIndexed(state.drafts, key = { _, passage -> passage.id }) { index, passage ->
@@ -432,11 +439,12 @@ private fun DraftStage(
             item {
                 OutlinedTextField(value = state.instruction, onValueChange = onEdit,
                     label = { Text(stringResource(R.string.iv2_instruction)) }, enabled = !state.busy,
-                    modifier = Modifier.fillMaxWidth().testTag("center-instruction"), minLines = 2)
+                    shape = RoundedCornerShape(12.dp), textStyle = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth().testTag("center-instruction"), minLines = 1, maxLines = 3)
             }
             item {
-                Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
-                    Column(Modifier.fillMaxWidth().padding(4.dp)) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                         CenterSummaryRow(stringResource(R.string.iv2_center_summary_scheme),
                             schemeSummary.ifBlank { stringResource(R.string.iv2_not_configured) }) {
                             onOpenSection(IllustrationCenterSection.SETTINGS)
@@ -476,7 +484,7 @@ private fun DraftStage(
             if (state.sessions.isNotEmpty()) item {
                 FoldSection(
                     title = stringResource(R.string.iv2_center_sessions_title),
-                    summary = "${state.sessions.size} 个会话 · 点开切换或删除",
+                    summary = "${state.sessions.size} 个会话",
                     count = state.sessions.size,
                     initiallyExpanded = state.sessions.size <= 2,
                     testTag = "center-sessions-section"

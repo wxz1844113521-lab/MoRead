@@ -57,7 +57,7 @@
     <string name="vision_wizard_saving">保存中…</string>
     <string name="vision_settings_card_title">智绘阅读</string>
     <string name="vision_settings_card_desc">当前：%1$s · %2$s</string>
-    <string name="vision_settings_reopen">重新配置智绘阅读</string>
+    <string name="vision_settings_reopen">重新配置</string>
     <string name="vision_settings_summary_mode">工作模式</string>
     <string name="vision_settings_summary_density">插图密度</string>
     <string name="vision_settings_summary_prefetch">提前准备</string>
@@ -85,7 +85,7 @@
     <string name="advanced_mask_dialog_note">点亮需要重绘的区域（白），其余保持原图（黑）。</string>
     <string name="advanced_mask_save">保存蒙版</string>
     <string name="advanced_close">关闭</string>
-    <string name="advanced_preview_heading">最终提示词预览（六层合成）</string>
+    <string name="advanced_preview_heading">最终提示词预览</string>
     <string name="advanced_preview_refresh">刷新</string>
     <string name="advanced_preview_loading">正在组装六层规则…</string>
     <string name="advanced_preview_failed">预览生成失败：%1$s</string>
@@ -112,7 +112,7 @@
     <string name="iv2_center_prompt_effective_preset_unknown">未记录</string>
     <string name="iv2_center_prompt_sources_summary">共 %1$d 条 · 导演预设 / 世界书 / 角色快照 / 质量前缀</string>
     <string name="iv2_center_prompt_sources_list_title">来源明细（%1$d）</string>
-    <string name="iv2_center_prompt_lore_hits_title">视觉设定命中（蓝灯 %1$d · 绿灯 %2$d）</string>
+    <string name="iv2_center_prompt_lore_hits_title">视觉设定命中（常驻 %1$d · 触发 %2$d）</string>
     <string name="iv2_center_prompt_lore_hits_empty">本次未命中视觉设定</string>
     <string name="iv2_center_prompt_lore_hit_keys">命中：%1$s</string>
 
@@ -120,14 +120,15 @@
     <string name="vision_rules_mode_simple">简易</string>
     <string name="vision_rules_mode_expert">专家</string>
     <string name="vision_rules_summary">导演预设：%1$s · 已启用条目 %2$d 条（常驻 %3$d / 触发 %4$d）</string>
+    <string name="vision_rules_summary_compact">%1$d 条生效 · 常驻 %2$d · 触发 %3$d</string>
     <string name="vision_rules_layers_title">六层规则</string>
     <string name="vision_rules_layer_line">%1$s：%2$s</string>
-    <string name="vision_rules_layer_global">通用质量要求与基础限制</string>
-    <string name="vision_rules_layer_style">艺术风格、画师组合与色彩</string>
-    <string name="vision_rules_layer_lore">世界观、时代背景与特殊设定</string>
-    <string name="vision_rules_layer_character">人物外貌与身份特征（角色快照）</string>
-    <string name="vision_rules_layer_chapter">当前服装、地点与剧情状态（本章正文与视觉记忆）</string>
-    <string name="vision_rules_layer_shot">姿势、表情、构图及临时覆盖（单张镜头编辑）</string>
+    <string name="vision_rules_layer_global">质量要求与基础限制</string>
+    <string name="vision_rules_layer_style">画风、画师与色彩</string>
+    <string name="vision_rules_layer_lore">世界观与特殊设定</string>
+    <string name="vision_rules_layer_character">外貌与身份特征</string>
+    <string name="vision_rules_layer_chapter">服装、地点与剧情</string>
+    <string name="vision_rules_layer_shot">姿势、表情与构图</string>
     <string name="vision_rules_conflicts_title">冲突检查</string>
     <string name="vision_rules_no_conflict">未发现条目冲突</string>
     <string name="vision_rules_variables_title">变量（每行 key=value）</string>

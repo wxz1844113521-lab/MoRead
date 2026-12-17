@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,21 +63,25 @@ internal fun IllustrationSettingsCard(
     title: String,
     subtitle: String? = null,
     modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                if (!subtitle.isNullOrBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
+                trailing?.invoke()
             }
             content()
         }
@@ -108,43 +114,16 @@ private fun VisionSetupCard(center: IllustrationCenterState, onOpenWizard: () ->
     IllustrationSettingsCard(
         title = stringResource(R.string.vision_settings_card_title),
         subtitle = stringResource(R.string.vision_settings_card_desc,
-            modeLabel(policy.mode), densityLabel(policy.density))
-    ) {
-        val effective = if (policy.mode == IllustrationAutomationMode.MANUAL) {
-            stringResource(R.string.vision_settings_summary_manual)
-        } else {
-            stringResource(R.string.vision_settings_summary_auto)
+            modeLabel(policy.mode), densityLabel(policy.density)),
+        trailing = {
+            TextButton(
+                onClick = onOpenWizard,
+                enabled = !center.visionSetupSaving,
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.testTag("vision-settings-reopen")
+            ) { Text(stringResource(R.string.vision_settings_reopen), style = MaterialTheme.typography.labelMedium) }
         }
-        Text(stringResource(R.string.vision_settings_summary_effective) + "：" + effective,
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile(stringResource(R.string.vision_settings_summary_mode), modeLabel(policy.mode), Modifier.weight(1f))
-                SummaryTile(stringResource(R.string.vision_settings_summary_density), densityLabel(policy.density), Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile(stringResource(R.string.vision_settings_summary_prefetch),
-                    stringResource(R.string.illustration_automation_prefetch_value, policy.preGenerateChapters), Modifier.weight(1f))
-            }
-        }
-        OutlinedButton(onClick = onOpenWizard, enabled = !center.visionSetupSaving,
-            modifier = Modifier.fillMaxWidth().testTag("vision-settings-reopen")) {
-            Text(stringResource(R.string.vision_settings_reopen))
-        }
-    }
-}
-
-@Composable
-private fun SummaryTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        }
-    }
+    ) {}
 }
 
 @Composable
@@ -179,24 +158,25 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
     var apiKey by remember(settings.activePresetId) { mutableStateOf("") }
     IllustrationSettingsCard(
         title = stringResource(R.string.iv2_center_settings_api),
-        subtitle = stringResource(R.string.iv2_center_settings_preset) + " · " +
-            (activePreset?.name ?: settings.provider.name)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                state.presets.forEach { preset ->
-                    FilterChip(selected = preset.id == settings.activePresetId,
-                        onClick = { viewModel.applyPreset(preset.id) },
-                        label = { Text(preset.name) },
-                        modifier = Modifier.testTag("center-preset-${preset.id}"))
-                }
-            }
-            TextButton(onClick = { viewModel.newPreset(ImageApiProvider.NOVELAI, "NovelAI ${state.presets.size + 1}") },
-                modifier = Modifier.testTag("center-settings-new-preset")) { Text("＋ 新建") }
+        subtitle = activePreset?.name ?: settings.provider.name,
+        trailing = {
+            TextButton(
+                onClick = { viewModel.newPreset(ImageApiProvider.NOVELAI, "NovelAI ${state.presets.size + 1}") },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.testTag("center-settings-new-preset")
+            ) { Text("＋ 新建", style = MaterialTheme.typography.labelMedium) }
         }
-        HorizontalDivider()
+    ) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            state.presets.forEach { preset ->
+                FilterChip(selected = preset.id == settings.activePresetId,
+                    onClick = { viewModel.applyPreset(preset.id) },
+                    label = { Text(preset.name, maxLines = 1) },
+                    modifier = Modifier.testTag("center-preset-${preset.id}"))
+            }
+        }
         FoldSection(
             title = stringResource(R.string.iv2_center_settings_connection),
             summary = "${settings.baseUrl} · ${settings.model} · ${settings.effectiveSize}",
@@ -238,28 +218,33 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
                 }
             }
         }
-        HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(stringResource(R.string.iv2_center_settings_key),
-                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(if (state.hasApiKey) R.string.iv2_center_settings_key_saved
                     else R.string.iv2_center_settings_key_missing),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = if (state.hasApiKey) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (state.hasApiKey) TextButton(onClick = { viewModel.clearApiKey() }) {
-                Text(stringResource(R.string.iv2_center_settings_key_delete))
+            if (state.hasApiKey) TextButton(onClick = { viewModel.clearApiKey() },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.testTag("center-settings-key-delete")) {
+                Text(stringResource(R.string.iv2_center_settings_key_delete), style = MaterialTheme.typography.labelMedium)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(apiKey, { apiKey = it }, placeholder = { Text("sk-…") },
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            OutlinedTextField(apiKey, { apiKey = it }, placeholder = { Text("输入新 Key 替换", style = MaterialTheme.typography.bodyMedium) },
+                singleLine = true, shape = RoundedCornerShape(12.dp),
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.weight(1f).testTag("center-settings-key"))
-            FilledTonalButton(onClick = { viewModel.saveApiKey(apiKey); apiKey = "" }, enabled = apiKey.isNotBlank()) {
-                Text(stringResource(R.string.iv2_center_settings_key_save))
+            FilledTonalButton(onClick = { viewModel.saveApiKey(apiKey); apiKey = "" }, enabled = apiKey.isNotBlank(),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                modifier = Modifier.height(44.dp)) {
+                Text(stringResource(R.string.iv2_center_settings_key_save), style = MaterialTheme.typography.labelMedium)
             }
         }
         state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall,
@@ -281,8 +266,6 @@ private fun AnalysisSettingsCard(
         title = stringResource(R.string.iv2_center_settings_analysis),
         subtitle = stringResource(R.string.iv2_center_settings_analysis_note)
     ) {
-        Text(stringResource(R.string.iv2_center_settings_analysis_global),
-            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
         SettingSwitchRow(
             title = stringResource(R.string.iv2_center_settings_analysis_enabled),
             checked = globalEnabled,
@@ -291,7 +274,7 @@ private fun AnalysisSettingsCard(
             onCheckedChange = { globalEnabled = it; viewModel.setGlobalSettings(it, true) }
         )
         if (center.hasBook) {
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
             SettingSwitchRow(
                 title = stringResource(R.string.iv2_center_settings_analysis_book),
                 checked = useOverride,
@@ -320,7 +303,7 @@ private fun SettingSwitchRow(
     tag: String,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled,

@@ -103,12 +103,16 @@ internal fun FoldSection(
     summary: String = "",
     count: Int? = null,
     initiallyExpanded: Boolean = false,
+    expandSignal: Int = 0,
     bordered: Boolean = true,
     modifier: Modifier = Modifier,
     testTag: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    androidx.compose.runtime.LaunchedEffect(expandSignal) {
+        if (expandSignal > 0) expanded = true
+    }
     val header: @Composable () -> Unit = {
         Row(
             Modifier.fillMaxWidth().then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
@@ -148,8 +152,8 @@ internal fun FoldSection(
     }
     if (bordered) {
         Surface(
-            shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)),
             modifier = modifier.fillMaxWidth()
         ) {
             Column(Modifier.fillMaxWidth()) { header(); body() }

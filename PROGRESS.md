@@ -218,3 +218,8 @@
 - ST 多图导演：`StDirectorInput` / `StDirectorVariables` 补充 `constantLoreText` / `triggeredLoreText`，模板引擎新增 `{{worldInfoBefore}}` / `{{world_info_before}}`（蓝灯常驻）与 `{{worldInfoAfter}}` / `{{world_info_after}}`（绿灯触发），保留 `{{世界书触发}}` 兼容；启用条目完全未引用世界书占位符且命中视觉设定非空时，自动在消息列表首位插入独立 SYSTEM 消息并在 warnings 记录兜底提示；命中为空时不插入空消息。
 - 镜头详情审计：排查确认 ST 路线 `StPresetFrozenPrompt.freeze` 原先硬编码 `loreHits = emptyList()` 且 `StDirectorSnapshot` 不携带命中，普通路线虽有 `loreHits` 但 `IllustrationShotUi` / UI Mapper 未透传 `directorPresetName` 与 `loreHits`；详情页来源卡仅在 `promptSources` 非空时渲染且默认折叠。现已让 ST/普通两条路线均在 FrozenPrompt 与 UI state 携带生效预设名与蓝灯/绿灯条目，详情页来源卡默认展开并清晰展示预设名与命中明细（中英文资源对齐）。
 - 测试：受影响定向测试批次 12 个测试类 93 项全过、0 失败（ST 预设/模板/导演、VisualDirectorPlanner、UiMapper、center 详情审计、Visual、Preview、LoreDialogs、HostVisual）；新增 `IllustrationCenterShotDetailAuditTest`。未跑全量回归，未发起真实 LLM/生图请求。
+
+## 2026-12-17 18:10 · 智绘/生图 UI 第四轮（按截图精简与美化）
+- 针对用户 11 张真机截图完成减法式重做：设置页（去掉通栏大按钮/「＋新建」入标题行/紧凑 API Key 行/删绿色全局默认行）、角色页（分析说明去重、立即检查改小号文字按钮、全部通过加费用确认、建议卡紧凑化）、设定集（顶部一行导入、提示词规则扁平双列小格与变量仅专家可见、LLM 导演预设改单选列表+⋮菜单、ST 多图导演卡只留标题行管理入口+小号规划按钮、视觉设定集标题行内导入/添加、条目操作收进⋮并支持展开全文、去蓝灯/绿灯行话）、ST 预设管理弹窗（平铺条目行、清洗预览去 entry_id 与注释符、操作进⋮、底部 ActionRow 收紧）、渲染预览弹窗（只列启用非空条目、关闭条目计数、柔和警告条、条目默认 3 行可展开）、选段页（本章智能配图缩为标题行小按钮、补充要求输入框收紧、摘要行去重复“管理 ›”、会话摘要缩短）。
+- 验证：`:app:compileDebugKotlin` 通过（补 `HorizontalDivider` import）；5 个定向 UI 测试类 25 项全过（修正预览警告圆点节点后重跑）；`:app:assemblePerformance` 5m05s 成功，APK 18:07:28、28,594,319 字节、SHA-256 `B7C55B11930EF915DAEB00EB81A333D421FA631D8381F13ACF5189938C509135`。
+- 真机复验未执行：构建后 adb 设备离线（`adb devices` 为空，重启 server/reconnect 无效）；已备 `tools_ui_after3.py`。未同步 values-en，未新增专项单测，未触发真实付费请求。交付记录《第四轮UI精简美化整改记录.md》。

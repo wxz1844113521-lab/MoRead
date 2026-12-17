@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,7 +86,8 @@ internal fun IllustrationCenterCharacterSection(
     state: ReaderCharacterLibraryState,
     viewModel: ReaderCharacterLibraryViewModel,
     memory: VisionMemoryState = VisionMemoryState(),
-    memoryViewModel: VisionMemoryViewModel? = null
+    memoryViewModel: VisionMemoryViewModel? = null,
+    analysisExpandSignal: Int = 0
 ) {
     if (!center.hasBook) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -136,40 +140,52 @@ internal fun IllustrationCenterCharacterSection(
         }
         if (subTab == 0) {
         item {
+            var confirmAcceptAll by remember { mutableStateOf(false) }
             val analysisSummary = buildString {
-                if (state.analysis.analyzedThroughChapter >= 0)
-                    append("已分析至第 ${state.analysis.analyzedThroughChapter + 1} 章")
-                else append("尚未分析")
-                if (state.pendingCount > 0) append(" · 待审建议 ${state.pendingCount} 条")
+                append(if (state.analysis.analyzedThroughChapter >= 0) "已分析至第 ${state.analysis.analyzedThroughChapter + 1} 章" else "尚未分析")
+                if (state.pendingCount > 0) append(" · 分析已暂停")
+                else if (state.analysis.backlogChapters.isNotEmpty()) append(" · 积压 ${state.analysis.backlogChapters.size} 章")
             }
             FoldSection(title = stringResource(R.string.nai_analysis_title), summary = analysisSummary,
                 count = state.pendingCount.takeIf { it > 0 }, initiallyExpanded = false,
+                expandSignal = analysisExpandSignal,
                 testTag = "character-analysis-section") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.analysis.analyzedThroughChapter >= 0) Text(
-                        stringResource(R.string.nai_analysis_status, state.analysis.analyzedThroughChapter + 1,
-                            state.analysis.backlogChapters.size), style = MaterialTheme.typography.bodySmall)
-                    else Text(stringResource(R.string.nai_analysis_none), style = MaterialTheme.typography.bodySmall)
-                    if (state.pendingCount > 0) Text(stringResource(R.string.nai_analysis_paused, state.pendingCount),
-                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    state.analysisNote?.let { Text(it, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    OutlinedButton(enabled = state.ready && !state.busy && !state.analyzing,
-                        onClick = viewModel::checkAnalysis, modifier = Modifier.testTag("nai-analysis-check")) {
-                        Text(stringResource(R.string.nai_analysis_check))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (state.pendingCount > 0) {
+                        Text(stringResource(R.string.nai_analysis_paused, state.pendingCount),
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        val status = state.analysisNote ?: if (state.analysis.analyzedThroughChapter >= 0)
+                            stringResource(R.string.nai_analysis_status, state.analysis.analyzedThroughChapter + 1,
+                                state.analysis.backlogChapters.size) else stringResource(R.string.nai_analysis_none)
+                        Text(status, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(enabled = state.ready && !state.busy && !state.analyzing,
+                            onClick = viewModel::checkAnalysis,
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier.testTag("nai-analysis-check")) {
+                            Text(stringResource(R.string.nai_analysis_check), style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                     if (state.suggestions.isNotEmpty()) {
-                        HorizontalDivider()
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.iv2_center_characters_inbox, state.suggestions.size),
                                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f))
-                            TextButton(enabled = !state.busy, onClick = { viewModel.reviewAllSuggestions(true) },
-                                contentPadding = PaddingValues(horizontal = 6.dp),
-                                modifier = Modifier.testTag("nai-suggestions-accept-all")) { Text("全部通过") }
                             TextButton(enabled = !state.busy, onClick = { viewModel.reviewAllSuggestions(false) },
                                 contentPadding = PaddingValues(horizontal = 6.dp),
-                                modifier = Modifier.testTag("nai-suggestions-reject-all")) { Text("全部忽略") }
+                                modifier = Modifier.testTag("nai-suggestions-reject-all")) {
+                                Text("全部忽略", style = MaterialTheme.typography.labelMedium)
+                            }
+                            FilledTonalButton(enabled = !state.busy,
+                                onClick = { if (state.suggestions.size > 1) confirmAcceptAll = true else viewModel.reviewAllSuggestions(true) },
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier.height(32.dp).testTag("nai-suggestions-accept-all")) {
+                                Text("全部通过", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                         state.suggestions.forEach { suggestion ->
                             SuggestionCard(suggestion, state.busy, viewModel)
@@ -177,6 +193,16 @@ internal fun IllustrationCenterCharacterSection(
                     }
                 }
             }
+            if (confirmAcceptAll) AlertDialog(
+                onDismissRequest = { confirmAcceptAll = false },
+                title = { Text("采纳全部建议？") },
+                text = { Text("将采纳 ${state.suggestions.size} 条建议，并继续分析积压章节，可能产生文本模型费用。") },
+                confirmButton = {
+                    TextButton(onClick = { confirmAcceptAll = false; viewModel.reviewAllSuggestions(true) },
+                        modifier = Modifier.testTag("nai-suggestions-accept-all-confirm")) { Text("全部通过") }
+                },
+                dismissButton = { TextButton(onClick = { confirmAcceptAll = false }) { Text("取消") } }
+            )
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -638,32 +664,35 @@ private fun LookEditDialog(
 @Composable
 private fun SuggestionCard(suggestion: CharacterSuggestion, busy: Boolean,
     viewModel: ReaderCharacterLibraryViewModel) {
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(suggestion.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().testTag("nai-suggestion-${suggestion.id}")) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(suggestion.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                if (suggestion.characterKey == null) Text(stringResource(R.string.nai_suggestion_new_character),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 Text(stringResource(if (suggestion.field == SuggestionFields.APPEARANCE)
                     R.string.nai_suggestion_field_appearance else R.string.nai_suggestion_field_description),
-                    style = MaterialTheme.typography.labelMedium)
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (suggestion.characterKey == null) Text(stringResource(R.string.nai_suggestion_new_character),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
             if (suggestion.oldValue.isNotBlank()) Text(stringResource(R.string.nai_suggestion_old, suggestion.oldValue),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.nai_suggestion_new, suggestion.newValue),
-                style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.nai_suggestion_source, suggestion.sourceChapterStart + 1,
-                suggestion.sourceChapterEnd + 1), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = !busy, onClick = { viewModel.reviewSuggestion(suggestion.id, true) },
-                    modifier = Modifier.testTag("nai-suggestion-accept-${suggestion.id}")) {
-                    Text(stringResource(R.string.nai_suggestion_accept))
-                }
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(suggestion.newValue, style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.nai_suggestion_source, suggestion.sourceChapterStart + 1,
+                    suggestion.sourceChapterEnd + 1), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                 TextButton(enabled = !busy, onClick = { viewModel.reviewSuggestion(suggestion.id, false) },
-                    modifier = Modifier.testTag("nai-suggestion-reject-${suggestion.id}")) {
-                    Text(stringResource(R.string.nai_suggestion_reject))
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.height(32.dp).testTag("nai-suggestion-reject-${suggestion.id}")) {
+                    Text(stringResource(R.string.nai_suggestion_reject), style = MaterialTheme.typography.labelMedium)
+                }
+                FilledTonalButton(enabled = !busy, onClick = { viewModel.reviewSuggestion(suggestion.id, true) },
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier.height(32.dp).testTag("nai-suggestion-accept-${suggestion.id}")) {
+                    Text(stringResource(R.string.nai_suggestion_accept), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

@@ -4,7 +4,9 @@ import android.net.Uri
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,14 +23,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -206,32 +215,30 @@ internal fun IllustrationCenterLoreSection(
         }
         item {
             FoldSection(
-                title = "提示词规则与导演预设",
-                summary = "当前：${loreState.directorName.ifBlank { stringResource(R.string.director_preset_none) }}" +
-                    " · ${if (loreState.followModelType) "跟随模型" else "手动选择"} · ${loreState.directorPresets.size} 个预设",
+                title = "提示词与导演预设",
+                summary = (if (loreState.followModelType) "跟随模型" else "手动选择") +
+                    " · 当前：${loreState.directorName.ifBlank { stringResource(R.string.director_preset_none) }}",
                 initiallyExpanded = false,
                 testTag = "center-lore-rules-section"
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    importError = null
-                                    presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
-                                },
-                                enabled = !state.busy,
-                                modifier = Modifier.fillMaxWidth().testTag("st-unified-preset-import")
-                            ) {
-                                Text(stringResource(R.string.st_preset_unified_import_action))
-                            }
-                            Text(
-                                stringResource(R.string.st_preset_unified_import_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("导入预设", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("自动识别 ST 多图或轻量导演预设", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        TextButton(
+                            onClick = {
+                                importError = null
+                                presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                            },
+                            enabled = !state.busy,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.testTag("st-unified-preset-import")
+                        ) { Text("选择文件", style = MaterialTheme.typography.labelMedium) }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
                     IllustrationCenterRulePanel(center, entries, loreState.directorName)
                     DirectorPresetCard(
                         directorName = loreState.directorName,
@@ -251,11 +258,7 @@ internal fun IllustrationCenterLoreSection(
                             presetSaveError = null
                             viewModel.duplicateDirectorPreset(preset)
                         },
-                        onDeletePreset = { pendingDeletePreset = it },
-                        onImportPreset = {
-                            importError = null
-                            presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
-                        }
+                        onDeletePreset = { pendingDeletePreset = it }
                     )
                     StDirectorPresetSection(
                         presets = loreState.stDirectorPresets,
@@ -284,12 +287,28 @@ internal fun IllustrationCenterLoreSection(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
+                    TextButton(onClick = {
+                        importError = null
+                        worldbookPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                    }, enabled = !state.busy, contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.testTag("center-lore-import")) {
+                        Text("导入", style = MaterialTheme.typography.labelMedium)
+                    }
+                    TextButton(onClick = {
+                        loreSaveError = null
+                        editingLore = newLoreEntry(center.bookId)
+                    }, enabled = !state.busy, contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.testTag("center-lore-add")) {
+                        Text("＋ 添加", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
                 OutlinedTextField(
                     value = loreSearch,
                     onValueChange = { loreSearch = it },
                     singleLine = true,
-                    placeholder = { Text("搜索标题、触发键或正文…") },
+                    shape = RoundedCornerShape(12.dp),
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    placeholder = { Text("搜索标题、触发词或正文", style = MaterialTheme.typography.bodyMedium) },
                     modifier = Modifier.fillMaxWidth().testTag("center-lore-search")
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -297,23 +316,6 @@ internal fun IllustrationCenterLoreSection(
                         FilterChip(selected = loreFilter == key, onClick = { loreFilter = key },
                             label = { Text(label) }, modifier = Modifier.testTag("center-lore-filter-$key"))
                     }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = !state.busy,
-                        onClick = {
-                            loreSaveError = null
-                            editingLore = newLoreEntry(center.bookId)
-                        },
-                        modifier = Modifier.weight(1f).testTag("center-lore-add")
-                    ) {
-                        Text(stringResource(R.string.visual_lore_add), maxLines = 1)
-                    }
-                    OutlinedButton(
-                        enabled = !state.busy,
-                        onClick = { importError = null; worldbookPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream")) },
-                        modifier = Modifier.weight(1f).testTag("center-lore-import")
-                    ) { Text("导入世界书", maxLines = 1) }
                 }
             }
         }
@@ -534,86 +536,85 @@ private fun DirectorPresetCard(
     onSelectPreset: (String) -> Unit,
     onEditPreset: (DirectorPreset) -> Unit,
     onDuplicatePreset: (DirectorPreset) -> Unit,
-    onDeletePreset: (DirectorPreset) -> Unit,
-    onImportPreset: () -> Unit
+    onDeletePreset: (DirectorPreset) -> Unit
 ) {
-    Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 stringResource(R.string.director_preset_section_title),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                stringResource(R.string.director_preset_intro),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            OutlinedButton(onClick = onImportPreset, enabled = !busy, modifier = Modifier.testTag("director-preset-import")) {
-                Text(stringResource(R.string.st_import_preset_action))
-            }
-            Text(
                 stringResource(
                     R.string.director_preset_current,
                     directorName.ifBlank { stringResource(R.string.director_preset_none) }
                 ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.tertiary
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.director_preset_follow), style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        stringResource(R.string.director_preset_follow_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = followModelType,
-                    onCheckedChange = onFollowModel,
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.director_preset_follow), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Switch(
+                checked = followModelType,
+                onCheckedChange = onFollowModel,
+                enabled = !busy,
+                modifier = Modifier.testTag("director-follow")
+            )
+        }
+        presets.forEach { preset ->
+            val selected = !followModelType && activePresetId == preset.id
+            var presetMenu by remember(preset.id) { mutableStateOf(false) }
+            Row(
+                Modifier.fillMaxWidth().testTag("director-preset-${preset.id}")
+                    .clickable(enabled = !busy) { onSelectPreset(preset.id) }
+                    .padding(vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = selected,
+                    onClick = { onSelectPreset(preset.id) },
                     enabled = !busy,
-                    modifier = Modifier.testTag("director-follow")
+                    modifier = Modifier.size(34.dp)
                 )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                presets.forEach { preset ->
-                    var presetMenu by remember(preset.id) { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(
-                            selected = !followModelType && activePresetId == preset.id,
-                            enabled = !busy,
-                            onClick = { onSelectPreset(preset.id) },
-                            label = { Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            modifier = Modifier.weight(1f).testTag("director-preset-${preset.id}")
-                        )
-                        TextButton(
-                            enabled = !busy,
-                            onClick = { onEditPreset(preset) },
-                            contentPadding = PaddingValues(horizontal = 6.dp),
+                Text(
+                    preset.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp)
+                )
+                Box {
+                    IconButton(
+                        enabled = !busy,
+                        onClick = { presetMenu = true },
+                        modifier = Modifier.size(36.dp).testTag("director-preset-more-${preset.id}")
+                    ) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "预设操作",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("编辑预设") },
+                            onClick = { presetMenu = false; onEditPreset(preset) },
                             modifier = Modifier.testTag("director-preset-edit-${preset.id}")
-                        ) {
-                            Text(stringResource(R.string.director_preset_edit))
-                        }
-                        Box {
-                            TextButton(enabled = !busy, onClick = { presetMenu = true },
-                                contentPadding = PaddingValues(horizontal = 6.dp),
-                                modifier = Modifier.testTag("director-preset-more-${preset.id}")) { Text("更多 ▾") }
-                            DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("复制为新预设") },
-                                    onClick = { presetMenu = false; onDuplicatePreset(preset) },
-                                    modifier = Modifier.testTag("director-preset-duplicate-${preset.id}")
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (preset.builtIn) "内置预设不可删除" else "删除预设", color = if (preset.builtIn)
-                                        MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) },
-                                    enabled = !preset.builtIn,
-                                    onClick = { presetMenu = false; onDeletePreset(preset) },
-                                    modifier = Modifier.testTag("director-preset-delete-${preset.id}")
-                                )
-                            }
-                        }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("复制为新预设") },
+                            onClick = { presetMenu = false; onDuplicatePreset(preset) },
+                            modifier = Modifier.testTag("director-preset-duplicate-${preset.id}")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (preset.builtIn) "内置预设不可删除" else "删除预设", color = if (preset.builtIn)
+                                MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) },
+                            enabled = !preset.builtIn,
+                            onClick = { presetMenu = false; onDeletePreset(preset) },
+                            modifier = Modifier.testTag("director-preset-delete-${preset.id}")
+                        )
                     }
                 }
             }
@@ -645,6 +646,7 @@ private fun LoreEntryCard(
     onDelete: () -> Unit
 ) {
     var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
+    var rowMenu by remember(entry.id) { mutableStateOf(false) }
     val title = entry.title.ifBlank { stringResource(R.string.visual_lore_unnamed) }
     val badges = buildList {
         add(stringResource(if (entry.isConstant) R.string.visual_lore_constant_badge
@@ -686,7 +688,7 @@ private fun LoreEntryCard(
                     contentPreview,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (expanded) 12 else 2,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -722,29 +724,48 @@ private fun LoreEntryCard(
                     contentPadding = PaddingValues(horizontal = 4.dp),
                     modifier = Modifier.testTag("lore-expand-${entry.id}")
                 ) { Text(if (expanded) "收起 ▴" else "展开 ▾", style = MaterialTheme.typography.labelMedium) }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(enabled = !busy && canMoveUp, onClick = onMoveUp,
-                        contentPadding = PaddingValues(horizontal = 4.dp),
-                        modifier = Modifier.testTag("lore-up-${entry.id}")) { Text("↑") }
-                    TextButton(enabled = !busy && canMoveDown, onClick = onMoveDown,
-                        contentPadding = PaddingValues(horizontal = 4.dp),
-                        modifier = Modifier.testTag("lore-down-${entry.id}")) { Text("↓") }
-                    TextButton(enabled = !busy, onClick = onDuplicate,
-                        contentPadding = PaddingValues(horizontal = 4.dp),
-                        modifier = Modifier.testTag("lore-duplicate-${entry.id}")) { Text("复制") }
-                    TextButton(
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    enabled = !busy,
+                    onClick = onEdit,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.testTag("lore-edit-${entry.id}")
+                ) { Text(stringResource(R.string.visual_lore_edit), style = MaterialTheme.typography.labelMedium) }
+                Box {
+                    IconButton(
                         enabled = !busy,
-                        onClick = onEdit,
-                        contentPadding = PaddingValues(horizontal = 4.dp),
-                        modifier = Modifier.testTag("lore-edit-${entry.id}")
-                    ) { Text(stringResource(R.string.visual_lore_edit)) }
-                    TextButton(
-                        enabled = !busy,
-                        onClick = onDelete,
-                        contentPadding = PaddingValues(horizontal = 4.dp),
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.testTag("lore-delete-${entry.id}")
-                    ) { Text(stringResource(R.string.visual_lore_delete)) }
+                        onClick = { rowMenu = true },
+                        modifier = Modifier.size(36.dp).testTag("lore-more-${entry.id}")
+                    ) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "条目操作",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(expanded = rowMenu, onDismissRequest = { rowMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("上移") },
+                            enabled = !busy && canMoveUp,
+                            onClick = { rowMenu = false; onMoveUp() },
+                            modifier = Modifier.testTag("lore-up-${entry.id}")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("下移") },
+                            enabled = !busy && canMoveDown,
+                            onClick = { rowMenu = false; onMoveDown() },
+                            modifier = Modifier.testTag("lore-down-${entry.id}")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("复制") },
+                            enabled = !busy,
+                            onClick = { rowMenu = false; onDuplicate() },
+                            modifier = Modifier.testTag("lore-duplicate-${entry.id}")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.visual_lore_delete), color = MaterialTheme.colorScheme.error) },
+                            enabled = !busy,
+                            onClick = { rowMenu = false; onDelete() },
+                            modifier = Modifier.testTag("lore-delete-${entry.id}")
+                        )
+                    }
                 }
             }
         }
