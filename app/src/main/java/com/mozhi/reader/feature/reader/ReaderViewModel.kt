@@ -1533,6 +1533,8 @@ class ReaderViewModel @Inject constructor(
             .filter { it.charLength > 0 && it.inlineImage == null }
             .joinToString(separator = "\n") { it.text }.trim()
     }
+    internal fun visualLoreExtractor(): com.mozhi.reader.ai.lorebook.VisualLoreExtractor =
+        com.mozhi.reader.ai.lorebook.VisualLoreExtractor(translationClients)
     fun toggleBookmark() = updateBookmark(addOnly = false)
     /** Pull gestures only add: repeating one must never remove a bookmark. */
     fun addBookmarkFromPull() {

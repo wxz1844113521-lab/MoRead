@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
@@ -66,6 +67,7 @@ internal fun BoxScope.SelectionToolbar(
     // 第一排放用户选中的操作，其余收进「更多」；不再放「取消」——点选区外或按返回键即可退出。
     val (primary, overflow) = remember(firstRow, onEdit != null) { SelectionToolbarItems.split(firstRow, onEdit != null) }
     var moreOpen by remember { mutableStateOf(false) }
+    val loreBridge = LocalLoreExtractActionBridge.current
     val actions: Map<String, () -> Unit> = mapOf(
         SelectionToolbarItems.ANNOTATE to onAnnotation,
         SelectionToolbarItems.COPY to onCopy,
@@ -76,7 +78,17 @@ internal fun BoxScope.SelectionToolbar(
         SelectionToolbarItems.PARAGRAPH to onParagraphTranslation,
         SelectionToolbarItems.SPEAK to onTts,
         SelectionToolbarItems.IMAGE to onImage,
-        SelectionToolbarItems.EDIT to { onEdit?.invoke(); Unit }
+        SelectionToolbarItems.EDIT to { onEdit?.invoke(); Unit },
+        SelectionToolbarItems.LORE_EXTRACT to {
+            if (loreBridge != null) {
+                loreBridge.arm()
+                try {
+                    onImage()
+                } finally {
+                    loreBridge.disarm()
+                }
+            }
+        }
     )
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     Surface(
@@ -133,6 +145,7 @@ private fun selectionToolIcon(id: String): ImageVector = when (id) {
     SelectionToolbarItems.PARAGRAPH -> Icons.Outlined.Translate
     SelectionToolbarItems.SPEAK -> Icons.Outlined.Headphones
     SelectionToolbarItems.IMAGE -> Icons.Outlined.Image
+    SelectionToolbarItems.LORE_EXTRACT -> Icons.Outlined.AutoAwesome
     else -> Icons.Outlined.Edit
 }
 
@@ -147,6 +160,7 @@ internal fun selectionToolLabel(id: String): String = stringResource(when (id) {
     SelectionToolbarItems.PARAGRAPH -> R.string.selection_paragraph
     SelectionToolbarItems.SPEAK -> R.string.selection_speak
     SelectionToolbarItems.IMAGE -> R.string.selection_image
+    SelectionToolbarItems.LORE_EXTRACT -> R.string.selection_lore_extract
     else -> R.string.selection_edit
 })
 

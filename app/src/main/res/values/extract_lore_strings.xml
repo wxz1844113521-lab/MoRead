@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="selection_lore_extract">提取设定</string>
+    <string name="extract_lore_title">提取视觉设定</string>
+    <string name="extract_lore_menu_entry">提取视觉设定</string>
+    <string name="extract_lore_loading">正在提取人物、场景与道具的视觉设定…</string>
+    <string name="extract_lore_loading_hint">仅提取外貌、服饰与环境描写，不包含剧情。</string>
+    <string name="extract_lore_load_failed">提取失败</string>
+    <string name="extract_lore_retry">重试</string>
+    <string name="extract_lore_close">关闭</string>
+    <string name="extract_lore_cancel">取消</string>
+    <string name="extract_lore_save">保存到本书</string>
+    <string name="extract_lore_saving">保存中…</string>
+    <string name="extract_lore_done">完成</string>
+    <string name="extract_lore_empty_selection">没有可提取的正文，请先选中文字或打开章节。</string>
+    <string name="extract_lore_empty_result">模型没有返回可用的视觉设定，请重试。</string>
+    <string name="extract_lore_source_note">已根据正文提取，请核对后保存。</string>
+    <string name="extract_lore_count">共 %1$d 条待确认</string>
+    <string name="extract_lore_entry_header">条目 %1$d</string>
+    <string name="extract_lore_field_title">标题</string>
+    <string name="extract_lore_field_keys">触发关键词</string>
+    <string name="extract_lore_field_keys_hint">用逗号分隔；标题会自动包含在关键词中。</string>
+    <string name="extract_lore_field_content">视觉设定正文</string>
+    <string name="extract_lore_field_content_hint">仅保留外貌、服饰、道具与环境等可见特征。</string>
+    <string name="extract_lore_field_constant">常驻设定（蓝灯）</string>
+    <string name="extract_lore_field_constant_hint">常驻条目始终进入导演提示词，无需关键词触发。</string>
+    <string name="extract_lore_validation_required">标题和视觉设定正文不能为空。</string>
+    <string name="extract_lore_invalid_entry">第 %1$d 条缺少标题或正文。</string>
+    <string name="extract_lore_save_failed">保存失败：%1$s</string>
+    <string name="extract_lore_saved_feedback">已保存 %1$d 条视觉设定到本书。</string>
+    <string name="extract_lore_saved_detail">可在「智绘中心 › 设定集」中查看或继续修改。</string>
+</resources>
