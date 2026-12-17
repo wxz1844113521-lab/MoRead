@@ -397,6 +397,64 @@ class ReaderCharacterLibraryTest {
         assertEquals(0, savedLook.captured.sinceChapter)
     }
 
+    @Test
+    fun dnaStateExposesConflictsAndAliasMergeSuggestions() = runBlocking {
+        runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled = false))
+        val dao = database.novelWorkbenchDao()
+        dao.saveCharacter(NovelWorkbenchCharacterEntity(bookId, "short", "林晚", sinceChapter = 0, updatedAt = 1))
+        dao.saveCharacter(NovelWorkbenchCharacterEntity(bookId, "long", "林晚晚", aliases = "晚晚", sinceChapter = 0, updatedAt = 1))
+        dao.saveCharacter(NovelWorkbenchCharacterEntity(bookId, "other", "顾沉", aliases = "晚晚", sinceChapter = 0, updatedAt = 1))
+        open()
+        val state = viewModel.state.value
+        assertTrue(state.dnaConflicts.any { it.contains("晚晚") })
+        val suggestion = state.aliasMergeSuggestions.single { it.alias == "林晚" }
+        assertEquals("long", suggestion.canonicalKey)
+        assertEquals("林晚晚", suggestion.canonicalName)
+    }
+
+    @Test
+    fun mergingCharactersMovesLooksAndKeepsLockedTargetAppearance() = runBlocking {
+        runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled = false))
+        val dao = database.novelWorkbenchDao()
+        dao.saveCharacter(NovelWorkbenchCharacterEntity(bookId, "long", "林晚晚", aliases = "晚晚", appearance = "已锁定的黑长发",
+            sinceChapter = 0, confirmed = true, appearanceLocked = true, updatedAt = 1))
+        dao.saveCharacter(NovelWorkbenchCharacterEntity(bookId, "short", "林晚", aliases = "小晚", appearance = "短发",
+            sinceChapter = 0, confirmed = true, updatedAt = 1))
+        saveLookRow(LookSpec("t-2", "long", "林晚晚", sinceChapter = 2, natural = "主角色风衣"))
+        saveLookRow(LookSpec("s-0", "short", "林晚", sinceChapter = 0, natural = "白衬衫"))
+        saveLookRow(LookSpec("s-2", "short", "林晚", sinceChapter = 2, natural = "冲突红裙"))
+        val repository = ImageConsistencyRepository(database, library, mockk(relaxed = true), mockk(relaxed = true),
+            mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), ApplicationProvider.getApplicationContext<Context>())
+        val vm = ReaderCharacterLibraryViewModel(library, workbench, repository, materials, database, runtime,
+            ApplicationProvider.getApplicationContext<Context>())
+        try {
+            vm.open(bookId, 2)
+            withTimeout(10_000) { vm.state.first { it.ready && !it.busy } }
+            vm.mergeCharacters("short", "long")
+            withTimeout(10_000) { vm.state.first { !it.busy && it.mergeNote != null } }
+            val stored = dao.characters(bookId).single()
+            assertEquals("long", stored.characterKey)
+            assertEquals(listOf("晚晚", "林晚", "小晚"), stored.aliases.split('，'))
+            assertEquals("已锁定的黑长发", stored.appearance)
+            assertTrue(stored.appearanceLocked)
+            val looks = database.imageConsistencyDao().looks(bookId)
+            assertEquals(listOf(0, 2), looks.map { it.sinceChapter })
+            assertTrue(looks.all { it.characterKey == "long" })
+            val specs = looks.associate { it.sinceChapter to ImageRecipeCodec.json.decodeFromString<LookSpec>(it.specJson) }
+            assertEquals("白衬衫", specs.getValue(0).natural)
+            assertEquals("long", specs.getValue(0).characterKey)
+            assertEquals("林晚晚", specs.getValue(0).name)
+            assertEquals("主角色风衣", specs.getValue(2).natural)
+            val state = vm.state.value
+            assertEquals(1, state.characters.size)
+            assertEquals(ApplicationProvider.getApplicationContext<Context>().getString(
+                R.string.character_dna2_merge_done, "林晚", "林晚晚"), state.mergeNote)
+            assertTrue(state.aliasMergeSuggestions.isEmpty() && state.dnaConflicts.isEmpty())
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
     private suspend fun open() {
         viewModel.open(bookId, 2)
         withTimeout(10_000) { viewModel.state.first { it.ready && !it.busy } }

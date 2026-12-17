@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="character_dna2_merge_done">已将「%1$s」并入「%2$s」的别名与造型</string>
+    <string name="character_dna2_alerts_title">角色 DNA 提醒</string>
+    <string name="character_dna2_merge_suggestion">将「%1$s」并入「%2$s」的别名与造型</string>
+    <string name="character_dna2_merge_duplicate_suggestion">合并重复角色「%1$s」</string>
+    <string name="character_dna2_merge_action">一键合并</string>
+    <string name="character_dna2_merge_confirm_title">合并角色？</string>
+    <string name="character_dna2_merge_confirm_keep">保留「%1$s」为主角色</string>
+    <string name="character_dna2_merge_confirm_take">将「%1$s」的别名与造型并入「%2$s」</string>
+    <string name="character_dna2_merge_confirm_take_duplicate">将重复条目的别名与造型并入「%1$s」</string>
+    <string name="character_dna2_merge_confirm_note">已锁定的外貌不会被覆盖；同章节的造型优先保留主角色。</string>
+    <string name="character_dna2_merge_confirm_action">确认合并</string>
+    <string name="character_dna2_merge_cancel">取消</string>
+    <string name="character_dna2_timeline_title">造型时间线</string>
+    <string name="character_dna2_timeline_empty">暂无造型记录</string>
+    <string name="character_dna2_timeline_not_filled">未填写造型</string>
+    <string name="character_dna2_timeline_point">第 %1$d 章起 · %2$s · 参考图 %3$d</string>
+    <string name="character_dna2_timeline_point_titled">%1$s起 · %2$s · 参考图 %3$d</string>
+</resources>

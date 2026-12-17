@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="character_dna2_merge_done">Merged “%1$s” into aliases and looks of “%2$s”</string>
+    <string name="character_dna2_alerts_title">Character DNA alerts</string>
+    <string name="character_dna2_merge_suggestion">Merge “%1$s” into aliases and looks of “%2$s”</string>
+    <string name="character_dna2_merge_duplicate_suggestion">Merge duplicate character “%1$s”</string>
+    <string name="character_dna2_merge_action">Merge</string>
+    <string name="character_dna2_merge_confirm_title">Merge characters?</string>
+    <string name="character_dna2_merge_confirm_keep">Keep “%1$s” as the main character</string>
+    <string name="character_dna2_merge_confirm_take">Move aliases and looks of “%1$s” into “%2$s”</string>
+    <string name="character_dna2_merge_confirm_take_duplicate">Move the duplicate’s aliases and looks into “%1$s”</string>
+    <string name="character_dna2_merge_confirm_note">Locked appearance is never overwritten; same-chapter looks keep the main character’s version.</string>
+    <string name="character_dna2_merge_confirm_action">Merge</string>
+    <string name="character_dna2_merge_cancel">Cancel</string>
+    <string name="character_dna2_timeline_title">Look timeline</string>
+    <string name="character_dna2_timeline_empty">No looks yet</string>
+    <string name="character_dna2_timeline_not_filled">Not filled</string>
+    <string name="character_dna2_timeline_point">From chapter %1$d · %2$s · %3$d reference images</string>
+    <string name="character_dna2_timeline_point_titled">From %1$s · %2$s · %3$d reference images</string>
+</resources>
