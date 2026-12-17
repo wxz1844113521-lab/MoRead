@@ -316,6 +316,7 @@ internal fun ReaderChrome(
     bottomBarIds: List<String> = com.mozhi.reader.core.datastore.ReaderBottomBarItems.DEFAULT,
     onSaveBottomBar: (List<String>) -> Unit = {},
     onImagePickModeChange: (Boolean) -> Unit = {},
+    onImageQuickPanelClick: () -> Unit = onImagePickClick,
     onIllustrateChapter: (() -> Unit)? = null
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -372,7 +373,8 @@ internal fun ReaderChrome(
                     Row(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { ChapterHelm(chapterProgress, pageLabel, palette, onPrevChapter, onNextChapter, onSeekChapter) }
                         ReaderImageDockButton(palette, imagePick.active, onImagePickClick, onImagePickModeChange,
-                            Modifier.width(64.dp), paragraph = imagePick.paragraph, onIllustrateChapter = onIllustrateChapter)
+                            Modifier.width(64.dp), paragraph = imagePick.paragraph, onIllustrateChapter = onIllustrateChapter,
+                            onQuickPanelClick = onImageQuickPanelClick)
                     }
                 }
             } else ReaderBottomBar(
@@ -391,6 +393,7 @@ internal fun ReaderChrome(
                 onImagePickClick = onImagePickClick,
                 onImagePickModeChange = onImagePickModeChange,
                 onIllustrateChapter = onIllustrateChapter,
+                onImageQuickPanelClick = onImageQuickPanelClick,
                 ids = bottomBarIds, onSaveIds = onSaveBottomBar, onSearch = onSearch
             )
         }

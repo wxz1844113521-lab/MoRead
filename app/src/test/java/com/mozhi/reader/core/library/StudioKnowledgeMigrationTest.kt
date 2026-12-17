@@ -72,7 +72,8 @@ class StudioKnowledgeMigrationTest {
                 DatabaseMigrations.Migration38To39,
                 DatabaseMigrations.Migration39To40,
                 DatabaseMigrations.Migration40To41,
-                DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44).build()
+                DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44,
+                DatabaseMigrations.Migration44To45).build()
         try {
             val book = db.bookDao().getBook(7)!!
             assertEquals("旧书", book.title)

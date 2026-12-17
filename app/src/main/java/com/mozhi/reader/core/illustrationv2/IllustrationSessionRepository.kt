@@ -15,7 +15,7 @@ class IllustrationSessionRepository(val store: GenerationSessionStore) {
     }
 
     suspend fun create(input: GenerationSessionInput, groups: List<List<String>>,
-        proposals: List<ProposedShot>? = null): GenerationSession {
+        proposals: List<ProposedShot>? = null, windows: List<String> = emptyList()): GenerationSession {
         require(!inputIssues(input).hasBlockingIssues()) { inputIssues(input).joinToString { it.message } }
         require(groups.isNotEmpty() && groups.all { group -> group.isNotEmpty() && group.all { id -> input.passages.any { it.id == id } } })
         require(groups.flatten().distinct().size == groups.sumOf { it.size }) { "请勿把同一选段重复分配到多个镜头。" }
@@ -31,7 +31,8 @@ class IllustrationSessionRepository(val store: GenerationSessionStore) {
                 proposal?.summary?.takeIf(String::isNotBlank)
                     ?: input.passages.filter { it.id in ids }.joinToString(" … ") { it.text }.take(160),
                 suggestedFraming = proposal?.suggestedFraming.orEmpty(),
-                characterKeys = proposal?.characterKeys.orEmpty())
+                characterKeys = proposal?.characterKeys.orEmpty(),
+                loreWindow = windows.getOrElse(order) { "" })
         }
         val session = GenerationSession(UUID.randomUUID().toString(), input, shots, updatedAt = System.currentTimeMillis())
         store.update { it + session }

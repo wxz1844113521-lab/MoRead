@@ -1,6 +1,9 @@
 package com.mozhi.reader.feature.illustrationv2.host
 
 import com.mozhi.reader.ai.illustrationv2.*
+import com.mozhi.reader.ai.director.DirectorPresetSnapshot
+import com.mozhi.reader.ai.director.DirectorPresets
+import com.mozhi.reader.ai.lorebook.LoreSnapshot
 import com.mozhi.reader.ai.media.ImageRecipe
 import com.mozhi.reader.ai.media.ShotSpec
 import com.mozhi.reader.ai.media.StyleSpec
@@ -15,16 +18,39 @@ import org.junit.rules.TemporaryFolder
 class IllustrationSessionUiMapperTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun input() = GenerationSessionInput(7, 0, "real-anchor", listOf(
-        SelectedPassage("selected", 0, 0, 3, "雨停了", "real-anchor")), "body-hash", setOf(0), mapOf(0 to 3),
-        listOf(CharacterSnapshot("alice", "她", "黑发", "红裙", 0, 3)),
-        RuleSnapshot("rules", 1, "effective-rules", emptyList()),
-        ImageRecipe(style = StyleSpec(tags = "watercolor"), shot = ShotSpec(setting = "garden")), "scheme", "api-config")
+    private fun input() = GenerationSessionInput(
+        bookId = 7,
+        chapterIndex = 0,
+        stableAnchor = "real-anchor",
+        passages = listOf(SelectedPassage("selected", 0, 0, 3, "雨停了", "real-anchor")),
+        bodyHash = "body-hash",
+        authorizedChapterIndexes = setOf(0),
+        authorizedEndOffsets = mapOf(0 to 3),
+        characterSnapshot = listOf(CharacterSnapshot("alice", "她", "黑发", "红裙", 0, 3)),
+        lore = LoreSnapshot(bookId = 7, libraryVersion = 1, fingerprint = "effective-lore"),
+        recipe = ImageRecipe(style = StyleSpec(tags = "watercolor"), shot = ShotSpec(setting = "garden")),
+        schemeId = "scheme",
+        configFingerprint = "api-config",
+        director = DirectorPresetSnapshot.from(DirectorPresets.defaultPreset())
+    )
 
     private fun version(id: String = "active", status: ShotStatus = ShotStatus.APPROVED,
         path: String? = null, input: GenerationSessionInput = input()) = ShotVersion(id,
-        frozenPrompt = FrozenPrompt(input.recipe, "watercolor, garden", "text", listOf("black hair, red dress"),
-            input.ruleSnapshot.fingerprint, input.configFingerprint, input.bodyHash, "frozen-$id", sessionFingerprint(input)),
+        frozenPrompt = FrozenPrompt(
+            recipe = input.recipe,
+            positive = "watercolor, garden",
+            negative = "text",
+            character = listOf("black hair, red dress"),
+            loreFingerprint = input.lore.fingerprint,
+            configFingerprint = input.configFingerprint,
+            bodyHash = input.bodyHash,
+            fingerprint = "frozen-$id",
+            approvedInputFingerprint = sessionFingerprint(input),
+            directorPresetId = input.director.id,
+            directorPresetName = input.director.name,
+            targetModelType = input.director.targetModelType,
+            qualityPrefix = input.director.qualityPrefix
+        ),
         status = status, asset = path?.let { SessionAsset(it, recipeJson = input.recipe.encode(), createdAt = 1) }, createdAt = 1)
 
     private fun shot(status: ShotStatus = ShotStatus.APPROVED, versions: List<ShotVersion> = listOf(version(status = status)),
@@ -42,7 +68,7 @@ class IllustrationSessionUiMapperTest {
         assertEquals(ReviewStatus.CURRENT, current.review)
         assertTrue(current.canGenerate)
         listOf(input().copy(configFingerprint = "changed-api"), input().copy(bodyHash = "changed-body"),
-            input().copy(ruleSnapshot = input().ruleSnapshot.copy(fingerprint = "changed-rules")),
+            input().copy(lore = input().lore.copy(fingerprint = "changed-lore")),
             input().copy(characterSnapshot = emptyList())).forEach { changed ->
             val stale = map(shot, changed)
             assertEquals(ReviewStatus.STALE, stale.review)
@@ -122,6 +148,17 @@ class IllustrationSessionUiMapperTest {
         assertEquals("New channel", map(shot).frozenParameters!!.channel)
         assertNull(map(shot(ShotStatus.UNANALYZED, emptyList())).frozenParameters)
         assertNull(map(shot()).frozenParameters!!.steps)
+    }
+
+    @Test fun promptSourceTagsFollowTheSelectedFrozenVersionIntoShotDetails() {
+        val source = FrozenPromptSource("lore:entry-7", PromptSourceKind.LORE_TRIGGERED,
+            "画风规则", PromptSourceField.POSITIVE, listOf("muted colors", "paper texture"))
+        val older = version("old").let { it.copy(frozenPrompt = it.frozenPrompt.copy(promptSources = listOf(source))) }
+        val newer = version("new")
+        val shot = shot(versions = listOf(older, newer))
+
+        assertEquals(listOf(source), map(shot, selected = "old").promptSources)
+        assertTrue(map(shot, selected = "new").promptSources.isEmpty())
     }
 
     @Test fun viewingHistoricalVersionCannotGenerateOrEditCurrentActiveReview() {

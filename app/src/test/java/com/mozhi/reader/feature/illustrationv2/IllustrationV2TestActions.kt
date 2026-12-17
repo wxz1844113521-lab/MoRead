@@ -15,7 +15,7 @@ internal open class IllustrationV2TestActions : IllustrationActions {
     override fun onAdopt(shotId: String, versionId: String) {}
     override fun onPause() {}
     override fun onResumeNotStarted() {}
-    override fun onResolveUnknown(shotId: String) {}
+    override fun onRetryUnknown(shotId: String) {}
     override fun onCharacterSelected(characterId: String, selected: Boolean) {}
     override fun onAppearanceSelected(characterId: String, appearanceId: String) {}
     override fun onOutfitSelected(characterId: String, outfitId: String) {}

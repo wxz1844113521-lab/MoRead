@@ -44,7 +44,9 @@ data class ReaderCharacterLibraryState(
     val bookOverride: BookAutoAnalysisOverride? = null,
     val pendingCount: Int = 0,
     val analyzing: Boolean = false,
-    val analysisNote: String? = null
+    val analysisNote: String? = null,
+    /** Outfit / appearance timeline read from character_looks (DNA 2.0). */
+    val looks: List<LookSpec> = emptyList()
 )
 
 @HiltViewModel
@@ -73,7 +75,7 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
     private suspend fun scope(): ReadingScope {
         val book = library.getBook(bookId) ?: error(context.getString(R.string.nai_library_book_missing))
         require(book.removedAt == 0L) { context.getString(R.string.nai_library_book_removed) }
-        val scope = ReadingScope.uptoProgress(book).intersect(ReadingScope.upto(chapterIndex, Int.MAX_VALUE))
+        val scope = ReadingScope.upto(chapterIndex, Int.MAX_VALUE)
         require(chapterIndex >= 0 && scope.allowsChapter(chapterIndex)) { context.getString(R.string.nai_library_unread_chapter) }
         return scope
     }
@@ -84,7 +86,7 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
             characters = workbench.dao.characters(bookId).filter { scope.allowsPosition(it.sinceChapter, 0) },
             outfits = materials.observeMaterials(bookId).first().filter {
                 it.bookId == bookId && it.kind == MaterialParts.KIND_OUTFIT
-            }, ready = true
+            }, looks = runCatching { consistency.looks(bookId) }.getOrDefault(emptyList()), ready = true
         )
         refreshAnalysis()
     }
@@ -108,15 +110,22 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         try {
             val allowed = runCatching { runtime.networkAllowsAutoAnalysis() }.getOrDefault(false)
             val outcome = runtime.checkCharacterAnalysis(bookId, allowed)
-            mutable.value = mutable.value.copy(analysisNote = if (outcome.ranChapters.isNotEmpty()) {
-                context.getString(R.string.nai_analysis_checked, outcome.ranChapters.size, outcome.backlogCount)
-            } else if (outcome.deferredByNetwork) {
-                context.getString(R.string.nai_analysis_network_deferred)
-            } else null)
+            val note = when {
+                outcome.ranChapters.isNotEmpty() -> context.getString(
+                    R.string.nai_analysis_result_completed, outcome.ranChapters.size, outcome.backlogCount)
+                outcome.disabled -> context.getString(R.string.nai_analysis_result_disabled)
+                outcome.paused -> context.getString(R.string.nai_analysis_result_paused, outcome.pendingCount)
+                outcome.deferredByNetwork -> context.getString(R.string.nai_analysis_network_deferred)
+                else -> context.getString(R.string.nai_analysis_result_waiting, outcome.backlogCount)
+            }
+            mutable.value = mutable.value.copy(analysisNote = note)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            // Analysis is best-effort background work; profile editing stays usable.
+            val detail = error.message?.takeIf { it.isNotBlank() }
+                ?: context.getString(R.string.nai_analysis_result_unknown_error)
+            mutable.value = mutable.value.copy(
+                analysisNote = context.getString(R.string.nai_analysis_result_failed, detail))
         } finally {
             mutable.value = mutable.value.copy(analyzing = false)
             refreshAnalysis()
@@ -155,7 +164,7 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         refreshAnalysis()
     }
 
-    fun saveCharacter(key: String?, name: String, appearance: String, locked: Boolean) = execute {
+    fun saveCharacter(key: String?, name: String, appearance: String, locked: Boolean, aliases: String? = null) = execute {
         val scope = scope()
         require(name.trim().isNotEmpty() && name.trim().length <= 80 && appearance.length <= 12_000) {
             context.getString(R.string.nai_library_character_invalid)
@@ -180,10 +189,48 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
             val person = (existing ?: NovelWorkbenchCharacterEntity(bookId, id, name.trim(),
                 sinceChapter = chapterIndex, updatedAt = System.currentTimeMillis())).copy(
                 name = name.trim(), appearance = appearance.trim(), confirmed = true,
+                aliases = aliases?.trim() ?: existing?.aliases.orEmpty(),
                 appearanceLocked = locked, updatedAt = System.currentTimeMillis())
             workbench.dao.saveCharacter(person)
             consistency.saveLook(bookId, LookSpec(currentLook?.id ?: UUID.randomUUID().toString(), id,
                 person.name, sinceChapter = chapterIndex, natural = person.appearance, source = "manual"))
+        }
+        refresh()
+    }
+
+    /** Adds a new appearance/outfit point to the character's look timeline (DNA 2.0). */
+    fun saveLook(characterKey: String, name: String, sinceChapter: Int, natural: String,
+                 tags: String = "", referenceIds: String = "") = execute {
+        scope()
+        require(characterKey.isNotBlank() && name.isNotBlank()) { context.getString(R.string.nai_library_character_invalid) }
+        require(natural.isNotBlank() && natural.length <= 12_000 && sinceChapter >= 0) {
+            context.getString(R.string.nai_library_character_invalid)
+        }
+        val refs = referenceIds.split('，', ',', '、', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(3)
+        val existing = consistency.looks(bookId).firstOrNull { it.characterKey == characterKey && it.sinceChapter == sinceChapter }
+        val look = (existing ?: LookSpec(id = UUID.randomUUID().toString(), characterKey = characterKey,
+            name = name, sinceChapter = sinceChapter)).copy(name = name, natural = natural.trim(),
+            tags = tags.trim(), referenceIds = refs, source = "manual")
+        consistency.saveLook(bookId, look)
+        refresh()
+    }
+
+    /** Removes a single look point from the character's timeline. */
+    fun deleteLook(id: String) = execute {
+        if (id.isNotBlank()) database.imageConsistencyDao().deleteLook(id)
+        refresh()
+    }
+
+    /** Merges [alias] into the character's alias list (name merge suggestion accept). */
+    fun addAlias(characterKey: String, alias: String) = execute {
+        val clean = alias.trim()
+        require(clean.isNotEmpty() && clean.length <= 80) { context.getString(R.string.nai_library_character_invalid) }
+        val existing = workbench.dao.characters(bookId).firstOrNull { it.characterKey == characterKey }
+            ?: error(context.getString(R.string.nai_library_character_changed))
+        val current = existing.aliases.split('，', ',', '、', '；', ';').map { it.trim() }.filter { it.isNotEmpty() }
+        if (clean !in current && clean != existing.name) {
+            val merged = (current + clean).distinct().joinToString("，")
+            workbench.dao.saveCharacter(existing.copy(aliases = merged, updatedAt = System.currentTimeMillis()))
         }
         refresh()
     }
@@ -203,6 +250,7 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         materials.saveMaterial(outfit.copy(name = name.trim(), description = detail.trim(), enabled = enabled, updatedAt = now))
         refresh()
     }
+
 
     private fun execute(action: suspend () -> Unit) {
         if (mutable.value.busy) return

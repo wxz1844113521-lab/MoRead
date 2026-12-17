@@ -12,6 +12,9 @@ import com.mozhi.reader.ai.media.LookSpec
 import com.mozhi.reader.ai.media.LookAttribute
 import com.mozhi.reader.ai.media.ImageRecipeCodec
 import com.mozhi.reader.ai.novel.NovelWorkbenchRepository
+import com.mozhi.reader.core.characteranalysis.AutoAnalysisSettings
+import com.mozhi.reader.core.characteranalysis.CharacterAnalysisDocument
+import com.mozhi.reader.core.characteranalysis.CharacterSuggestion
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.BookEntity
 import com.mozhi.reader.core.database.entity.BookSourceType
@@ -85,6 +88,7 @@ class ReaderCharacterLibraryTest {
         runtime = NovelAiIllustrationRuntime(ApplicationProvider.getApplicationContext(), library, consistency,
             database, settings, mockk<AiClientFactory>(), mockk<AiMediaGenerationService>(),
             mockk<IllustrationRepository>())
+        runtime.analysisStore.update { CharacterAnalysisDocument() }
         viewModel = ReaderCharacterLibraryViewModel(library, workbench, consistency, materials, database, runtime,
             ApplicationProvider.getApplicationContext<Context>())
     }
@@ -225,6 +229,43 @@ class ReaderCharacterLibraryTest {
         settled()
         assertNotNull(viewModel.state.value.error)
         coVerify(exactly = 1) { materials.saveMaterial(any()) }
+    }
+
+    @Test
+    fun immediateAnalysisCheckExplainsThatItWaitsForFiveChapters() = runBlocking {
+        open()
+        withTimeout(10_000) { viewModel.state.first { it.analysisNote != null && !it.analyzing } }
+        assertEquals(ApplicationProvider.getApplicationContext<Context>().getString(
+            R.string.nai_analysis_result_waiting, 3), viewModel.state.value.analysisNote)
+    }
+
+    @Test
+    fun immediateAnalysisCheckExplainsWhenAutomaticAnalysisIsDisabled() = runBlocking {
+        runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled = false))
+        open()
+        withTimeout(10_000) { viewModel.state.first { it.analysisNote != null && !it.analyzing } }
+        assertEquals(ApplicationProvider.getApplicationContext<Context>().getString(
+            R.string.nai_analysis_result_disabled), viewModel.state.value.analysisNote)
+    }
+
+    @Test
+    fun immediateAnalysisCheckExplainsWhenSuggestionsPauseTheQueue() = runBlocking {
+        runtime.analysisStore.update { document -> document.copy(suggestions = listOf(
+            CharacterSuggestion("pending", bookId, "character", "人物", "appearance", "旧", "新", 0, 4)
+        )) }
+        open()
+        withTimeout(10_000) { viewModel.state.first { it.analysisNote != null && !it.analyzing } }
+        assertEquals(ApplicationProvider.getApplicationContext<Context>().getString(
+            R.string.nai_analysis_result_paused, 1), viewModel.state.value.analysisNote)
+    }
+
+    @Test
+    fun immediateAnalysisCheckSurfacesFailureInsteadOfSilentlyIgnoringIt() = runBlocking {
+        coEvery { library.getBook(bookId) } throws IllegalStateException("analysis unavailable")
+        viewModel.open(bookId, 2)
+        withTimeout(10_000) { viewModel.state.first { it.analysisNote != null && !it.analyzing } }
+        assertEquals(ApplicationProvider.getApplicationContext<Context>().getString(
+            R.string.nai_analysis_result_failed, "analysis unavailable"), viewModel.state.value.analysisNote)
     }
 
     private suspend fun open() {

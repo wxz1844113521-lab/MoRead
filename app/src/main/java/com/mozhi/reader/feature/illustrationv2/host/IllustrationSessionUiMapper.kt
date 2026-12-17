@@ -3,9 +3,7 @@ package com.mozhi.reader.feature.illustrationv2.host
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.GenerationSessionInput
 import com.mozhi.reader.ai.illustrationv2.PlannedShot
-import com.mozhi.reader.ai.illustrationv2.PromptControls
 import com.mozhi.reader.ai.illustrationv2.ShotStatus as SessionShotStatus
-import com.mozhi.reader.ai.illustrationv2.forShot
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.feature.illustrationv2.*
 import java.io.File
@@ -22,10 +20,10 @@ internal fun PlannedShot.toIllustrationUi(
     val active = versions.firstOrNull { it.id == activeVersionId }
     val selected = versions.firstOrNull { it.id == selectedVersion } ?: active
     val current = liveInput != null && sessionFingerprint(liveInput) == sessionFingerprint(session.input)
-    val shotInput = session.input.forShot(this)
+    val shotInput = session.input
     val frozenCurrent = current && selected?.frozenPrompt?.approvedInputFingerprint == sessionFingerprint(shotInput) &&
         selected.frozenPrompt.bodyHash == shotInput.bodyHash &&
-        selected.frozenPrompt.rulesFingerprint == shotInput.ruleSnapshot.fingerprint &&
+        selected.frozenPrompt.loreFingerprint == shotInput.lore.fingerprint &&
         selected.frozenPrompt.configFingerprint == shotInput.configFingerprint
     val prompt = selected?.frozenPrompt
     val uiStatus = when (status) {
@@ -55,6 +53,7 @@ internal fun PlannedShot.toIllustrationUi(
     }.orEmpty()
     val selectedAsset = candidateAssets.getOrNull(selectedIndex)
     val selectedAssetAvailable = selectedAsset?.let { asset -> File(asset.path).isFile && asset.path.isNotBlank() } == true
+    val promptDraft = prompt?.draft == true
     return IllustrationShotUi(
         id = id, title = title, anchorLabel = anchorLabel, description = summary,
         status = if (busy && status == SessionShotStatus.UNANALYZED) ShotStatus.ANALYZING else uiStatus,
@@ -76,7 +75,7 @@ internal fun PlannedShot.toIllustrationUi(
         },
         recipeFingerprint = prompt?.fingerprint?.take(16).orEmpty(),
         notices = listOfNotNull(selected?.error?.takeIf(String::isNotBlank)?.let { IllustrationNotice(it) }),
-        canReview = actionable && current && status == SessionShotStatus.REVIEW && selected?.id == activeVersionId,
+        canReview = actionable && current && status == SessionShotStatus.REVIEW && selected?.id == activeVersionId && !promptDraft,
         generationAllowed = actionable && frozenCurrent && selected?.id == activeVersionId &&
             status in setOf(SessionShotStatus.APPROVED, SessionShotStatus.PAUSED),
         adoptionAllowed = actionable && current && frozenCurrent && selected != null &&
@@ -91,11 +90,9 @@ internal fun PlannedShot.toIllustrationUi(
             recipe.generation?.scale, recipe.backend)
         },
         candidates = candidates,
-        controls = selected?.controls ?: PromptControls(),
-        canEditControls = actionable && current && frozenCurrent && selected?.id == activeVersionId &&
-            status in setOf(SessionShotStatus.REVIEW, SessionShotStatus.APPROVED),
         manualPromptEdited = selected?.manualPromptEdited == true,
         suggestedFraming = suggestedFraming,
-        ruleOverride = ruleOverride
+        promptSources = prompt?.promptSources.orEmpty(),
+        promptDraft = promptDraft
     )
 }

@@ -2,6 +2,7 @@ package com.mozhi.reader.ai.illustrationv2
 
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ResolvedImageGeneration
+import com.mozhi.reader.ai.lorebook.LoreHits
 import com.mozhi.reader.ai.media.AiMediaGenerationService
 import com.mozhi.reader.ai.media.ImageGenerationEvent
 import com.mozhi.reader.ai.media.ImageGenerationPhase
@@ -46,7 +47,7 @@ class NaiSessionGatewayTest {
         val gateway = gateway()
         val input = sessionInput().copy(configFingerprint = resolved.configurationHash())
         val shot = PlannedShot("shot", 0, listOf("two"), "chosen")
-        coEvery { planner.analyze(input, shot) } returns input.recipe
+        coEvery { planner.analyze(input, shot) } returns DirectorPlan(input.recipe, "walking in rain", LoreHits())
         coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } returns resolved.settings!!.billingDecision("832x1216")
         val frozen = gateway.analyze(input, shot)
         assertEquals("832x1216", frozen.recipe.size)
@@ -61,7 +62,11 @@ class NaiSessionGatewayTest {
         val gateway = gateway()
         val input = sessionInput().copy(configFingerprint = resolved.configurationHash())
         val shot = PlannedShot("shot", 0, listOf("two"), "chosen")
-        val frozen = freezePrompt(input, input.recipe, sessionCaps)
+        val frozen = freezeDirectedPrompt(
+            input,
+            DirectorPlan(input.recipe, "walking in rain", LoreHits()),
+            sessionCaps
+        ) { error("测试不应调用英文整理") }
         var sending = 0
         var mismatch = false
         coEvery { media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),

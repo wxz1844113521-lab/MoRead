@@ -21,6 +21,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -112,7 +113,9 @@ internal fun ReaderScrollPane(
     readTrackingEnabled: Boolean = true,
     modifier: Modifier = Modifier,
     /** 页眉页脚可选显示书名。 */
-    bookTitle: String = ""
+    bookTitle: String = "",
+    /** 双击正文空白处：快速打开配图面板。 */
+    onBlankDoubleTap: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -130,6 +133,8 @@ internal fun ReaderScrollPane(
     val trackVisibleRead by androidx.compose.runtime.rememberUpdatedState(readTrackingEnabled)
     // Gesture handlers outlive recomposition; read the latest interaction switches at tap time.
     val latestSettings by androidx.compose.runtime.rememberUpdatedState(settings)
+    val latestBlankDoubleTap by androidx.compose.runtime.rememberUpdatedState(onBlankDoubleTap)
+    var lastBlankTapAt by remember { mutableLongStateOf(0L) }
     var frameTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(readTrackingEnabled) {
@@ -490,6 +495,11 @@ internal fun ReaderScrollPane(
                             onIllustrationClick(illustrationIds)
                             return@awaitEachGesture
                         }
+                        holder.imageAt(upPosition)?.takeIf { it.illustrationId != null }?.let { inlineArt ->
+                            selection.clear()
+                            onIllustrationClick(listOf(inlineArt.illustrationId!!))
+                            return@awaitEachGesture
+                        }
                         val annotationIds = holder.annotationIdsAt(upPosition)
                         if (annotationIds.isNotEmpty()) {
                             selection.clear()
@@ -535,7 +545,17 @@ internal fun ReaderScrollPane(
                                     holder.textOffsetAt(upPosition)?.let { (chapter, offset) ->
                                         onSentenceTap(chapter, offset)
                                     } == true
-                                if (!handled) onCenterTap()
+                                if (!handled) {
+                                    val now = android.os.SystemClock.uptimeMillis()
+                                    val doubleTap = latestBlankDoubleTap
+                                    if (doubleTap != null && now - lastBlankTapAt in 0..350) {
+                                        lastBlankTapAt = 0L
+                                        doubleTap()
+                                    } else {
+                                        lastBlankTapAt = now
+                                        onCenterTap()
+                                    }
+                                }
                             }
                             else -> Unit
                         }

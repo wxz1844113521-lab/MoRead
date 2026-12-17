@@ -1,7 +1,6 @@
 package com.mozhi.reader.feature.illustrationv2
 
-import com.mozhi.reader.ai.illustrationv2.PromptControls
-import com.mozhi.reader.ai.illustrationv2.ShotRuleOverride
+import com.mozhi.reader.ai.illustrationv2.FrozenPromptSource
 
 enum class ShotStatus { NOT_STARTED, ANALYZING, NEEDS_REVIEW, REVIEWED, GENERATING, CANDIDATE, ADOPTED, FAILED, UNKNOWN }
 enum class ReviewStatus { MISSING, CURRENT, STALE }
@@ -90,11 +89,11 @@ data class IllustrationShotUi(
     val pendingAdoption: Boolean = false,
     val frozenParameters: IllustrationFrozenParameters? = null,
     val candidates: List<IllustrationCandidateUi> = emptyList(),
-    val controls: PromptControls = PromptControls(),
-    val canEditControls: Boolean = false,
     val manualPromptEdited: Boolean = false,
     val suggestedFraming: String = "",
-    val ruleOverride: ShotRuleOverride = ShotRuleOverride()
+    val promptSources: List<FrozenPromptSource> = emptyList(),
+    /** True when the active prompt is an English-rewrite-failed draft that must be edited before review. */
+    val promptDraft: Boolean = false
 ) {
     val selectedVersion: IllustrationVersionUi? get() = versions.firstOrNull { it.id == selectedVersionId }
     val busy: Boolean get() = status == ShotStatus.ANALYZING || status == ShotStatus.GENERATING
@@ -108,7 +107,6 @@ data class IllustrationShotUi(
     val hasSelectedAdoptableCandidate: Boolean get() = candidates.any {
         it.selected && it.assetAvailable && !it.localImagePath.isNullOrBlank() && !it.adopted
     }
-    val ruleOverrideCount: Int get() = ruleOverride.entryEnabled.size + ruleOverride.variables.size
 }
 data class IllustrationStoryboardState(
     val chapterTitle: String = "",
@@ -170,7 +168,7 @@ interface IllustrationActions {
     fun onAdopt(shotId: String, versionId: String)
     fun onPause()
     fun onResumeNotStarted()
-    fun onResolveUnknown(shotId: String)
+    fun onRetryUnknown(shotId: String) {}
     fun onCharacterSelected(characterId: String, selected: Boolean)
     fun onAppearanceSelected(characterId: String, appearanceId: String)
     fun onOutfitSelected(characterId: String, outfitId: String)
@@ -183,8 +181,6 @@ interface IllustrationActions {
     fun onApproveAll() {}
     fun onCandidateSelected(shotId: String, versionId: String, index: Int) {}
     fun onAdoptSelected() {}
-    fun onControlsChanged(shotId: String, controls: PromptControls) {}
     fun onCandidateCountChange(count: Int) {}
-    fun onOpenRuleOverride(shotId: String) {}
     fun onOpenCharacterInbox() {}
 }

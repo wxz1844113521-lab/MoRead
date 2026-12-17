@@ -185,6 +185,8 @@ fun BookDetailScreen(
     var showAllNotes by remember { mutableStateOf(false) }
     var showAnnotations by remember { mutableStateOf(false) }
     var showMoreInfo by remember { mutableStateOf(false) }
+    var showBookExport by remember { mutableStateOf(false) }
+    var exportChapterRange by remember { mutableStateOf<IntRange?>(null) }
     var showNoteEditor by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<NoteEntity?>(null) }
     var selectedIllustration by remember { mutableStateOf<IllustrationEntity?>(null) }
@@ -195,6 +197,9 @@ fun BookDetailScreen(
         viewModel.events.collect { event ->
             when (event) {
                 is BookDetailEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is BookDetailEvent.ShowMessageResource -> snackbarHostState.showSnackbar(
+                    context.getString(event.resourceId, *event.arguments.toTypedArray())
+                )
                 is BookDetailEvent.LaunchIntent -> runCatching {
                     context.startActivity(
                         android.content.Intent.createChooser(event.intent, "分享读书笔记")
@@ -207,6 +212,18 @@ fun BookDetailScreen(
     val coverPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> uri?.let(viewModel::prepareCover) }
+    val epubExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/epub+zip")
+    ) { uri -> uri?.let { viewModel.exportIllustratedEpub(it, exportChapterRange) } }
+    val albumExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri -> uri?.let(viewModel::exportIllustrationAlbum) }
+    val portableExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri -> uri?.let(viewModel::exportPortableBook) }
+    val portableImport = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(viewModel::previewPortableBook) }
 
     LaunchedEffect(initialAction) {
         when (initialAction) {
@@ -369,6 +386,12 @@ fun BookDetailScreen(
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }
+                item(key = "detail-export") {
+                    BookExportEntry(
+                        onClick = { showBookExport = true },
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                }
             }
         }
         }
@@ -428,6 +451,31 @@ fun BookDetailScreen(
                     }
                 }
             }
+        }
+
+        if (showBookExport) {
+            BookExportDialog(
+                onDismiss = { showBookExport = false },
+                onEpub = {
+                    showBookExport = false
+                    epubExport.launch("${book.title.safeExportName()}.epub")
+                },
+                chapterCount = state.chapters.size,
+                range = exportChapterRange,
+                onRangeChange = { exportChapterRange = it },
+                onAlbum = {
+                    showBookExport = false
+                    albumExport.launch("${book.title.safeExportName()}-illustration-album.zip")
+                },
+                onPortable = {
+                    showBookExport = false
+                    portableExport.launch("${book.title.safeExportName()}-portable-book.zip")
+                },
+                onImportPreview = {
+                    showBookExport = false
+                    portableImport.launch(arrayOf("application/zip", "application/octet-stream"))
+                }
+            )
         }
         SnackbarHost(
             hostState = snackbarHostState,
@@ -786,3 +834,6 @@ fun BookDetailScreen(
         )
     }
 }
+
+private fun String.safeExportName(): String =
+    trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80).ifBlank { "MoRead-Book" }

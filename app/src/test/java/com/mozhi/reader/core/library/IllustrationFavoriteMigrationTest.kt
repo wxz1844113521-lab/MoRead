@@ -67,7 +67,8 @@ class IllustrationFavoriteMigrationTest {
                 DatabaseMigrations.Migration38To39,
                 DatabaseMigrations.Migration39To40,
                 DatabaseMigrations.Migration40To41,
-                DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44).build()
+                DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43, DatabaseMigrations.Migration43To44,
+                DatabaseMigrations.Migration44To45).build()
         try {
             val dao = db.illustrationDao()
             val stored = dao.observeForBook(7).first().single()

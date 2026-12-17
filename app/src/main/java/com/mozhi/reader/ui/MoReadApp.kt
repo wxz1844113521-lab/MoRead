@@ -88,13 +88,6 @@ import com.mozhi.reader.feature.bookshelf.manage.TagManageScreen
 import com.mozhi.reader.feature.companion.CompanionScreen
 import com.mozhi.reader.feature.companion.PersonaEditorScreen
 import com.mozhi.reader.feature.companion.PersonaMemoryScreen
-import com.mozhi.reader.feature.workbench.NovelWorkbenchScreen
-import com.mozhi.reader.feature.workbench.WorkbenchCharacterLibraryScreen
-import com.mozhi.reader.feature.workbench.WorkbenchCharactersScreen
-import com.mozhi.reader.feature.workbench.WorkbenchChaptersScreen
-import com.mozhi.reader.feature.workbench.WorkbenchChapterDetailScreen
-import com.mozhi.reader.feature.workbench.NovelWorkbenchViewModel
-import com.mozhi.reader.feature.workbench.WorkbenchTasksScreen
 import com.mozhi.reader.feature.importer.ImportPickerScreen
 import com.mozhi.reader.feature.importer.ImportPreviewScreen
 import com.mozhi.reader.feature.importer.LanTransferScreen
@@ -169,12 +162,6 @@ internal enum class RootDestination(
         icon = Icons.Outlined.InsertChartOutlined,
         selectedIcon = Icons.Filled.InsertChartOutlined
     ),
-    Workbench(
-        route = "workbench",
-        labelRes = R.string.nav_workbench,
-        icon = Icons.Outlined.AutoAwesome,
-        selectedIcon = Icons.Filled.AutoAwesome
-    ),
     Settings(
         route = "settings",
         labelRes = R.string.nav_settings,
@@ -204,17 +191,12 @@ fun MoReadApp(
     val shelfQuery by bookshelfViewModel.searchQuery.collectAsStateWithLifecycle()
     val dockState = rememberRootDockState()
     val bookOpener = remember { BookOpenerState() }
-    var pendingWorkbenchBookId by remember { mutableStateOf<Long?>(null) }
     val selectRoot: (RootDestination) -> Unit = { item ->
         navController.navigate(item.route) {
             popUpTo(RootDestination.Bookshelf.route) { saveState = true }
             launchSingleTop = true
             restoreState = true
         }
-    }
-    val openBookWorkbench: (Long) -> Unit = { targetBookId ->
-        pendingWorkbenchBookId = targetBookId
-        selectRoot(RootDestination.Workbench)
     }
     val closeShelfSearch = {
         bookshelfViewModel.setSearchQuery("")
@@ -278,72 +260,6 @@ fun MoReadApp(
                 }
                 rootComposable(RootDestination.Stats.route, expanded, medium) {
                     StatsScreen(contentPadding = padding)
-                }
-                rootComposable(RootDestination.Workbench.route, expanded, medium) { entry ->
-                    val workbenchVm: NovelWorkbenchViewModel = hiltViewModel(entry)
-                    NovelWorkbenchScreen(
-                        contentPadding = padding,
-                        viewModel = workbenchVm,
-                        onOpenChapters = { navController.navigate("workbench-chapters") },
-                        onOpenCharacters = { navController.navigate("workbench-characters") },
-                        onOpenArt = {
-                            val book = workbenchVm.selectedBook.value ?: 0L
-                            navController.openIllustrationCenter(book, -1, "gallery")
-                        },
-                        onOpenTasks = { navController.navigate("workbench-tasks") },
-                        onOpenGlobalAssets = {
-                            val book = workbenchVm.selectedBook.value ?: 0L
-                            navController.openIllustrationCenter(book, -1, "gallery")
-                        },
-                        onOpenImageApi = { navController.openIllustrationCenter(0, -1, "settings") },
-                        pendingBookId = pendingWorkbenchBookId,
-                        onPendingBookConsumed = { pendingWorkbenchBookId = null },
-                        onPreview = { bookId, chapter -> navController.navigate("novel-vn/$bookId?chapter=$chapter&offset=0&preview=true") }
-                    )
-                }
-                pushComposable("workbench-chapters") { entry ->
-                    val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
-                    WorkbenchChaptersScreen(
-                        viewModel = hiltViewModel(owner),
-                        onBack = { navController.popBackStack() },
-                        onOpenTasks = { navController.navigate("workbench-tasks") { launchSingleTop = true } },
-                        onPreview = { bookId, chapter -> navController.navigate("novel-vn/$bookId?chapter=$chapter&offset=0&preview=true") },
-                        onOpenChapter = { chapter -> navController.navigate("workbench-chapter/$chapter") { launchSingleTop = true } }
-                    )
-                }
-                pushComposable("workbench-chapter/{chapterIndex}") { entry ->
-                    val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
-                    val rootVm = hiltViewModel<NovelWorkbenchViewModel>(owner)
-                    WorkbenchChapterDetailScreen(
-                        chapterIndex = entry.arguments?.getString("chapterIndex")?.toIntOrNull() ?: 0,
-                        viewModel = rootVm,
-                        onBack = { navController.popBackStack() },
-                        onOpenTasks = { navController.navigate("workbench-tasks") { launchSingleTop = true } },
-                        onOpenLibrary = { key -> navController.navigate("workbench-character-library/${Uri.encode(key)}") },
-                        onPreview = { bookId, chapter -> navController.navigate("novel-vn/$bookId?chapter=$chapter&offset=0&preview=true") }
-                    )
-                }
-                pushComposable("workbench-characters") { entry ->
-                    val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
-                    WorkbenchCharactersScreen(
-                        viewModel = hiltViewModel(owner),
-                        onBack = { navController.popBackStack() },
-                        onOpenTasks = { navController.navigate("workbench-tasks") { launchSingleTop = true } },
-                        onOpenLibrary = { key -> navController.navigate("workbench-character-library/${Uri.encode(key)}") }
-                    )
-                }
-                pushComposable("workbench-character-library/{characterKey}") { entry ->
-                    val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
-                    WorkbenchCharacterLibraryScreen(
-                        characterKey = entry.arguments?.getString("characterKey").orEmpty(),
-                        viewModel = hiltViewModel(owner),
-                        onBack = { navController.popBackStack() },
-                        onOpenTasks = { navController.navigate("workbench-tasks") { launchSingleTop = true } }
-                    )
-                }
-                pushComposable("workbench-tasks") { entry ->
-                    val owner = remember(entry) { navController.getBackStackEntry(RootDestination.Workbench.route) }
-                    WorkbenchTasksScreen(viewModel = hiltViewModel(owner), onBack = { navController.popBackStack() }, onOpenChapter = { chapter -> navController.navigate("workbench-chapter/$chapter") { launchSingleTop = true } }, onOpenLibrary = { key -> navController.navigate("workbench-character-library/${Uri.encode(key)}") { launchSingleTop = true } })
                 }
                 rootComposable(RootDestination.Settings.route, expanded, medium) { entry ->
                     if (expanded) SettingsDetailPane(root = true) {
@@ -601,7 +517,6 @@ fun MoReadApp(
                         onOpenAnnotationLimits = { bookId ->
                             navController.navigate("annotation-limits/$bookId")
                         },
-                        onOpenWorkbench = openBookWorkbench,
                         onOpenIllustrationCenter = { book -> navController.openIllustrationCenter(book, -1, "gallery") }
                     )
                 }
@@ -662,7 +577,6 @@ fun MoReadApp(
                             onOpenImageGenSettings = {
                                 navController.openIllustrationCenter(0, -1, "settings")
                             },
-                            onOpenWorkbench = openBookWorkbench,
                             onOpenIllustration = navController::openReaderIllustration,
                             onOpenIllustrationSection = { book, chapter, section ->
                                 navController.openIllustrationCenter(book, chapter, section)

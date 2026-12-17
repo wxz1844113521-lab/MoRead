@@ -31,6 +31,7 @@ internal class ReaderScreenState(chromeVisible: Boolean = true, detailsVisible: 
     var chromeVisible by mutableStateOf(chromeVisible)
     var detailsVisible by mutableStateOf(detailsVisible)
         private set
+    var illustrationQuickPanelVisible by mutableStateOf(false)
     val imagePick = ReaderImagePickState()
     private var panel by mutableStateOf<ReaderPanel?>(null)
 
@@ -67,7 +68,7 @@ internal class ReaderScreenState(chromeVisible: Boolean = true, detailsVisible: 
     var dictionaryHit by mutableStateOf<com.mozhi.reader.core.dictionary.DictionaryLookupHit?>(null)
 
     private val modalVisible: Boolean
-        get() = panel != null || detailsVisible || aiRequest != null || inkFloater != null ||
+        get() = panel != null || detailsVisible || illustrationQuickPanelVisible || aiRequest != null || inkFloater != null ||
             annotationThread != null || epubImage != null || linkPreview != null || paragraphTranslation != null || ttsDraft != null ||
             textEditDraft != null || textRuleDraft != null || aiTextRuleDialogVisible ||
             pendingFont != null || listenTimerVisible

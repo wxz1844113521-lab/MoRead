@@ -72,7 +72,7 @@ class CharacterAutoAnalysisCoordinatorTest {
         assertTrue(finalDoc.pendingFor(1).isEmpty())
     }
 
-    @Test fun networkPolicyAndBookOverrideControlAutomaticRuns() = runBlocking {
+    @Test fun networkTypeNoLongerBlocksAndBookOverrideStillControlsAutomaticRuns() = runBlocking {
         val store = CharacterAnalysisStore(File(temporary.root, "analysis.json"))
         val gateway = FakeGateway().apply { (0..14).forEach { chapters[it] = AnalysisChapter(it, "第${it + 1}章", "正文$it") } }
         var runs = 0
@@ -81,13 +81,10 @@ class CharacterAutoAnalysisCoordinatorTest {
             listOf(RawCharacterSuggestion(null, "新角色", SuggestionFields.DESCRIPTION, "", "描述"))
         }, gateway, clock = { 10 }, idFactory = { "id-$runs-${System.nanoTime()}" })
 
+        // 即使旧设置里写着“仅 Wi-Fi / 不允许移动网络”，也不再因网络类型推迟。
         coordinator.updateSettings(global = AutoAnalysisSettings(enabled = true, allowMobileNetwork = false))
-        val deferred = coordinator.onProgress(2, completedChapters = 10, networkAllowed = false)
-        assertTrue(deferred.deferredByNetwork)
-        assertEquals(0, runs)
-        assertEquals(5, deferred.backlogCount)
-
-        val ran = coordinator.onProgress(2, completedChapters = 10, networkAllowed = true)
+        val ran = coordinator.onProgress(2, completedChapters = 10, networkAllowed = false)
+        assertFalse(ran.deferredByNetwork)
         assertEquals(listOf(5, 6, 7, 8, 9), ran.ranChapters)
         assertEquals(1, runs)
 

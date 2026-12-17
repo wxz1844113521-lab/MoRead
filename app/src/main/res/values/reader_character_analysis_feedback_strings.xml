@@ -1,0 +1,8 @@
+<resources>
+    <string name="nai_analysis_result_completed">已检查：本次分析 %1$d 章，还有 %2$d 章待处理。</string>
+    <string name="nai_analysis_result_disabled">已检查：自动分析当前已关闭，没有发送分析请求。可在下方开启后再试。</string>
+    <string name="nai_analysis_result_paused">已检查：有 %1$d 条角色建议待审核，审核后才会继续分析。</string>
+    <string name="nai_analysis_result_waiting">已检查：目前积累 %1$d 章；每满 5 章才会启动一批分析。</string>
+    <string name="nai_analysis_result_failed">检查失败：%1$s</string>
+    <string name="nai_analysis_result_unknown_error">暂时无法读取详细原因。</string>
+</resources>

@@ -391,10 +391,7 @@ internal fun CenterShotDialogs(
     editingShotId: String?,
     onDismissEdit: () -> Unit,
     reconcilingShotId: String?,
-    onDismissReconcile: () -> Unit,
-    ruleOverrideShotId: String?,
-    onDismissRuleOverride: () -> Unit,
-    rules: List<com.mozhi.reader.ai.worldbook.EffectiveWorldbookRule>
+    onDismissReconcile: () -> Unit
 ) {
     confirmation?.let { pending ->
         val plan = pending.generation
@@ -445,12 +442,5 @@ internal fun CenterShotDialogs(
                 }
             },
             confirmButton = { TextButton(onClick = onDismissReconcile) { Text(stringResource(R.string.iv2_host_cancel)) } })
-    }
-    ruleOverrideShotId?.let { id ->
-        shots.firstOrNull { it.id == id }?.let { shot ->
-            RuleOverrideDialog(shot, rules, state.busy, onDismissRuleOverride) { override ->
-                onDismissRuleOverride(); viewModel.updateRuleOverride(id, override)
-            }
-        }
     }
 }

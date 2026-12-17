@@ -14,6 +14,9 @@ import com.mozhi.reader.core.database.dao.AudiobookDao
 import com.mozhi.reader.core.database.dao.BookDao
 import com.mozhi.reader.core.database.dao.ChatDao
 import com.mozhi.reader.core.database.dao.IllustrationDao
+import com.mozhi.reader.core.database.dao.IllustrationAutomationDao
+import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationProcessor
+import com.mozhi.reader.feature.illustrationautomation.NovelAiIllustrationAutomationProcessor
 import com.mozhi.reader.core.database.dao.NoteDao
 import com.mozhi.reader.core.database.dao.PersonaDao
 import com.mozhi.reader.core.database.dao.ShelfOrganizationDao
@@ -80,7 +83,8 @@ object StorageModule {
                 DatabaseMigrations.Migration39To40,
                 DatabaseMigrations.Migration40To41,
                 DatabaseMigrations.Migration41To42, DatabaseMigrations.Migration42To43,
-                DatabaseMigrations.Migration43To44
+                DatabaseMigrations.Migration43To44,
+                DatabaseMigrations.Migration44To45
             )
             .addCallback(PersonaSeeds.onCreate)
             .build()
@@ -105,6 +109,15 @@ object StorageModule {
 
     @Provides
     fun provideIllustrationDao(database: MoReadDatabase): IllustrationDao = database.illustrationDao()
+
+    @Provides
+    fun provideIllustrationAutomationDao(database: MoReadDatabase): IllustrationAutomationDao = database.illustrationAutomationDao()
+
+    @Provides
+    @Singleton
+    fun provideIllustrationAutomationProcessor(
+        processor: NovelAiIllustrationAutomationProcessor
+    ): IllustrationAutomationProcessor = processor
 
     @Provides
     fun provideShelfOrganizationDao(database: MoReadDatabase): ShelfOrganizationDao =

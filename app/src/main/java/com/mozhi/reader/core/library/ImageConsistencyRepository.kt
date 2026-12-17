@@ -74,11 +74,12 @@ class ImageConsistencyRepository @Inject constructor(
     suspend fun style(bookId: Long) = decodeStyle(dao.style(bookId))
     suspend fun looks(bookId: Long) = dao.looks(bookId).mapNotNull(::decodeLook)
     suspend fun validateRecipe(bookId: Long, recipe: ImageRecipe, chapterIndex: Int?, authorizedScope: ReadingScope? = null) {
-        val book = library.getBook(bookId) ?: error("书籍不存在")
-        val scope = authorizedScope ?: ReadingScope.uptoProgress(book)
+        library.getBook(bookId) ?: error("书籍不存在")
+        // 阅读前预生成：不再以已读进度限制章节，只保证人物造型不早于/晚于目标章节时间线。
+        val scope = authorizedScope ?: chapterIndex?.let { ReadingScope.upto(it, Int.MAX_VALUE) } ?: ReadingScope.WholeBook
         val boundary = minOf(chapterIndex ?: scope.maxChapterIndex, scope.maxChapterIndex)
-        require(chapterIndex == null || scope.allowsChapter(chapterIndex)) { "当前已读范围不包含这张插图，请重新选择已读场景" }
-        require(recipe.cast.all { it.sinceChapter <= boundary }) { "配方含后续章节的人物形象，请按当前进度重新调整" }
+        require(chapterIndex == null || scope.allowsChapter(chapterIndex)) { "当前章节不存在或超出范围" }
+        require(recipe.cast.all { it.sinceChapter <= boundary }) { "配方含晚于目标章节的人物形象，请按章节时间线重新调整" }
     }
     suspend fun saveStyle(bookId: Long, style: StyleSpec) {
         validateImageStyle(style)
@@ -111,7 +112,7 @@ class ImageConsistencyRepository @Inject constructor(
     suspend fun bookContext(bookId: Long, chapterIndex: Int? = null): ImageBookContext {
         val book = library.getBook(bookId) ?: error("书籍不存在")
         val chapter = (chapterIndex ?: book.maxReachedChapterIndex).coerceIn(0, book.maxReachedChapterIndex.coerceAtLeast(0))
-        val scope = ReadingScope.uptoProgress(book).intersect(ReadingScope.upto(chapter, Int.MAX_VALUE))
+        val scope = ReadingScope.upto(chapter, Int.MAX_VALUE)
         val people = characters.observe(bookId).first().saved?.guide?.characters.orEmpty().mapNotNull { person ->
             val evidence = person.evidence.filter { scope.allowsPosition(it.chapterIndex, it.fact.end) }
             val attributes = person.attributes.filter { scope.allowsPosition(it.evidence.chapterIndex, it.evidence.fact.end) }
@@ -152,18 +153,19 @@ class ImageConsistencyRepository @Inject constructor(
     /** Explicit user action. Every extracted attribute must quote a readable source passage. */
     suspend fun extractLook(bookId: Long, current: LookSpec): LookSpec {
         val book = library.getBook(bookId)?.takeIf { it.removedAt == 0L } ?: error("书籍正文已移除")
-        val scope = ReadingScope.uptoProgress(book)
+        // 允许为未读章节提前建立角色视觉档案。
+        val scope = ReadingScope.WholeBook
         val passages = linkedMapOf<Int, String>()
         var remaining = 20_000
         for (chapter in library.getChapters(bookId).sortedBy { it.chapterIndex }) {
-            if (!scope.allowsChapter(chapter.chapterIndex) || remaining <= 0) break
-            val text = scope.readableText(chapter.chapterIndex, library.readChapterText(bookId, chapter))
+            if (remaining <= 0) break
+            val text = library.readChapterText(bookId, chapter)
             if (current.name !in text && current.characterKey !in text) continue
             // Bounded, literal paragraphs containing the name; no unread text reaches the model.
             val picked = text.lineSequence().filter { current.name in it || current.characterKey in it }.joinToString("\n").take(remaining)
             if (picked.isNotBlank()) { passages[chapter.chapterIndex] = picked; remaining -= picked.length }
         }
-        require(passages.isNotEmpty()) { "已读内容中没有找到这个人物的原文，请手动填写外貌" }
+        require(passages.isNotEmpty()) { "书中没有找到这个人物的原文，请手动填写外貌" }
         val model = try { clients.forRole(ModelRole.CHEAP) } catch (_: Exception) { clients.forRole(ModelRole.CHAT) }
         val response = model.client.chat(listOf(ChatMessage(ChatRole.SYSTEM,
             "Extract ONLY explicit physical appearance of the named character. Return JSON {natural: concise description, tags: English comma-separated appearance tags, attributes:[{label,value,chapterIndex,quote}]}. " +
@@ -175,12 +177,12 @@ class ImageConsistencyRepository @Inject constructor(
             val index = attribute.chapterIndex ?: error("外貌依据缺少章节")
             require(attribute.quote.isNotBlank() && attribute.quote in passages[index].orEmpty()) { "外貌依据未通过原文核对" }
             val chapter = library.getChapter(bookId, index) ?: error("原文章节已变化")
-            val text = scope.readableText(index, library.readChapterText(bookId, chapter))
+            val text = library.readChapterText(bookId, chapter)
             val start = text.indexOf(attribute.quote)
             require(start >= 0)
             attribute.copy(start = start, end = start + attribute.quote.length)
         }
-        require(attributes.isNotEmpty()) { "已读内容中没有明确外貌，请手动填写或上传定妆图" }
+        require(attributes.isNotEmpty()) { "书中没有明确外貌描写，请手动填写或上传定妆图" }
         // Existing manual fields win; extracted evidence stays separately inspectable.
         val keepManual = current.source == "manual" && current.natural.isNotBlank()
         return current.copy(natural = if (keepManual) current.natural else attributes.joinToString("; ") { it.value },

@@ -2,8 +2,12 @@ package com.mozhi.reader.feature.illustrationv2.center
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
+import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationScheduler
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +33,10 @@ import org.robolectric.annotation.Config
 class IllustrationCenterViewModelTest {
     private val library = mockk<LibraryRepository>(relaxed = true)
     private val illustrations = mockk<IllustrationRepository>(relaxed = true)
+    private val automation = mockk<IllustrationAutomationRepository>(relaxed = true)
+    private val scheduler = mockk<IllustrationAutomationScheduler>(relaxed = true)
+    private val runtime = mockk<NovelAiIllustrationRuntime>(relaxed = true)
+    private val media = mockk<AiMediaGenerationService>(relaxed = true)
     private val context: Application = ApplicationProvider.getApplicationContext()
 
     @Before fun setUp() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
@@ -43,7 +51,7 @@ class IllustrationCenterViewModelTest {
     }
 
     @Test fun openWithoutBookIsReadyAndHasNoBook() = runTest {
-        val vm = IllustrationCenterViewModel(library, illustrations, context)
+        val vm = IllustrationCenterViewModel(library, illustrations, automation, scheduler, runtime, media, context)
         vm.open(0L, -1)
         val state = vm.state.value
         assertTrue(state.ready)
@@ -53,7 +61,7 @@ class IllustrationCenterViewModelTest {
 
     @Test fun missingOrRemovedBookReportsError() = runTest {
         coEvery { library.getBook(42L) } returns null
-        val vm = IllustrationCenterViewModel(library, illustrations, context)
+        val vm = IllustrationCenterViewModel(library, illustrations, automation, scheduler, runtime, media, context)
         vm.open(42L, -1)
         val state = vm.state.value
         assertTrue(state.ready)

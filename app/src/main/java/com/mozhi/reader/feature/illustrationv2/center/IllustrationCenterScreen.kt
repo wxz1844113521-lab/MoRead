@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,9 +26,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -62,14 +65,19 @@ fun IllustrationCenterScreen(
     centerViewModel: IllustrationCenterViewModel = hiltViewModel(),
     createViewModel: NovelAiIllustrationViewModel = hiltViewModel(),
     characterViewModel: ReaderCharacterLibraryViewModel = hiltViewModel(),
-    settingsViewModel: ImageGenSettingsViewModel = hiltViewModel()
+    settingsViewModel: ImageGenSettingsViewModel = hiltViewModel(),
+    memoryViewModel: VisionMemoryViewModel = hiltViewModel()
 ) {
     val center by centerViewModel.state.collectAsStateWithLifecycle()
     val create by createViewModel.state.collectAsStateWithLifecycle()
     val characters by characterViewModel.state.collectAsStateWithLifecycle()
     val settings by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val memory by memoryViewModel.state.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableStateOf(IllustrationCenterSection.fromRoute(initialSection)) }
+    var wizardDismissed by rememberSaveable(bookId) { mutableStateOf(false) }
     var chapterDialog by rememberSaveable(bookId, chapterIndex) { mutableStateOf(false) }
+    var chapterPlanLimit by rememberSaveable(bookId, chapterIndex) { mutableIntStateOf(5) }
+    var chapterPlanPrepare by rememberSaveable(bookId, chapterIndex) { mutableStateOf(false) }
 
     LaunchedEffect(bookId, chapterIndex) { centerViewModel.open(bookId, chapterIndex) }
     // 选段请求可能早于中心解析出书籍与章节到达：必须等中心就绪、两个宿主 ViewModel 绑定完再接收，
@@ -95,21 +103,42 @@ fun IllustrationCenterScreen(
     MoReadBackdrop {
         Column(Modifier.fillMaxSize()) {
             CenterTopBar(center, onBack)
-            CenterTabBar(section) { section = it }
+            CenterTabBar(section) {
+                section = it
+                if (it == IllustrationCenterSection.CREATE) createViewModel.reload()
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (!center.ready) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 } else when (section) {
                     IllustrationCenterSection.CREATE -> IllustrationCenterCreateSection(
-                        center, create, createViewModel, characterViewModel, chapterDialog, { chapterDialog = it },
+                        center = center, state = create, viewModel = createViewModel,
+                        characterViewModel = characterViewModel, chapterDialog = chapterDialog,
+                        chapterPlanLimit = chapterPlanLimit,
+                        onChapterPlanLimit = { chapterPlanLimit = it },
+                        chapterPlanPrepare = chapterPlanPrepare,
+                        onChapterPlanPrepare = { chapterPlanPrepare = it },
+                        onChapterDialog = { chapterDialog = it },
                         onOpenSection = { section = it })
-                    IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(center)
-                    IllustrationCenterSection.CHARACTERS -> IllustrationCenterCharacterSection(center, characters, characterViewModel)
-                    IllustrationCenterSection.WORLDBOOK -> IllustrationCenterWorldbookSection(center, create, createViewModel)
+                    IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(center, centerViewModel)
+                    IllustrationCenterSection.CHARACTERS -> IllustrationCenterCharacterSection(
+                        center, characters, characterViewModel, memory, memoryViewModel)
+                    IllustrationCenterSection.LORE -> IllustrationCenterLoreSection(center, create, createViewModel)
                     IllustrationCenterSection.SETTINGS -> IllustrationCenterSettingsSection(
-                        center, settings, settingsViewModel, characters, characterViewModel)
+                        center, settings, settingsViewModel, characters, characterViewModel,
+                        onOpenWizard = { wizardDismissed = false; centerViewModel.reopenVisionSetup() })
                 }
             }
+        }
+        if (center.hasBook && !center.visionSetupDone && !wizardDismissed) {
+            IllustrationCenterSetupWizard(
+                state = center,
+                onConfirm = { policy, presetId, followModel ->
+                    centerViewModel.saveVisionSetup(policy, presetId, followModel)
+                },
+                onDismiss = { wizardDismissed = true; centerViewModel.dismissVisionError() },
+                onOpenSection = { section = it }
+            )
         }
     }
 }
@@ -146,7 +175,7 @@ private fun CenterTabBar(selected: IllustrationCenterSection, onSelect: (Illustr
         Triple(IllustrationCenterSection.CREATE, R.string.iv2_center_tab_create, Icons.Outlined.AutoAwesome),
         Triple(IllustrationCenterSection.GALLERY, R.string.iv2_center_tab_gallery, Icons.Outlined.PhotoLibrary),
         Triple(IllustrationCenterSection.CHARACTERS, R.string.iv2_center_tab_characters, Icons.Outlined.Person),
-        Triple(IllustrationCenterSection.WORLDBOOK, R.string.iv2_center_tab_worldbook, Icons.AutoMirrored.Outlined.MenuBook),
+        Triple(IllustrationCenterSection.LORE, R.string.iv2_center_tab_lore, Icons.AutoMirrored.Outlined.MenuBook),
         Triple(IllustrationCenterSection.SETTINGS, R.string.iv2_center_tab_settings, Icons.Outlined.Settings)
     )
     Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {

@@ -1,6 +1,7 @@
 package com.mozhi.reader.feature.bookdetail
 
 import android.net.Uri
+import androidx.annotation.StringRes
 import com.mozhi.reader.ui.requireBookId
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -34,6 +35,8 @@ import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.library.NoteExporter
 import com.mozhi.reader.core.library.NoteRepository
 import com.mozhi.reader.core.library.ShelfOrganizationRepository
+import com.mozhi.reader.feature.illustrationexport.BookExportCoordinator
+import com.mozhi.reader.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
@@ -95,6 +98,7 @@ data class BookDetailUiState(
 
 sealed interface BookDetailEvent {
     data class ShowMessage(val message: String) : BookDetailEvent
+    data class ShowMessageResource(@StringRes val resourceId: Int, val arguments: List<Any> = emptyList()) : BookDetailEvent
 
     /** 交给界面 startActivity 的分享意图（笔记导出）。 */
     data class LaunchIntent(val intent: android.content.Intent) : BookDetailEvent
@@ -114,7 +118,8 @@ class BookDetailViewModel @Inject constructor(
     private val shelfRepository: ShelfOrganizationRepository,
     private val audiobookRepository: AudiobookRepository,
     private val embeddingProgressTracker: EmbeddingProgressTracker,
-    personaDao: com.mozhi.reader.core.database.dao.PersonaDao
+    personaDao: com.mozhi.reader.core.database.dao.PersonaDao,
+    private val bookExportCoordinator: BookExportCoordinator
 ) : ViewModel() {
     private val bookId: Long = savedStateHandle.requireBookId()
 
@@ -387,6 +392,49 @@ class BookDetailViewModel @Inject constructor(
             } else {
                 eventChannel.send(BookDetailEvent.ShowMessage("分享失败"))
             }
+        }
+    }
+
+    fun exportIllustratedEpub(destination: Uri, chapterRange: IntRange? = null) = exportArtifact(R.string.book_export_epub_success) {
+        bookExportCoordinator.exportEpub(bookId, destination, chapterRange)
+    }
+
+    fun exportIllustrationAlbum(destination: Uri) = exportArtifact(R.string.book_export_album_success) {
+        bookExportCoordinator.exportAlbum(bookId, destination)
+    }
+
+    fun exportPortableBook(destination: Uri) = exportArtifact(R.string.book_export_portable_success) {
+        bookExportCoordinator.exportPortableBook(bookId, destination)
+    }
+
+    fun previewPortableBook(source: Uri) {
+        viewModelScope.launch {
+            runCatching { bookExportCoordinator.previewPortableBook(source) }
+                .onSuccess { preview ->
+                    eventChannel.send(BookDetailEvent.ShowMessageResource(
+                        R.string.book_export_preview_success,
+                        listOf(preview.title, preview.illustrationCount, preview.resourceCount)
+                    ))
+                }
+                .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    eventChannel.send(BookDetailEvent.ShowMessageResource(
+                        R.string.book_export_preview_failed, listOf(error.message ?: "Invalid file")
+                    ))
+                }
+        }
+    }
+
+    private fun exportArtifact(successMessage: Int, action: suspend () -> Unit) {
+        viewModelScope.launch {
+            runCatching { action() }
+                .onSuccess { eventChannel.send(BookDetailEvent.ShowMessageResource(successMessage)) }
+                .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    eventChannel.send(BookDetailEvent.ShowMessageResource(
+                        R.string.book_export_failed, listOf(error.message ?: "Unknown error")
+                    ))
+                }
         }
     }
 

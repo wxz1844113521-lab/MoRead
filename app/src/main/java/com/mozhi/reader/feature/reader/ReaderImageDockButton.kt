@@ -26,11 +26,11 @@ import com.mozhi.reader.R
 @Composable
 internal fun ReaderImageDockButton(palette: ReaderPalette, active: Boolean,
     onClick: () -> Unit, onModeChange: (Boolean) -> Unit, modifier: Modifier = Modifier, paragraph: Boolean = false,
-    onIllustrateChapter: (() -> Unit)? = null) {
+    onIllustrateChapter: (() -> Unit)? = null, onQuickPanelClick: () -> Unit = onClick) {
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
         Column(Modifier.fillMaxWidth().background(if (active) palette.accentContainer else Color.Transparent,
-            RoundedCornerShape(16.dp)).testTag("reader-image-button").combinedClickable(onClick = onClick, onLongClick = { menu = true })
+            RoundedCornerShape(16.dp)).testTag("reader-image-button").combinedClickable(onClick = onQuickPanelClick, onLongClick = { menu = true })
             .padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.Image, null, tint = if (active) palette.accent else palette.onBackground,
                 modifier = Modifier.size(19.dp))

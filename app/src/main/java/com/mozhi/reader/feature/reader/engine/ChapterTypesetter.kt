@@ -243,8 +243,10 @@ class ChapterTypesetter(
     /** 这一段后面的插图：图和图注整块落在同一页，放不下就整块去下一页。 */
     private fun layoutEmbeddedArt(state: LayoutState, start: Int, end: Int) {
         spec.embeddedArt.anchoredIn(start, end).forEach { art ->
-            val lines = embeddedArtLines(art, 0f, spec.visibleWidth, spec, measure, end)
             state.addSpacing(embeddedArtGap(spec))
+            val available = if (state.pendingLines.isEmpty()) spec.visibleHeight
+                else (spec.visibleHeight - state.durY).coerceAtLeast(0f)
+            val lines = fitEmbeddedArtBlock(art, 0f, spec.visibleWidth, spec, measure, end, available)
             state.prepareForLine(lines.blockHeight())
             val origin = state.durY
             lines.forEach { line ->

@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.mozhi.reader.ai.illustrationv2.FrozenPromptSource
+import com.mozhi.reader.ai.illustrationv2.PromptSourceField
+import com.mozhi.reader.ai.illustrationv2.PromptSourceKind
 import com.mozhi.reader.ui.theme.AppearanceSettings
 import com.mozhi.reader.ui.theme.ColorSchemePreset
 import com.mozhi.reader.ui.theme.MoReadTheme
@@ -87,6 +90,23 @@ class IllustrationV2VisualTest {
         screenshot("storyboard-second-shot")
     }
 
+    @Test fun shotDetailShowsStructuredFrozenPromptSourceAndTags() {
+        val source = FrozenPromptSource("lore:style-7", PromptSourceKind.LORE_TRIGGERED,
+            "雨夜画风设定", PromptSourceField.POSITIVE, listOf("muted colors", "paper texture"))
+        compose.setContent { MoReadTheme(appearance()) {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                IllustrationShotPage(shot().copy(promptSources = listOf(source)), actions)
+            }
+        } }
+        compose.onNodeWithTag("secondary-page-list").performScrollToNode(hasText("绿灯触发设定"))
+        compose.onNodeWithText("冻结提示词来源").assertIsDisplayed()
+        compose.onNodeWithText("绿灯触发设定").assertIsDisplayed()
+        compose.onNodeWithTag("secondary-page-list").performScrollToNode(hasText("来源 ID：lore:style-7"))
+        compose.onNodeWithText("来源 ID：lore:style-7").assertIsDisplayed()
+        compose.onNodeWithTag("secondary-page-list").performScrollToNode(hasText("muted colors, paper texture"))
+        compose.onNodeWithText("muted colors, paper texture").assertIsDisplayed()
+    }
+
     @Test fun shotDetailShowsVersionsAndDisablesStaleReviewAndUnknownGeneration() {
         compose.setContent { MoReadTheme(appearance()) {
             IllustrationShotPage(shot(review = ReviewStatus.STALE), actions)
@@ -121,13 +141,18 @@ class IllustrationV2VisualTest {
         screenshot("character-outfit-dark")
     }
 
-    @Test fun unknownResultCannotBeAutomaticallyResent() {
+    @Test fun unknownResultOffersExplicitNewVersionRetry() {
+        var retried = ""
+        val retryActions = object : IllustrationV2TestActions() {
+            override fun onRetryUnknown(shotId: String) { retried = shotId }
+        }
         compose.setContent { MoReadTheme(appearance()) {
-            IllustrationShotPage(shot(status = ShotStatus.UNKNOWN), actions)
+            IllustrationShotPage(shot(status = ShotStatus.UNKNOWN), retryActions)
         } }
-        compose.onNodeWithText("请求已发送，结果未知。先核查结果，不能自动重发收费请求。")
+        compose.onNodeWithText("上次请求结果未知。重试会创建新版本，旧版本仍会保留；采用中断请先核对图库与正文引用。")
             .performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("iv2-generate").assertIsNotEnabled()
+        compose.onNodeWithTag("iv2-retry-unknown-new-version").performScrollTo().performClick()
+        assert(retried == "shot-1")
         screenshot("shot-unknown-result")
     }
 

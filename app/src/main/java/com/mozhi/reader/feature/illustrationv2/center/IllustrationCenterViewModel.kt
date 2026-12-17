@@ -4,23 +4,35 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.ai.media.ImageRecipeCodec
+import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
+import com.mozhi.reader.core.illustration.vision.VisionSetupStore
+import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class IllustrationCenterSection(val routeArg: String) {
-    CREATE("create"), GALLERY("gallery"), CHARACTERS("characters"), WORLDBOOK("worldbook"), SETTINGS("settings");
+    CREATE("create"), GALLERY("gallery"), CHARACTERS("characters"), LORE("lore"), SETTINGS("settings");
 
     companion object {
         fun fromRoute(value: String?): IllustrationCenterSection =
-            entries.firstOrNull { it.routeArg.equals(value, ignoreCase = true) } ?: CREATE
+            if (value.equals("worldbook", ignoreCase = true)) LORE
+            else entries.firstOrNull { it.routeArg.equals(value, ignoreCase = true) } ?: CREATE
     }
 }
 
@@ -31,7 +43,19 @@ data class IllustrationCenterState(
     val bookTitle: String = "",
     val chapterTitle: String = "",
     val gallery: List<IllustrationEntity> = emptyList(),
-    val error: String? = null
+    val error: String? = null,
+    /** False until the book completed (or dismissed) the 「智绘阅读」 onboarding wizard. */
+    val visionSetupDone: Boolean = true,
+    val visionSetupSaving: Boolean = false,
+    val automationPolicy: IllustrationAutomationPolicy? = null,
+    val directorPresets: List<Pair<String, String>> = emptyList(),
+    val activeDirectorPresetId: String? = null,
+    val directorFollowModel: Boolean = true,
+    val loreActiveCount: Int = 0,
+    val lockedCharacterCount: Int = 0,
+    val galleryBusyId: Long? = null,
+    val galleryNotice: String? = null,
+    val galleryNoticeIsError: Boolean = false
 ) {
     val hasBook: Boolean get() = bookId > 0L && chapterIndex >= 0 && error == null
 }
@@ -40,10 +64,15 @@ data class IllustrationCenterState(
 class IllustrationCenterViewModel @Inject constructor(
     private val library: LibraryRepository,
     private val illustrations: IllustrationRepository,
+    private val automation: IllustrationAutomationRepository,
+    private val automationScheduler: IllustrationAutomationScheduler,
+    private val runtime: NovelAiIllustrationRuntime,
+    private val media: AiMediaGenerationService,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
     private val mutable = MutableStateFlow(IllustrationCenterState())
     val state = mutable.asStateFlow()
+    private val setupStore = VisionSetupStore(File(context.filesDir, "nai-vision/setup-v1.json"))
     private var observedBook = -1L
     private var requestedBook = -1L
     private var requestedChapter = -2
@@ -59,7 +88,8 @@ class IllustrationCenterViewModel @Inject constructor(
         viewModelScope.launch {
             val book = library.getBook(bookId)
             if (book == null || book.removedAt != 0L) {
-                mutable.value = IllustrationCenterState(ready = true, bookId = bookId, error = context.getString(R.string.iv2_center_book_missing))
+                mutable.value = IllustrationCenterState(ready = true, bookId = bookId,
+                    error = context.getString(R.string.iv2_center_book_missing))
                 return@launch
             }
             val resolved = (if (chapter >= 0) chapter else book.maxReachedChapterIndex).coerceAtLeast(0)
@@ -74,6 +104,186 @@ class IllustrationCenterViewModel @Inject constructor(
                     }
                 }
             }
+            loadVisionOverview(bookId)
         }
     }
+
+    /** Reads the persisted automation policy, presets, lore and character counts for the setup wizard. */
+    fun loadVisionOverview(bookId: Long = mutable.value.bookId) {
+        if (bookId <= 0L) return
+        viewModelScope.launch {
+            val overview = withContext(Dispatchers.IO) {
+                runCatching {
+                    val policy = automation.policy(bookId)
+                    val presetFile = runtime.directorPresets.load()
+                    val loreCount = runtime.lore.snapshot(bookId).entries.count {
+                        it.enabled && (it.scope == LoreScope.GLOBAL || it.bookId == bookId)
+                    }
+                    val locked = runtime.lockedCharacterCount(bookId)
+                    val initialized = setupStore.isInitialized(bookId)
+                    VisionOverview(policy, presetFile.presets.map { it.id to it.name },
+                        presetFile.activePresetId, presetFile.followModelType, loreCount, locked, initialized)
+                }.getOrNull()
+            } ?: return@launch
+            if (mutable.value.bookId == bookId) {
+                mutable.value = mutable.value.copy(
+                    automationPolicy = overview.policy,
+                    directorPresets = overview.presets,
+                    activeDirectorPresetId = overview.activePresetId,
+                    directorFollowModel = overview.followModel,
+                    loreActiveCount = overview.loreCount,
+                    lockedCharacterCount = overview.lockedCount,
+                    visionSetupDone = overview.initialized
+                )
+            }
+        }
+    }
+
+    /**
+     * Persists the onboarding choices: automation policy (mode/density/quota/background), director preset
+     * selection and the initialized marker, then re-schedules any pending automation tasks of this book.
+     */
+    fun saveVisionSetup(policy: IllustrationAutomationPolicy, directorPresetId: String?, followModel: Boolean) {
+        val bookId = mutable.value.bookId
+        if (bookId <= 0L) return
+        mutable.value = mutable.value.copy(visionSetupSaving = true, error = null)
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    automation.savePolicy(bookId, policy, System.currentTimeMillis())
+                    when {
+                        followModel -> runtime.directorPresets.setFollowModelType(true)
+                        directorPresetId != null -> runtime.directorPresets.setActivePreset(directorPresetId)
+                    }
+                    setupStore.markInitialized(bookId)
+                    runtime.directorPresets.load()
+                }.also { automationScheduler.scheduleBook(bookId) }
+            }
+            result.onSuccess { presetFile ->
+                if (mutable.value.bookId == bookId) {
+                    mutable.value = mutable.value.copy(
+                        visionSetupSaving = false,
+                        visionSetupDone = true,
+                        automationPolicy = policy,
+                        directorPresets = presetFile.presets.map { it.id to it.name },
+                        activeDirectorPresetId = presetFile.activePresetId,
+                        directorFollowModel = presetFile.followModelType
+                    )
+                }
+            }.onFailure { error ->
+                if (mutable.value.bookId == bookId) {
+                    mutable.value = mutable.value.copy(visionSetupSaving = false,
+                        error = error.message ?: context.getString(R.string.iv2_center_book_missing))
+                }
+            }
+        }
+    }
+
+    /** Re-opens the onboarding wizard without discarding current settings. */
+    fun reopenVisionSetup() {
+        mutable.value = mutable.value.copy(visionSetupDone = false, error = null)
+    }
+
+    fun dismissVisionError() {
+        mutable.value = mutable.value.copy(error = null)
+    }
+
+    fun clearGalleryNotice() {
+        mutable.value = mutable.value.copy(galleryNotice = null)
+    }
+
+    fun setGalleryCover(item: IllustrationEntity) {
+        val bookId = mutable.value.bookId
+        if (bookId <= 0L) return
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { library.replaceBookCover(bookId, item.imagePath) }
+            }.onSuccess {
+                mutable.value = mutable.value.copy(galleryNotice = "已将第 ${(item.chapterIndex ?: 0) + 1} 章插图设为封面", galleryNoticeIsError = false)
+            }.onFailure { error ->
+                mutable.value = mutable.value.copy(galleryNotice = error.message ?: "设置封面失败", galleryNoticeIsError = true)
+            }
+        }
+    }
+
+    fun toggleGalleryFavorite(item: IllustrationEntity) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { illustrations.setFavorite(item.id, !item.favorite) }
+            }.onFailure { error ->
+                mutable.value = mutable.value.copy(galleryNotice = error.message ?: "收藏操作失败", galleryNoticeIsError = true)
+            }
+        }
+    }
+
+    fun deleteGalleryItem(item: IllustrationEntity) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { illustrations.delete(item, confirmedUses = true) }
+            }.onSuccess {
+                mutable.value = mutable.value.copy(galleryNotice = "已删除这张插图", galleryNoticeIsError = false)
+            }.onFailure { error ->
+                mutable.value = mutable.value.copy(galleryNotice = error.message ?: "删除失败", galleryNoticeIsError = true)
+            }
+        }
+    }
+
+    /** 基于现有插图做图生图/局部重绘：若本书保存了蒙版则一并提交，生成结果作为新插图入库。 */
+    fun repaintGalleryItem(item: IllustrationEntity) {
+        val bookId = mutable.value.bookId
+        if (bookId <= 0L || mutable.value.galleryBusyId != null) return
+        if (!File(item.imagePath).isFile) {
+            mutable.value = mutable.value.copy(galleryNotice = "原图文件不存在，无法重绘", galleryNoticeIsError = true)
+            return
+        }
+        mutable.value = mutable.value.copy(galleryBusyId = item.id, galleryNotice = null)
+        viewModelScope.launch {
+            var usedMask = false
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val mask = runtime.maskFile(bookId).takeIf { it.isFile }?.absolutePath
+                    usedMask = mask != null
+                    val fallback = item.sourceText.ifBlank { item.displayName.ifBlank { "插图" } }
+                    val recipe = runCatching { ImageRecipeCodec.decode(item.recipeJson) }.getOrNull()
+                    media.generateIllustration(
+                        bookId = bookId,
+                        chapterIndex = item.chapterIndex,
+                        charOffset = item.charOffset,
+                        sourceText = fallback,
+                        prompt = item.prompt.ifBlank { fallback },
+                        personaId = item.createdByPersonaId,
+                        textAnchorJson = item.textAnchorJson,
+                        persist = true,
+                        recipe = recipe,
+                        inputImagePath = item.imagePath,
+                        maskPath = mask,
+                        redrawStrength = 0.55f
+                    )
+                }
+            }
+            result.onSuccess {
+                mutable.value = mutable.value.copy(
+                    galleryBusyId = null,
+                    galleryNotice = if (usedMask) "已按蒙版局部重绘并保存为新版本" else "已基于原图重绘并保存为新版本",
+                    galleryNoticeIsError = false
+                )
+            }.onFailure { error ->
+                mutable.value = mutable.value.copy(
+                    galleryBusyId = null,
+                    galleryNotice = error.message ?: "重绘失败，请检查生图配置或额度",
+                    galleryNoticeIsError = true
+                )
+            }
+        }
+    }
+
+    private data class VisionOverview(
+        val policy: IllustrationAutomationPolicy,
+        val presets: List<Pair<String, String>>,
+        val activePresetId: String?,
+        val followModel: Boolean,
+        val loreCount: Int,
+        val lockedCount: Int,
+        val initialized: Boolean
+    )
 }

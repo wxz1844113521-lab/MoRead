@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import com.mozhi.reader.R
 import com.mozhi.reader.ui.components.MoReadTextField
 import com.mozhi.reader.ui.components.MoReadSection
@@ -58,6 +59,9 @@ fun IllustrationReaderPanel(state: IllustrationReaderState, actions: Illustratio
         MoReadSection(title = stringResource(R.string.iv2_generation_settings)) {
             SettingsSummary(state.settings, actions)
         }
+        Text(stringResource(R.string.iv2_request_cost_note),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp).testTag("iv2-request-cost-note"))
         if (state.notices.isNotEmpty()) IllustrationNotices(state.notices)
         MoReadSection {
             MoReadTextField(value = state.instruction, onValueChange = actions::onInstructionChange,

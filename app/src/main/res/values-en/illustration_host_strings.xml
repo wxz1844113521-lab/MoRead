@@ -8,8 +8,6 @@
     <string name="iv2_host_steps">Steps</string>
     <string name="iv2_host_sampler">Sampler</string>
     <string name="iv2_host_scale">Guidance scale</string>
-    <string name="worldbook_import_too_large">Rule file exceeds 4 MB.</string>
-    <string name="worldbook_import_read_failed">Could not read the selected rule file.</string>
     <string name="iv2_host_title">Illustrate this chapter</string>
     <string name="iv2_host_analyze_shot">Analyze this shot</string>
     <string name="iv2_host_new_version">Create a redraw version</string>
@@ -18,10 +16,10 @@
     <string name="iv2_host_confirm">Confirm</string>
     <string name="iv2_host_analysis_cost">Plans prompts for each shot with your text model and may incur charges; it does not generate images. Review the actual request before generating.</string>
     <string name="iv2_host_generate_cost">Send this reviewed shot to NovelAI. Charges may apply. The image stays a candidate until adopted; a sent request may not be cancellable.</string>
-    <string name="iv2_host_unknown_note">Check the server first. Only clear this status after confirming that generation did not finish. Clearing never resends automatically. An interrupted adoption needs asset and reader-reference reconciliation instead.</string>
+    <string name="iv2_host_unknown_note">The previous request result is unknown. Retrying creates a new version while preserving history; interrupted adoption must be reconciled with the gallery and reader references.</string>
     <string name="iv2_host_confirm_not_completed">Checked: generation did not finish</string>
     <string name="iv2_host_busy">Working. Closing this page does not resend requests.</string>
-    <string name="iv2_host_empty_draft">Select text in the reader to add one or more shots. Viewing rules and settings is free.</string>
+    <string name="iv2_host_empty_draft">Select text in the reader to add one or more shots. Viewing the visual lorebook and settings is free.</string>
     <string name="iv2_host_shot_number">Shot %1$d</string>
     <string name="iv2_host_anchor">Source position %1$d–%2$d</string>
     <string name="iv2_host_remove_draft">Remove</string>
@@ -32,14 +30,13 @@
     <string name="iv2_host_refresh">Refresh configuration and review status</string>
     <string name="iv2_host_save_prompt">Save for review</string>
     <string name="iv2_host_update_snapshot">Configuration changed: update snapshot</string>
-    <string name="iv2_host_update_note">Keeps version history and clears approval. Analyze and review again before generating. Unknown results must be checked first.</string>
+    <string name="iv2_host_update_note">Keeps version history and clears approval; analyze and review again before generating.</string>
     <string name="iv2_host_sessions">Saved chapter sessions</string>
     <string name="iv2_host_session">Session %1$d · %2$d shots</string>
     <string name="iv2_host_shot_list">Shots to analyze</string>
     <string name="iv2_host_reorder_up">Move up</string>
-    <string name="iv2_host_rules_required">Mount a rule set for this book and configure its stages and variables first.</string>
     <string name="iv2_host_reconcile">Reconcile last adoption</string>
-    <string name="iv2_host_restore_error">Could not restore a session. Review the warning; no request is resent.</string>
+    <string name="iv2_host_restore_error">Could not restore a session. Review the warning; retries preserve previous version records.</string>
     <string name="iv2_host_frozen_parameters">Frozen parameters for this version</string>
     <string name="iv2_host_frozen_parameters_note">Recorded in this version’s reviewed recipe. Each version keeps its own values; changing the current scheme does not rewrite them.</string>
     <string name="iv2_host_parameter_missing">Not recorded</string>
@@ -49,13 +46,13 @@
     <string name="iv2_host_split_cost">AI storyboard splitting calls the text model and may cost money. It only proposes shots; prompts are planned after you confirm.</string>
     <string name="iv2_host_approve_all_note">Marks every currently valid review-ready shot as approved. Stale shots are skipped.</string>
     <string name="iv2_host_generate_cost_multi">Sends %1$d shots serially to NovelAI with %2$d candidates each; fees may apply. Images stay as candidates and never replace body images automatically.</string>
+    <string name="iv2_request_cost_note">Text analysis and NovelAI image generation may incur service charges; tapping an action sends the request immediately. Generated images remain candidates for your review and adoption.</string>
     <string name="iv2_host_adopt_selected_confirm">Adopts the %1$d selected candidates and replaces their body references. Failures stay listed; successes are not rolled back.</string>
     <string name="iv2_host_adopt_result">Adopted %1$d, failed %2$d: %3$s</string>
-    <string name="iv2_host_rule_override_note">Overrides affect this shot only. After saving, this shot must be re-planned and reviewed again.</string>
-    <string name="iv2_host_rule_override_empty">This book has no worldbook rules to override.</string>
     <string name="iv2_host_split_empty">No usable storyboard proposals were returned.</string>
     <string name="iv2_host_split_missing">Split the storyboard first.</string>
     <string name="iv2_host_split_keep_one">Keep at least one shot.</string>
     <string name="iv2_host_adopt_none">Select candidates to adopt first.</string>
     <string name="iv2_host_adopt_done">Adopted %1$d shots.</string>
+    <string name="iv2_host_prompt_draft_hint">The planned prompt still contains non-English text after one automatic rewrite. Edit request fields into English tags before review.</string>
 </resources>

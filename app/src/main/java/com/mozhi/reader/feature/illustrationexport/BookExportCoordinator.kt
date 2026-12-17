@@ -12,7 +12,9 @@ import com.mozhi.reader.core.backup.ParsedPortableBookArchive
 import com.mozhi.reader.core.database.entity.BookEntity
 import com.mozhi.reader.core.database.entity.ChapterEntity
 import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
 import com.mozhi.reader.core.library.IllustrationRepository
+import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.media.AdoptedIllustrationAlbumItem
 import com.mozhi.reader.core.media.IllustrationAlbumExporter
@@ -55,12 +57,19 @@ class BookExportCoordinator @Inject constructor(
     @ApplicationContext private val context: Context,
     private val library: LibraryRepository,
     private val illustrations: IllustrationRepository,
-    private val epubGenerator: EpubGenerator
+    private val epubGenerator: EpubGenerator,
+    private val imageConsistency: ImageConsistencyRepository,
+    private val automation: IllustrationAutomationRepository
 ) {
-    suspend fun exportEpub(bookId: Long, destination: Uri) = withContext(Dispatchers.IO) {
+    /**
+     * Exports an EPUB. [chapterRange] limits chapters (and their adopted illustrations) to an inclusive
+     * chapterIndex range; null keeps the whole book.
+     */
+    suspend fun exportEpub(bookId: Long, destination: Uri, chapterRange: IntRange? = null) = withContext(Dispatchers.IO) {
         val snapshot = snapshot(bookId)
-        require(snapshot.chapters.isNotEmpty()) { "EXPORT_NO_CHAPTERS" }
-        val selected = snapshot.adopted.filter { it.chapterIndex in snapshot.chapters.map(ChapterEntity::chapterIndex) }
+        val chapters = snapshot.chapters.filter { chapterRange == null || it.chapterIndex in chapterRange }
+        require(chapters.isNotEmpty()) { "EXPORT_NO_CHAPTERS" }
+        val selected = snapshot.adopted.filter { it.chapterIndex in chapters.map(ChapterEntity::chapterIndex) }
         val images = selected.map { image ->
             EpubExportImage(
                 id = image.exportItemId(),
@@ -80,7 +89,7 @@ class BookExportCoordinator @Inject constructor(
                 outputFile = output,
                 title = snapshot.book.title,
                 author = snapshot.book.author,
-                chapters = snapshot.chapters.map { chapter ->
+                chapters = chapters.map { chapter ->
                     TxtChapter(chapter.chapterIndex, chapter.title, snapshot.text.getValue(chapter.chapterIndex), 0,
                         snapshot.text.getValue(chapter.chapterIndex).length)
                 },
@@ -148,7 +157,12 @@ class BookExportCoordinator @Inject constructor(
                 sourceFingerprint = fingerprint,
                 title = snapshot.book.title,
                 author = snapshot.book.author,
-                configurationJson = "{}"
+                configurationJson = PortableBookConfigurationMapper.encode(
+                    title = snapshot.book.title,
+                    style = imageConsistency.style(bookId),
+                    looks = imageConsistency.looks(bookId),
+                    policy = automation.policy(bookId)
+                )
             ),
             coverResourceId = coverResourceId,
             illustrations = portableImages,

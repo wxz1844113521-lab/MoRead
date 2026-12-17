@@ -6,6 +6,10 @@ import android.graphics.Color
 import androidx.room.Room
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.NovelAiImageClient
+import com.mozhi.reader.ai.director.DirectorPresetSnapshot
+import com.mozhi.reader.ai.director.DirectorPresets
+import com.mozhi.reader.ai.lorebook.LoreEntry
+import com.mozhi.reader.ai.lorebook.LoreSnapshot
 import com.mozhi.reader.ai.media.*
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.BookEntity
@@ -95,13 +99,24 @@ class NovelAiSessionWireIntegrationTest {
             val media = AiMediaGenerationService(context, clients, composer, illustrations, mockk(), consistency, storage, settings, scope)
             var analyses = 0
             val planner = object : SessionPlanner {
-                override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): ImageRecipe {
+                override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): DirectorPlan {
                     analyses++
-                    return input.recipe.copy(seed = 4_294_967_290L + analyses,
-                        shot = ShotSpec(cast = listOf("shen"), action = "riverside", characterSlots = listOf(
-                            CharacterSlot("shen", wardrobe = "grey coat", pose = "standing",
-                                action = if (analyses == 1) "holding a lantern" else "raising a lantern",
-                                expression = "calm", center = SlotCenter(.4f, .5f)))))
+                    val scene = if (analyses == 1) {
+                        "solo, riverbank, grey coat, holding lantern, calm"
+                    } else {
+                        "solo, riverbank, grey coat, raising lantern, calm"
+                    }
+                    val cleaned = input.recipe.copy(
+                        style = input.recipe.style.copy(tags = "", natural = "", fixedPositive = "", negative = ""),
+                        cast = emptyList(), shot = ShotSpec(), frozenCharacterPrompts = null,
+                        characterCenters = emptyList(), promptOverride = "", exactRequest = false,
+                        savedAudit = null, automaticRouting = false, useAdvancedRules = false
+                    )
+                    return DirectorPlan(
+                        cleaned.copy(seed = 4_294_967_290L + analyses),
+                        scene,
+                        com.mozhi.reader.ai.lorebook.LoreHits()
+                    )
                 }
             }
             val gateway = NovelAiSessionGateway(clients, media, illustrations, planner)
@@ -109,11 +124,12 @@ class NovelAiSessionWireIntegrationTest {
                 listOf(SelectedPassage("selected", 0, offset, body.length, body.substring(offset), anchor)),
                 fingerprint(body), setOf(0), mapOf(0 to body.length),
                 listOf(CharacterSnapshot("shen", "沈砚", "black hair, brown eyes", "grey coat", 0, body.length)),
-                RuleSnapshot("rules", 1, "wire-rules-v1", listOf(
-                    RuleEntry("positive", "Morning", true, RuleStage.POSITIVE, "misty morning"))),
+                LoreSnapshot(7, 1, "wire-lore-v1", listOf(
+                    LoreEntry("constant", "Morning", isConstant = true, content = "misty morning"))),
                 ImageRecipe(style = StyleSpec(tags = "soft watercolor", negative = "watermark"),
                     cast = listOf(LookSpec("locked-shen", "shen", "沈砚", tags = "black hair, brown eyes"))),
-                "wire-nai", gateway.configurationFingerprint("wire-nai"))
+                "wire-nai", gateway.configurationFingerprint("wire-nai"),
+                director = DirectorPresetSnapshot.from(DirectorPresets.defaultPreset()))
             val sessions = IllustrationSessionRepository(GenerationSessionStore(temporary.root.resolve("sessions.json")))
             val environment = SessionEnvironment {
                 val liveBook = database.bookDao().getBook(7) ?: error("Book removed")
@@ -128,6 +144,9 @@ class NovelAiSessionWireIntegrationTest {
             val shotId = session.shots.single().id
             val firstReview = service.analyze(session.id, shotId).frozenPrompt!!
             assertEquals(0, bodies.size)
+            assertTrue(firstReview.recipe.cast.isEmpty())
+            assertEquals(ShotSpec(), firstReview.recipe.shot)
+            assertTrue(firstReview.recipe.references.isEmpty())
             service.approve(session.id, shotId, firstReview.fingerprint)
             assertEquals(0, bodies.size)
             service.generateApproved(session.id, listOf(shotId))
@@ -149,7 +168,9 @@ class NovelAiSessionWireIntegrationTest {
             assertEquals(1, bodies.size)
 
             val secondReview = service.redraw(session.id, shotId, input).frozenPrompt!!
-            assertNotEquals(firstReview.character, secondReview.character)
+            assertTrue(firstReview.character.isEmpty())
+            assertTrue(secondReview.character.isEmpty())
+            assertNotEquals(firstReview.positive, secondReview.positive)
             service.approve(session.id, shotId, secondReview.fingerprint)
             service.generateApproved(session.id, listOf(shotId))
             val secondVersion = sessions.get(session.id).shots.single().activeVersion()
@@ -204,10 +225,15 @@ class NovelAiSessionWireIntegrationTest {
             assertEquals(ShotStatus.UNKNOWN, interruptedSession.shots.single().status)
             assertEquals(firstVersion.id, interruptedSession.shots.single().adoptedVersionId)
             assertTrue(runCatching { interruptedService.generateApproved(session.id, listOf(shotId)) }.isFailure)
-            assertTrue(runCatching { interruptedService.redraw(session.id, shotId, input) }.isFailure)
+            val unknownVersion = interruptedSession.shots.single().activeVersion()
+            val retryReview = interruptedService.retryUnknownAsNewVersion(session.id, shotId, input)
+            assertEquals(ShotStatus.REVIEW, retryReview.shot.status)
+            assertEquals(unknownVersion.id, retryReview.shot.activeVersion().parentVersionId)
+            assertEquals(ShotStatus.UNKNOWN, retryReview.shot.versions.first { it.id == unknownVersion.id }.status)
+            assertEquals(3, analyses)
             assertEquals(firstAsset.assetId, reopenedIllustrations.observeForReader(7).first().single { it.chapterIndex == 0 }.id)
             assertEquals(2, bodies.size)
-            assertEquals(2, analyses)
+            assertEquals(3, analyses)
             coVerify(exactly = 0) { composer.compose(any(), any(), any(), any()) }
         } finally {
             database.close()
@@ -234,9 +260,9 @@ class NovelAiSessionWireIntegrationTest {
         val caption = parameters["v4_prompt"]!!.jsonObject["caption"]!!.jsonObject
         assertEquals(frozen.positive, caption["base_caption"]!!.jsonPrimitive.content)
         val characters = caption["char_captions"]!!.jsonArray
-        assertEquals(frozen.character, characters.map { it.jsonObject["char_caption"]!!.jsonPrimitive.content })
-        assertEquals(.4f, characters.single().jsonObject["centers"]!!.jsonArray.single().jsonObject["x"]!!.jsonPrimitive.float)
-        assertTrue(parameters["v4_prompt"]!!.jsonObject["use_coords"]!!.jsonPrimitive.boolean)
+        assertTrue(characters.isEmpty())
+        assertTrue(frozen.character.isEmpty())
+        assertFalse(parameters["v4_prompt"]!!.jsonObject["use_coords"]!!.jsonPrimitive.boolean)
         assertEquals(frozen.negative, parameters["v4_negative_prompt"]!!.jsonObject["caption"]!!.jsonObject["base_caption"]!!.jsonPrimitive.content)
     }
 

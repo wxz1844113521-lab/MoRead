@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -128,7 +129,6 @@ fun ReaderScreen(
     /** 从读小说设置直达模型配置；正文模型走 AI 服务，生图走独立生图设置。 */
     onOpenAiServices: () -> Unit = {},
     onOpenImageGenSettings: () -> Unit = {},
-    onOpenWorkbench: (Long) -> Unit = {},
     onOpenIllustration: (ReaderIllustrationRequest) -> Unit = {},
     /** 统一智绘中心：按书籍、章节、分区（create/gallery/characters/worldbook/settings）打开。 */
     onOpenIllustrationSection: (Long, Int, String) -> Unit = { _, _, _ -> },
@@ -476,6 +476,24 @@ fun ReaderScreen(
     // 本书选了「插图排进正文」时，插图像出版书那样落在段落之间；眼前这一页和已经读过的位置
     // 不在阅读中途插图（见 EmbeddedArtAdmission），那些图先以按钮的样子留着。
     val artEmbedded = state.settings.isArtEmbedded(bookId)
+    val illustrationPrefs = remember(context) { IllustrationDisplayPrefs.open(context) }
+    var illustrationDisplayMode by remember(illustrationPrefs) { mutableStateOf(illustrationPrefs.load()) }
+    var illustrationViewer by remember { mutableStateOf<ReaderIllustrationViewerState?>(null) }
+    var artQuickSheet by remember { mutableStateOf<com.mozhi.reader.feature.reader.engine.ReaderPageImage?>(null) }
+    val openIllustrationViewer: (Long) -> Unit = { artId ->
+        val chapterImages = visibleIllustrations
+            .filter { it.imagePath.isNotBlank() }
+            .sortedWith(compareBy({ it.chapterIndex ?: Int.MAX_VALUE }, { it.charOffset ?: 0 }))
+            .map { item ->
+                val versionId = item.id.toString()
+                ReaderIllustrationViewerImage(versionId,
+                    listOf(ReaderIllustrationViewerVersion(versionId, item.imagePath)))
+            }
+        if (chapterImages.isNotEmpty()) {
+            illustrationViewer = ReaderIllustrationViewerState(
+                chapterImages, artId.toString(), artId.toString())
+        }
+    }
     val artAdmission = remember(bookId, artEmbedded) { EmbeddedArtAdmission() }
     var artFresh by remember(bookId, artEmbedded, state.currentChapterIndex) { mutableStateOf(true) }
     LaunchedEffect(bookId, artEmbedded, state.currentChapterIndex) {
@@ -490,18 +508,23 @@ fun ReaderScreen(
     val artCaption = stringResource(R.string.reader_embedded_art_caption)
     val artCaptionBy = stringResource(R.string.reader_embedded_art_caption_persona)
     // 段评只改变划线上的小点，不参与分页；异步返回时正文和翻页快照保持原位。
-    LaunchedEffect(buttonMarks, embeddedArtIds, visibleIllustrations, companionState.personas) {
+    LaunchedEffect(buttonMarks, embeddedArtIds, visibleIllustrations, companionState.personas, illustrationDisplayMode) {
         val reservations = buttonMarks.map {
             it.chapterIndex to InlineMarkerReservation(it.endCharOffset, InlineMarkerKind.ILLUSTRATION)
         }.distinct().groupBy({ it.first }, { it.second })
         viewModel.contentController.setInlineMarkers(reservations)
-        val art = illustrationMarks.filter { it.id in embeddedArtIds }.mapNotNull { mark ->
+        val art = if (illustrationDisplayMode == IllustrationDisplayMode.TEXT_ONLY) emptyMap() else illustrationMarks.filter { it.id in embeddedArtIds }.mapNotNull { mark ->
             val image = visibleIllustrations.firstOrNull { it.id == mark.id && it.chapterIndex == mark.chapterIndex && viewModel.resolveIllustrationRange(it)?.start == mark.startCharOffset } ?: return@mapNotNull null
             val by = image.createdByPersonaId?.let { id -> companionState.personas.firstOrNull { it.id == id }?.name }
+            val caption = image.displayName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: image.sourceText?.trim()?.take(18)?.takeIf { it.isNotEmpty() }?.let { if (it.length >= 18) "$it…" else it }
+                ?: by?.let { String.format(artCaptionBy, it) } ?: artCaption
             mark.chapterIndex to com.mozhi.reader.feature.reader.engine.EmbeddedArt(
                 anchor = mark.startCharOffset, imagePath = image.imagePath, illustrationId = image.id, sourceOffset = image.charOffset,
                 pixelWidth = image.pixelWidth, pixelHeight = image.pixelHeight,
-                caption = by?.let { String.format(artCaptionBy, it) } ?: artCaption
+                caption = caption,
+                widthFraction = illustrationDisplayMode.widthFraction,
+                heightFraction = illustrationDisplayMode.heightFraction
             )
         }.groupBy({ it.first }, { it.second })
         viewModel.contentController.setEmbeddedArt(art)
@@ -879,10 +902,8 @@ fun ReaderScreen(
                     screenState.annotationThread = AnnotationThreadKey(ids.toSet())
                 }
                 val paneIllustrationClick: (List<Long>) -> Unit = { ids ->
-                    visibleIllustrations.firstOrNull { it.id in ids && it.chapterIndex == state.currentChapterIndex }?.let { illustration ->
-                        screenState.epubImage = com.mozhi.reader.feature.reader.engine.ReaderPageImage(illustration.imagePath,
-                            state.currentChapterIndex, viewModel.resolveIllustrationRange(illustration)?.start ?: 0,
-                            illustrationId = illustration.id, sourceOffset = illustration.charOffset)
+                    visibleIllustrations.firstOrNull { it.id in ids && it.chapterIndex == state.currentChapterIndex }?.let { art ->
+                        openIllustrationViewer(art.id)
                     }
                 }
                 val paneLinkAction: (com.mozhi.reader.feature.reader.engine.ReaderPageLink) -> Unit = { link ->
@@ -951,7 +972,9 @@ fun ReaderScreen(
                         onAnnotationClick = paneAnnotationClick,
                         onIllustrationClick = paneIllustrationClick,
                         onLinkClick = paneLinkAction,
-                        onEpubImageLongPress = { screenState.epubImage = it },
+                        onEpubImageLongPress = { image ->
+                            if (image.illustrationId != null) artQuickSheet = image else screenState.epubImage = image
+                        },
                         onTtsAction = paneTtsAction,
                         onImageAction = paneImageAction,
                         imagePick = screenState.imagePick,
@@ -963,6 +986,7 @@ fun ReaderScreen(
                         onVisiblePagesDrawn = { snapshot ->
                             if (contentVisible && readerResumed) viewModel.markVisibleScrollRead(snapshot)
                         },
+                        onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -985,7 +1009,9 @@ fun ReaderScreen(
                         onAnnotationClick = paneAnnotationClick,
                         onIllustrationClick = paneIllustrationClick,
                         onLinkClick = paneLinkAction,
-                        onEpubImageLongPress = { screenState.epubImage = it },
+                        onEpubImageLongPress = { image ->
+                            if (image.illustrationId != null) artQuickSheet = image else screenState.epubImage = image
+                        },
                         onTtsAction = paneTtsAction,
                         onImageAction = paneImageAction,
                         imagePick = screenState.imagePick,
@@ -1005,6 +1031,7 @@ fun ReaderScreen(
                         onTranslationLongPress = { screenState.paragraphTranslation = it },
                         onDictionaryLookup = { screenState.dictionaryHit = it; screenState.activeSheet = ReaderSheet.DICTIONARY },
                         onBoundary = viewModel::onBoundaryHit,
+                        onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -1040,6 +1067,37 @@ fun ReaderScreen(
                     viewModel.illustrationRequestForDisplayed(bookId, chapter, ranges)
                 }?.let(onOpenIllustration)
             }
+        }
+        if (screenState.illustrationQuickPanelVisible) {
+            ReaderIllustrationQuickPanel(
+                chapterTitle = chapterTitle,
+                artEmbedded = artEmbedded,
+                onDismiss = { screenState.illustrationQuickPanelVisible = false },
+                onSelectPassage = {
+                    screenState.illustrationQuickPanelVisible = false
+                    screenState.imagePick.start()
+                    screenState.chromeVisible = false
+                },
+                onIllustrateChapter = {
+                    screenState.illustrationQuickPanelVisible = false
+                    illustrateChapter()
+                },
+                onOpenStudio = {
+                    screenState.illustrationQuickPanelVisible = false
+                    screenState.chromeVisible = false
+                    onOpenIllustrationSection(bookId, state.currentChapterIndex, "create")
+                },
+                onArtEmbeddedChange = viewModel::toggleArtEmbedded,
+                policy = state.illustrationAutomationPolicy,
+                onPolicyChange = viewModel::updateIllustrationAutomationPolicy,
+                tasks = state.illustrationAutomationTasks,
+                onCancelTask = { task -> viewModel.cancelIllustrationAutomationTask(task.id) },
+                illustrationDisplayMode = illustrationDisplayMode,
+                onIllustrationDisplayModeChange = { mode ->
+                    illustrationDisplayMode = mode
+                    illustrationPrefs.save(mode)
+                }
+            )
         }
         if (!screenState.detailsVisible) {
             if (autoRead.running && scrollMode && autoRead.settings.showGuide) AutoReadGuide(palette)
@@ -1091,6 +1149,7 @@ fun ReaderScreen(
                 onCompanion = openCompanion,
                 imagePick = screenState.imagePick,
                 onImagePickClick = { screenState.imagePick.start(); screenState.chromeVisible = false },
+                onImageQuickPanelClick = { screenState.illustrationQuickPanelVisible = true },
                 onIllustrateChapter = illustrateChapter,
                 onImagePickModeChange = { screenState.imagePick.mode(it); viewModel.setImagePickParagraph(it) },
                 bottomBarIds = readerSettings.readerBottomBarIds, onSaveBottomBar = viewModel::setReaderBottomBar,
@@ -1684,13 +1743,32 @@ fun ReaderScreen(
             artTools = {
                 visibleIllustrations.firstOrNull { it.id == image.illustrationId && it.chapterIndex == image.chapterIndex &&
                     it.charOffset == image.sourceOffset && it.imagePath == image.imagePath }?.let { art ->
-                    ReaderArtTools(onEdit = {
-                        screenState.epubImage = null
-                        onOpenIllustration(ReaderIllustrationRequest(bookId, art.chapterIndex ?: state.currentChapterIndex, emptyList()))
-                    }, onRemove = { delete ->
-                        viewModel.removeReaderArt(art, delete)
-                        screenState.epubImage = null
-                    })
+                    androidx.compose.foundation.layout.Column {
+                        TextButton(onClick = {
+                            val chapterImages = visibleIllustrations
+                                .filter { it.chapterIndex == image.chapterIndex && it.imagePath.isNotBlank() }
+                                .sortedBy { it.charOffset ?: 0 }
+                                .map { item ->
+                                    val versionId = item.id.toString()
+                                    ReaderIllustrationViewerImage(versionId,
+                                        listOf(ReaderIllustrationViewerVersion(versionId, item.imagePath)))
+                                }
+                            if (chapterImages.isNotEmpty()) {
+                                illustrationViewer = ReaderIllustrationViewerState(
+                                    chapterImages, art.id.toString(), art.id.toString())
+                            }
+                        }, modifier = Modifier.testTag("reader-art-open-viewer")) { Text("全屏查看本章插图") }
+                        ReaderArtTools(onEdit = {
+                            screenState.epubImage = null
+                            onOpenIllustration(ReaderIllustrationRequest(bookId, art.chapterIndex ?: state.currentChapterIndex, emptyList()))
+                        }, onRemove = { delete ->
+                            viewModel.removeReaderArt(art, delete)
+                            screenState.epubImage = null
+                        }, onSetCover = {
+                            viewModel.setReaderArtAsCover(art.imagePath)
+                            screenState.epubImage = null
+                        })
+                    }
                 }
             },
             onDismiss = { screenState.epubImage = null },
@@ -1705,6 +1783,45 @@ fun ReaderScreen(
                 }
             }
         )
+    }
+    artQuickSheet?.let { image ->
+        val art = visibleIllustrations.firstOrNull {
+            it.id == image.illustrationId && (image.illustrationId != null)
+        } ?: visibleIllustrations.firstOrNull {
+            it.imagePath == image.imagePath && it.chapterIndex == image.chapterIndex
+        }
+        ReaderArtQuickSheet(
+            image = image,
+            art = art,
+            palette = palette,
+            onDismiss = { artQuickSheet = null },
+            onOpenViewer = {
+                artQuickSheet = null
+                art?.let { openIllustrationViewer(it.id) }
+            },
+            onQuickEdit = { _ ->
+                artQuickSheet = null
+                val chapter = art?.chapterIndex ?: image.chapterIndex
+                onOpenIllustration(ReaderIllustrationRequest(bookId, chapter, emptyList()))
+            },
+            onLocate = {
+                coroutineScope.launch {
+                    val sourceOffset = viewModel.sourceOffsetForDisplayed(image.chapterIndex, image.charOffset)
+                    if (sourceOffset != null) viewModel.goToPosition(image.chapterIndex, sourceOffset)
+                    else snackbarHostState.showSnackbar("原文位置暂不可用")
+                }
+            },
+            onRemove = { delete ->
+                if (art != null) viewModel.removeReaderArt(art, delete)
+                artQuickSheet = null
+            },
+            onSetCover = art?.let { current ->
+                { viewModel.setReaderArtAsCover(current.imagePath); artQuickSheet = null }
+            }
+        )
+    }
+    illustrationViewer?.let { viewer ->
+        ReaderIllustrationViewer(state = viewer, onDismiss = { illustrationViewer = null })
     }
     if (generatedImageVisible) {
         ReaderGeneratedImageDialog(

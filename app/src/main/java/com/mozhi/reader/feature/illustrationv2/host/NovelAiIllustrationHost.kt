@@ -19,19 +19,16 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.illustrationv2.SessionStatus
-import com.mozhi.reader.ai.illustrationv2.ShotRuleOverride
 import com.mozhi.reader.ai.illustrationv2.ShotStatus as SessionShotStatus
 import com.mozhi.reader.feature.illustrationv2.*
 import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
-import com.mozhi.reader.feature.worldbook.WorldbookScreen
-import com.mozhi.reader.feature.worldbook.WorldbookScreenActions
 import com.mozhi.reader.ui.components.MoReadSecondaryPage
 import com.mozhi.reader.ui.components.MoReadSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class HostPage { READER, STORYBOARD, SHOT, CHARACTERS, SETTINGS, RULES }
+private enum class HostPage { READER, STORYBOARD, SHOT, CHARACTERS, SETTINGS }
 private data class HostConfirmation(val message: Int, val unknown: Boolean = false, val action: () -> Unit)
 
 @Composable
@@ -53,7 +50,6 @@ fun NovelAiIllustrationHost(
     var advanced by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var reconciling by remember { mutableStateOf<String?>(null) }
-    var ruleOverrideShotId by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     BackHandler(page != HostPage.READER) { page = HostPage.READER }
@@ -62,20 +58,6 @@ fun NovelAiIllustrationHost(
     LaunchedEffect(incomingSelection) {
         incomingSelection?.let { viewModel.accept(it); onSelectionConsumed(it) }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            try {
-                val text = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val bytes = stream.takeBytes(4 * 1024 * 1024 + 1)
-                        require(bytes.size <= 4 * 1024 * 1024) { context.getString(R.string.worldbook_import_too_large) }
-                        bytes.toString(Charsets.UTF_8)
-                    } ?: error(context.getString(R.string.worldbook_import_read_failed))
-                }
-                viewModel.importWorldbook(text, uri.lastPathSegment?.substringAfterLast('/') ?: "worldbook.json")
-            } catch (error: Exception) { viewModel.reportError(error.message.orEmpty()) }
-        }
-    }
     val scheme = state.chapter?.schemes?.firstOrNull { it.id == state.schemeId }
     val settings = GenerationSettingsSummary(scheme = scheme?.name.orEmpty(), model = scheme?.model.orEmpty(),
         dimensions = scheme?.dimensions.orEmpty(), configured = scheme != null, advancedExpanded = advanced,
@@ -83,10 +65,9 @@ fun NovelAiIllustrationHost(
         advanced = scheme?.let { listOf(stringResource(R.string.iv2_host_steps) to it.steps.toString(),
             stringResource(R.string.iv2_host_sampler) to it.sampler,
             stringResource(R.string.iv2_host_scale) to it.scale.toString()) }.orEmpty())
-    val rules = IllustrationRulesSummary(state.chapter?.mountedWorldbookTitle.orEmpty(),
-        warnings = state.chapter?.rules?.let { snapshot ->
-            snapshot.blockers.map { IllustrationNotice(it) } + snapshot.warnings.map { IllustrationNotice(it, false) }
-        } ?: listOf(IllustrationNotice(stringResource(R.string.iv2_host_rules_required))))
+    val rules = IllustrationRulesSummary(
+        state.lore.entries.joinToString(" · ").take(60).ifBlank { stringResource(R.string.iv2_rules_missing) },
+        warnings = state.lore.warning?.let { listOf(IllustrationNotice(it)) } ?: emptyList())
     val notices = listOfNotNull(state.error?.let { IllustrationNotice(it) }, state.adoptMessage?.let { IllustrationNotice(it, false) }) +
         (state.warnings + state.chapter?.notices.orEmpty()).distinct().map { IllustrationNotice(it, false) }
     val cast = state.selections.mapNotNull { selected -> state.chapter?.characters?.firstOrNull { it.key == selected.characterKey }?.name }
@@ -121,44 +102,35 @@ fun NovelAiIllustrationHost(
         override fun onOpenStoryboard() { page = HostPage.STORYBOARD }
         override fun onOpenCharacters() { page = HostPage.CHARACTERS }
         override fun onOpenSettings() { page = HostPage.SETTINGS }
-        override fun onOpenRules() { page = HostPage.RULES }
+        override fun onOpenRules() { page = HostPage.SETTINGS }
         override fun onInstructionChange(value: String) = viewModel.instruction(value)
-        override fun onAnalyze() { confirmation = HostConfirmation(R.string.iv2_host_split_cost) { viewModel.splitDrafts() } }
+        override fun onAnalyze() = viewModel.splitDrafts()
         override fun onSplitRemove(index: Int) = viewModel.splitRemove(index)
         override fun onSplitMoveUp(index: Int) = viewModel.splitMoveUp(index)
         override fun onSplitMergePrevious(index: Int) = viewModel.splitMergePrevious(index)
-        override fun onConfirmSplit() { confirmation = HostConfirmation(R.string.iv2_host_analysis_cost) { viewModel.confirmSplit() } }
+        override fun onConfirmSplit() = viewModel.confirmSplit()
         override fun onDiscardSplit() = viewModel.discardSplit()
-        override fun onAnalyzeShot(shotId: String) { confirmation = HostConfirmation(R.string.iv2_host_analysis_cost) { viewModel.analyzeShot(shotId) } }
-        override fun onRedraw(shotId: String) { confirmation = HostConfirmation(R.string.iv2_host_analysis_cost) {
-            selectedVersions = selectedVersions - shotId; viewModel.analyzeShot(shotId, true)
-        } }
+        override fun onAnalyzeShot(shotId: String) = viewModel.analyzeShot(shotId)
+        override fun onRedraw(shotId: String) { selectedVersions = selectedVersions - shotId; viewModel.analyzeShot(shotId, true) }
         override fun onEditPrompt(shotId: String) { editing = shotId }
         override fun onOpenShot(shotId: String) { page = HostPage.SHOT; activeShotId = shotId }
         override fun onSelectVersion(shotId: String, versionId: String) { selectedVersions = selectedVersions + (shotId to versionId) }
         override fun onReview(shotId: String) = viewModel.approve(shotId)
         override fun onApproveAll() = viewModel.approveAll()
-        override fun onGenerate(shotId: String) { confirmation = HostConfirmation(R.string.iv2_host_generate_cost_multi) {
-            viewModel.generate(listOf(shotId))
-        } }
+        override fun onGenerate(shotId: String) = viewModel.generate(listOf(shotId))
         override fun onAdopt(shotId: String, versionId: String) = viewModel.adopt(shotId, versionId)
         override fun onCandidateSelected(shotId: String, versionId: String, index: Int) = viewModel.selectCandidate(shotId, versionId, index)
         override fun onAdoptSelected() {
             val count = uiShots.count { it.hasSelectedAdoptableCandidate }
             if (count > 0) confirmation = HostConfirmation(R.string.iv2_host_adopt_selected_confirm) { viewModel.adoptSelected() }
         }
-        override fun onControlsChanged(shotId: String, controls: com.mozhi.reader.ai.illustrationv2.PromptControls) =
-            viewModel.updateControls(shotId, controls)
         override fun onCandidateCountChange(count: Int) = viewModel.setCandidateCount(count)
-        override fun onOpenRuleOverride(shotId: String) { ruleOverrideShotId = shotId }
         override fun onPause() = viewModel.pause()
         override fun onResumeNotStarted() {
             val ids = uiShots.filter { it.canGenerate }.map { it.id }
-            confirmation = HostConfirmation(R.string.iv2_host_generate_cost_multi) { viewModel.generate(ids) }
+            viewModel.generate(ids)
         }
-        override fun onResolveUnknown(shotId: String) {
-            confirmation = HostConfirmation(R.string.iv2_host_unknown_note, true) { viewModel.clearUnknown(shotId) }
-        }
+        override fun onRetryUnknown(shotId: String) = viewModel.retryUnknownAsNewVersion(shotId)
         override fun onResolvePendingAdoption(shotId: String) { reconciling = shotId; viewModel.inspectPending(shotId) }
         override fun onCharacterSelected(characterId: String, selected: Boolean) = viewModel.chooseCharacter(characterId, selected)
         override fun onAppearanceSelected(characterId: String, appearanceId: String) = viewModel.appearance(characterId, appearanceId)
@@ -256,25 +228,9 @@ fun NovelAiIllustrationHost(
                 }
             }
         }
-        HostPage.RULES -> WorldbookScreen(state.worldbook, WorldbookScreenActions(
-            importWorldbook = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-            selectWorldbook = { id -> viewModel.worldbookAction { viewModel.refreshWorldbook(id) } },
-            mountWorldbook = { id -> viewModel.worldbookAction { viewModel.runtime.worldbooks.setMounted(bookId.toString(), id) } },
-            setEntryEnabled = { id, enabled -> viewModel.worldbookEdit { document -> viewModel.runtime.worldbooks.setEntryEnabled(document, id, enabled) } },
-            setEntryStage = { id, stage -> viewModel.worldbookEdit { document -> viewModel.runtime.worldbooks.setEntryStage(document, id, stage) } },
-            setUseAsConstant = { id, constant -> viewModel.worldbookEdit { document -> viewModel.runtime.worldbooks.setUseAsConstant(document, id, constant) } },
-            bindVariable = { id, variable, value -> viewModel.worldbookEdit { document -> viewModel.runtime.worldbooks.bindVariable(document, id, variable, value) } },
-            clearVariable = { id, variable -> viewModel.worldbookEdit { document -> viewModel.runtime.worldbooks.bindVariable(document, id, variable, null) } },
-            recoverBackup = { viewModel.worldbookAction { viewModel.runtime.worldbooks.recoverFromBackup() } },
-            refreshPreview = { viewModel.worldbookAction { viewModel.refreshWorldbook() } }
-        ), actions::onBack)
     }
     confirmation?.let { pending -> AlertDialog(onDismissRequest = { confirmation = null },
-        text = { Text(if (pending.message == R.string.iv2_host_generate_cost_multi) {
-            val selectedIds = uiShots.filter { it.canGenerate }.map { it.id }
-            val shotsCount = if (selectedIds.isNotEmpty()) selectedIds.size else 1
-            stringResource(R.string.iv2_host_generate_cost_multi, shotsCount, state.candidateCount)
-        } else if (pending.message == R.string.iv2_host_adopt_selected_confirm) {
+        text = { Text(if (pending.message == R.string.iv2_host_adopt_selected_confirm) {
             stringResource(R.string.iv2_host_adopt_selected_confirm, uiShots.count { it.hasSelectedAdoptableCandidate })
         } else stringResource(pending.message)) },
         confirmButton = { TextButton({ confirmation = null; pending.action() }, enabled = !state.busy) {
@@ -300,74 +256,4 @@ fun NovelAiIllustrationHost(
             }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         } }, confirmButton = { TextButton({ reconciling = null }) { Text(stringResource(R.string.iv2_host_cancel)) } }) }
-    ruleOverrideShotId?.let { id -> uiShots.firstOrNull { it.id == id }?.let { shot ->
-        val rules = state.chapter?.rules?.rules.orEmpty()
-        RuleOverrideDialog(shot, rules, state.busy, onDismiss = { ruleOverrideShotId = null }) { override ->
-            ruleOverrideShotId = null
-            viewModel.updateRuleOverride(id, override)
-        }
-    } }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RuleOverrideDialog(shot: IllustrationShotUi, rules: List<com.mozhi.reader.ai.worldbook.EffectiveWorldbookRule>,
-    busy: Boolean, onDismiss: () -> Unit, onSave: (ShotRuleOverride) -> Unit) {
-    val enabled = remember(shot.id) { mutableStateMapOf<String, Boolean?>() }
-    val variables = remember(shot.id) { mutableStateMapOf<String, String>() }
-    LaunchedEffect(shot.id) {
-        shot.ruleOverride.entryEnabled.forEach { (id, value) -> enabled[id] = value }
-        shot.ruleOverride.variables.forEach { (ruleId, bindings) ->
-            bindings.forEach { (name, value) -> variables["$ruleId::$name"] = value }
-        }
-    }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.iv2_rule_override)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.iv2_host_rule_override_note), style = MaterialTheme.typography.bodySmall)
-            if (rules.isEmpty()) Text(stringResource(R.string.iv2_host_rule_override_empty))
-            rules.forEach { rule ->
-                Text(rule.title, style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(null to R.string.iv2_rule_override_inherit, true to R.string.iv2_rule_override_on,
-                        false to R.string.iv2_rule_override_off).forEach { (value, label) ->
-                        FilterChip(selected = enabled[rule.id] == value, enabled = !busy,
-                            onClick = { enabled[rule.id] = value },
-                            label = { Text(stringResource(label)) })
-                    }
-                }
-                rule.unresolvedVariables.forEach { variable ->
-                    OutlinedTextField(variables["${rule.id}::$variable"].orEmpty(),
-                        { variables["${rule.id}::$variable"] = it },
-                        enabled = !busy, singleLine = true,
-                        label = { Text("$variable · " + stringResource(R.string.iv2_rule_override_variables)) })
-                }
-            }
-        } },
-        confirmButton = { TextButton(enabled = !busy, onClick = {
-            val override = ShotRuleOverride(
-                entryEnabled = enabled.filterValues { it != null }.mapValues { it.value!! },
-                variables = variables.filterValues { it.isNotBlank() }.entries
-                    .groupBy({ it.key.substringBefore("::") }, { it.key.substringAfter("::") to it.value })
-                    .mapValues { it.value.toMap() }
-            )
-            onSave(override)
-        }) { Text(stringResource(R.string.iv2_rule_override_save)) } },
-        dismissButton = { Row {
-            TextButton(enabled = !busy, onClick = { onSave(ShotRuleOverride()) }) {
-                Text(stringResource(R.string.iv2_rule_override_clear))
-            }
-            TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.iv2_host_cancel)) }
-        } })
-}
-
-private fun java.io.InputStream.takeBytes(limit: Int): ByteArray {
-    val output = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(8192)
-    while (output.size() < limit) {
-        val count = read(buffer, 0, minOf(buffer.size, limit - output.size()))
-        if (count < 0) break
-        output.write(buffer, 0, count)
-    }
-    return output.toByteArray()
 }

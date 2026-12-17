@@ -72,9 +72,7 @@ class CharacterAutoAnalysisCoordinator(
             if (state.paused) store.update { it.copy(books = it.books + (bookId to state.copy(paused = false))) }
             return AutoAnalysisOutcome(backlogCount = state.backlogChapters.size)
         }
-        if (!networkAllowed && !settings.allowMobileNetwork) {
-            return AutoAnalysisOutcome(deferredByNetwork = true, backlogCount = state.backlogChapters.size)
-        }
+        // 不再按 Wi-Fi / 移动网络类型推迟分析，设置里也不存在网络类型开关。
         return analyzeBatches(bookId, drainAll = false, networkAllowed = networkAllowed)
     }
 
@@ -88,9 +86,6 @@ class CharacterAutoAnalysisCoordinator(
         if (state.backlogChapters.isEmpty()) {
             if (state.paused) store.update { it.copy(books = it.books + (bookId to state.copy(paused = false))) }
             return AutoAnalysisOutcome()
-        }
-        if (!networkAllowed && !doc.settingsFor(bookId).allowMobileNetwork) {
-            return AutoAnalysisOutcome(deferredByNetwork = true, backlogCount = state.backlogChapters.size)
         }
         return analyzeBatches(bookId, drainAll = true, networkAllowed = networkAllowed)
     }
@@ -125,9 +120,6 @@ class CharacterAutoAnalysisCoordinator(
             if (state.backlogChapters.isEmpty() || (!drainAll && state.backlogChapters.size < BATCH)) {
                 if (state.paused) store.update { it.copy(books = it.books + (bookId to state.copy(paused = false))) }
                 return AutoAnalysisOutcome(ran, backlogCount = state.backlogChapters.size)
-            }
-            if (!networkAllowed && !settings.allowMobileNetwork) {
-                return AutoAnalysisOutcome(ran, deferredByNetwork = true, backlogCount = state.backlogChapters.size)
             }
             val batch = state.backlogChapters.take(BATCH)
             val chapters = batch.map { index -> gateway.chapter(bookId, index) ?: error("章节 $index 不存在，无法分析。") }

@@ -329,8 +329,10 @@ internal class EpubBoxLayoutBackend(
         }
         spec.embeddedArt.anchoredIn(start, end).forEach { art ->
             cancellationCheck()
-            val lines = embeddedArtLines(art, geometry.left, geometry.width, spec, measure, end)
             state.addSpacing(embeddedArtGap(spec))
+            val available = if (state.pendingLines.isEmpty()) spec.visibleHeight
+                else (spec.visibleHeight - state.durY).coerceAtLeast(0f)
+            val lines = fitEmbeddedArtBlock(art, geometry.left, geometry.width, spec, measure, end, available)
             state.prepareForLine(lines.blockHeight())
             val origin = state.durY
             lines.forEach { line ->

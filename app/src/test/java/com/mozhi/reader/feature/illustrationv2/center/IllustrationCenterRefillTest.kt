@@ -1,6 +1,9 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
 import com.mozhi.reader.ai.illustrationv2.*
+import com.mozhi.reader.ai.director.DirectorPresetSnapshot
+import com.mozhi.reader.ai.director.DirectorPresets
+import com.mozhi.reader.ai.lorebook.LoreSnapshot
 import com.mozhi.reader.ai.media.ImageRecipe
 import com.mozhi.reader.ai.media.ShotSpec
 import com.mozhi.reader.ai.media.StyleSpec
@@ -11,13 +14,14 @@ import org.junit.Test
 class IllustrationCenterRefillTest {
     private val input = GenerationSessionInput(
         7, 0, "anchor", listOf(SelectedPassage("passage", 0, 0, 4, "正文片段", "anchor")),
-        "body", setOf(0), mapOf(0 to 4), emptyList(), RuleSnapshot("rules", 1, "rules", emptyList()),
-        ImageRecipe(style = StyleSpec(tags = "watercolor"), shot = ShotSpec(setting = "garden")), "scheme", "config"
+        "body", setOf(0), mapOf(0 to 4), emptyList(), LoreSnapshot(7, 1, "lore"),
+        ImageRecipe(style = StyleSpec(tags = "watercolor"), shot = ShotSpec(setting = "garden")), "scheme", "config",
+        director = DirectorPresetSnapshot.from(DirectorPresets.defaultPreset())
     )
 
     private fun shot(id: String, status: ShotStatus, requested: Int = 1, generated: Int = 0,
         pending: Boolean = false): PlannedShot {
-        val frozen = FrozenPrompt(input.recipe, "scene", "negative", emptyList(), "rules", "config", "body",
+        val frozen = FrozenPrompt(input.recipe, "scene", "negative", emptyList(), input.lore.fingerprint, "config", "body",
             "prompt-$id", sessionFingerprint(input))
         val assets = List(generated) { SessionAsset("/tmp/$id-$it.png", recipeJson = "{}", createdAt = it.toLong()) }
         val version = ShotVersion("version-$id", frozenPrompt = frozen, status = status, createdAt = 1,

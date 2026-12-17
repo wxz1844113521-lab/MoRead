@@ -136,38 +136,27 @@ fun ReaderCharacterLibraryScreen(
 @Composable
 private fun AnalysisSettingsSection(state: ReaderCharacterLibraryState, viewModel: ReaderCharacterLibraryViewModel) {
     var globalEnabled by remember(state.settings) { mutableStateOf(state.settings.enabled) }
-    var globalMobile by remember(state.settings) { mutableStateOf(state.settings.allowMobileNetwork) }
     val override = state.bookOverride
     var useOverride by remember(override) { mutableStateOf(override != null) }
     var bookEnabled by remember(override) { mutableStateOf(override?.enabled ?: state.settings.enabled) }
-    var bookMobile by remember(override) { mutableStateOf(override?.allowMobileNetwork ?: state.settings.allowMobileNetwork) }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.nai_analysis_settings_global), style = MaterialTheme.typography.titleSmall)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(globalEnabled, { globalEnabled = it; viewModel.setGlobalSettings(it, globalMobile) },
+            Checkbox(globalEnabled, { globalEnabled = it; viewModel.setGlobalSettings(it, true) },
                 enabled = !state.busy, modifier = Modifier.testTag("nai-analysis-enabled"))
             Text(stringResource(R.string.nai_analysis_enabled))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(globalMobile, { globalMobile = it; viewModel.setGlobalSettings(globalEnabled, it) },
-                enabled = !state.busy, modifier = Modifier.testTag("nai-analysis-mobile"))
-            Text(stringResource(R.string.nai_analysis_mobile))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(useOverride, {
                 useOverride = it
-                viewModel.setBookOverride(it, bookEnabled, bookMobile)
+                viewModel.setBookOverride(it, bookEnabled, true)
             }, enabled = !state.busy, modifier = Modifier.testTag("nai-analysis-book-override"))
             Text(stringResource(R.string.nai_analysis_book_override))
         }
         if (useOverride) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(bookEnabled, { bookEnabled = it; viewModel.setBookOverride(true, it, bookMobile) }, enabled = !state.busy)
+                Checkbox(bookEnabled, { bookEnabled = it; viewModel.setBookOverride(true, it, true) }, enabled = !state.busy)
                 Text(stringResource(R.string.nai_analysis_enabled))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(bookMobile, { bookMobile = it; viewModel.setBookOverride(true, bookEnabled, it) }, enabled = !state.busy)
-                Text(stringResource(R.string.nai_analysis_mobile))
             }
         }
     }

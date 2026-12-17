@@ -8,15 +8,27 @@ import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
+import com.mozhi.reader.core.illustration.vision.matchVisionMemories
+import com.mozhi.reader.core.illustration.vision.toLoreEntry
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.core.library.effectiveLookForChapter
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.MaterialParts
 import com.mozhi.reader.core.media.isNovelAiDialectModel
 import com.mozhi.reader.core.retrieval.ReadingScope
-import com.mozhi.reader.core.worldbook.WorldbookRepository
+import com.mozhi.reader.ai.director.DirectorPresetSnapshot
+import com.mozhi.reader.ai.director.PromptLayer
+import com.mozhi.reader.ai.director.PromptLayerInput
+import com.mozhi.reader.ai.director.PromptLayerPreview
+import com.mozhi.reader.ai.director.PromptRuleEngine
+import com.mozhi.reader.ai.director.PromptVariables
+import com.mozhi.reader.ai.lorebook.LoreMatcher
+import com.mozhi.reader.ai.lorebook.LoreSnapshot
+import com.mozhi.reader.core.director.DirectorPresetStore
+import com.mozhi.reader.core.lorebook.LoreRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,8 +51,15 @@ class NovelAiIllustrationRuntime @Inject constructor(
     media: AiMediaGenerationService,
     illustrations: IllustrationRepository
 ) {
-    val worldbooks = WorldbookRepository.privateStorage(context)
-    val sessions = IllustrationSessionRepository(GenerationSessionStore(File(context.filesDir, "nai-sessions/sessions-v1.json")))
+    val lore = LoreRepository.privateStorage(context)
+    val visionMemory = com.mozhi.reader.core.illustration.vision.VisionMemoryStore(
+        File(context.filesDir, "nai-vision/vision-memory-v1.json"))
+    val promptVariables = com.mozhi.reader.core.illustration.vision.PromptVariableStore(
+        File(context.filesDir, "nai-vision/prompt-vars-v1.json"))
+    val promptWeights = com.mozhi.reader.core.illustration.vision.PromptWeightStore(
+        File(context.filesDir, "nai-vision/prompt-weights-v1.json"))
+    val directorPresets = DirectorPresetStore(File(context.filesDir, "nai-director"))
+    val sessions = IllustrationSessionRepository(GenerationSessionStore(File(context.filesDir, "nai-sessions/sessions-v2.json")))
     val gateway = NovelAiSessionGateway(clients, media, illustrations)
     val analysisStore = com.mozhi.reader.core.characteranalysis.CharacterAnalysisStore(
         File(context.filesDir, "nai-analysis/character-analysis-v1.json"))
@@ -65,11 +84,13 @@ class NovelAiIllustrationRuntime @Inject constructor(
     val service = IllustrationSessionService(sessions, gateway, environment)
     val adoptionRecovery = HostAdoptionRecovery(illustrations, sessions, service)
 
-    suspend fun context(bookId: Long, chapterIndex: Int): HostChapterContext = withContext(Dispatchers.IO) {
+    suspend fun context(bookId: Long, chapterIndex: Int, fullChapterAuthorized: Boolean = false): HostChapterContext = withContext(Dispatchers.IO) {
         val book = library.getBook(bookId) ?: error("书籍不存在。")
         require(book.removedAt == 0L) { "书籍已移除。" }
-        val scope = ReadingScope.uptoProgress(book).intersect(ReadingScope.upto(chapterIndex, Int.MAX_VALUE))
-        require(scope.allowsChapter(chapterIndex)) { "本章超过已读范围。" }
+        // 阅读前预生成：章节配图与视觉设定可以面向尚未翻开的章节提前设计，只按章节时间线隔离后续章节。
+        @Suppress("UNUSED_VARIABLE") val chapterOnly = fullChapterAuthorized
+        val scope = ReadingScope.upto(chapterIndex, Int.MAX_VALUE)
+        require(scope.allowsChapter(chapterIndex)) { "章节不存在或超出范围。" }
         val chapter = library.getChapter(bookId, chapterIndex) ?: error("章节不存在。")
         val body = library.readChapterTextStrict(bookId, chapter)
         val looks = consistency.looks(bookId)
@@ -78,6 +99,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
         }.map { character ->
             val appearances = looks.filter { it.characterKey == character.characterKey && it.natural.ifBlank { it.tags }.isNotBlank() &&
                 scope.allowsPosition(it.sinceChapter, 0) && lookWithinScope(it, scope) }
+                .effectiveLookForChapter(chapterIndex)?.let(::listOf).orEmpty()
             HostCharacter(character.characterKey, character.name, appearances, true)
         }.filter { it.appearances.isNotEmpty() }
         val outfits = database.studioLibraryDao().observeMaterials(bookId).first().filter {
@@ -89,46 +111,43 @@ class NovelAiIllustrationRuntime @Inject constructor(
             it.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(it.profile.model)
         }.map { preset -> HostScheme(preset.id, preset.name, preset.profile.model, preset.profile.size,
             preset.profile.steps, preset.profile.sampler, preset.profile.scale) }
-        val worldbookLibrary = worldbooks.list()
-        val mounted = worldbookLibrary.mountedByBook[bookId.toString()]?.let { id ->
-            worldbookLibrary.documents.firstOrNull { it.id == id } }
-        val rules = mounted?.let { worldbooks.preview(bookId.toString(), it.id) }
+        val loreSnapshot = augmentedLore(bookId, chapterIndex, body, lore.snapshot(bookId))
+        val director = directorPresets.resolveCurrent(true)
         HostChapterContext(chapter.title, body, scope.readableEnd(chapterIndex, body), characters, outfits, schemes,
-            rules, mounted?.name.orEmpty(), buildList {
+            loreSnapshot.entries, loreSnapshot.warnings, director.name, buildList {
                 if (characters.isEmpty()) add("当前没有已审核、已锁定且来源可核对的角色外貌，可先生成无人物场景。")
                 if (schemes.isEmpty()) add("请先保存一个 NovelAI 原生协议方案。")
-                if (mounted == null) add("请先为本书挂载一份世界书，完成规则设置后才能生成。")
-                worldbookLibrary.warning?.let(::add)
-                addAll(rules?.warnings.orEmpty())
-                addAll(rules?.blockers.orEmpty())
+                addAll(loreSnapshot.warnings)
             })
     }
 
-    suspend fun pickChapter(bookId: Long, chapterIndex: Int, limit: Int): List<SelectedPassage> =
+    suspend fun pickChapter(bookId: Long, chapterIndex: Int, limit: Int, fullChapterAuthorized: Boolean = false,
+        beforeAnalysis: suspend () -> Unit = {}, afterAnalysis: suspend () -> Unit = {}): List<SelectedPassage> =
         withContext(Dispatchers.IO) {
-            pickChapterScenes(chapterIndex, limit, { context(bookId, chapterIndex) }) { messages ->
-                val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
-                chat.client.chat(messages, chat.options.copy(reasoning = null))
-            }
+            pickChapterScenes(chapterIndex, limit, { context(bookId, chapterIndex, fullChapterAuthorized) },
+                analyze = { messages ->
+                    val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
+                    chat.client.chat(messages, chat.options.copy(reasoning = null)).also { afterAnalysis() }
+                }, beforeAnalyze = beforeAnalysis)
         }
 
     suspend fun snapshot(bookId: Long, chapterIndex: Int, passages: List<SelectedPassage>,
-        selections: List<HostCharacterSelection>, schemeId: String, instruction: String = ""): GenerationSessionInput =
+        selections: List<HostCharacterSelection>, schemeId: String, instruction: String = "",
+        fullChapterAuthorized: Boolean = false): GenerationSessionInput =
         withContext(Dispatchers.IO) {
-            val current = context(bookId, chapterIndex)
-            require(current.rules != null) { "请先为本书挂载一份世界书，再创建配图会话。" }
+            val current = context(bookId, chapterIndex, fullChapterAuthorized)
+            val loreSnapshot = augmentedLore(bookId, chapterIndex, current.body, lore.snapshot(bookId))
+            val director = directorPresets.resolveCurrent(true)
             val verified = validateHostPassages(current.body, current.readableEnd, chapterIndex, passages)
             require(selections.map { it.characterKey }.distinct().size == selections.size) { "角色选择重复。" }
             require(current.schemes.any { it.id == schemeId }) { "请选择已保存的 NovelAI 原生方案。" }
-            val book = library.getBook(bookId) ?: error("书籍不存在。")
-            val scope = ReadingScope.uptoProgress(book).intersect(ReadingScope.upto(chapterIndex, Int.MAX_VALUE))
+            val scope = ReadingScope.upto(chapterIndex, Int.MAX_VALUE)
             val authorized = linkedMapOf(chapterIndex to current.readableEnd)
             val cast = selections.map { selection ->
                 val character = current.characters.firstOrNull { it.key == selection.characterKey }
-                    ?: error("角色已删除、取消审核或超出已读范围，请重新绑定。")
+                    ?: error("角色已删除或取消审核，请重新绑定。")
                 val look = character.appearances.firstOrNull { it.id == selection.appearanceId }
                     ?: error("所选外貌不可用，请重新绑定。")
-                require(look.referenceIds.isEmpty()) { "首版不支持角色参考图，请选择纯文字外貌。" }
                 verifyLookEvidence(bookId, look, scope, authorized)
                 val outfit = selection.outfitId?.let { id -> current.outfits.firstOrNull { it.id == id }
                     ?: error("所选服装已删除或停用，请重新绑定。") }
@@ -141,49 +160,138 @@ class NovelAiIllustrationRuntime @Inject constructor(
                 CharacterSnapshot(character.key, character.name, look.natural.ifBlank { look.tags },
                     outfit?.detail.orEmpty(), sourceChapter, sourceEnd)
             }
-            val style = consistency.style(bookId)
-            require(style.referenceIds.isEmpty()) { "首版不支持画风参考图或 Vibe，请先移除。" }
-            val recipe = ImageRecipe(style = style.copy(planningInstruction = "", conversionInstruction = "",
-                legacySystemInstruction = ""), taskInstruction = instruction,
-                generationChannelPresetId = schemeId, automaticRouting = false).withHostSelections(selections)
+            val weightedTags = com.mozhi.reader.core.illustration.vision.PromptWeightStore.render(promptWeights.forBook(bookId))
+            val baseStyle = consistency.style(bookId)
+            val styleWithWeights = if (weightedTags.isBlank()) baseStyle
+            else baseStyle.copy(tags = listOf(baseStyle.tags, weightedTags).filter { it.isNotBlank() }.joinToString(", "))
+            val style = styleWithWeights.copy(planningInstruction = "", conversionInstruction = "",
+                legacySystemInstruction = "")
+            val castLooks = selections.map { selection ->
+                current.characters.first { it.key == selection.characterKey }.appearances.first { it.id == selection.appearanceId }
+            }
+            val resolved = clients.imageGeneration(schemeId)
+            val imageSettings = resolved.settings ?: error("NovelAI 方案缺少有效配置。")
+            require(imageSettings.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(imageSettings.model)) {
+                "此会话仅支持 NovelAI 原生方案。"
+            }
+            val referencePlan = planReferences(resolved.client.capabilities, castLooks, style)
+            val baseRecipe = ImageRecipe(style = style, cast = castLooks, references = referencePlan.references,
+                referenceVersions = emptyMap(), taskInstruction = instruction,
+                generationChannelPresetId = schemeId, automaticRouting = false)
+            val recipe = baseRecipe.copy(referenceVersions = consistency.referenceVersions(baseRecipe))
+                .withHostSelections(selections)
             GenerationSessionInput(bookId, chapterIndex, verified.first().stableAnchor, verified,
                 hostHash(current.body), authorized.keys.toSet(), authorized, cast,
-                mapHostRules(current.rules, instruction), recipe, schemeId, gateway.configurationFingerprint(schemeId))
+                loreSnapshot, recipe, schemeId, gateway.configurationFingerprint(schemeId),
+                fullChapterAuthorized, DirectorPresetSnapshot.from(director))
         }
 
     suspend fun create(input: GenerationSessionInput, groups: List<List<String>>,
         selections: List<HostCharacterSelection>, proposals: List<ProposedShot>? = null): GenerationSession {
         require(input.recipe.hostSelections() == selections) { "资料选择与审核输入不一致，请重新选择。" }
         val current = snapshot(input.bookId, input.chapterIndex, input.passages, selections,
-            input.schemeId, input.recipe.taskInstruction)
+            input.schemeId, input.recipe.taskInstruction, input.fullChapterAuthorized)
         require(sessionFingerprint(current) == sessionFingerprint(input)) { "正文或资料已变化，请重新核对。" }
-        return sessions.create(current, groups, proposals)
+        val chapter = library.getChapter(input.bookId, input.chapterIndex) ?: error("章节不存在。")
+        val body = library.readChapterTextStrict(input.bookId, chapter)
+        val readableEnd = input.authorizedEndOffsets[input.chapterIndex] ?: body.length
+        val windows = groups.map { ids ->
+            val first = input.passages.filter { it.id in ids }.minByOrNull { it.startOffset }?.startOffset ?: 0
+            LoreMatcher.windowBefore(body, first, readableEnd)
+        }
+        return sessions.create(current, groups, proposals, windows)
     }
 
     /** Completed chapters = chapters before the furthest chapter the reader has entered. */
     suspend fun completedChapters(bookId: Long): Int = library.getBook(bookId)?.maxReachedChapterIndex ?: 0
 
-    /** Auto analysis runs on Wi-Fi or mobile data only when the book/global policy allows it. */
+    suspend fun activeNovelAiSchemeId(schemes: List<HostScheme>): String {
+        val activeId = apiSettings.activePresetId.first()
+        require(activeId != null && schemes.any { it.id == activeId }) {
+            "请先将已保存的 NovelAI 原生方案设为当前生图方案。"
+        }
+        return activeId
+    }
+
+    /** 自动分析不再受 Wi-Fi 或移动网络类型限制。 */
+    suspend fun lockedCharacterCount(bookId: Long): Int = withContext(Dispatchers.IO) {
+        database.novelWorkbenchDao().characters(bookId).count { it.confirmed && it.appearanceLocked }
+    }
+
+    /** Mirrors chapter-triggered visual memories into the lore snapshot so director + source tracking reuse it. */
+    private fun augmentedLore(
+        bookId: Long,
+        chapterIndex: Int,
+        body: String,
+        base: LoreSnapshot
+    ): LoreSnapshot {
+        val hits = matchVisionMemories(visionMemory.entries(bookId), body, chapterIndex)
+        val variables = promptVariables.forBook(bookId)
+        val withVariables = if (variables.isEmpty()) base.entries else base.entries.map { entry ->
+            val resolved = com.mozhi.reader.ai.director.PromptVariables.resolve(entry.content, variables)
+            if (resolved == entry.content) entry else entry.copy(content = resolved)
+        }
+        val entries = withVariables + hits.map { it.toLoreEntry() }
+        if (variables.isEmpty() && hits.isEmpty()) return base
+        val suffix = buildString {
+            if (hits.isNotEmpty()) append("+vision-").append(hits.joinToString("-") { it.id.take(8) })
+            if (variables.isNotEmpty()) append("+vars-").append(variables.hashCode())
+        }
+        return base.copy(entries = entries, fingerprint = base.fingerprint + suffix)
+    }
+
     suspend fun checkCharacterAnalysis(bookId: Long, networkAllowed: Boolean): com.mozhi.reader.core.characteranalysis.AutoAnalysisOutcome =
         characterAnalysis.onProgress(bookId, completedChapters(bookId), networkAllowed)
 
     suspend fun resumeCharacterAnalysis(bookId: Long, networkAllowed: Boolean): com.mozhi.reader.core.characteranalysis.AutoAnalysisOutcome =
         characterAnalysis.resumeAfterReview(bookId, networkAllowed)
 
-    fun networkAllowsAutoAnalysis(): Boolean = try {
-        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return false
-        val network = manager.activeNetwork ?: return false
-        val caps = manager.getNetworkCapabilities(network) ?: return false
-        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
-                !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR))
-    } catch (error: SecurityException) {
-        false
+    fun networkAllowsAutoAnalysis(): Boolean = true
+
+    /** 本书局部重绘蒙版固定路径；存在即表示有可用蒙版。 */
+    fun maskFile(bookId: Long): File = File(context.filesDir, "nai-vision/masks/mask-book$bookId.png")
+
+    /**
+     * 用真实运行数据组装六层规则预览（不调用付费模型、不修改任何配置）：
+     * 画风、世界书（含变量解析与视觉记忆命中）、锁定角色 DNA、章节状态与权重都会实际进入预览文本。
+     */
+    suspend fun previewPromptLayers(bookId: Long, chapterIndex: Int): PromptLayerPreview = withContext(Dispatchers.IO) {
+        val current = context(bookId, chapterIndex)
+        val variables = promptVariables.forBook(bookId)
+        val style = consistency.style(bookId)
+        val weighted = com.mozhi.reader.core.illustration.vision.PromptWeightStore.render(promptWeights.forBook(bookId))
+        val styleTags = listOf(style.tags, weighted).filter { it.isNotBlank() }.joinToString(", ")
+        val styleText = styleTags.ifBlank { style.natural }
+        val loreText = current.lore.joinToString("\n") { entry ->
+            "[${entry.title.ifBlank { entry.id }}] ${PromptVariables.resolve(entry.content, variables)}"
+        }
+        val characterText = current.characters.joinToString("\n") { character ->
+            val look = character.appearances.firstOrNull()
+            "${character.name}: ${look?.natural?.ifBlank { look.tags }.orEmpty()}"
+        }
+        val layers = listOf(
+            PromptLayerInput(PromptLayer.GLOBAL, "全局规则", "内置通用规则",
+                "清晰主体、完整构图、正确人体结构；避免水印、文字与多余肢体。导演预设：${current.directorName.ifBlank { "默认" }}"),
+            PromptLayerInput(PromptLayer.STYLE_PRESET, "画风预设", "本书画风与标签权重",
+                listOf(
+                    styleText.takeIf { it.isNotBlank() }?.let { "正向：$it" }.orEmpty(),
+                    style.negative.takeIf { it.isNotBlank() }?.let { "负面：$it" }.orEmpty()
+                ).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "（尚未设置画风标签）" }),
+            PromptLayerInput(PromptLayer.BOOK_LORE, "本书世界书", "已启用条目 ${current.lore.size} 条（含变量与视觉记忆）",
+                loreText.ifBlank { "（当前章节未命中世界书或视觉记忆）" }),
+            PromptLayerInput(PromptLayer.CHARACTER_DNA, "角色 DNA", "第 ${chapterIndex + 1} 章生效的锁定角色 ${current.characters.size} 位",
+                characterText.ifBlank { "（当前时间线没有已锁定角色）" }),
+            PromptLayerInput(PromptLayer.CHAPTER_STATE, "章节状态", "第 ${chapterIndex + 1} 章 · ${current.chapterTitle}",
+                "章节正文 ${current.body.length} 字；地点、服装变化与剧情状态会在镜头分析时从本章原文冻结。"),
+            PromptLayerInput(PromptLayer.SHOT_OVERRIDE, "单张插图覆盖", "镜头分析阶段写入",
+                "（尚未选择镜头：姿势、表情、构图与临时覆盖在生成镜头时写入此层）")
+        )
+        PromptRuleEngine.compose(layers, variables)
     }
 
     suspend fun currentInput(session: GenerationSession): GenerationSessionInput = snapshot(session.input.bookId,
         session.input.chapterIndex, session.input.passages, session.input.recipe.hostSelections(),
-        session.input.schemeId, session.input.recipe.taskInstruction)
+        session.input.schemeId, session.input.recipe.taskInstruction, session.input.fullChapterAuthorized)
 
     fun hostSelections(session: GenerationSession): List<HostCharacterSelection> = session.input.recipe.hostSelections()
 
@@ -201,7 +309,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
 
     private suspend fun verifyLookEvidence(bookId: Long, look: LookSpec, scope: ReadingScope,
         authorized: MutableMap<Int, Int>) {
-        require(lookWithinScope(look, scope)) { "外貌来源超过已读范围或缺少可核对坐标。" }
+        require(lookWithinScope(look, scope)) { "外貌来源缺少可核对坐标或超出目标章节时间线。" }
         look.attributes.filter { it.chapterIndex != null }.groupBy { it.chapterIndex!! }.forEach { (index, attributes) ->
             require(scope.allowsChapter(index))
             val chapter = library.getChapter(bookId, index) ?: error("外貌来源章节不存在。")

@@ -2,12 +2,15 @@ package com.mozhi.reader.core.illustrationv2.host
 
 import android.content.Context
 import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.client.ImageGenerationClient
 import com.mozhi.reader.ai.client.ResolvedImageGeneration
+import com.mozhi.reader.ai.lorebook.LoreEntry
+import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.StyleSpec
-import com.mozhi.reader.ai.worldbook.WorldbookStage
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.BookEntity
 import com.mozhi.reader.core.database.entity.BookSourceType
@@ -41,7 +44,6 @@ class NovelAiIllustrationRuntimeTest {
     private lateinit var runtime: NovelAiIllustrationRuntime
     private var body = "雨停了。" + "这是已经阅读的正文。".repeat(12)
     private var deletedBook: Long? = null
-    private lateinit var documentId: String
 
     @Before fun setup() {
         val context = mockk<Context>()
@@ -57,19 +59,19 @@ class NovelAiIllustrationRuntimeTest {
         coEvery { library.readChapterTextStrict(any(), any()) } answers { body }
         coEvery { consistency.looks(any()) } returns emptyList()
         coEvery { consistency.style(any()) } returns StyleSpec()
+        coEvery { consistency.referenceVersions(any()) } returns emptyMap()
         coEvery { database.novelWorkbenchDao().characters(any()) } returns emptyList()
         every { database.studioLibraryDao().observeMaterials(any()) } returns flowOf(emptyList())
         every { apiSettings.presets } returns flowOf(listOf(ImageApiPreset("scheme", "NovelAI", ImageApiProvider.NOVELAI,
             ImageProviderProfile(model = "nai-diffusion-4-5-full", size = "832x1216"))))
-        coEvery { clients.imageGeneration("scheme") } returns ResolvedImageGeneration(mockk(), "NovelAI", presetId = "scheme",
+        val imageClient = mockk<ImageGenerationClient>()
+        every { imageClient.capabilities } returns ImageCapabilities(tags = true, maxReferences = 4, seed = true)
+        coEvery { clients.imageGeneration("scheme") } returns ResolvedImageGeneration(imageClient, "NovelAI", presetId = "scheme",
             settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full"))
         runtime = NovelAiIllustrationRuntime(context, library, consistency, database, apiSettings, clients,
             mockk<AiMediaGenerationService>(), mockk<IllustrationRepository>())
-        val document = runtime.worldbooks.import("""{"entries":{"0":{"uid":1,"comment":"正向","content":"red sky","constant":true,"disable":false}}}""", "规则")
-        documentId = document.id
-        runtime.worldbooks.setEntryStage(document.id, document.entries.first().id, WorldbookStage.POSITIVE)
-        runtime.worldbooks.setMounted("7", document.id)
-        runtime.worldbooks.setMounted("8", document.id)
+        runtime.lore.upsert(LoreEntry(id = "global-sky", title = "天空", scope = LoreScope.GLOBAL,
+            isConstant = true, content = "red sky"))
     }
 
     private suspend fun create(bookId: Long = 7) = runtime.snapshot(bookId, 0,
@@ -98,12 +100,18 @@ class NovelAiIllustrationRuntimeTest {
         assertTrue(runtime.sessions.store.load().sessions.all { it.shots.all { shot -> shot.versions.isEmpty() } })
     }
 
-    @Test fun missingMountBlocksCreationAndRuleEditsInvalidateSavedReview() = runBlocking {
+    @Test fun loreEditsInvalidateSavedReviewAndOtherBookEntriesStayOutOfSession() = runBlocking {
         val session = create()
-        val entry = runtime.worldbooks.list().documents.first { it.id == documentId }.entries.first()
-        runtime.worldbooks.setEntryEnabled(documentId, entry.id, false)
-        assertNotEquals(sessionFingerprint(session.input), sessionFingerprint(runtime.currentInput(session)))
-        runtime.worldbooks.setMounted("7", null)
-        assertTrue(runCatching { runtime.currentInput(session) }.isFailure)
+        runtime.lore.upsert(LoreEntry(id = "other-book", title = "别书设定", scope = LoreScope.BOOK,
+            bookId = 8, isConstant = true, content = "blue moon"))
+        val afterOtherBookEdit = runtime.currentInput(session)
+        assertNotEquals(sessionFingerprint(session.input), sessionFingerprint(afterOtherBookEdit))
+        assertTrue(afterOtherBookEdit.lore.entries.none { it.id == "other-book" })
+        assertEquals(session.input.lore.entries, afterOtherBookEdit.lore.entries)
+
+        runtime.lore.setEnabled("global-sky", false)
+        assertNotEquals(sessionFingerprint(afterOtherBookEdit), sessionFingerprint(runtime.currentInput(session)))
+        val live = runtime.currentInput(session)
+        assertTrue(live.lore.entries.none { it.id == "global-sky" || it.id == "other-book" })
     }
 }

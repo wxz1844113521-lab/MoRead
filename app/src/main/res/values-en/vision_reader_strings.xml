@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_illustration_style_title">Illustration display</string>
+    <string name="reader_illustration_style_natural">Natural</string>
+    <string name="reader_illustration_style_immersive">Immersive</string>
+    <string name="reader_illustration_style_small">Small</string>
+    <string name="reader_illustration_style_collapsible">Collapsed</string>
+    <string name="reader_illustration_style_fullscreen">Full screen</string>
+    <string name="reader_illustration_style_text_only">Text only</string>
+    <string name="reader_set_as_cover">Set as cover</string>
+    <string name="reader_set_cover_done">Set as book cover</string>
+    <string name="reader_set_cover_failed">Could not set cover</string>
+</resources>

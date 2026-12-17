@@ -140,7 +140,9 @@ class AiMediaGenerationService @Inject constructor(
         @Suppress("UNUSED_PARAMETER") allowPaidRequest: Boolean = false,
         /** One-shot source image for providers with native image-to-image support. Never added to the image library. */
         inputImagePath: String? = null,
-        imageEditAdvice: String = "", redrawStrength: Float? = null
+        imageEditAdvice: String = "", redrawStrength: Float? = null,
+        /** 局部重绘蒙版（白=重绘）；仅在图生图有原图时生效。 */
+        maskPath: String? = null
     ): IllustrationEntity {
         observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Preparing))
         val cleanPrompt = prompt.trim()
@@ -223,9 +225,15 @@ class AiMediaGenerationService @Inject constructor(
             actualRecipe.copy(cast = emptyList(), references = emptyList())
         }
         var request = imageConsistency.request(requestRecipe, resolved.client, bookId, planSettings = api).copy(generation = actualRecipe.generation, redrawStrength = actualRecipe.editStrength ?: 0.6f)
+        val maskBytes = if (inputImagePath != null && !maskPath.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                File(maskPath).takeIf { it.isFile && it.length() in 1..10L * 1024 * 1024 }?.readBytes()
+            }
+        } else null
         if (inputImagePath != null) request = request.withEditImage(inputImagePath, editInstruction,
             resolved.client.capabilities.tags, actualRecipe.editSourceVersion) { current, advice -> imagePromptComposer.revise(current, advice, api.copy(promptAssistant = actualRecipe.style.conversionInstruction,
                 systemPrompt = actualRecipe.style.legacySystemInstruction)) }
+        if (maskBytes != null) request = request.copy(mask = maskBytes)
         val audit = ImageRequestAudit(
             prompt = request.prompt,
             negative = request.negative,

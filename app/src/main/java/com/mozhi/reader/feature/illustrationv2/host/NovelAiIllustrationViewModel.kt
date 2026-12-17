@@ -7,10 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.illustrationv2.*
 import com.mozhi.reader.core.illustrationv2.host.*
-import com.mozhi.reader.core.worldbook.WorldbookLibrary
+import com.mozhi.reader.ai.director.DirectorPreset
+import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
-import com.mozhi.reader.feature.worldbook.WorldbookBindingChoice
-import com.mozhi.reader.feature.worldbook.WorldbookScreenState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -35,7 +34,7 @@ data class IllustrationHostState(
     val sessions: List<GenerationSession> = emptyList(),
     val session: GenerationSession? = null,
     val liveInput: GenerationSessionInput? = null,
-    val worldbook: WorldbookScreenState = WorldbookScreenState("", WorldbookLibrary()),
+    val lore: LoreUiState = LoreUiState(),
     val busy: Boolean = false,
     val pickingChapter: Boolean = false,
     val error: String? = null,
@@ -48,6 +47,15 @@ data class IllustrationHostState(
     val analysisPaused: Boolean = false,
     val adopting: Boolean = false,
     val adoptMessage: String? = null
+)
+
+data class LoreUiState(
+    val entries: List<LoreEntry> = emptyList(),
+    val warning: String? = null,
+    val directorName: String = "",
+    val directorPresets: List<DirectorPreset> = emptyList(),
+    val activeDirectorId: String? = null,
+    val followModelType: Boolean = true
 )
 
 @HiltViewModel
@@ -147,46 +155,39 @@ class NovelAiIllustrationViewModel @Inject constructor(
             .sortedByDescending { it.updatedAt }
         val session = sessions.firstOrNull { it.id == saved.get<String>("nai-session") } ?: sessions.firstOrNull()
         if (session != null && mutable.value.session?.id != session.id) restoreSelection(session)
-        val scheme = mutable.value.schemeId.ifBlank { session?.input?.schemeId ?: chapter.schemes.firstOrNull()?.id.orEmpty() }
+        val activeScheme = runCatching { runtime.activeNovelAiSchemeId(chapter.schemes) }.getOrNull()
+            ?.takeIf { id -> chapter.schemes.any { it.id == id } }
+        val sessionScheme = session?.input?.schemeId
+            ?.takeIf { id -> chapter.schemes.any { it.id == id } }
+        val currentScheme = mutable.value.schemeId
+            .takeIf { id -> chapter.schemes.any { it.id == id } }
+        val scheme = sessionScheme ?: activeScheme ?: currentScheme ?: chapter.schemes.firstOrNull()?.id.orEmpty()
         mutable.value = mutable.value.copy(chapter = chapter, sessions = sessions, session = session,
             schemeId = scheme, warnings = (mutable.value.warnings + all.warnings).distinct())
         val live = session?.let { runCatching { runtime.currentInput(it) }.onFailure { error ->
             mutable.value = mutable.value.copy(error = error.message ?: error.javaClass.simpleName)
         }.getOrNull() }
         mutable.value = mutable.value.copy(liveInput = live)
-        refreshWorldbook()
+        refreshLore()
     }
 
-    suspend fun refreshWorldbook(selected: String? = null) = withContext(Dispatchers.IO) {
-        val library = runtime.worldbooks.list()
-        val id = selected ?: mutable.value.worldbook.selectedId ?: library.mountedByBook[bookId.toString()]
-        val bindings = bindingChoices()
-        val preview = id?.let { runtime.worldbooks.preview(bookId.toString(), it) }
-        mutable.value = mutable.value.copy(worldbook = WorldbookScreenState(bookId.toString(), library,
-            id, preview, bindingChoices = bindings))
+    suspend fun refreshLore() = withContext(Dispatchers.IO) {
+        val library = runtime.lore.list()
+        val file = runtime.directorPresets.load()
+        val director = runtime.directorPresets.resolve(file, true)
+        mutable.value = mutable.value.copy(lore = LoreUiState(library.entries, library.warning, director.name,
+            file.presets, file.activePresetId, file.followModelType))
     }
 
-    private fun bindingChoices(): List<WorldbookBindingChoice> {
-        val chapter = mutable.value.chapter ?: return emptyList()
-        return mutable.value.selections.flatMap { selection ->
-            val character = chapter.characters.firstOrNull { it.key == selection.characterKey } ?: return@flatMap emptyList()
-            val look = character.appearances.firstOrNull { it.id == selection.appearanceId }
-            val outfit = chapter.outfits.firstOrNull { it.id == selection.outfitId }
-            listOfNotNull(WorldbookBindingChoice("character:${character.key}", character.name, character.name),
-                look?.let { WorldbookBindingChoice("appearance:${it.id}", it.name, it.natural.ifBlank { it.tags }) },
-                outfit?.let { WorldbookBindingChoice("outfit:${it.id}", it.name, it.detail) })
-        }
-    }
-
-    fun worldbookAction(action: suspend () -> Unit) = execute { withContext(Dispatchers.IO) { action() }; refresh() }
-    fun worldbookEdit(action: suspend (String) -> Unit) = worldbookAction {
-        mutable.value.worldbook.selectedId?.let { action(it) }
-    }
+    fun loreAction(action: suspend () -> Unit) = execute { withContext(Dispatchers.IO) { action() }; refresh() }
+    fun saveLore(entry: LoreEntry) = loreAction { runtime.lore.upsert(entry) }
+    fun importLore(entries: List<LoreEntry>) = loreAction { runtime.lore.importEntries(entries) }
+    fun deleteLore(id: String) = loreAction { runtime.lore.delete(id) }
+    fun setLoreEnabled(id: String, enabled: Boolean) = loreAction { runtime.lore.setEnabled(id, enabled) }
+    fun selectDirectorPreset(id: String) = loreAction { runtime.directorPresets.setActivePreset(id) }
+    fun setDirectorFollowModel(follow: Boolean) = loreAction { runtime.directorPresets.setFollowModelType(follow) }
+    fun saveDirectorPreset(preset: DirectorPreset) = loreAction { runtime.directorPresets.savePreset(preset) }
     fun reportError(message: String) { mutable.value = mutable.value.copy(error = message) }
-    fun importWorldbook(text: String, name: String) = worldbookAction {
-        val document = runtime.worldbooks.import(text, name)
-        refreshWorldbook(document.id)
-    }
 
     // ---- Stage 1: AI storyboard split ----
     fun splitDrafts() = execute {
@@ -281,16 +282,6 @@ class NovelAiIllustrationViewModel @Inject constructor(
         runtime.service.selectCandidate(session.id, shotId, versionId, index)
         refresh()
     }
-    fun updateControls(shotId: String, controls: PromptControls) = execute {
-        val session = mutable.value.session ?: return@execute
-        runtime.service.updateControls(session.id, shotId, controls)
-        refresh()
-    }
-    fun updateRuleOverride(shotId: String, override: ShotRuleOverride) = execute {
-        val session = mutable.value.session ?: return@execute
-        runtime.service.updateShotRuleOverride(session.id, shotId, override)
-        refresh()
-    }
     fun setCandidateCount(count: Int) {
         if (count in 1..4) mutable.value = mutable.value.copy(candidateCount = count)
     }
@@ -341,8 +332,9 @@ class NovelAiIllustrationViewModel @Inject constructor(
         mutable.value.session?.let { runtime.service.adopt(it.id, id, version, candidateIndex) }
         refresh()
     }
-    fun clearUnknown(id: String) = execute {
-        mutable.value.session?.let { runtime.service.confirmUnknownNotCompleted(it.id, id, true) }
+    fun retryUnknownAsNewVersion(id: String) = execute {
+        val session = mutable.value.session ?: return@execute
+        runtime.service.retryUnknownAsNewVersion(session.id, id, runtime.currentInput(session))
         refresh()
     }
     fun inspectPending(id: String) = execute {

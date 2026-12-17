@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="iv2_center_unmapped_warnings_summary">%1$d rules have no mapped stage and are not used for image generation.</string>
+    <string name="iv2_center_unmapped_warnings_expand">View reasons</string>
+    <string name="iv2_center_unmapped_warnings_collapse">Hide reasons</string>
+</resources>

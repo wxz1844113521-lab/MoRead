@@ -13,9 +13,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Color
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +53,7 @@ fun ImageExportActions(
     path: String?,
     modifier: Modifier = Modifier,
     onResult: ((String) -> Unit)? = null,
+    contentColor: Color = Color.Unspecified,
     menuTrigger: (@Composable (enabled: Boolean, working: Boolean, onClick: () -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -107,6 +112,35 @@ fun ImageExportActions(
             }
         }
     }
+    val shareImage: () -> Unit = {
+        val selected = path
+        if (selected != null && !working && documentSource == null) {
+            menuExpanded = false
+            working = true
+            scope.launch {
+                try {
+                    val uri = withContext(Dispatchers.IO) {
+                        val sourceFile = File(selected)
+                        require(sourceFile.isFile) { "图片文件不存在" }
+                        val dir = File(context.cacheDir, "export").apply { mkdirs() }
+                        val suffix = sourceFile.extension.takeIf { it.isNotBlank() } ?: "png"
+                        val shared = File(dir, "moread-share-${System.currentTimeMillis()}.$suffix")
+                        sourceFile.copyTo(shared, overwrite = true)
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shared)
+                    }
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(send, "分享插图"))
+                    message = "已准备分享"
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { message = error.message ?: "分享失败，请重试" }
+                finally { working = false }
+            }
+        }
+    }
     // Keep the launcher and pending source outside the popup so closing it never loses a save.
     if (menuTrigger != null) {
         Box(modifier) {
@@ -116,19 +150,25 @@ fun ImageExportActions(
                     icon = Icons.Outlined.PhotoLibrary, enabled = enabled, onClick = saveGallery)
                 MoReadMenuItem(text = "导出文件", icon = Icons.Outlined.FolderOpen,
                     enabled = enabled, onClick = saveDocument)
+                MoReadMenuItem(text = "分享", icon = Icons.Outlined.PhotoLibrary,
+                    enabled = enabled, onClick = shareImage)
             }
         }
         return
     }
+    val colors = if (contentColor == Color.Unspecified) ButtonDefaults.textButtonColors()
+        else ButtonDefaults.textButtonColors(contentColor = contentColor)
     Column(modifier) {
         FlowRow {
-            if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = enabled, onClick = saveGallery) {
+            if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = enabled, onClick = saveGallery, colors = colors) {
                 Text("保存到相册")
             }
-            TextButton(enabled = enabled, onClick = saveDocument) { Text("导出文件") }
+            TextButton(enabled = enabled, onClick = saveDocument, colors = colors) { Text("导出文件") }
+            TextButton(enabled = enabled, onClick = shareImage, colors = colors) { Text("分享") }
         }
-        if (working) Text("正在保存…", style = MaterialTheme.typography.labelSmall)
-        message?.let { Text(it, style = MaterialTheme.typography.labelSmall,
+        val labelColor = if (contentColor == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else contentColor
+        if (working) Text("正在保存…", style = MaterialTheme.typography.labelSmall, color = labelColor)
+        message?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = labelColor,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
     }
 }

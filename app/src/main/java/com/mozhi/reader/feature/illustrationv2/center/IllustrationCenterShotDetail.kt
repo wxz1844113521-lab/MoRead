@@ -27,6 +27,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,13 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
-import com.mozhi.reader.ai.illustrationv2.PromptControls
 import com.mozhi.reader.feature.illustrationv2.IllustrationImage
 import com.mozhi.reader.feature.illustrationv2.IllustrationNotices
 import com.mozhi.reader.feature.illustrationv2.IllustrationShotUi
 import com.mozhi.reader.feature.illustrationv2.IllustrationStatus
 import com.mozhi.reader.feature.illustrationv2.IllustrationVersionUi
-import com.mozhi.reader.feature.illustrationv2.PromptControlsPanel
 import com.mozhi.reader.feature.illustrationv2.ReviewStatus
 import com.mozhi.reader.feature.illustrationv2.ShotStatus
 
@@ -53,15 +55,13 @@ internal fun IllustrationCenterShotDetail(
     onBack: () -> Unit,
     onSelectVersion: (String) -> Unit,
     onCandidateSelected: (String, Int) -> Unit,
-    onControlsChanged: (PromptControls) -> Unit,
-    onOpenRuleOverride: () -> Unit,
     onAnalyze: () -> Unit,
     onRedraw: () -> Unit,
     onApprove: () -> Unit,
     onEditPrompt: () -> Unit,
     onGenerate: () -> Unit,
     onAdopt: (String, Int?) -> Unit,
-    onResolveUnknown: () -> Unit,
+    onRetryUnknown: () -> Unit,
     onResolvePending: () -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -96,7 +96,8 @@ internal fun IllustrationCenterShotDetail(
                     } else if (shot.status == ShotStatus.UNKNOWN) {
                         Text(stringResource(R.string.iv2_unknown_note), color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = onResolveUnknown, enabled = !busy) {
+                        TextButton(onClick = onRetryUnknown, enabled = !busy,
+                            modifier = Modifier.testTag("iv2-retry-unknown-new-version")) {
                             Text(stringResource(R.string.iv2_unknown_action))
                         }
                     }
@@ -138,23 +139,6 @@ internal fun IllustrationCenterShotDetail(
                     }
                 }
             }
-            item {
-                PromptControlsPanel(shot.controls, enabled = shot.canEditControls && !shot.busy,
-                    manualEdited = shot.manualPromptEdited, onChange = onControlsChanged)
-            }
-            item {
-                Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = onOpenRuleOverride, enabled = !busy,
-                            modifier = Modifier.testTag("iv2-rule-override")) {
-                            Text(stringResource(R.string.iv2_rule_override))
-                        }
-                        if (shot.ruleOverrideCount > 0) Text(
-                            stringResource(R.string.iv2_rule_override_count, shot.ruleOverrideCount),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
-                    }
-                }
-            }
             if (shot.description.isNotBlank()) item {
                 Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -164,14 +148,25 @@ internal fun IllustrationCenterShotDetail(
                 }
             }
             if (shot.notices.isNotEmpty()) item { IllustrationNotices(shot.notices) }
+            if (shot.promptSources.isNotEmpty()) item { PromptSourcesCard(shot) }
+            if (shot.promptDraft) item {
+                Text(stringResource(R.string.iv2_host_prompt_draft_hint),
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("iv2-prompt-draft-hint"))
+            }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.iv2_review_title), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.iv2_review_note), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (shot.review != ReviewStatus.CURRENT) Text(
-                        stringResource(if (shot.review == ReviewStatus.STALE) R.string.iv2_review_stale else R.string.iv2_review_missing),
-                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (shot.review != ReviewStatus.CURRENT) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(if (shot.review == ReviewStatus.STALE) R.string.iv2_review_stale else R.string.iv2_review_missing),
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f))
+                        if (shot.canAnalyze) TextButton(onClick = onAnalyze, enabled = !busy,
+                            modifier = Modifier.testTag("iv2-review-stale-analyze")) { Text("重新分析") }
+                    }
                     DetailField(stringResource(R.string.iv2_positive), shot.positive)
                     DetailField(stringResource(R.string.iv2_negative), shot.negative)
                     if (shot.characterFields.isEmpty()) Text(stringResource(R.string.iv2_no_character_fields),
@@ -231,6 +226,62 @@ internal fun IllustrationCenterShotDetail(
         }
     }
 }
+
+@Composable
+private fun PromptSourcesCard(shot: IllustrationShotUi) {
+    var expanded by remember(shot.id) { mutableStateOf(false) }
+    val visibleSources = if (expanded) shot.promptSources else shot.promptSources.take(2)
+    Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.iv2_center_prompt_sources), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.iv2_center_prompt_sources_note), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            visibleSources.forEach { source ->
+                Column(Modifier.fillMaxWidth().testTag("center-prompt-source-${source.id}"),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("${promptKindLabel(source.kind)} · ${source.label}",
+                        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    val details = buildList {
+                        add(stringResource(R.string.iv2_center_prompt_source_field, promptFieldLabel(source.field)))
+                        if (source.tags.isNotEmpty()) add(source.tags.joinToString(", "))
+                    }.joinToString(" · ")
+                    Text(details, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (expanded) 12 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { expanded = !expanded })
+                }
+            }
+            if (shot.promptSources.size > 2) {
+                TextButton(onClick = { expanded = !expanded },
+                    modifier = Modifier.testTag("center-prompt-sources-toggle")) {
+                    Text(if (expanded) "收起提示词来源" else "展开全部 ${shot.promptSources.size} 条来源")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun promptKindLabel(kind: com.mozhi.reader.ai.illustrationv2.PromptSourceKind): String = stringResource(
+    when (kind) {
+        com.mozhi.reader.ai.illustrationv2.PromptSourceKind.DIRECTOR_PRESET -> R.string.iv2_center_prompt_kind_director
+        com.mozhi.reader.ai.illustrationv2.PromptSourceKind.LORE_CONSTANT -> R.string.iv2_center_prompt_kind_lore_constant
+        com.mozhi.reader.ai.illustrationv2.PromptSourceKind.LORE_TRIGGERED -> R.string.iv2_center_prompt_kind_lore_triggered
+        com.mozhi.reader.ai.illustrationv2.PromptSourceKind.CHARACTER_SNAPSHOT -> R.string.iv2_center_prompt_kind_character
+        com.mozhi.reader.ai.illustrationv2.PromptSourceKind.QUALITY_PREFIX -> R.string.iv2_center_prompt_kind_quality
+        com.mozhi.reader.ai.illustrationv2.PromptSourceKind.NEGATIVE_PRESET -> R.string.iv2_center_prompt_kind_negative
+        com.mozhi.reader.ai.illustrationv2.PromptSourceKind.USER_OVERRIDE -> R.string.iv2_center_prompt_kind_user
+        com.mozhi.reader.ai.illustrationv2.PromptSourceKind.MODEL_DEFAULT -> R.string.iv2_center_prompt_kind_model
+    })
+
+@Composable
+private fun promptFieldLabel(field: com.mozhi.reader.ai.illustrationv2.PromptSourceField): String = stringResource(
+    when (field) {
+        com.mozhi.reader.ai.illustrationv2.PromptSourceField.POSITIVE -> R.string.iv2_center_prompt_field_positive
+        com.mozhi.reader.ai.illustrationv2.PromptSourceField.NEGATIVE -> R.string.iv2_center_prompt_field_negative
+        com.mozhi.reader.ai.illustrationv2.PromptSourceField.CHARACTER -> R.string.iv2_center_prompt_field_character
+    })
 
 @Composable
 private fun VersionCard(version: IllustrationVersionUi, selected: Boolean, onClick: () -> Unit) {

@@ -5,7 +5,6 @@
     <string name="chapter_plan_partial">Only the first %1$d characters you have read will be analyzed to avoid spoilers.</string>
     <string name="chapter_plan_empty">Read a few paragraphs first.</string>
     <string name="chapter_plan_scheme">Configure a NovelAI preset in Settings first.</string>
-    <string name="chapter_plan_mount">Mount a worldbook for this book first.</string>
     <string name="chapter_plan_limit">Maximum shots. Similar scenes may be skipped.</string>
     <string name="chapter_plan_count">%1$d shots</string>
     <string name="chapter_plan_prepare">Prepare prompts and go straight to review</string>

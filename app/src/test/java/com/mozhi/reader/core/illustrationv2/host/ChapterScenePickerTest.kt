@@ -11,7 +11,13 @@ import org.junit.Test
 
 class ChapterScenePickerTest {
     private fun chapter(body: String, end: Int = body.length) = HostChapterContext(
-        "第一章", body, end, emptyList(), emptyList(), emptyList(), null, "", emptyList()
+        chapterTitle = "第一章",
+        body = body,
+        readableEnd = end,
+        characters = emptyList(),
+        outfits = emptyList(),
+        schemes = emptyList(),
+        notices = emptyList()
     )
 
     @Test fun onlyReadableTextIsSentAndRepeatedPassagesKeepOriginalOrderAndAnchors() = runBlocking {
@@ -43,8 +49,82 @@ class ChapterScenePickerTest {
         assertEquals("🪁放飞。", picked.last().text)
     }
 
+    @Test fun longChapterIsFullyPresentedAcrossOverlappingWindowsAndEmptyPicksAreAllowed() = runBlocking {
+        val paragraphs = (1..24).map { index -> "段落标记$index" + "正文".repeat(260) }
+        val body = paragraphs.joinToString("\n\n")
+        val received = mutableListOf<String>()
+        val picked = pickChapterScenes(0, 3, { chapter(body) }) { messages ->
+            received += messages.last().content
+            "[]"
+        }
+        assertTrue(received.size > 1)
+        paragraphs.forEach { paragraph -> assertTrue(received.any { it.contains(paragraph) }) }
+        assertTrue(picked.isEmpty())
+    }
+
+    @Test fun globalLimitSamplesBeginningMiddleAndEndInsteadOfFavoringEarlyWindows() = runBlocking {
+        val paragraphs = (1..121).map { index -> "场景标记${index.toString().padStart(3, '0')}" + "甲".repeat(390) }
+        val body = paragraphs.joinToString("\n")
+        val received = mutableListOf<String>()
+        val picked = pickChapterScenes(0, 3, { chapter(body) }) { messages ->
+            received += messages.last().content
+            "[1]"
+        }
+
+        assertTrue(received.size >= 10)
+        assertEquals(3, picked.size)
+        assertEquals(listOf("场景标记021", "场景标记061", "场景标记101"),
+            picked.map { Regex("场景标记\\d{3}").find(it.text)?.value })
+    }
+
+    @Test fun overlappingWindowsDeduplicateStableFragmentIdsInOrderAndCoverTheWholeChapter() = runBlocking {
+        val paragraphs = (1..5).map { index -> "第${index}段" + "内容".repeat(500) }
+        val body = paragraphs.joinToString("\n\n")
+        var calls = 0
+        val picked = pickChapterScenes(0, 10, { chapter(body) }) { messages ->
+            val fragments = Regex("(?m)^\\[(\\d+)] ").findAll(messages.last().content).toList()
+            calls++
+            assertEquals(fragments.size, fragments.map { it.groupValues[1].toInt() }.distinct().size)
+            "[${fragments.joinToString(",") { it.groupValues[1] }}]"
+        }
+        assertTrue(calls > 1)
+        assertEquals(10, picked.size)
+        assertEquals(paragraphs.joinToString(""), picked.joinToString("") { it.text })
+        assertEquals(picked.map { it.startOffset }.sorted(), picked.map { it.startOffset })
+        assertEquals(picked.size, picked.distinctBy { it.id }.size)
+        assertEquals(picked.size, picked.distinctBy { it.stableAnchor }.size)
+        picked.forEach { passage ->
+            assertEquals(passage.text, body.substring(passage.startOffset, passage.endOffset))
+        }
+    }
+
+    @Test fun customDensityCanSelectUpToTwentyScenes() = runBlocking {
+        val paragraphs = (1..20).map { "场景$it。" }
+        val body = paragraphs.joinToString("\n")
+        val picked = pickChapterScenes(0, 20, { chapter(body) }) { "[${(1..20).joinToString(",")}]" }
+
+        assertEquals(20, picked.size)
+        assertEquals(paragraphs, picked.map { it.text })
+    }
+
+    @Test fun lateWindowKeepsGlobalUtf16OffsetAfterSupplementaryCharacters() = runBlocking {
+        val paragraphs = (1..20).map { index -> "段$index" + "甲".repeat(400) }
+        val target = "🪁尾部画面。"
+        val body = paragraphs.joinToString("\n") + "\n" + target
+        var calls = 0
+        val picked = pickChapterScenes(0, 1, { chapter(body) }) { messages ->
+            calls++
+            val fragmentCount = Regex("(?m)^\\[(\\d+)] ").findAll(messages.last().content).count()
+            if (messages.last().content.contains(target)) "[$fragmentCount]" else "[]"
+        }
+        assertTrue(calls > 1)
+        assertEquals(1, picked.size)
+        assertEquals(body.indexOf(target), picked.single().startOffset)
+        assertEquals(target, picked.single().text)
+    }
+
     @Test fun invalidModelOutputNeverBecomesAnArbitrarySelection() = runBlocking {
-        val replies = listOf("[]", "[1,1]", "[0]", "[4]", "[1,2,3]", "[1.4]", "{}", "bad json")
+        val replies = listOf("[1,1]", "[0]", "[4]", "[1,2,3]", "[1.4]", "{}", "bad json")
         var calls = 0
         for (reply in replies) {
             val result = runCatching {
@@ -66,9 +146,46 @@ class ChapterScenePickerTest {
         }
     }
 
+    @Test fun geminiStyleFencedJsonWithSpacesAndProseIsAccepted() = runBlocking {
+        val paragraphs = (1..80).map { "段落$it。" }
+        assertEquals(listOf(7, 60), parseSceneSelection("```json\n{\"paragraphs\": [7, 60]}\n```", 2, paragraphs.size))
+        assertEquals(listOf(3), parseSceneSelection("好的，我选了这一段。\n```json\n{\"paragraphs\":[3]}\n```\n希望满意。", 2, paragraphs.size))
+        assertEquals(listOf(2, 4), parseSceneSelection("结果如下 [2, 4] 供参考", 2, paragraphs.size))
+        // prose text around a fence must not widen the readable scope: only the selected passage is returned
+        val body = paragraphs.joinToString("\n")
+        val picked = pickChapterScenes(0, 2, { chapter(body) }) { "```json\n{\"paragraphs\": [7, 60]}\n```" }
+        assertEquals(listOf("段落7。", "段落60。"), picked.map { it.text })
+        picked.forEach { passage ->
+            assertEquals(passage.text, body.substring(passage.startOffset, passage.endOffset))
+            assertTrue(passage.endOffset <= body.length)
+        }
+    }
+
+    @Test fun parseDiagnosticsAreSpecificAndNeverEchoRawOutput() {
+        fun diagnostic(raw: String, limit: Int = 2, fragments: Int = 3) =
+            runCatching { parseSceneSelection(raw, limit, fragments) }
+                .exceptionOrNull()?.let { (it as? SceneResponseException)?.diagnostic }
+        assertEquals(SceneResponseDiagnostic.EMPTY_RESPONSE, diagnostic("   "))
+        assertEquals(SceneResponseDiagnostic.NO_JSON_CANDIDATE, diagnostic("没有可用的段落编号"))
+        assertEquals(SceneResponseDiagnostic.INVALID_JSON, diagnostic("{paragraphs:1}"))
+        assertEquals(SceneResponseDiagnostic.UNSUPPORTED_SCHEMA, diagnostic("{\"shots\":[1]}"))
+        assertEquals(SceneResponseDiagnostic.UNSUPPORTED_SCHEMA, diagnostic("{\"paragraphs\":[\"a\"]}"))
+        assertEquals(SceneResponseDiagnostic.UNSUPPORTED_SCHEMA, diagnostic("{\"paragraphs\":[1],\"extra\":2}"))
+        assertEquals(SceneResponseDiagnostic.AMBIGUOUS_JSON, diagnostic("{\"paragraphs\":[1]} 或 {\"paragraphs\":[2]}"))
+        assertEquals(SceneResponseDiagnostic.INVALID_SELECTION, diagnostic("{\"paragraphs\":[9]}"))
+        assertEquals(SceneResponseDiagnostic.INVALID_SELECTION, diagnostic("{\"paragraphs\":[1,1]}"))
+        assertEquals(SceneResponseDiagnostic.INVALID_SELECTION, diagnostic("{\"paragraphs\":[1,2,3]}"))
+
+        val secret = "这是不能泄露的正文与模型原文"
+        val error = runCatching { parseSceneSelection("{\"note\":\"$secret\"}", 2, 3) }.exceptionOrNull()
+        assertTrue(error is SceneResponseException)
+        assertFalse(error!!.message.orEmpty().contains(secret))
+        assertTrue(error.message.orEmpty().contains("UNSUPPORTED_SCHEMA"))
+    }
+
     @Test fun noModelCallOnEmptyReadScopeOrInvalidLimit() = runBlocking {
         var calls = 0
-        for ((limit, end) in listOf(0 to 3, 11 to 3, 1 to 0, 1 to 1)) {
+        for ((limit, end) in listOf(0 to 3, 21 to 3, 1 to 0, 1 to 1)) {
             val result = runCatching {
                 pickChapterScenes(0, limit, { chapter(" 雨。", end) }) { calls++; "[1]" }
             }

@@ -1,6 +1,7 @@
 package com.mozhi.reader.core.illustrationv2.host
 
 import com.mozhi.reader.ai.illustrationv2.*
+import com.mozhi.reader.ai.lorebook.LoreHits
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
 import com.mozhi.reader.core.library.IllustrationRepository
@@ -82,10 +83,14 @@ class HostAdoptionRecoveryTest {
         imagePath = temporary.newFile("image-$id.png").apply { writeBytes(byteArrayOf(1)) }.absolutePath,
         createdAt = 1)
 
-    private fun pendingSession(asset: SessionAsset = SessionAsset("candidate.png", recipeJson = "recipe", createdAt = 1)):
+    private suspend fun pendingSession(asset: SessionAsset = SessionAsset("candidate.png", recipeJson = "recipe", createdAt = 1)):
         GenerationSession {
         val input = sessionInput()
-        val frozen = freezePrompt(input, input.recipe, sessionCaps)
+        val frozen = freezeDirectedPrompt(
+            input,
+            DirectorPlan(input.recipe, scene = "walking in rain", hits = LoreHits()),
+            sessionCaps
+        ) { error("测试不应调用英文整理") }
         val version = ShotVersion("version", frozenPrompt = frozen, status = ShotStatus.CANDIDATE,
             asset = asset, createdAt = 1)
         return GenerationSession("session", input, listOf(PlannedShot("shot", 0, listOf("two"), "",

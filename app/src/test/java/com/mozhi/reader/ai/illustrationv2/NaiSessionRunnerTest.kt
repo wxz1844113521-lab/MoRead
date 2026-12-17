@@ -44,7 +44,8 @@ class NaiSessionRunnerTest {
     @Test fun snapshotChangeInvalidatesApprovalAndPromptEditingIsLocal() = runBlocking {
         val changes: List<(GenerationSessionInput) -> GenerationSessionInput> = listOf(
             { it.copy(bodyHash = "changed") }, { it.copy(configFingerprint = "changed") },
-            { it.copy(ruleSnapshot = it.ruleSnapshot.copy(fingerprint = "changed")) },
+            { it.copy(lore = it.lore.copy(fingerprint = "changed")) },
+            { it.copy(director = it.director.copy(prefill = "changed")) },
             { it.copy(authorizedEndOffsets = mapOf(2 to 32)) },
             { it.copy(characterSnapshot = listOf(CharacterSnapshot("a", "人物", "黑发", "红衣", 2, 20))) })
         changes.forEach { change ->
@@ -126,7 +127,25 @@ class NaiSessionRunnerTest {
         assertTrue(fixture.repository.get(session.id).shots.all { it.status == ShotStatus.REVIEW })
     }
 
-    @Test fun sentUnknownNeedsHumanConfirmationAndNeverAutoResends() = runBlocking {
+    @Test fun budgetDeferredKeepsApprovedShotReadyWithoutSending() = runBlocking {
+        val fixture = SessionFixture(temporary.newFolder())
+        val session = fixture.create()
+        val shot = session.shots.first()
+        fixture.approve(session, shot)
+
+        val result = runCatching {
+            fixture.service.generateApproved(session.id, listOf(shot.id),
+                beforeImageRequest = { _, _ -> throw SessionBudgetDeferredException() })
+        }
+
+        assertTrue(result.exceptionOrNull() is SessionBudgetDeferredException)
+        val deferred = fixture.repository.get(session.id)
+        assertEquals(SessionStatus.READY, deferred.status)
+        assertEquals(ShotStatus.APPROVED, deferred.shots.first { it.id == shot.id }.status)
+        assertTrue(fixture.gateway.sends.isEmpty())
+    }
+
+    @Test fun sentUnknownCanBeRetriedAsNewVersionWithoutChangingUnknownHistory() = runBlocking {
         val fixture = SessionFixture(temporary.newFolder())
         val session = fixture.create()
         val shot = session.shots.first()
@@ -134,12 +153,14 @@ class NaiSessionRunnerTest {
         fixture.gateway.failAfterSend = true
         fixture.service.generateApproved(session.id, listOf(shot.id))
         fixture.service.recover()
-        assertEquals(ShotStatus.UNKNOWN, fixture.repository.get(session.id).shots.first().status)
-        assertTrue(runCatching { fixture.service.generateApproved(session.id, listOf(shot.id)) }.isFailure)
-        fixture.service.confirmUnknownNotCompleted(session.id, shot.id, true)
-        val review = fixture.service.redraw(session.id, shot.id, fixture.live)
+        val unknown = fixture.repository.get(session.id).shots.first().activeVersion()
+        assertEquals(ShotStatus.UNKNOWN, unknown.status)
+        val review = fixture.service.retryUnknownAsNewVersion(session.id, shot.id, fixture.live)
         assertEquals(2, review.shot.versions.size)
         assertEquals(ShotStatus.REVIEW, review.shot.status)
+        assertEquals(ShotStatus.UNKNOWN, review.shot.versions.first { it.id == unknown.id }.status)
+        assertEquals(unknown.asset, review.shot.versions.first { it.id == unknown.id }.asset)
+        assertNotEquals(unknown.id, review.shot.activeVersionId)
         assertEquals(1, fixture.gateway.sends.size)
     }
 

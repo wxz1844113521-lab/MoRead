@@ -11,11 +11,12 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.mozhi.reader.ai.illustrationv2.*
-import com.mozhi.reader.ai.worldbook.EffectiveWorldbookSnapshot
+import com.mozhi.reader.ai.lorebook.LoreHits
+import com.mozhi.reader.core.director.DirectorPresetStore
 import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
 import com.mozhi.reader.core.illustrationv2.host.*
-import com.mozhi.reader.core.worldbook.WorldbookRepository
+import com.mozhi.reader.core.lorebook.LoreRepository
 import com.mozhi.reader.feature.reader.ReaderIllustrationPassage
 import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
 import com.mozhi.reader.ui.theme.AppearanceSettings
@@ -26,10 +27,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.spyk
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -66,7 +65,13 @@ class NovelAiIllustrationHostVisualTest {
         fun trace(event: String) { stages += "${System.nanoTime()} [${Thread.currentThread().name}] $event" }
         val repository = IllustrationSessionRepository(GenerationSessionStore(temporary.newFile("sessions.json").apply { delete() }))
         val input = sessionInput().copy(recipe = sessionInput().recipe.withHostSelections(emptyList()))
-        val frozen = freezePrompt(input, input.recipe, sessionCaps)
+        val frozen = runBlocking {
+            freezeDirectedPrompt(
+                input,
+                DirectorPlan(input.recipe, scene = "walking in rain", hits = LoreHits()),
+                sessionCaps
+            ) { error("测试不应调用英文整理") }
+        }
         val file = temporary.newFile("formal.png")
         Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).let { bitmap ->
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -81,19 +86,23 @@ class NovelAiIllustrationHostVisualTest {
             adoptionPendingVersionId = if (pending) version.id else null)
         val session = GenerationSession("session", input, listOf(shot), updatedAt = 1)
         runBlocking { repository.store.update { listOf(session) } }
-        val rules = EffectiveWorldbookSnapshot("rules", 1, "rules-v1", emptyList(), emptySet(),
-            emptyList(), "synthetic", JsonObject(emptyMap()), emptyList())
-        val chapter = HostChapterContext("合成测试章节", "仅供界面测试的正文", 40, emptyList(), emptyList(),
-            listOf(HostScheme("scheme", "测试 NovelAI 方案", "nai-diffusion-4-5-full", "832x1216", 23,
-                "k_euler_ancestral", 5f)), rules, "合成规则集", emptyList())
+        val chapter = HostChapterContext(
+            chapterTitle = "合成测试章节",
+            body = "仅供界面测试的正文",
+            readableEnd = 40,
+            characters = emptyList(),
+            outfits = emptyList(),
+            schemes = listOf(HostScheme("scheme", "测试 NovelAI 方案", "nai-diffusion-4-5-full", "832x1216", 23,
+                "k_euler_ancestral", 5f)),
+            lore = emptyList(),
+            loreWarnings = emptyList(),
+            directorName = "Tag 词组风格",
+            notices = emptyList()
+        )
         every { runtime.service } returns service
         every { runtime.sessions } returns repository
-        val worldbooks = spyk(WorldbookRepository(temporary.newFolder("worldbooks")))
-        every { worldbooks.list() } answers {
-            trace("worldbooks.list start")
-            callOriginal().also { trace("worldbooks.list end") }
-        }
-        every { runtime.worldbooks } returns worldbooks
+        every { runtime.lore } returns LoreRepository(temporary.newFolder("lore"))
+        every { runtime.directorPresets } returns DirectorPresetStore(temporary.newFolder("director"))
         every { runtime.adoptionRecovery } returns recovery
         every { runtime.hostSelections(any()) } returns emptyList()
         coEvery { service.recover() } returns emptyList()
@@ -232,6 +241,6 @@ class NovelAiIllustrationHostVisualTest {
         coVerify(exactly = 1) { fixture.recovery.resolve("session", "shot", 14) }
         coVerify(exactly = 0) { fixture.service.generateApproved(any(), any()) }
         coVerify(exactly = 0) { fixture.service.adopt(any(), any(), any()) }
-        coVerify(exactly = 0) { fixture.service.confirmUnknownNotCompleted(any(), any(), any()) }
+        coVerify(exactly = 0) { fixture.service.retryUnknownAsNewVersion(any(), any(), any()) }
     }
 }

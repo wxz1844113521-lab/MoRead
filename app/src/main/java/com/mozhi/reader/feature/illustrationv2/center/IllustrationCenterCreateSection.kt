@@ -51,9 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
-import com.mozhi.reader.ai.illustrationv2.PromptControls
+import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.ai.illustrationv2.SessionStatus
-import com.mozhi.reader.ai.illustrationv2.ShotRuleOverride
 import com.mozhi.reader.ai.illustrationv2.ShotStatus as SessionShotStatus
 import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
 import com.mozhi.reader.feature.illustrationv2.IllustrationCandidateUi
@@ -88,6 +87,10 @@ internal fun IllustrationCenterCreateSection(
     viewModel: NovelAiIllustrationViewModel,
     characterViewModel: ReaderCharacterLibraryViewModel,
     chapterDialog: Boolean,
+    chapterPlanLimit: Int,
+    onChapterPlanLimit: (Int) -> Unit,
+    chapterPlanPrepare: Boolean,
+    onChapterPlanPrepare: (Boolean) -> Unit,
     onChapterDialog: (Boolean) -> Unit,
     onOpenSection: (IllustrationCenterSection) -> Unit
 ) {
@@ -135,7 +138,6 @@ internal fun IllustrationCenterCreateSection(
     }
     var editingShotId by remember { mutableStateOf<String?>(null) }
     var reconcilingShotId by remember { mutableStateOf<String?>(null) }
-    var ruleOverrideShotId by remember { mutableStateOf<String?>(null) }
     var showCast by remember { mutableStateOf(false) }
     var selectedShotIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -143,14 +145,16 @@ internal fun IllustrationCenterCreateSection(
         CenterNeedBook(onOpenSection)
         return
     }
-    LaunchedEffect(stage, session?.id) {
-        if (stage == 3) selectedShotIds = uiShots.filter { it.canGenerate }.map { it.id }.toSet()
+    var autoSelected by remember(session?.id) { mutableStateOf(false) }
+    LaunchedEffect(stage, session?.id, state.busy) {
+        if (stage == 3 && !state.busy && !autoSelected) {
+            selectedShotIds = uiShots.filter { it.canGenerate }.map { it.id }.toSet(); autoSelected = true
+        }
     }
     val chapter = state.chapter
     val scheme = chapter?.schemes?.firstOrNull { it.id == state.schemeId }
-    val blockers = chapter?.rules?.blockers.orEmpty()
-    val canAnalyze = !state.busy && state.drafts.isNotEmpty() && scheme != null &&
-        chapter?.rules != null && blockers.isEmpty() && state.splitProposals.isEmpty()
+    val blockers = emptyList<String>()
+    val canAnalyze = !state.busy && state.drafts.isNotEmpty() && scheme != null && state.splitProposals.isEmpty()
     val castSummary = state.selections.mapNotNull { selected ->
         chapter?.characters?.firstOrNull { it.key == selected.characterKey }?.name
     }.joinToString(" · ").ifBlank { stringResource(R.string.iv2_host_no_cast) }
@@ -168,8 +172,19 @@ internal fun IllustrationCenterCreateSection(
             }.joinToString(" · ")
         )
     }
-    val topNotices = (listOfNotNull(state.error) + state.warnings + chapter?.notices.orEmpty()).distinct()
-    if (chapterDialog) ChapterPlanDialog(state, onDismiss = { onChapterDialog(false) },
+    val topNotices = (state.warnings + chapter?.notices.orEmpty()).distinct()
+    val visibleNotices = topNotices
+    val activeLoreCount = state.lore.entries.count {
+        it.enabled && (it.scope == LoreScope.GLOBAL || it.bookId == center.bookId)
+    }
+    val loreSummary = stringResource(
+        R.string.iv2_center_summary_lore_value,
+        activeLoreCount,
+        state.lore.directorName.ifBlank { stringResource(R.string.director_preset_none) }
+    )
+    if (chapterDialog) ChapterPlanDialog(state, limit = chapterPlanLimit, onLimitChange = onChapterPlanLimit,
+        prepare = chapterPlanPrepare, onPrepareChange = onChapterPlanPrepare,
+        onDismiss = { onChapterDialog(false) },
         onStart = { limit, prepare ->
             activeShotId = null
             stageOverride = 0
@@ -191,20 +206,17 @@ internal fun IllustrationCenterCreateSection(
                 onBack = { activeShotId = null },
                 onSelectVersion = { versionId -> selectedVersions = selectedVersions + (id to versionId) },
                 onCandidateSelected = { versionId, index -> viewModel.selectCandidate(id, versionId, index) },
-                onControlsChanged = { controls -> viewModel.updateControls(id, controls) },
-                onOpenRuleOverride = { ruleOverrideShotId = id },
-                onAnalyze = { confirmation = CenterConfirmation(R.string.iv2_host_analysis_cost) { viewModel.analyzeShot(id) } },
-                onRedraw = { confirmation = CenterConfirmation(R.string.iv2_host_analysis_cost) { viewModel.analyzeShot(id, true) } },
+                onAnalyze = { viewModel.analyzeShot(id) },
+                onRedraw = { viewModel.analyzeShot(id, true) },
                 onApprove = { viewModel.approve(id) },
                 onEditPrompt = { editingShotId = id },
-                onGenerate = { confirmGeneration(generation?.selected(setOf(id))) },
+                onGenerate = { generation?.selected(setOf(id))?.let { confirmGeneration(it) } },
                 onAdopt = { versionId, candidateIndex -> viewModel.adopt(id, versionId, candidateIndex) },
-                onResolveUnknown = { confirmation = CenterConfirmation(R.string.iv2_host_unknown_note, true) { viewModel.clearUnknown(id) } },
+                onRetryUnknown = { viewModel.retryUnknownAsNewVersion(id) },
                 onResolvePending = { reconcilingShotId = id; viewModel.inspectPending(id) }
             )
             CenterShotDialogs(state, uiShots, viewModel, confirmation, { confirmation = null },
-                editingShotId, { editingShotId = null }, reconcilingShotId, { reconcilingShotId = null },
-                ruleOverrideShotId, { ruleOverrideShotId = null }, chapter?.rules?.rules.orEmpty())
+                editingShotId, { editingShotId = null }, reconcilingShotId, { reconcilingShotId = null })
             return
         }
     }
@@ -223,29 +235,31 @@ internal fun IllustrationCenterCreateSection(
         Box(Modifier.weight(1f)) {
             when (stage) {
                 0 -> DraftStage(state, splitUi, castSummary, scheme?.let { "${it.name} · ${it.model}" }.orEmpty(),
-                    chapter?.mountedWorldbookTitle.orEmpty(), topNotices, blockers, canAnalyze,
+                    loreSummary,
+                    state.error, visibleNotices,
+                    blockers, canAnalyze,
                     onChapter = { onChapterDialog(true) }, onEdit = viewModel::instruction,
                     onRemove = viewModel::removeDraft, onMoveUp = viewModel::moveDraftUp,
                     onOpenCast = { showCast = true }, onOpenSection = onOpenSection,
                     onSelectSession = { viewModel.selectSession(it); stageOverride = null },
-                    onAnalyze = { confirmation = CenterConfirmation(R.string.iv2_host_split_cost) { viewModel.splitDrafts(); stageOverride = 1 } },
+                    onAnalyze = { viewModel.splitDrafts(); stageOverride = 1 },
                     onGoSplit = { stageOverride = 1 })
                 1 -> SplitStage(splitUi, state.busy, state.error,
                     onMoveUp = viewModel::splitMoveUp, onMerge = viewModel::splitMergePrevious,
                     onRemove = viewModel::splitRemove,
-                    onConfirm = { confirmation = CenterConfirmation(R.string.iv2_host_analysis_cost) { viewModel.confirmSplit(); stageOverride = 2 } },
+                    onConfirm = { viewModel.confirmSplit(); stageOverride = 2 },
                     onDiscard = { viewModel.discardSplit(); stageOverride = 0 },
                     onBack = { stageOverride = 0 })
                 2 -> ReviewStage(uiShots, state, changed, running,
-                    onOpen = { activeShotId = it }, onApprove = { viewModel.approve(it); stageOverride = null },
-                    onAnalyze = { confirmation = CenterConfirmation(R.string.iv2_host_analysis_cost) { viewModel.analyzeShot(it) } },
+            onOpen = { activeShotId = it }, onApprove = { viewModel.approve(it); stageOverride = null },
+                    onAnalyze = { viewModel.analyzeShot(it) },
                     onApproveAll = { viewModel.approveAll(); stageOverride = null },
                     onUpdateSnapshot = { confirmation = CenterConfirmation(R.string.iv2_host_update_note) { viewModel.updateSnapshot() } },
                     onNext = { stageOverride = 3 })
                 3 -> GenerateStage(uiShots, state, running, selectedShotIds,
                     onToggle = { id -> selectedShotIds = if (id in selectedShotIds) selectedShotIds - id else selectedShotIds + id },
                     onCount = viewModel::setCandidateCount,
-                    onGenerate = { ids -> confirmGeneration(generation?.selected(ids.toSet())) },
+                    onGenerate = { ids -> generation?.selected(ids.toSet())?.let { confirmGeneration(it) } },
                     onPause = viewModel::pause,
                     onUpdateSnapshot = { confirmation = CenterConfirmation(R.string.iv2_host_update_note) { viewModel.updateSnapshot() } },
                     onNext = { stageOverride = 4 })
@@ -263,8 +277,7 @@ internal fun IllustrationCenterCreateSection(
             onDismiss = { showCast = false })
     }
     CenterShotDialogs(state, uiShots, viewModel, confirmation, { confirmation = null },
-        editingShotId, { editingShotId = null }, reconcilingShotId, { reconcilingShotId = null },
-        ruleOverrideShotId, { ruleOverrideShotId = null }, chapter?.rules?.rules.orEmpty())
+        editingShotId, { editingShotId = null }, reconcilingShotId, { reconcilingShotId = null })
 }
 
 @Composable
@@ -315,7 +328,8 @@ private fun DraftStage(
     splitUi: List<SplitProposalUi>,
     castSummary: String,
     schemeSummary: String,
-    rulesTitle: String,
+    loreSummary: String,
+    error: String?,
     notices: List<String>,
     blockers: List<String>,
     canAnalyze: Boolean,
@@ -368,16 +382,18 @@ private fun DraftStage(
                             schemeSummary.ifBlank { stringResource(R.string.iv2_not_configured) }) {
                             onOpenSection(IllustrationCenterSection.SETTINGS)
                         }
-                        CenterSummaryRow(stringResource(R.string.iv2_center_summary_rules),
-                            rulesTitle.ifBlank { stringResource(R.string.iv2_rules_missing) }) {
-                            onOpenSection(IllustrationCenterSection.WORLDBOOK)
+                        CenterSummaryRow(stringResource(R.string.iv2_center_summary_lore), loreSummary) {
+                            onOpenSection(IllustrationCenterSection.LORE)
                         }
                         CenterSummaryRow(stringResource(R.string.iv2_center_summary_characters), castSummary) { onOpenCast() }
                     }
                 }
             }
-            if (blockers.isNotEmpty()) item { CenterBanner(blockers.joinToString("\n"), error = true) }
-            if (notices.isNotEmpty()) item { CenterBanner(notices.joinToString("\n"), error = false) }
+            if (error != null || blockers.isNotEmpty() || notices.isNotEmpty()) {
+                item {
+                    DraftWarnings(error, blockers, notices)
+                }
+            }
             if (state.pendingSuggestions > 0) item {
                 Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -423,6 +439,19 @@ private fun DraftStage(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun DraftWarnings(
+    error: String?,
+    blockers: List<String>,
+    notices: List<String>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (error != null) CenterBanner(error, error = true)
+        if (blockers.isNotEmpty()) CenterBanner(blockers.joinToString("\n"), error = true)
+        if (notices.isNotEmpty()) CenterBanner(notices.joinToString("\n"), error = false)
     }
 }
 

@@ -1,0 +1,6 @@
+<resources>
+    <string name="illustration_automation_missing_active_scheme">Auto-illustration was not queued: select and activate a saved native NovelAI preset in image settings.</string>
+    <string name="illustration_automation_missing_credential">Auto-illustration was not queued: the active NovelAI preset has no API key. Configure credentials and try again.</string>
+    <string name="illustration_automation_missing_novelai_config">Auto-illustration was not queued: no usable native NovelAI configuration was found. Check the preset, model, and service URL.</string>
+    <string name="illustration_automation_invalid_config">Auto-illustration was not queued: the NovelAI configuration failed local validation. Check the active image preset.</string>
+</resources>

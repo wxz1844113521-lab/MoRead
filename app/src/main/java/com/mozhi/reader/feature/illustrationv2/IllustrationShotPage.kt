@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.illustrationv2.PromptSourceField
+import com.mozhi.reader.ai.illustrationv2.PromptSourceKind
 import com.mozhi.reader.ui.components.MoReadSecondaryPage
 import com.mozhi.reader.ui.components.MoReadSection
 import com.mozhi.reader.ui.components.MoReadTextField
@@ -54,7 +56,8 @@ fun IllustrationShotPage(shot: IllustrationShotUi, actions: IllustrationActions,
                 } else if (shot.status == ShotStatus.UNKNOWN) {
                     Text(stringResource(R.string.iv2_unknown_note), color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { actions.onResolveUnknown(shot.id) }) {
+                    TextButton(onClick = { actions.onRetryUnknown(shot.id) }, enabled = !shot.busy,
+                        modifier = Modifier.testTag("iv2-retry-unknown-new-version")) {
                         Text(stringResource(R.string.iv2_unknown_action))
                     }
                 }
@@ -103,26 +106,16 @@ fun IllustrationShotPage(shot: IllustrationShotUi, actions: IllustrationActions,
             }
         }
         item {
-            PromptControlsPanel(shot.controls, enabled = shot.canEditControls && !shot.busy,
-                manualEdited = shot.manualPromptEdited) { controls -> actions.onControlsChanged(shot.id, controls) }
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = { actions.onOpenRuleOverride(shot.id) },
-                    modifier = Modifier.testTag("iv2-rule-override")) {
-                    Text(stringResource(R.string.iv2_rule_override))
-                }
-                if (shot.ruleOverrideCount > 0) Text(
-                    stringResource(R.string.iv2_rule_override_count, shot.ruleOverrideCount),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
-            }
-        }
-        item {
             MoReadSection(title = stringResource(R.string.iv2_description)) {
                 Text(shot.description, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (shot.notices.isNotEmpty()) item { IllustrationNotices(shot.notices) }
+        if (shot.promptDraft) item {
+            Text(stringResource(R.string.iv2_host_prompt_draft_hint),
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("iv2-prompt-draft-hint"))
+        }
         if (shot.review == ReviewStatus.STALE) item {
             TextButton(onClick = actions::onOpenSettings) { Text(stringResource(R.string.iv2_host_update_snapshot)) }
         }
@@ -153,6 +146,25 @@ fun IllustrationShotPage(shot: IllustrationShotUi, actions: IllustrationActions,
                 }
             }
         } }
+        if (shot.promptSources.isNotEmpty()) item {
+            MoReadSection(title = stringResource(R.string.iv2_prompt_source_title),
+                footer = stringResource(R.string.iv2_prompt_source_scope)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    shot.promptSources.forEach { source ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(promptSourceKindLabel(source.kind), style = MaterialTheme.typography.titleSmall)
+                            Text(source.label, style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.iv2_prompt_source_id, source.id),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(promptSourceFieldLabel(source.field), style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary)
+                            Text(source.tags.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
         item {
             MoReadSection(title = stringResource(R.string.iv2_review_title),
                 footer = stringResource(R.string.iv2_review_note)) {
@@ -176,6 +188,25 @@ fun IllustrationShotPage(shot: IllustrationShotUi, actions: IllustrationActions,
         }
     }
 }
+
+@Composable
+private fun promptSourceKindLabel(kind: PromptSourceKind): String = stringResource(when (kind) {
+    PromptSourceKind.DIRECTOR_PRESET -> R.string.iv2_prompt_source_director
+    PromptSourceKind.LORE_CONSTANT -> R.string.iv2_prompt_source_lore_constant
+    PromptSourceKind.LORE_TRIGGERED -> R.string.iv2_prompt_source_lore_triggered
+    PromptSourceKind.CHARACTER_SNAPSHOT -> R.string.iv2_prompt_source_appearance
+    PromptSourceKind.QUALITY_PREFIX -> R.string.iv2_prompt_source_quality
+    PromptSourceKind.NEGATIVE_PRESET -> R.string.iv2_prompt_source_negative
+    PromptSourceKind.USER_OVERRIDE -> R.string.iv2_prompt_source_user
+    PromptSourceKind.MODEL_DEFAULT -> R.string.iv2_prompt_source_model_default
+})
+
+@Composable
+private fun promptSourceFieldLabel(field: PromptSourceField): String = stringResource(when (field) {
+    PromptSourceField.POSITIVE -> R.string.iv2_prompt_source_positive
+    PromptSourceField.NEGATIVE -> R.string.iv2_prompt_source_negative
+    PromptSourceField.CHARACTER -> R.string.iv2_prompt_source_character
+})
 
 @Composable
 private fun FrozenParameter(label: String, value: String) {

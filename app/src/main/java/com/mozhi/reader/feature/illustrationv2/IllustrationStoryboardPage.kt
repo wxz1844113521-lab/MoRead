@@ -124,7 +124,10 @@ private fun ShotRow(shot: IllustrationShotUi, actions: IllustrationActions) {
         }
         if (shot.pendingAdoption) TextButton(onClick = { actions.onResolvePendingAdoption(shot.id) }) {
             Text(stringResource(R.string.iv2_host_reconcile))
-        } else if (shot.status == ShotStatus.UNKNOWN) TextButton(onClick = { actions.onResolveUnknown(shot.id) }) {
+        } else if (shot.status == ShotStatus.UNKNOWN) TextButton(
+            onClick = { actions.onRetryUnknown(shot.id) },
+            modifier = Modifier.testTag("iv2-retry-unknown-new-version")
+        ) {
             Text(stringResource(R.string.iv2_unknown_action))
         }
     }

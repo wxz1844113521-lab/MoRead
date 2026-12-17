@@ -55,6 +55,13 @@ import com.mozhi.reader.core.library.ReaderTextAnchorCodec
 import com.mozhi.reader.core.library.ReaderTextAnchors
 import com.mozhi.reader.core.library.ResolvedTextAnchor
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
+import com.mozhi.reader.core.illustrationv2.host.hostHash
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
+import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationScheduler
+import com.mozhi.reader.feature.illustrationautomation.AutomationConfigurationIssue
 import com.mozhi.reader.core.novel.NovelStagePresentation
 import com.mozhi.reader.core.text.ChineseTextConverter
 import com.mozhi.reader.feature.importer.TxtChapterSplitter
@@ -122,7 +129,9 @@ class ReaderViewModel @Inject constructor(
     private val novelStageRepository: NovelStageRepository,
     private val translationClients: AiClientFactory,
     private val importCoordinator: dagger.Lazy<com.mozhi.reader.feature.importer.ImportCoordinator>,
-    private val novelAiRuntime: NovelAiIllustrationRuntime
+    private val novelAiRuntime: NovelAiIllustrationRuntime,
+    private val illustrationAutomationRepository: IllustrationAutomationRepository,
+    private val illustrationAutomationScheduler: IllustrationAutomationScheduler
 ) : ViewModel(), ReaderContentController.Listener {
     private val bookId: Long = savedStateHandle.requireBookId()
     private var progressSession = libraryRepository.readingProgress.begin(bookId, com.mozhi.reader.core.library.ReadingProgressType.Shared)
@@ -226,6 +235,7 @@ class ReaderViewModel @Inject constructor(
     private val scrollPaneHolderDelegate = lazy { ScrollPaneHolder(contentController) }
     internal val scrollPaneHolder: ScrollPaneHolder by scrollPaneHolderDelegate
     private var chapterEntities: List<ChapterEntity> = emptyList()
+    private var lastAutomationChapter = -1
     private var conversionMode = ChineseConversionMode.OFF
     private var titleConversionJob: Job? = null
     private val presentationResolver = ReaderPresentationResolver(::currentPresentation)
@@ -295,7 +305,110 @@ class ReaderViewModel @Inject constructor(
         observeReadingPreferences()
         observeAnnotationNotices()
         observeNovelStageConfig()
+        observeIllustrationAutomationPolicy()
+        observeIllustrationAutomationTasks()
         loadBook()
+    }
+    private fun observeIllustrationAutomationPolicy() {
+        viewModelScope.launch {
+            mutableState.update { it.copy(illustrationAutomationPolicy = illustrationAutomationRepository.policy(bookId)) }
+        }
+    }
+
+    private fun observeIllustrationAutomationTasks() {
+        viewModelScope.launch {
+            illustrationAutomationRepository.observeTasks(bookId).collect { tasks ->
+                mutableState.update { it.copy(illustrationAutomationTasks = tasks) }
+            }
+        }
+    }
+
+    fun updateIllustrationAutomationPolicy(policy: IllustrationAutomationPolicy) {
+        viewModelScope.launch {
+            runCatching {
+                illustrationAutomationRepository.savePolicy(bookId, policy, System.currentTimeMillis())
+                mutableState.update { it.copy(illustrationAutomationPolicy = policy) }
+                lastAutomationChapter = -1
+                if (policy.mode != IllustrationAutomationMode.MANUAL) {
+                    illustrationAutomationScheduler.scheduleBook(bookId)
+                    queueAutomationFor(contentController.chapterIndex)
+                } else {
+                    illustrationAutomationScheduler.scheduleBook(bookId)
+                }
+            }.onFailure { error ->
+                mutableState.update { it.copy(errorMessage = error.message ?: "Illustration automation settings could not be saved.") }
+            }
+        }
+    }
+
+
+    fun cancelIllustrationAutomationTask(taskId: String) {
+        viewModelScope.launch {
+            runCatching {
+                illustrationAutomationRepository.cancelTask(taskId, System.currentTimeMillis())
+            }.onSuccess { cancelled ->
+                if (cancelled) eventChannel.send(ReaderEvent.ShowMessage("已取消该配图任务"))
+            }.onFailure { error ->
+                eventChannel.send(ReaderEvent.ShowMessage(error.message ?: "取消任务失败"))
+            }
+        }
+    }
+
+    private fun queueAutomationFor(chapterIndex: Int) {
+        if (chapterIndex < 0 || chapterIndex == lastAutomationChapter) return
+        lastAutomationChapter = chapterIndex
+        viewModelScope.launch {
+            val policy = illustrationAutomationRepository.policy(bookId)
+            if (policy.mode == IllustrationAutomationMode.MANUAL) return@launch
+            try {
+                val chapter = novelAiRuntime.library.getChapter(bookId, chapterIndex) ?: return@launch
+                val missingConfiguration = illustrationAutomationScheduler.availabilityIssue(bookId, chapterIndex)
+                if (missingConfiguration != null) {
+                    lastAutomationChapter = -1
+                    eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(
+                        missingConfiguration.messageResource()
+                    )))
+                    return@launch
+                }
+                val body = novelAiRuntime.library.readChapterTextStrict(bookId, chapter)
+                val currentTask = illustrationAutomationRepository.enqueueIfAbsent(
+                    bookId = bookId,
+                    chapterIndex = chapterIndex,
+                    sourceFingerprint = hostHash(body),
+                    mode = policy.mode,
+                    origin = IllustrationAutomationTask.Origin.CURRENT,
+                    now = System.currentTimeMillis()
+                )
+                illustrationAutomationScheduler.scheduleTask(currentTask.id)
+                val chapterCount = chapterEntities.size
+                for (ahead in 1..policy.preGenerateChapters) {
+                    val targetChapter = chapterIndex + ahead
+                    if (targetChapter !in 0 until chapterCount) break
+                    val future = novelAiRuntime.library.getChapter(bookId, targetChapter) ?: continue
+                    val futureBody = novelAiRuntime.library.readChapterTextStrict(bookId, future)
+                    val pregen = illustrationAutomationRepository.enqueueIfAbsent(
+                        bookId = bookId,
+                        chapterIndex = targetChapter,
+                        sourceFingerprint = hostHash(futureBody),
+                        mode = policy.mode,
+                        origin = IllustrationAutomationTask.Origin.PREGENERATE,
+                        now = System.currentTimeMillis()
+                    )
+                    illustrationAutomationScheduler.scheduleTask(pregen.id)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.update { it.copy(errorMessage = error.message ?: "Illustration automation task could not be queued.") }
+            }
+        }
+    }
+
+    private fun AutomationConfigurationIssue.messageResource(): Int = when (this) {
+        AutomationConfigurationIssue.NO_ACTIVE_SCHEME -> R.string.illustration_automation_missing_active_scheme
+        AutomationConfigurationIssue.MISSING_CREDENTIAL -> R.string.illustration_automation_missing_credential
+        AutomationConfigurationIssue.NO_NOVELAI_CONFIGURATION -> R.string.illustration_automation_missing_novelai_config
+        AutomationConfigurationIssue.INVALID_CONFIGURATION -> R.string.illustration_automation_invalid_config
     }
     private fun observeLibraryState() {
         viewModelScope.launch {
@@ -857,6 +970,7 @@ class ReaderViewModel @Inject constructor(
                 chapterProgress = contentController.chapterProgress()
             )
         }
+        if (chapterIndex != previous?.chapterIndex) queueAutomationFor(chapterIndex)
         progressSaveJob?.cancel()
         val progressEvent = libraryRepository.readingProgress.event(progressSession)
         progressSaveJob = viewModelScope.launch {
@@ -1533,6 +1647,16 @@ class ReaderViewModel @Inject constructor(
             anchor
         )
     }
+    /** Uses the current reader illustration as the book cover (kept as its own copy path by the library). */
+    fun setReaderArtAsCover(imagePath: String) {
+        if (imagePath.isBlank()) return
+        viewModelScope.launch {
+            val ok = runCatching { libraryRepository.replaceBookCover(bookId, imagePath) }.isSuccess
+            eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(
+                if (ok) R.string.reader_set_cover_done else R.string.reader_set_cover_failed)))
+        }
+    }
+
     suspend fun removeReaderArt(image: IllustrationEntity, delete: Boolean) {
         require(image.bookId == bookId)
         if (delete) illustrationRepository.delete(image, confirmedUses = true)

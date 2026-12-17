@@ -95,6 +95,7 @@ class NovelAiImageClient(
         require(input.prompt.isNotBlank()) { "生图提示词不能为空" }
         val size = input.size ?: defaultSize
         require(!input.imageToImage || isOfficial) { "当前 NovelAI 中转不支持图生图" }
+        require(input.mask == null || isOfficial) { "当前 NovelAI 中转不支持局部重绘" }
         return if (isOfficial) generateViaOfficial(input, size) else generateViaRelay(input, size)
     }
 
@@ -291,12 +292,18 @@ class NovelAiImageClient(
             "negative_prompt" to JsonPrimitive(negative)
         )
         request.seed?.let { parameters["seed"] = JsonPrimitive(it and 0xffffffffL) }
+        request.mask?.let { mask ->
+            require(request.imageToImage) { "局部重绘需要一张原图" }
+            require(mask.isNotEmpty()) { "局部重绘蒙版不能为空" }
+        }
         if (request.imageToImage) {
             require(request.references.size == 1) { "图生图需要一张原图" }
             parameters["image"] = JsonPrimitive(Base64.getEncoder().encodeToString(request.references.single().bytes))
             parameters["strength"] = JsonPrimitive(request.redrawStrength.coerceIn(0f, 1f))
             parameters["noise"] = JsonPrimitive(0f)
             parameters["extra_noise_seed"] = JsonPrimitive(request.seed?.and(0xffffffffL) ?: Random.nextLong(0x100000000L))
+            // NovelAI infill: a mask where white pixels are repainted and black pixels stay untouched.
+            request.mask?.let { mask -> parameters["mask"] = JsonPrimitive(Base64.getEncoder().encodeToString(mask)) }
         }
         val referenceInputs = request.references.takeUnless { request.imageToImage }.orEmpty()
         val characterRefs = referenceInputs.filter { it.spec.kind == ReferenceKind.CHARACTER }
@@ -354,7 +361,8 @@ class NovelAiImageClient(
             mapOf(
                 "input" to JsonPrimitive(effectivePrompt),
                 "model" to JsonPrimitive(model),
-                "action" to JsonPrimitive(if (request.imageToImage) "img2img" else "generate"),
+                "action" to JsonPrimitive(if (request.mask != null) "infill"
+                    else if (request.imageToImage) "img2img" else "generate"),
                 "parameters" to JsonObject(parameters)
             )
         )

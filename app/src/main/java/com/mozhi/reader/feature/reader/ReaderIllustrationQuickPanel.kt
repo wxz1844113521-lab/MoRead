@@ -1,0 +1,124 @@
+package com.mozhi.reader.feature.reader
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.dp
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationPolicyCard
+import com.mozhi.reader.R
+
+@Composable
+internal fun ReaderIllustrationQuickPanel(
+    chapterTitle: String,
+    artEmbedded: Boolean,
+    onDismiss: () -> Unit,
+    onSelectPassage: () -> Unit,
+    onIllustrateChapter: () -> Unit,
+    onOpenStudio: () -> Unit,
+    onArtEmbeddedChange: () -> Unit,
+    policy: IllustrationAutomationPolicy = IllustrationAutomationPolicy(),
+    onPolicyChange: (IllustrationAutomationPolicy) -> Unit = {},
+    tasks: List<IllustrationAutomationTask> = emptyList(),
+    onCancelTask: (IllustrationAutomationTask) -> Unit = {},
+    illustrationDisplayMode: IllustrationDisplayMode = IllustrationDisplayMode.NATURAL,
+    onIllustrationDisplayModeChange: (IllustrationDisplayMode) -> Unit = {}
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+                    .heightIn(max = maxHeight * 0.92f).testTag("reader-illustration-quick-panel"),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
+            ) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.reader_illustration_panel_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Text(chapterTitle.ifBlank { stringResource(R.string.reader_illustration_current_chapter) }, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.testTag("reader-illustration-quick-close")) {
+                            Icon(Icons.Outlined.Close, "关闭")
+                        }
+                    }
+                    Button(onClick = onSelectPassage, modifier = Modifier.fillMaxWidth().testTag("reader-illustration-select-passage")) {
+                        Text(stringResource(R.string.reader_illustration_select_passage))
+                    }
+                    OutlinedButton(onClick = onIllustrateChapter,
+                        modifier = Modifier.fillMaxWidth().testTag("reader-illustration-whole-chapter")) {
+                        Text(stringResource(R.string.reader_illustration_whole_chapter))
+                    }
+                    OutlinedButton(onClick = onOpenStudio,
+                        modifier = Modifier.fillMaxWidth().testTag("reader-illustration-open-studio")) {
+                        Text(stringResource(R.string.reader_illustration_open_studio))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().testTag("reader-illustration-display-setting"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.reader_illustration_display_title), style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(if (artEmbedded) R.string.reader_illustration_display_on else R.string.reader_illustration_display_off),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = artEmbedded, onCheckedChange = { onArtEmbeddedChange() },
+                            modifier = Modifier.testTag("reader-illustration-display-switch"))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.reader_illustration_style_title),
+                            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        IllustrationDisplayModeChips(illustrationDisplayMode, onIllustrationDisplayModeChange)
+                    }
+                    IllustrationAutomationPolicyCard(
+                        policy = policy,
+                        onPolicyChange = onPolicyChange,
+                        tasks = tasks,
+                        onOpenTasks = onOpenStudio,
+                        onCancelTask = onCancelTask
+                    )
+                }
+            }
+        }
+    }
+}

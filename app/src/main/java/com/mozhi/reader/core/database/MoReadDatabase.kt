@@ -93,7 +93,10 @@ import com.mozhi.reader.core.database.entity.TtsVoiceEntity
         com.mozhi.reader.core.database.entity.VnReadingProgressEntity::class,
         com.mozhi.reader.core.database.entity.IllustrationUseEntity::class,
         com.mozhi.reader.core.database.entity.GenerationPreferenceEntity::class,
-        com.mozhi.reader.core.database.entity.WorkbenchExecutionEntity::class
+        com.mozhi.reader.core.database.entity.WorkbenchExecutionEntity::class,
+        com.mozhi.reader.core.database.entity.IllustrationAutomationPolicyEntity::class,
+        com.mozhi.reader.core.database.entity.IllustrationAutomationTaskEntity::class,
+        com.mozhi.reader.core.database.entity.IllustrationAutomationImageUsageEntity::class
     ],
     version = MoReadDatabase.VERSION,
     exportSchema = true
@@ -120,8 +123,9 @@ abstract class MoReadDatabase : RoomDatabase() {
     abstract fun novelStageDao(): com.mozhi.reader.core.database.dao.NovelStageDao
     abstract fun novelWorkbenchDao(): com.mozhi.reader.core.database.dao.NovelWorkbenchDao
     abstract fun workbenchRefinementDao(): com.mozhi.reader.core.database.dao.WorkbenchRefinementDao
+    abstract fun illustrationAutomationDao(): com.mozhi.reader.core.database.dao.IllustrationAutomationDao
 
     companion object {
-        const val VERSION = 44
+        const val VERSION = 45
     }
 }

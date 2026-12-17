@@ -4,6 +4,16 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 object DatabaseMigrations {
+    val Migration44To45: Migration = object : Migration(44, 45) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS illustration_automation_policies (bookId INTEGER NOT NULL PRIMARY KEY, mode TEXT NOT NULL, density TEXT NOT NULL, dailyImageLimit INTEGER NOT NULL, preGenerateChapters INTEGER NOT NULL, wifiOnly INTEGER NOT NULL, pauseOnLowBattery INTEGER NOT NULL, immersiveAuthorized INTEGER NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS illustration_automation_tasks (id TEXT NOT NULL PRIMARY KEY, bookId INTEGER NOT NULL, chapterIndex INTEGER NOT NULL, sourceFingerprint TEXT NOT NULL, mode TEXT NOT NULL, origin TEXT NOT NULL, status TEXT NOT NULL, sessionId TEXT NOT NULL, expectedImages INTEGER NOT NULL, generatedImages INTEGER NOT NULL, adoptedImages INTEGER NOT NULL, error TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_illustration_automation_tasks_bookId_chapterIndex_sourceFingerprint ON illustration_automation_tasks(bookId, chapterIndex, sourceFingerprint)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_illustration_automation_tasks_bookId_status ON illustration_automation_tasks(bookId, status)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS illustration_automation_image_usage (bookId INTEGER NOT NULL, localDate TEXT NOT NULL, generationKey TEXT NOT NULL, recordedAt INTEGER NOT NULL, PRIMARY KEY(bookId, localDate, generationKey), FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_illustration_automation_image_usage_bookId_localDate ON illustration_automation_image_usage(bookId, localDate)")
+        }
+    }
     val Migration43To44: Migration = AudiobookCharacterMigration
     val Migration42To43 = object : Migration(42, 43) {
         override fun migrate(db: SupportSQLiteDatabase) {

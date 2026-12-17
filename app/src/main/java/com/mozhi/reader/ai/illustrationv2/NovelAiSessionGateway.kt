@@ -30,7 +30,7 @@ class NovelAiSessionGateway(
     private val clients: AiClientFactory,
     private val media: AiMediaGenerationService,
     private val illustrations: IllustrationRepository,
-    private val planner: SessionPlanner = NovelAiSessionPlanner(clients)
+    private val planner: SessionPlanner = VisualDirectorPlanner(clients)
 ) : SessionGateway {
     suspend fun configurationFingerprint(schemeId: String): String {
         val resolved = clients.imageGeneration(schemeId)
@@ -51,7 +51,8 @@ class NovelAiSessionGateway(
 
     override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): FrozenPrompt {
         val resolved = resolve(input)
-        val planned = planner.analyze(input, shot)
+        val plan = planner.analyze(input, shot)
+        val planned = plan.recipe
         val api = resolved.settings!!
         val requested = api.workbenchSize(planned.size ?: api.effectiveSize)
         require(requested.isNotBlank()) { "尺寸无效，请重新选择尺寸。" }
@@ -68,16 +69,10 @@ class NovelAiSessionGateway(
             generationChannelBound = true, generationChannelPresetId = input.schemeId,
             generationChannelConfigHash = input.configFingerprint)
         resolve(input)
-        return freezePrompt(input, recipe, resolved.client.capabilities)
-    }
-
-    override suspend fun applyControls(input: GenerationSessionInput, prompt: FrozenPrompt, controls: PromptControls): FrozenPrompt {
-        val resolved = resolve(input)
-        val base = prompt.baseRecipe ?: prompt.recipe.copy(promptOverride = "", exactRequest = false,
-            frozenCharacterPrompts = null, savedAudit = null)
-        val controlled = applyPromptControls(base, controls)
-        resolve(input)
-        return freezePrompt(input, controlled, resolved.client.capabilities, baseRecipe = base)
+        return freezeDirectedPrompt(input, plan.copy(recipe = recipe), resolved.client.capabilities) { messages ->
+            val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
+            chat.client.chat(messages, chat.options.copy(reasoning = null))
+        }
     }
 
     override suspend fun split(input: GenerationSessionInput, passages: List<SelectedPassage>): List<ProposedShot> {
@@ -104,7 +99,12 @@ class NovelAiSessionGateway(
     override suspend fun validateReview(input: GenerationSessionInput, prompt: FrozenPrompt) {
         val resolved = resolve(input)
         require(prompt.approvedInputFingerprint == sessionFingerprint(input)) { "审核快照已变化。" }
-        validateFrozenFields(prompt.positive, prompt.negative, prompt.character, resolved.client.capabilities)
+        validateDirectedFields(prompt.positive, prompt.negative, prompt.targetModelType, resolved.client.capabilities)
+        validateNovelAiReferences(prompt.recipe, resolved.client.capabilities)
+        require(prompt.recipe.references.all { selected ->
+            input.recipe.references.any { it == selected } &&
+                input.recipe.referenceVersions[selected.assetId] == prompt.recipe.referenceVersions[selected.assetId]
+        }) { "审核中的参考图已不属于当前选择，请重新分析。" }
         require(prompt.recipe.exactRequest && prompt.recipe.promptOverride == prompt.positive &&
             prompt.recipe.style.negative == prompt.negative && prompt.recipe.frozenCharacterPrompts == prompt.character)
     }
@@ -130,7 +130,12 @@ class NovelAiSessionGateway(
                     require(event.audit.prompt == prompt.positive && event.audit.negative == prompt.negative &&
                         event.audit.characterPrompts == prompt.character && event.audit.size == prompt.recipe.size &&
                         event.audit.seed == prompt.recipe.seed && actual.generation == prompt.recipe.generation &&
-                        actual.characterCenters == prompt.recipe.characterCenters && event.audit.references.isEmpty()) {
+                        actual.characterCenters == prompt.recipe.characterCenters &&
+                        actual.references == prompt.recipe.references &&
+                        actual.referenceVersions == prompt.recipe.referenceVersions &&
+                        event.audit.references == prompt.recipe.references.map { reference ->
+                            com.mozhi.reader.ai.media.ImageReferenceAudit(reference.assetId, reference.kind, reference.strength)
+                        }) {
                         "底层请求与审核配方不同，已阻止发送，请重新分析。"
                     }
                     checked = true
@@ -215,7 +220,7 @@ internal fun parseSplitProposals(input: GenerationSessionInput, passages: List<S
     val proposals = shots.map { shot ->
         require(shot.passageIds.isNotEmpty() && shot.passageIds.all { it in passageIds }) { "分镜引用了未选择的选段，请重试。" }
         require(shot.characters.all { it in characterKeys }) { "分镜包含未绑定角色，请重试。" }
-        val framing = shot.framing.takeIf { it in PromptControlOptions.framing }.orEmpty()
+        val framing = shot.framing.takeIf { it in setOf("close_up", "upper_body", "full_body", "wide_shot") }.orEmpty()
         ProposedShot(shot.passageIds.distinct(), shot.summary.trim().take(200), framing, shot.characters.distinct())
     }
     require(proposals.flatMap { it.passageIds }.toSet() == passageIds) { "分镜没有覆盖全部选段，请重试。" }

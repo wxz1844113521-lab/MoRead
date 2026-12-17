@@ -95,7 +95,7 @@ class PortableBookArchiveTest {
 
     @Test fun `rejects a single file resource above the mobile size cap before writing`() {
         val file = Files.createTempFile("portable-too-large", ".png").toFile().apply {
-            setLength(PortableBookArchive.MAX_RESOURCE_BYTES + 1)
+            java.io.RandomAccessFile(this, "rw").use { it.setLength(PortableBookArchive.MAX_RESOURCE_BYTES + 1) }
         }
         val input = PortableBookArchiveInput(
             metadata = PortableBookMetadata("id", "fingerprint", "标题"),
@@ -114,7 +114,9 @@ class PortableBookArchiveTest {
     @Test fun `rejects resources whose aggregate exceeds the expanded archive cap`() {
         val directory = Files.createTempDirectory("portable-total-too-large").toFile()
         val resources = (0 until 5).map { index ->
-            val file = directory.resolve("$index.png").apply { setLength(13L * 1024 * 1024) }
+            val file = directory.resolve("$index.png").apply {
+                java.io.RandomAccessFile(this, "rw").use { it.setLength(13L * 1024 * 1024) }
+            }
             PortableBookArchiveInputResource("image-$index", "images/$index.png", "image/png", "illustration", file = file)
         }
         val input = PortableBookArchiveInput(

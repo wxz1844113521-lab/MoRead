@@ -582,7 +582,8 @@ class ReaderViewModelPersistenceTest {
                         translationCalls++
                         ResolvedChatClient(translationClient, ChatOptions(), mockk(), "translation")
                     }
-                }, importer, mockk<com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime>(relaxed = true)
+                }, importer, mockk<com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime>(relaxed = true),
+                mockk(relaxed = true), mockk(relaxed = true)
             )
             viewModel.contentController.updateEnvironment(
                 TypesetSpec(100f, 200f, 25f, 34f, 9f, 9f, 10f, 25f),

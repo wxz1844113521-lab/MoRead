@@ -1,22 +1,28 @@
 package com.mozhi.reader.ai.illustrationv2
 
+import com.mozhi.reader.ai.director.DirectorPresetSnapshot
+import com.mozhi.reader.ai.director.DirectorPresets
+import com.mozhi.reader.ai.lorebook.LoreHits
+import com.mozhi.reader.ai.lorebook.LoreSnapshot
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImageRecipe
 import com.mozhi.reader.ai.media.RecipeGenerationParameters
-import com.mozhi.reader.ai.media.ShotSpec
 import com.mozhi.reader.ai.media.StyleSpec
 import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
 import java.io.File
 
 internal val sessionCaps = ImageCapabilities(tags = true, perCharacterPrompt = true, seed = true)
+internal val sessionDirector = DirectorPresetSnapshot.from(DirectorPresets.defaultPreset())
+internal val sessionLore = LoreSnapshot(bookId = 7, libraryVersion = 1, fingerprint = "lore-v1")
 
 internal fun sessionInput() = GenerationSessionInput(7, 2, "anchor-one",
     listOf(SelectedPassage("one", 2, 10, 13, "雨停了", "anchor-one"),
         SelectedPassage("two", 2, 30, 33, "她回头", "anchor-two")),
-    "body-v1", setOf(2), mapOf(2 to 40), emptyList(), RuleSnapshot("rules", 1, "rules-v1", emptyList()),
+    "body-v1", setOf(2), mapOf(2 to 40), emptyList(), sessionLore,
     ImageRecipe(style = StyleSpec(tags = "watercolor", negative = "text"), size = "832x1216", seed = 17,
-        generation = RecipeGenerationParameters(23, "k_euler_ancestral", 5f)), "scheme", "config-v1")
+        generation = RecipeGenerationParameters(23, "k_euler_ancestral", 5f)), "scheme", "config-v1",
+    director = sessionDirector)
 
 internal class TestSessionGateway(private val directory: File) : SessionGateway {
     var analyses = 0
@@ -30,7 +36,11 @@ internal class TestSessionGateway(private val directory: File) : SessionGateway 
 
     override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): FrozenPrompt {
         analyses++
-        return freezePrompt(input, input.recipe.copy(shot = ShotSpec(action = "walking")), sessionCaps)
+        return freezeDirectedPrompt(
+            input,
+            DirectorPlan(input.recipe, scene = "walking in rain", hits = LoreHits()),
+            sessionCaps
+        ) { error("测试不应调用英文整理") }
     }
 
     override suspend fun validateReview(input: GenerationSessionInput, prompt: FrozenPrompt) {

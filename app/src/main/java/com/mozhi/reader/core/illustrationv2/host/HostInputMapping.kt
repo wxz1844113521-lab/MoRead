@@ -1,32 +1,47 @@
 package com.mozhi.reader.core.illustrationv2.host
 
-import com.mozhi.reader.ai.illustrationv2.*
+import com.mozhi.reader.ai.illustrationv2.CharacterSnapshot
+import com.mozhi.reader.ai.illustrationv2.SelectedPassage
+import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.media.ImageGenerationEvidence
 import com.mozhi.reader.ai.media.ImageEvidenceKind
 import com.mozhi.reader.ai.media.ImageRecipe
-import com.mozhi.reader.ai.worldbook.EffectiveWorldbookSnapshot
+import com.mozhi.reader.ai.media.LookSpec
 import com.mozhi.reader.core.datastore.ChineseConversionMode
 import com.mozhi.reader.core.library.ReaderTextAnchorCodec
 import com.mozhi.reader.core.library.ReaderTextAnchors
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 
 internal const val HOST_SELECTION_SOURCE = "nai-host-selection-v1"
 internal val hostJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
 internal fun hostHash(text: String): String = MessageDigest.getInstance("SHA-256")
     .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
-internal fun mapHostRules(snapshot: EffectiveWorldbookSnapshot?, instruction: String): RuleSnapshot {
-    require(snapshot == null || snapshot.canGenerate) { snapshot?.blockers?.joinToString("；").orEmpty() }
-    val rules = snapshot?.rules.orEmpty().map { rule ->
-        RuleEntry(rule.id, rule.title, rule.sourceEnabled, RuleStage.valueOf(rule.stage.name),
-            rule.renderedText, rule.unresolvedVariables.toList(), unknownFields =
-                rule.unknownFields.mapValues { it.value.toString() }, effectiveEnabled = true)
-    } + if (instruction.isBlank()) emptyList() else listOf(
-        RuleEntry("nai-host-instruction", "本次镜头要求", true, RuleStage.PLANNING, instruction))
-    return RuleSnapshot(snapshot?.worldbookId ?: "no-worldbook", (snapshot?.version ?: 0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-        hostHash((snapshot?.fingerprint ?: "no-worldbook") + hostJson.encodeToString(rules)), rules, snapshot?.warnings.orEmpty())
-}
+@Serializable
+data class HostCharacterSelection(val characterKey: String, val appearanceId: String, val outfitId: String? = null)
+
+data class HostCharacter(val key: String, val name: String, val appearances: List<LookSpec>, val appearanceLocked: Boolean)
+
+data class HostOutfit(val id: String, val name: String, val detail: String)
+
+data class HostScheme(val id: String, val name: String, val model: String, val dimensions: String,
+    val steps: Int, val sampler: String, val scale: Float)
+
+data class HostChapterContext(
+    val chapterTitle: String,
+    val body: String,
+    val readableEnd: Int,
+    val characters: List<HostCharacter>,
+    val outfits: List<HostOutfit>,
+    val schemes: List<HostScheme>,
+    val lore: List<LoreEntry> = emptyList(),
+    val loreWarnings: List<String> = emptyList(),
+    val directorName: String = "",
+    val notices: List<String>
+)
 
 internal fun validateHostPassages(body: String, readableEnd: Int, chapterIndex: Int,
     passages: List<SelectedPassage>): List<SelectedPassage> {
@@ -57,3 +72,6 @@ fun ImageRecipe.hostSelections(): List<HostCharacterSelection> {
         ?: error("旧会话缺少明确的角色与服装选择，请重新绑定后审核。")
     return hostJson.decodeFromString(entry.value)
 }
+
+internal fun characterNotes(snapshots: List<CharacterSnapshot>): List<Pair<String, String>> =
+    snapshots.map { it.name.ifBlank { it.key } to listOf(it.appearance, it.wardrobe).filter(String::isNotBlank).joinToString(", ") }
