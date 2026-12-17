@@ -1,5 +1,13 @@
 # MoRead NovelAI 重构进度
 
+## 2026-12-17 20:52 · 整合 h/i/j/k 四个 sprint 并构建真机性能包
+
+- **整合**：`feature/novelai-worldbook-rebuild` 基于 `54b2a54` 依次 `--no-ff` 合并 `sprint/h-advanced-art`（自适应画幅蒙版编辑与 NovelAI Vibe Transfer）、`sprint/i-export-v2`（便携配置恢复与 EPUB 导出格式/体积预估/扉页开关）、`sprint/j-quality-zero`（i18n 提取与超限文件清零）、`sprint/k-stability-e2e`（原子 JSON 持久化、审计日志与离线回归套件），均无文本冲突。
+- **合并后修复**：`AtomicFileStore.withFileLock` 补泛型 `<T>`；`BookExportCoordinator` 改用 `core.director.DirectorPresetStore` 与 `ai.lorebook.LoreScope`；`IllustrationCenterAdvancedPanel`/`NovelAiIllustrationViewModel` 的界面中文迁入字符串资源（新增 `nai_host_strings.xml` 中英）；`EpubExportSizeEstimator` 无章节时不计封面；修正 `AtomicFileStoreTest` 损坏 primary 的夹具与 `BookExportCoordinatorTest` 含内嵌图片正文的断言；重生成 `hardcoded-han-baseline.txt`（锁定提取后的下降）。
+- **验证**：`py -3 scripts/check_governance.py` PASS（1774 源码文件）；`:app:compileDebugKotlin :app:compileDebugUnitTestKotlin` 通过；合并相关 15 套 **100 项全部通过、0 失败/错误/跳过**（单 fork，覆盖 h/i/j/k 新增测试及 HardcodedTextRatchet/LocalizationResourceParity）。未跑全量回归、未发起真实付费请求、未安装真机。
+- **性能包**：`:app:assemblePerformance --offline --no-configuration-cache --max-workers=2` BUILD SUCCESSFUL（3m46s）；`app/build/outputs/apk/performance/app-performance.apk`，2026-12-17 20:51:37，**28,881,891 字节**，SHA-256 `383047FF1552283FCE6A8BD6DBEC1ABD19FAAEDCDD0DB8FF25C4D81727595CAB`；包名 `com.mozhi.reader.novelai`，1.29.0/vc126，APK v2 Android Debug 签名通过（CN=Android Debug），未上传发布。
+- 合并后 HEAD：`76eeaae`（含 `e57c045`、`584e7ea`、`56791da`、`af27a8b`、`531bf36`）。
+
 ## 2026-12-17 · 酒馆世界书 + 酒馆 LLM 预设融合 · 第三步（渲染期变量联动 + TavernHelper 脚本包只读适配）
 
 - **任务一（世界书正文只读安全变量联动）**：新增 `StLoreTemplateSafeEvaluator`（经 `StPresetTemplateEngine.renderLoreContent(text, readOnlyVars, warnings)` 暴露）与 `StPresetHostPlaceholders`。仅允许 `{@getvar::key@}`、`{{getvar::key}}`、`{@if cond@}...{@/if@}`（复用引擎条件语义，支持嵌套）；`{@setvar::...@}` 一律移除且不修改变量表，追加「视觉设定中的写变量指令不会执行」中文 warning；未定义变量输出空串并 warning，未知指令/`{{...}}` 保留原文并 warning，未闭合 if/多余 `/if`/未闭合标记均记录 warning 且不崩溃；JS/EJS/`<script>` 不执行（保留原文并提示）。预设条目展开 `{{世界书触发}}`、`{{worldInfoBefore}}`/`{{world_info_before}}`、`{{worldInfoAfter}}`/`{{world_info_after}}`（含 setvar 值内展开）与最终兜底 SYSTEM 注入时，均使用当前/最终 `variables` 快照（含 `variableOverrides` 与已执行 setvar）做只读求值。`StPresetPreviewDialog` 继续走 `renderEntries`，自动展示展开后的条目文本与全部 warnings，无需改 UI；补预览弹窗回归测试。
