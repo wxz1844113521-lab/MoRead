@@ -201,9 +201,47 @@ class IllustrationCenterLoreDialogsTest {
             }
         }
         compose.onNodeWithText(context.getString(R.string.st_editor_preview_title)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.st_editor_preview_messages, 2)).assertIsDisplayed()
+        val worldbook = context.getString(R.string.st_editor_preview_worldbook)
+        val bodyPreview = context.getString(R.string.st_editor_preview_body)
+        val sentChars = "设定：$worldbook".length + "$bodyPreview {{unknownMacro}}".length
+        compose.onNodeWithText(context.getString(R.string.st_trigger_preview_sent_stats, 2, sentChars))
+            .assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.st_trigger_preview_skip_summary, 0, 0))
+            .assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.st_editor_preview_warnings)).assertIsDisplayed()
         compose.onNodeWithText("未识别的占位符「unknownMacro」已保留原文").assertIsDisplayed()
+    }
+
+    @Test fun stPresetPreviewShowsThreeStatesMatchedBadgeAndCollapsibleSkipped() {
+        val document = StPresetDocument(
+            id = "st-preview-trigger", name = "条件触发预览",
+            entries = listOf(
+                StPresetEntry("on", "命中条目", "system", true, "{{世界书触发}}", 0,
+                    triggerMode = "keyword", triggerWords = listOf("预览")),
+                StPresetEntry("off", "停用条目", "system", false, "停用内容", 1),
+                StPresetEntry("miss", "雨夜条目", "system", true, "不应显示", 2,
+                    triggerMode = "keyword", triggerWords = listOf("雨夜", "不存在词"))
+            )
+        )
+        compose.setContent {
+            MaterialTheme { Surface { StPresetPreviewDialog(document = document, onDismiss = {}) } }
+        }
+        val worldbook = context.getString(R.string.st_editor_preview_worldbook)
+        compose.onNodeWithText(context.getString(R.string.st_trigger_preview_sent_stats, 1, worldbook.length))
+            .assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.st_trigger_preview_skip_summary, 1, 1))
+            .assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.st_trigger_preview_matched_label, "预览"))
+            .assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.st_trigger_preview_skipped_condition_section, 1))
+            .assertIsDisplayed()
+        compose.onNodeWithText("雨夜条目").assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.st_editor_preview_warnings)).assertDoesNotExist()
+        compose.onNodeWithTag("st-preview-skipped-toggle").performClick()
+        compose.onNodeWithText("雨夜条目").assertIsDisplayed()
+        compose.onNodeWithText(
+            context.getString(R.string.st_trigger_preview_skipped_trigger_words, "雨夜、不存在词")
+        ).assertIsDisplayed()
     }
 
     @Test fun cleanPreviewStripsCommentMarkersAndSeparatorLines() {

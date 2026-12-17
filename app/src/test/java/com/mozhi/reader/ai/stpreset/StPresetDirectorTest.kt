@@ -458,4 +458,40 @@ class StPresetDirectorTest {
         assertTrue(rendered.warnings.any { it.contains("兜底") })
         assertTrue(rendered.warnings.any { it.contains("视觉设定中的写变量指令不会执行") })
     }
+
+    @Test
+    fun buildMessagesEnforcesConditionalTriggersFromBody() {
+        val doc = StPresetDocument(
+            id = "st-trigger", name = "条件触发预设",
+            entries = listOf(
+                StPresetEntry("rule", "规则", "system", true, "规则", 0),
+                StPresetEntry("hit", "命中", "system", true, "命中月光", 1,
+                    triggerMode = "keyword", triggerWords = listOf("月光")),
+                StPresetEntry("miss", "跳过", "system", true, "雨夜不应发送", 2,
+                    triggerMode = "keyword", triggerWords = listOf("雨夜")),
+                StPresetEntry("body", "正文", "user", true, "{{正文}}", 3)
+            )
+        )
+        val rendered = StPresetDirector.buildMessages(doc, StDirectorInput(body = body, readableEnd = body.length))
+        assertEquals(listOf("规则", "命中月光", body), rendered.messages.map { it.content })
+        assertTrue(rendered.warnings.any { it.contains("已跳过 1 条条件未命中") })
+    }
+
+    @Test
+    fun conditionalEntriesTriggerOnUserRequestAndWorldbookLore() {
+        val doc = StPresetDocument(
+            id = "st-trigger-lore", name = "条件来源预设",
+            entries = listOf(
+                StPresetEntry("req", "需求", "system", true, "需求命中", 0,
+                    triggerMode = "keyword", triggerWords = listOf("画两镜")),
+                StPresetEntry("lore", "设定", "system", true, "设定命中：{{worldInfoBefore}}", 1,
+                    triggerMode = "keyword", triggerWords = listOf("蓝灯规则"))
+            )
+        )
+        val rendered = StPresetDirector.buildMessages(doc, StDirectorInput(
+            body = body, readableEnd = body.length, userRequest = "画两镜", constantLoreText = "【常驻设定】蓝灯规则"
+        ))
+        assertEquals(listOf("需求命中", "设定命中：【常驻设定】蓝灯规则"), rendered.messages.map { it.content })
+        assertFalse(rendered.warnings.any { it.contains("兜底") })
+    }
 }

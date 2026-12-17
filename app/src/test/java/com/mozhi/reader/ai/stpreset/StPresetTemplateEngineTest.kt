@@ -10,18 +10,12 @@ import kotlin.random.Random
 class StPresetTemplateEngineTest {
 
     private fun entry(
-        id: String,
-        role: String,
-        enabled: Boolean,
-        content: String,
-        name: String = id
+        id: String, role: String, enabled: Boolean, content: String, name: String = id,
+        triggerMode: String = "always", triggerWords: List<String> = emptyList(),
+        andTriggerWords: List<String> = emptyList()
     ) = StPresetEntry(
-        identifier = id,
-        name = name,
-        role = role,
-        enabled = enabled,
-        content = content,
-        order = 0
+        identifier = id, name = name, role = role, enabled = enabled, content = content,
+        order = 0, triggerMode = triggerMode, triggerWords = triggerWords, andTriggerWords = andTriggerWords
     )
 
     private fun vars(
@@ -291,6 +285,10 @@ class StPresetTemplateEngineTest {
         val blank = result.entries[2]
         assertTrue(blank.enabled)
         assertEquals("", blank.renderedText)
+        assertEquals(
+            listOf(StEntryRenderStatus.SENT, StEntryRenderStatus.DISABLED, StEntryRenderStatus.SKIPPED_BLANK),
+            result.entries.map { it.status }
+        )
 
         assertEquals(1, result.messages.size)
         assertEquals(ChatRole.SYSTEM, result.messages[0].role)
@@ -391,5 +389,111 @@ class StPresetTemplateEngineTest {
             "{@if 关@}{@setvar::k::v@}{@/if@}保留", emptyMap(), mutableListOf()
         )
         assertEquals("保留", falseBranch)
+    }
+    @Test fun alwaysEntrySendsAndEmptyRuleEntryIsKeptWithWarning() {
+        val alwaysDoc = StPresetDocument(entries = listOf(entry("a", "system", true, "常驻内容")))
+        val always = StPresetTemplateEngine.renderEntries(alwaysDoc, vars())
+        assertEquals(StEntryRenderStatus.SENT, always.entries.single().status)
+        assertTrue(always.entries.single().matchedTriggerWords.isEmpty())
+        assertEquals(listOf("常驻内容"), always.messages.map { it.content })
+        val emptyDoc = StPresetDocument(entries = listOf(entry("k", "system", true, "保留内容", triggerMode = "keyword")))
+        val empty = StPresetTemplateEngine.renderEntries(emptyDoc, vars())
+        assertEquals(StEntryRenderStatus.SENT, empty.entries.single().status)
+        assertEquals(listOf("保留内容"), empty.messages.map { it.content })
+        assertTrue(empty.warnings.any { it.contains("未配置触发词") })
+    }
+    @Test fun orTriggerWordsSendOnAnyHitAndSkipOnMiss() {
+        val doc = StPresetDocument(entries = listOf(
+            entry("hit", "system", true, "命中条目", triggerMode = "keyword", triggerWords = listOf("雪夜", "雨夜")),
+            entry("miss", "system", true, "未命中条目", triggerMode = "keyword", triggerWords = listOf("雪夜", "狂风"))
+        ))
+        val result = StPresetTemplateEngine.renderEntries(doc, vars(body = "这是一个雨夜的故事"))
+        assertEquals(StEntryRenderStatus.SENT, result.entries[0].status)
+        assertEquals(listOf("雨夜"), result.entries[0].matchedTriggerWords)
+        assertEquals(StEntryRenderStatus.SKIPPED_CONDITION, result.entries[1].status)
+        assertEquals(listOf("雪夜", "狂风"), result.entries[1].skippedTriggerWords)
+        assertEquals(listOf("命中条目"), result.messages.map { it.content })
+        assertTrue(result.warnings.any { it.contains("已跳过 1 条条件未命中") })
+    }
+    @Test fun andTriggerWordsRequireAllAndBothGroups() {
+        val doc = StPresetDocument(entries = listOf(
+            entry("allHit", "system", true, "全中", triggerMode = "and", triggerWords = listOf("月光", "少年")),
+            entry("missOne", "system", true, "缺一", triggerMode = "and", triggerWords = listOf("月光", "少女")),
+            entry("andGroup", "system", true, "组约束", triggerMode = "keyword",
+                triggerWords = listOf("星光", "月光"), andTriggerWords = listOf("月光", "少年")),
+            entry("andMiss", "system", true, "组缺失", triggerMode = "keyword",
+                triggerWords = listOf("月光"), andTriggerWords = listOf("月光", "少女"))
+        ))
+        val result = StPresetTemplateEngine.renderEntries(doc, vars(body = "月光下少年回头"))
+        val expected = listOf(StEntryRenderStatus.SENT, StEntryRenderStatus.SKIPPED_CONDITION, StEntryRenderStatus.SENT, StEntryRenderStatus.SKIPPED_CONDITION)
+        assertEquals(expected, result.entries.map { it.status })
+        assertEquals(listOf("月光", "少年"), result.entries[0].matchedTriggerWords)
+        assertEquals(listOf("少女"), result.entries[1].skippedTriggerWords)
+    }
+    @Test fun asciiWordsUseWordBoundaryWhileChineseMatchesSubstring() {
+        assertFalse(StPresetTriggerMatcher.matchesWord("catch the bus", "cat"))
+        assertTrue(StPresetTriggerMatcher.matchesWord("A Cat sleeps", "cat"))
+        assertTrue(StPresetTriggerMatcher.matchesWord("银色月光洒下", "月光"))
+        val doc = StPresetDocument(entries = listOf(
+            entry("en", "system", true, "英文命中", triggerMode = "keyword", triggerWords = listOf("cat")),
+            entry("zh", "system", true, "中文命中", triggerMode = "keyword", triggerWords = listOf("月光"))
+        ))
+        val lower = StPresetTemplateEngine.renderEntries(doc, vars(body = "catch the bus, 银色月光"))
+        assertEquals(StEntryRenderStatus.SKIPPED_CONDITION, lower.entries[0].status)
+        assertEquals(StEntryRenderStatus.SENT, lower.entries[1].status)
+        val upper = StPresetTemplateEngine.renderEntries(doc.copy(entries = listOf(doc.entries[0])), vars(body = "CAT!"))
+        assertEquals(StEntryRenderStatus.SENT, upper.entries.single().status)
+    }
+    @Test fun skippedSetvarEntryWarnsWithoutPollutingVariables() {
+        val doc = StPresetDocument(entries = listOf(
+            entry("hidden", "system", true, "{@setvar::隐藏::1@}藏起来", name = "变量条",
+                triggerMode = "keyword", triggerWords = listOf("不会出现")),
+            entry("reader", "system", true, "值={@getvar::隐藏@}")
+        ))
+        val result = StPresetTemplateEngine.renderEntries(doc, vars(body = "普通正文"))
+        assertEquals(StEntryRenderStatus.SKIPPED_CONDITION, result.entries[0].status)
+        assertFalse(result.variables.containsKey("隐藏"))
+        assertTrue(result.warnings.any { it.contains("变量条") && it.contains("setvar") && it.contains("跳过") })
+        assertTrue(result.warnings.any { it.contains("隐藏") && it.contains("未定义") })
+        assertEquals(listOf("值="), result.messages.map { it.content })
+    }
+    @Test fun triggerWordsMatchBodyContextRequestAndLoreSources() {
+        val v = vars(context = "前文夜色", body = "正文海风", userRequest = "需求星辰", constantLoreText = "蓝灯山峦",
+            triggeredLoreText = "绿灯霓虹", worldbookTrigger = "合并灯火")
+        val doc = StPresetDocument(entries = listOf(
+            entry("b", "system", true, "正文触发", triggerMode = "keyword", triggerWords = listOf("海风")),
+            entry("c", "system", true, "前文触发", triggerMode = "keyword", triggerWords = listOf("夜色")),
+            entry("u", "user", true, "需求触发", triggerMode = "keyword", triggerWords = listOf("星辰")),
+            entry("k", "system", true, "蓝灯触发", triggerMode = "keyword", triggerWords = listOf("山峦")),
+            entry("t", "system", true, "绿灯触发", triggerMode = "keyword", triggerWords = listOf("霓虹")),
+            entry("w", "system", true, "合并触发：{{世界书触发}}", triggerMode = "keyword", triggerWords = listOf("灯火"))
+        ))
+        val result = StPresetTemplateEngine.renderEntries(doc, v)
+        assertEquals(6, result.messages.size)
+        assertTrue(result.entries.all { it.status == StEntryRenderStatus.SENT && it.matchedTriggerWords.isNotEmpty() })
+    }
+    @Test fun skippedWorldInfoAfterEntryStillAllowsWorldbookFallback() {
+        val doc = StPresetDocument(entries = listOf(
+            entry("g", "system", true, "{{worldInfoAfter}}", triggerMode = "keyword", triggerWords = listOf("不存在的触发词")),
+            entry("u", "user", true, "{{正文}}")
+        ))
+        val v = vars(body = "正文内容", constantLoreText = "【常驻】蓝灯", triggeredLoreText = "【触发】绿灯")
+        val result = StPresetTemplateEngine.renderEntries(doc, v)
+        assertEquals(StEntryRenderStatus.SKIPPED_CONDITION, result.entries[0].status)
+        assertEquals(2, result.messages.size)
+        assertEquals(ChatRole.SYSTEM, result.messages[0].role)
+        assertEquals("【常驻】蓝灯\n\n【触发】绿灯", result.messages[0].content)
+        assertEquals("正文内容", result.messages[1].content)
+        assertTrue(result.warnings.any { it.contains("兜底") && it.contains("绿灯触发设定") })
+    }
+    @Test fun filteringAdjacentSameRoleAddsGentleWarning() {
+        val doc = StPresetDocument(entries = listOf(
+            entry("u1", "user", true, "第一条"),
+            entry("mid", "assistant", true, "中间被跳过", triggerMode = "keyword", triggerWords = listOf("不存在")),
+            entry("u2", "user", true, "第二条")
+        ))
+        val result = StPresetTemplateEngine.renderEntries(doc, vars())
+        assertEquals(listOf("第一条", "第二条"), result.messages.map { it.content })
+        assertTrue(result.warnings.any { it.contains("连续") && it.contains("user") })
     }
 }

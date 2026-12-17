@@ -41,12 +41,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.stpreset.StDirectorVariables
 import com.mozhi.reader.ai.stpreset.StEntriesRenderResult
+import com.mozhi.reader.ai.stpreset.StEntryRenderStatus
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetTemplateEngine
 import com.mozhi.reader.ai.stpreset.StRenderedEntry
 
 /**
- * 用一组内置示例上下文渲染整份预设，只展示真正会参与发送的条目；关闭的条目合并成一行计数提示。
+ * 用一组内置示例上下文渲染整份预设，只展示真正会参与发送的条目；
+ * 顶部汇总实际发送条数/字数与跳过统计，条件未命中的条目折叠在默认收起的小节中。
  */
 @Composable
 fun StPresetPreviewDialog(
@@ -58,6 +60,9 @@ fun StPresetPreviewDialog(
     }
     var error by remember(document.id, document.entries, document.variableOverrides) {
         mutableStateOf<String?>(null)
+    }
+    var skippedExpanded by remember(document.id, document.entries, document.variableOverrides) {
+        mutableStateOf(false)
     }
 
     val previewWorldbook = stringResource(R.string.st_editor_preview_worldbook)
@@ -125,23 +130,30 @@ fun StPresetPreviewDialog(
                     )
                 }
                 result?.let { res ->
-                    val active = res.entries.filter { it.enabled }
-                    val skipped = res.entries.size - active.size
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    val sentEntries = res.entries.filter { it.status == StEntryRenderStatus.SENT }
+                    val conditionSkipped = res.entries.filter { it.status == StEntryRenderStatus.SKIPPED_CONDITION }
+                    val disabledCount = res.entries.count { it.status == StEntryRenderStatus.DISABLED }
+                    val sentChars = res.messages.sumOf { it.content.length }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            stringResource(R.string.st_editor_preview_messages, res.messages.size),
+                            stringResource(R.string.st_trigger_preview_sent_stats, res.messages.size, sentChars),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
-                        if (skipped > 0) {
-                            Text(
-                                "  ·  已跳过 $skipped 条关闭条目",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            stringResource(
+                                R.string.st_trigger_preview_skip_summary,
+                                disabledCount,
+                                conditionSkipped.size
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    val warnings = res.warnings.filterNot { it.startsWith("已跳过") && it.contains("条关闭") }
+                    val warnings = res.warnings.filterNot { warning ->
+                        warning.startsWith("已跳过") &&
+                            (warning.contains("条关闭") || warning.contains("条条件未命中"))
+                    }
                     if (warnings.isNotEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -167,8 +179,7 @@ fun StPresetPreviewDialog(
                             }
                         }
                     }
-                    val shown = active.filter { it.renderedText.isNotBlank() }
-                    if (shown.isEmpty()) {
+                    if (sentEntries.isEmpty() && conditionSkipped.isEmpty()) {
                         Text(
                             stringResource(R.string.st_editor_preview_empty),
                             style = MaterialTheme.typography.bodySmall,
@@ -176,12 +187,36 @@ fun StPresetPreviewDialog(
                         )
                     } else {
                         LazyColumn(Modifier.weight(1f)) {
+                            if (conditionSkipped.isNotEmpty()) {
+                                item(key = "condition-skipped-toggle") {
+                                    SkippedConditionToggle(
+                                        count = conditionSkipped.size,
+                                        expanded = skippedExpanded,
+                                        onToggle = { skippedExpanded = !skippedExpanded }
+                                    )
+                                }
+                                if (skippedExpanded) {
+                                    itemsIndexed(
+                                        conditionSkipped,
+                                        key = { index, entry ->
+                                            "skipped-" + entry.identifier.ifBlank { index.toString() }
+                                        }
+                                    ) { _, entry -> SkippedConditionRow(entry) }
+                                }
+                                if (sentEntries.isNotEmpty()) {
+                                    item(key = "condition-skipped-divider") {
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)
+                                        )
+                                    }
+                                }
+                            }
                             itemsIndexed(
-                                shown,
-                                key = { index, entry -> entry.identifier.ifBlank { index.toString() } }
+                                sentEntries,
+                                key = { index, entry -> "sent-" + entry.identifier.ifBlank { index.toString() } }
                             ) { index, entry ->
                                 PreviewEntryRow(entry = entry, index = index)
-                                if (index < shown.lastIndex) {
+                                if (index < sentEntries.lastIndex) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f))
                                 }
                             }
@@ -190,6 +225,62 @@ fun StPresetPreviewDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SkippedConditionToggle(count: Int, expanded: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .testTag("st-preview-skipped-toggle")
+            .clickable(onClick = onToggle)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            stringResource(R.string.st_trigger_preview_skipped_condition_section, count),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            stringResource(
+                if (expanded) R.string.st_trigger_preview_collapse else R.string.st_trigger_preview_expand
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun SkippedConditionRow(entry: StRenderedEntry) {
+    val scheme = MaterialTheme.colorScheme
+    val separator = stringResource(R.string.st_trigger_list_separator)
+    val words = if (entry.skippedTriggerWords.isNotEmpty()) {
+        entry.skippedTriggerWords.joinToString(separator)
+    } else {
+        stringResource(R.string.st_trigger_preview_skipped_no_words)
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .testTag("st-preview-skipped-${entry.identifier}")
+            .padding(start = 20.dp, top = 2.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            entry.name.ifBlank { entry.identifier },
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            stringResource(R.string.st_trigger_preview_skipped_trigger_words, words),
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant
+        )
     }
 }
 
@@ -219,10 +310,29 @@ private fun PreviewEntryRow(entry: StRenderedEntry, index: Int) {
             RoleBadge(entry.role)
             Spacer(Modifier.width(6.dp))
             Text(
-                "${entry.renderedText.length} 字",
+                stringResource(R.string.st_editor_entry_chars, entry.renderedText.length),
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant
             )
+        }
+        if (entry.matchedTriggerWords.isNotEmpty()) {
+            val separator = stringResource(R.string.st_trigger_list_separator)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = scheme.primaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier.padding(start = 20.dp)
+                    .testTag("st-preview-matched-${entry.identifier}")
+            ) {
+                Text(
+                    stringResource(
+                        R.string.st_trigger_preview_matched_label,
+                        entry.matchedTriggerWords.joinToString(separator)
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.primary,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+            }
         }
         if (full.isNotBlank()) {
             Text(
@@ -240,9 +350,14 @@ private fun PreviewEntryRow(entry: StRenderedEntry, index: Int) {
                     contentPadding = PaddingValues(horizontal = 0.dp),
                     modifier = Modifier.padding(start = 14.dp).height(28.dp)
                 ) {
-                    Text(if (expanded) "收起" else "展开全文",
+                    Text(
+                        stringResource(
+                            if (expanded) R.string.st_trigger_preview_collapse
+                            else R.string.st_trigger_preview_expand_full
+                        ),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary)
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
