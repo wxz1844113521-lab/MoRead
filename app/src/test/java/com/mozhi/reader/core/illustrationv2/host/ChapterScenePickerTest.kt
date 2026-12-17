@@ -221,4 +221,59 @@ class ChapterScenePickerTest {
         }
         assertEquals(0, calls)
     }
+
+    @Test fun sceneBeatPromptAndAdjacentSameSceneCandidatesCoalesceIntoOnePassage() = runBlocking {
+        val paragraphs = listOf(
+            "雨点敲打着窗棂，林晚推开酒馆的木门。",
+            "她抖落肩头的雨珠，目光扫过昏暗的大厅。",
+            "柜台后的老板抬起头，把一盏热茶推到她面前。",
+            "远处钟楼敲响午夜，林晚握紧了袖中的短刃。"
+        )
+        val body = paragraphs.joinToString("\n\n")
+        var systemPrompt = ""
+        val picked = pickChapterScenes(0, 3, { chapter(body) }) { messages ->
+            systemPrompt = messages.first().content
+            "[1,2,3]"
+        }
+
+        assertTrue(systemPrompt.contains("视觉幕"))
+        assertTrue(systemPrompt.contains("Scene Beat"))
+        assertTrue(systemPrompt.contains("相邻"))
+        assertEquals(1, picked.size)
+        val passage = picked.single()
+        assertEquals(body.indexOf(paragraphs.first()), passage.startOffset)
+        assertEquals(body.indexOf(paragraphs[2]) + paragraphs[2].length, passage.endOffset)
+        assertEquals(paragraphs.take(3).joinToString("\n\n"), passage.text)
+        assertEquals(passage.text, body.substring(passage.startOffset, passage.endOffset))
+        assertEquals(ReaderTextAnchors.create(body, passage.startOffset, passage.endOffset,
+            ChineseConversionMode.OFF), ReaderTextAnchorCodec.decode(passage.stableAnchor))
+    }
+
+    @Test fun adjacentCandidatesAcrossSceneJumpOrSeparatorStayIndependent() = runBlocking {
+        val jumpBody = "她合上书页，吹灭烛火。\n\n第二天清晨，马车停在庄园门前。"
+        val jumped = pickChapterScenes(0, 2, { chapter(jumpBody) }) { "[1,2]" }
+        assertEquals(listOf("她合上书页，吹灭烛火。", "第二天清晨，马车停在庄园门前。"),
+            jumped.map { it.text })
+        assertTrue(jumped.first().endOffset < jumped.last().startOffset)
+
+        val separatorBody = "雨夜追逐。\n\n***\n\n清晨告别。"
+        val separated = pickChapterScenes(0, 3, { chapter(separatorBody) }) { "[1,2,3]" }
+        assertEquals(listOf("雨夜追逐。", "***", "清晨告别。"), separated.map { it.text })
+    }
+
+    @Test fun adjacentCandidatesOverMaxBeatCharsAndNonAdjacentCandidatesStayIndependent() = runBlocking {
+        val first = "雨".repeat(500) + "。"
+        val second = "风".repeat(500) + "。"
+        val longBody = "$first\n\n$second"
+        val longPicked = pickChapterScenes(0, 2, { chapter(longBody) }) { "[1,2]" }
+        assertEquals(listOf(first, second), longPicked.map { it.text })
+
+        val paragraphs = (1..4).map { "第${it}幕的雨声渐起，她望向窗外。" }
+        val body = paragraphs.joinToString("\n\n")
+        val discrete = pickChapterScenes(0, 2, { chapter(body) }) { "[1,3]" }
+        assertEquals(listOf(paragraphs[0], paragraphs[2]), discrete.map { it.text })
+        discrete.forEach { passage ->
+            assertEquals(passage.text, body.substring(passage.startOffset, passage.endOffset))
+        }
+    }
 }
