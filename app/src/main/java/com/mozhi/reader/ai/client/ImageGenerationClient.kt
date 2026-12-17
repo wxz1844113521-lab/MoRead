@@ -36,6 +36,16 @@ data class ImageReferenceInput(
     val encodedVibe: Boolean = false
 )
 
+/**
+ * Optional explicit Vibe Transfer input. [bytes] are base64-encoded verbatim into
+ * `reference_image_multiple`; both weights are clamped to 0..1 before serialization.
+ */
+data class VibeTransferInput(
+    val bytes: ByteArray,
+    val informationExtracted: Float = 1f,
+    val referenceStrength: Float = 0.6f
+)
+
 data class ImageRequest(
     val prompt: String,
     val characterPrompts: List<String> = emptyList(),
@@ -51,7 +61,9 @@ data class ImageRequest(
     val preparation: com.mozhi.reader.ai.media.PromptPreparationReport? = null,
     val characterCenters: List<List<com.mozhi.reader.ai.media.SlotCenter>> = emptyList(),
     /** Optional inpainting mask (white = repaint); requires [imageToImage] with exactly one reference image. */
-    val mask: ByteArray? = null
+    val mask: ByteArray? = null,
+    /** Optional Vibe Transfer inputs; empty leaves the legacy reference payload completely untouched. */
+    val vibeTransfers: List<VibeTransferInput> = emptyList()
 )
 
 // Accept known generation fields only. Arbitrary provider overrides can contain private account data.

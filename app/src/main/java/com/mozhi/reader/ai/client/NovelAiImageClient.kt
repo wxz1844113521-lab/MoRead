@@ -331,6 +331,24 @@ class NovelAiImageClient(
             parameters["reference_information_extracted_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(1f) })
             parameters["reference_strength_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(it.spec.strength.coerceIn(0f, 1f)) })
         }
+        if (request.vibeTransfers.isNotEmpty()) {
+            require(capabilities.vibe) { "当前 NovelAI 模型或渠道不支持 Vibe Transfer" }
+            require(request.vibeTransfers.size <= MAX_VIBE_TRANSFERS) {
+                "Vibe Transfer 参考图最多 $MAX_VIBE_TRANSFERS 张"
+            }
+            require(request.vibeTransfers.all { it.bytes.isNotEmpty() }) { "Vibe Transfer 参考图不能为空" }
+            require(characterRefs.isEmpty()) { "角色参考不能与 Vibe 同时使用" }
+            require(styleRefs.isEmpty()) { "Vibe Transfer 不能与风格参考同时提交" }
+            parameters["reference_image_multiple"] = JsonArray(
+                request.vibeTransfers.map { JsonPrimitive(Base64.getEncoder().encodeToString(it.bytes)) }
+            )
+            parameters["reference_information_extracted_multiple"] = JsonArray(
+                request.vibeTransfers.map { JsonPrimitive(clampVibeWeight(it.informationExtracted, 1f)) }
+            )
+            parameters["reference_strength_multiple"] = JsonArray(
+                request.vibeTransfers.map { JsonPrimitive(clampVibeWeight(it.referenceStrength, 0.6f)) }
+            )
+        }
         if (isV4) {
             val hasCoords = request.characterCenters.any { it.isNotEmpty() }
             parameters["params_version"] = JsonPrimitive(3)
@@ -381,6 +399,9 @@ class NovelAiImageClient(
         }
     }
 
+    private fun clampVibeWeight(value: Float, fallback: Float): Float =
+        if (value.isFinite()) value.coerceIn(0f, 1f) else fallback
+
     /** Official /ai/encode-vibe returns binary. Caller caches by image hash + model + extraction. */
     suspend fun encodeVibe(bytes: ByteArray, information: Float): ByteArray = withContext(Dispatchers.IO) {
         val payload = JsonObject(mapOf("model" to JsonPrimitive(model),
@@ -413,6 +434,7 @@ class NovelAiImageClient(
         /** NovelAI v4.5 的面积上限（1536x2048）。 */
         const val MAX_PIXEL_AREA = 1536L * 2048L
         const val DEFAULT_NEGATIVE_PROMPT = ImagePromptQuality.NEGATIVE_NOVELAI_V4_SAFE
+        const val MAX_VIBE_TRANSFERS = 4
         private const val MAX_ARCHIVE_BYTES = 30 * 1024 * 1024
 
         internal fun mergePositivePrompt(fixed: String, dynamic: String): String =

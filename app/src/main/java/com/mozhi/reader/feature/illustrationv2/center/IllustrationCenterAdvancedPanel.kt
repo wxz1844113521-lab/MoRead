@@ -42,7 +42,10 @@ import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.director.PromptLayerPreview
 import com.mozhi.reader.core.illustration.vision.PromptWeightStore
+import com.mozhi.reader.core.illustration.vision.VibeReferenceItem
+import com.mozhi.reader.core.illustration.vision.VibeTransferStore
 import com.mozhi.reader.core.illustration.vision.WeightedTag
+import com.mozhi.reader.core.illustration.vision.vibeKey
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -52,12 +55,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class PromptWeightState(
     val bookId: Long = 0L,
     val chapterIndex: Int = -1,
     val weights: List<WeightedTag> = emptyList(),
+    val vibeItems: List<VibeReferenceItem> = emptyList(),
     val maskPath: String? = null,
     val maskStrength: Float = MASK_DEFAULT_STRENGTH,
     val preview: PromptLayerPreview? = null,
@@ -73,6 +79,8 @@ class IllustrationAdvancedViewModel @Inject constructor(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(PromptWeightState())
     val state = mutable.asStateFlow()
+    private val vibeStore = VibeTransferStore(File(context.filesDir, "nai-vision/vibe-transfer-v1.json"))
+    private val vibeSaveMutex = Mutex()
     private var openedBook = -1L
     private var openedChapter = -1
 
@@ -84,6 +92,7 @@ class IllustrationAdvancedViewModel @Inject constructor(
         mutable.value = PromptWeightState(bookId = bookId, chapterIndex = chapterIndex)
         viewModelScope.launch {
             val weights = withContext(Dispatchers.IO) { runtime.promptWeights.forBook(bookId) }
+            val vibeItems = withContext(Dispatchers.IO) { vibeStore.forBook(bookId) }
             val mask = withContext(Dispatchers.IO) { runtime.maskFile(bookId).takeIf(File::isFile)?.absolutePath }
             val maskStrength = if (mask != null) {
                 withContext(Dispatchers.IO) {
@@ -93,7 +102,7 @@ class IllustrationAdvancedViewModel @Inject constructor(
                 }
             } else MASK_DEFAULT_STRENGTH
             if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(
-                weights = weights, maskPath = mask, maskStrength = maskStrength)
+                weights = weights, vibeItems = vibeItems, maskPath = mask, maskStrength = maskStrength)
             refreshPreview(bookId, chapterIndex)
         }
     }
@@ -187,6 +196,53 @@ class IllustrationAdvancedViewModel @Inject constructor(
         }
     }
 
+    fun addVibeReference(bookId: Long, assetId: String, imagePath: String) {
+        if (mutable.value.bookId != bookId || mutable.value.vibeItems.size >= VibeTransferStore.MAX_ITEMS) return
+        val item = VibeReferenceItem(assetId = assetId, imagePath = imagePath)
+        if (item.vibeKey.isBlank() || mutable.value.vibeItems.any { it.vibeKey == item.vibeKey }) return
+        applyVibeItems(bookId, mutable.value.vibeItems + item, persist = true)
+    }
+
+    fun removeVibeReference(bookId: Long, item: VibeReferenceItem) {
+        applyVibeItems(bookId, mutable.value.vibeItems.filterNot { it.vibeKey == item.vibeKey }, persist = true)
+    }
+
+    fun setVibeReferenceEnabled(bookId: Long, item: VibeReferenceItem, enabled: Boolean) =
+        updateVibeItem(bookId, item, persist = true) { it.copy(enabled = enabled) }
+
+    fun setVibeInformationExtracted(bookId: Long, item: VibeReferenceItem, value: Float) =
+        updateVibeItem(bookId, item) { it.copy(informationExtracted = VibeTransferStore.clampInformationExtracted(value)) }
+
+    fun setVibeReferenceStrength(bookId: Long, item: VibeReferenceItem, value: Float) =
+        updateVibeItem(bookId, item) { it.copy(referenceStrength = VibeTransferStore.clampReferenceStrength(value)) }
+
+    fun commitVibeReferences(bookId: Long) { if (mutable.value.bookId == bookId) persistVibe(bookId) }
+
+    private fun updateVibeItem(bookId: Long, item: VibeReferenceItem, persist: Boolean = false,
+        transform: (VibeReferenceItem) -> VibeReferenceItem) {
+        if (mutable.value.bookId != bookId) return
+        val next = mutable.value.vibeItems.map { if (it.vibeKey == item.vibeKey) transform(it) else it }
+        mutable.value = mutable.value.copy(vibeItems = VibeTransferStore.normalize(next), error = null)
+        if (persist) persistVibe(bookId)
+    }
+
+    private fun applyVibeItems(bookId: Long, items: List<VibeReferenceItem>, persist: Boolean) {
+        if (mutable.value.bookId != bookId) return
+        mutable.value = mutable.value.copy(vibeItems = VibeTransferStore.normalize(items), error = null)
+        if (persist) persistVibe(bookId)
+    }
+
+    private fun persistVibe(bookId: Long) {
+        viewModelScope.launch {
+            vibeSaveMutex.withLock {
+                if (mutable.value.bookId != bookId) return@withLock
+                runCatching { withContext(Dispatchers.IO) { vibeStore.saveForBook(bookId, mutable.value.vibeItems) } }
+                    .onSuccess { saved -> if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(vibeItems = saved) }
+                    .onFailure { error -> if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(error = error.message) }
+            }
+        }
+    }
+
     private fun maskStrengthFile(bookId: Long): File {
         val mask = runtime.maskFile(bookId)
         return File(mask.parentFile, mask.nameWithoutExtension + ".strength")
@@ -203,11 +259,15 @@ internal fun IllustrationCenterAdvancedPanel(
     var tag by remember { mutableStateOf("") }
     var weight by remember { mutableStateOf("1.0") }
     var maskDialog by remember { mutableStateOf(false) }
+    var vibeSheet by remember { mutableStateOf(false) }
     var previewExpanded by remember { mutableStateOf(false) }
     val previewSummary = state.preview?.let { preview ->
         stringResource(R.string.ui_r3_advanced_preview_summary_data, preview.layers.size,
             preview.conflicts.size, preview.unresolvedVariables.size)
     } ?: stringResource(R.string.ui_r3_advanced_preview_summary)
+    val vibeSummary = if (state.vibeItems.isEmpty()) stringResource(R.string.advanced_vibe_none)
+    else stringResource(R.string.advanced_vibe_summary, state.vibeItems.size,
+        VibeTransferStore.MAX_ITEMS, state.vibeItems.count { it.enabled })
     val maskTargets = center.gallery
         .filter { it.imagePath.isNotBlank() }
         .take(12)
@@ -301,6 +361,21 @@ internal fun IllustrationCenterAdvancedPanel(
             }
         }
         FoldSection(
+            title = stringResource(R.string.advanced_vibe_heading),
+            summary = vibeSummary,
+            initiallyExpanded = false,
+            testTag = "advanced-section-vibe"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.advanced_vibe_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(enabled = center.hasBook, onClick = { vibeSheet = true },
+                    modifier = Modifier.fillMaxWidth().testTag("advanced-vibe-open")) {
+                    Text(stringResource(R.string.advanced_vibe_open))
+                }
+            }
+        }
+        FoldSection(
             title = stringResource(R.string.ui_r3_advanced_preview_heading),
             summary = previewSummary,
             initiallyExpanded = false,
@@ -389,6 +464,17 @@ internal fun IllustrationCenterAdvancedPanel(
             viewModel.saveMask(center.bookId, payload)
             maskDialog = false
         }
+    )
+    if (vibeSheet) VibeTransferSheet(
+        references = state.vibeItems,
+        gallery = center.gallery,
+        onAdd = { entity -> viewModel.addVibeReference(center.bookId, "gallery:${entity.id}", entity.imagePath) },
+        onRemove = { item -> viewModel.removeVibeReference(center.bookId, item) },
+        onToggle = { item, enabled -> viewModel.setVibeReferenceEnabled(center.bookId, item, enabled) },
+        onInformationExtractedChange = { item, value -> viewModel.setVibeInformationExtracted(center.bookId, item, value) },
+        onReferenceStrengthChange = { item, value -> viewModel.setVibeReferenceStrength(center.bookId, item, value) },
+        onCommitChanges = { viewModel.commitVibeReferences(center.bookId) },
+        onDismiss = { vibeSheet = false }
     )
 }
 
