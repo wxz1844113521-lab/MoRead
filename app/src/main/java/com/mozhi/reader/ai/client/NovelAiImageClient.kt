@@ -295,6 +295,12 @@ class NovelAiImageClient(
         request.mask?.let { mask ->
             require(request.imageToImage) { "局部重绘需要一张原图" }
             require(mask.isNotEmpty()) { "局部重绘蒙版不能为空" }
+            validateInfillMask(
+                mask = mask,
+                targetWidth = width,
+                targetHeight = height,
+                reference = request.references.singleOrNull()?.bytes
+            )
         }
         if (request.imageToImage) {
             require(request.references.size == 1) { "图生图需要一张原图" }

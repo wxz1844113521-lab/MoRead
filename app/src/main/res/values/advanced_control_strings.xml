@@ -1,0 +1,23 @@
+<resources>
+    <string name="advanced_mask_saved_content_desc">已保存的蒙版</string>
+    <string name="advanced_mask_ratio_label">画幅</string>
+    <string name="advanced_mask_ratio_adaptive">自适应目标</string>
+    <string name="advanced_mask_ratio_square">1:1</string>
+    <string name="advanced_mask_ratio_portrait">2:3</string>
+    <string name="advanced_mask_ratio_landscape">3:2</string>
+    <string name="advanced_mask_target_label">目标参考图</string>
+    <string name="advanced_mask_target_default">默认竖版 832×1216</string>
+    <string name="advanced_mask_target_chip">%1$s · %2$d×%3$d</string>
+    <string name="advanced_mask_size_summary">蒙版尺寸 %1$d×%2$d · 网格 %3$d×%4$d · 64 像素对齐</string>
+    <string name="advanced_mask_brush_label">笔刷</string>
+    <string name="advanced_mask_brush_thin">细</string>
+    <string name="advanced_mask_brush_medium">中</string>
+    <string name="advanced_mask_brush_thick">粗</string>
+    <string name="advanced_mask_mode_paint">画笔</string>
+    <string name="advanced_mask_mode_erase">橡皮擦</string>
+    <string name="advanced_mask_undo">撤销</string>
+    <string name="advanced_mask_clear_all">清空</string>
+    <string name="advanced_mask_select_all">全选</string>
+    <string name="advanced_mask_painted_summary">已涂抹 %1$d / %2$d 格</string>
+    <string name="advanced_mask_strength_label">重绘强度 %1$s</string>
+</resources>

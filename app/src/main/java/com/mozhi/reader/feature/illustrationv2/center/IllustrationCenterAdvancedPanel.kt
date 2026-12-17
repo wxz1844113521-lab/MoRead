@@ -4,11 +4,7 @@ import com.mozhi.reader.feature.illustrationv2.FoldSection
 
 import android.content.Context
 import android.graphics.Bitmap
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,14 +23,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +59,7 @@ data class PromptWeightState(
     val chapterIndex: Int = -1,
     val weights: List<WeightedTag> = emptyList(),
     val maskPath: String? = null,
+    val maskStrength: Float = MASK_DEFAULT_STRENGTH,
     val preview: PromptLayerPreview? = null,
     val previewLoading: Boolean = false,
     val previewError: String? = null,
@@ -92,7 +85,15 @@ class IllustrationAdvancedViewModel @Inject constructor(
         viewModelScope.launch {
             val weights = withContext(Dispatchers.IO) { runtime.promptWeights.forBook(bookId) }
             val mask = withContext(Dispatchers.IO) { runtime.maskFile(bookId).takeIf(File::isFile)?.absolutePath }
-            if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(weights = weights, maskPath = mask)
+            val maskStrength = if (mask != null) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        maskStrengthFile(bookId).takeIf(File::isFile)?.readText()?.trim()?.toFloatOrNull()
+                    }.getOrNull()?.coerceIn(0f, 1f) ?: MASK_DEFAULT_STRENGTH
+                }
+            } else MASK_DEFAULT_STRENGTH
+            if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(
+                weights = weights, maskPath = mask, maskStrength = maskStrength)
             refreshPreview(bookId, chapterIndex)
         }
     }
@@ -140,26 +141,34 @@ class IllustrationAdvancedViewModel @Inject constructor(
         }
     }
 
-    /** Saves an 8x8 cell mask as a white-on-black PNG at a stable book path (usable for NovelAI infill). */
-    fun saveMask(bookId: Long, cells: List<Boolean>) {
+    /** Saves a 64-aligned white-on-black PNG mask plus its redraw strength at a stable book path. */
+    fun saveMask(bookId: Long, payload: MaskSavePayload) {
+        val strength = payload.strength.coerceIn(0f, 1f)
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val size = 512
-                    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                    for (y in 0 until size) for (x in 0 until size) {
-                        val cell = (y * 8 / size) * 8 + (x * 8 / size)
-                        val white = cells.getOrElse(cell) { false }
-                        bitmap.setPixel(x, y, if (white) 0xFFFFFFFF.toInt() else 0xFF000000.toInt())
+                    require(isValidMaskSize(payload.width, payload.height)) {
+                        "mask dimensions must be 64-pixel aligned"
                     }
+                    val pixels = renderMaskPixels(payload.grid, payload.width, payload.height)
+                    val bitmap = Bitmap.createBitmap(pixels, payload.width, payload.height, Bitmap.Config.ARGB_8888)
                     val file = runtime.maskFile(bookId)
                     file.parentFile?.mkdirs()
-                    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    bitmap.recycle()
+                    try {
+                        file.outputStream().use { out ->
+                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                                "mask png encoding failed"
+                            }
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                    maskStrengthFile(bookId).writeText(strength.toString())
                     file.absolutePath
                 }
             }.onSuccess { path ->
-                if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(maskPath = path, error = null)
+                if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(
+                    maskPath = path, maskStrength = strength, error = null)
             }.onFailure { error ->
                 if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(error = error.message)
             }
@@ -168,9 +177,19 @@ class IllustrationAdvancedViewModel @Inject constructor(
 
     fun clearMask(bookId: Long) {
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { runtime.maskFile(bookId).delete() } }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    runtime.maskFile(bookId).delete()
+                    maskStrengthFile(bookId).delete()
+                }
+            }
             if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(maskPath = null, error = null)
         }
+    }
+
+    private fun maskStrengthFile(bookId: Long): File {
+        val mask = runtime.maskFile(bookId)
+        return File(mask.parentFile, mask.nameWithoutExtension + ".strength")
     }
 }
 
@@ -189,6 +208,17 @@ internal fun IllustrationCenterAdvancedPanel(
         stringResource(R.string.ui_r3_advanced_preview_summary_data, preview.layers.size,
             preview.conflicts.size, preview.unresolvedVariables.size)
     } ?: stringResource(R.string.ui_r3_advanced_preview_summary)
+    val maskTargets = center.gallery
+        .filter { it.imagePath.isNotBlank() }
+        .take(12)
+        .map { item ->
+            MaskReferenceTarget(
+                id = item.id,
+                label = item.displayName.ifBlank { "#${item.id}" },
+                width = item.pixelWidth,
+                height = item.pixelHeight
+            )
+        }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FoldSection(
             title = stringResource(R.string.advanced_weight_heading),
@@ -244,7 +274,8 @@ internal fun IllustrationCenterAdvancedPanel(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (state.maskPath != null) {
-                        coil3.compose.AsyncImage(model = File(state.maskPath), contentDescription = "已保存的蒙版",
+                        coil3.compose.AsyncImage(model = File(state.maskPath),
+                            contentDescription = stringResource(R.string.advanced_mask_saved_content_desc),
                             modifier = Modifier.size(44.dp).padding(end = 8.dp))
                     }
                     Text(
@@ -350,9 +381,14 @@ internal fun IllustrationCenterAdvancedPanel(
             }
         }
     }
-    if (maskDialog) MaskPainterDialog(
+    if (maskDialog) MaskEditorDialog(
+        targets = maskTargets,
+        initialStrength = state.maskStrength,
         onDismiss = { maskDialog = false },
-        onSave = { cells -> viewModel.saveMask(center.bookId, cells); maskDialog = false }
+        onSave = { payload ->
+            viewModel.saveMask(center.bookId, payload)
+            maskDialog = false
+        }
     )
 }
 
@@ -363,41 +399,4 @@ private fun PreviewMetaChip(text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
     }
-}
-
-@Composable
-private fun MaskPainterDialog(onDismiss: () -> Unit, onSave: (List<Boolean>) -> Unit) {
-    val cells = remember { mutableStateListOf<Boolean>().apply { repeat(64) { add(false) } } }
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.advanced_mask_dialog_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.advanced_mask_dialog_note), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    for (row in 0 until 8) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            for (col in 0 until 8) {
-                                val index = row * 8 + col
-                                Box(Modifier.size(32.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(if (cells[index]) Color.White else Color(0xFF111111))
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                        RoundedCornerShape(3.dp))
-                                    .clickable { cells[index] = !cells[index] })
-                            }
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("已选 ${cells.count { it }} / 64 格", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { for (i in cells.indices) cells[i] = false },
-                        modifier = Modifier.testTag("advanced-mask-clear-all")) { Text("清空") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(cells.toList()) },
-            modifier = Modifier.testTag("advanced-mask-save")) { Text(stringResource(R.string.advanced_mask_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.advanced_close)) } })
 }
