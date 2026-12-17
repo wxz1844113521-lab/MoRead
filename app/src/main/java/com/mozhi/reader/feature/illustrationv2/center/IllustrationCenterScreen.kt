@@ -68,14 +68,12 @@ fun IllustrationCenterScreen(
     centerViewModel: IllustrationCenterViewModel = hiltViewModel(),
     createViewModel: NovelAiIllustrationViewModel = hiltViewModel(),
     characterViewModel: ReaderCharacterLibraryViewModel = hiltViewModel(),
-    settingsViewModel: ImageGenSettingsViewModel = hiltViewModel(),
-    memoryViewModel: VisionMemoryViewModel = hiltViewModel()
+    settingsViewModel: ImageGenSettingsViewModel = hiltViewModel()
 ) {
     val center by centerViewModel.state.collectAsStateWithLifecycle()
     val create by createViewModel.state.collectAsStateWithLifecycle()
     val characters by characterViewModel.state.collectAsStateWithLifecycle()
     val settings by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val memory by memoryViewModel.state.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableStateOf(IllustrationCenterSection.fromRoute(initialSection)) }
     var detailOpen by remember { mutableStateOf(false) }
     var wizardDismissed by rememberSaveable(bookId) { mutableStateOf(false) }
@@ -140,7 +138,7 @@ fun IllustrationCenterScreen(
                         onDetailOpenChange = { detailOpen = it })
                     IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(center, centerViewModel)
                     IllustrationCenterSection.CHARACTERS -> IllustrationCenterCharacterSection(
-                        center, characters, characterViewModel, memory, memoryViewModel,
+                        center, characters, characterViewModel,
                         analysisExpandSignal = characterAnalysisRequest)
                     IllustrationCenterSection.LORE -> IllustrationCenterLoreSection(center, create, createViewModel)
                     IllustrationCenterSection.SETTINGS -> IllustrationCenterSettingsSection(
@@ -155,7 +153,7 @@ fun IllustrationCenterScreen(
                 onConfirm = { policy, presetId, followModel ->
                     centerViewModel.saveVisionSetup(policy, presetId, followModel)
                 },
-                onDismiss = { wizardDismissed = true; centerViewModel.dismissVisionError() },
+                onDismiss = { wizardDismissed = true; centerViewModel.dismissVisionSetup() },
                 onOpenSection = { section = it }
             )
         }

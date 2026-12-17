@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pruning_advanced_vendor_hint">Inpainting and Vibe Transfer only work with NovelAI schemes; the final prompt preview remains available for other providers.</string>
+</resources>

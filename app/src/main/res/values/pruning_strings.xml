@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pruning_advanced_vendor_hint">局部重绘与 Vibe Transfer 仅在 NovelAI 方案下生效；其他服务商仍可正常使用最终提示词预览。</string>
+</resources>

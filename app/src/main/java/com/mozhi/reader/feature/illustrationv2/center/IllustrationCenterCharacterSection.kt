@@ -38,8 +38,6 @@ import com.mozhi.reader.R
 import com.mozhi.reader.core.characteranalysis.CharacterRole
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.database.entity.StudioMaterialEntity
-import com.mozhi.reader.core.illustration.vision.VisionMemoryCategory
-import com.mozhi.reader.core.illustration.vision.VisionMemoryEntry
 import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryState
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
@@ -51,8 +49,6 @@ internal fun IllustrationCenterCharacterSection(
     center: IllustrationCenterState,
     state: ReaderCharacterLibraryState,
     viewModel: ReaderCharacterLibraryViewModel,
-    memory: VisionMemoryState = VisionMemoryState(),
-    memoryViewModel: VisionMemoryViewModel? = null,
     analysisExpandSignal: Int = 0
 ) {
     if (!center.hasBook) {
@@ -64,20 +60,12 @@ internal fun IllustrationCenterCharacterSection(
     }
     var edit by remember { mutableStateOf<CharacterEdit?>(null) }
     var saving by remember { mutableStateOf(false) }
-    var memoryDialog by remember { mutableStateOf(false) }
-    var editingMemory by remember { mutableStateOf<VisionMemoryEntry?>(null) }
-    var deletingMemory by remember { mutableStateOf<VisionMemoryEntry?>(null) }
     var lookEdit by remember { mutableStateOf<LookEdit?>(null) }
     var deletingLookId by remember { mutableStateOf<String?>(null) }
     var deletingCharacter by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deletingOutfit by remember { mutableStateOf<StudioMaterialEntity?>(null) }
     var subTab by rememberSaveable { mutableStateOf(0) }
     var roleFilter by rememberSaveable { mutableStateOf(0) }
-    var memoryCategory by remember { mutableStateOf<VisionMemoryCategory?>(null) }
-    var memoryManage by remember { mutableStateOf(false) }
-    var selectedMemory by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var deletingMemories by remember { mutableStateOf<List<VisionMemoryEntry>>(emptyList()) }
-    LaunchedEffect(center.bookId) { memoryViewModel?.open(center.bookId) }
     LaunchedEffect(state.busy, state.error, saving) {
         if (saving && !state.busy) {
             if (state.error == null) edit = null
@@ -91,13 +79,10 @@ internal fun IllustrationCenterCharacterSection(
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(stringResource(R.string.i18n_cleanup_tab_characters) to state.characters.size, stringResource(R.string.i18n_cleanup_tab_outfits) to state.outfits.size, stringResource(R.string.i18n_cleanup_tab_visual_memory) to memory.entries.size)
+                listOf(stringResource(R.string.i18n_cleanup_tab_characters) to state.characters.size, stringResource(R.string.i18n_cleanup_tab_outfits) to state.outfits.size)
                     .forEachIndexed { index, (label, count) ->
-                        FilterChip(selected = subTab == index, onClick = {
-                            subTab = index
-                            memoryManage = false
-                            selectedMemory = emptySet()
-                        }, label = { Text("$label $count") },
+                        FilterChip(selected = subTab == index, onClick = { subTab = index },
+                            label = { Text("$label $count") },
                             modifier = Modifier.weight(1f).testTag("center-char-tab-$index"))
                     }
             }
@@ -347,40 +332,6 @@ internal fun IllustrationCenterCharacterSection(
         }
         item { CharacterDnaLookTimeline(state, center.chapterTitles) }
         }
-        if (subTab == 2) {
-            illustrationCenterMemoryItems(
-                memory = memory,
-                memoryViewModel = memoryViewModel,
-                memoryCategory = memoryCategory,
-                onCategoryChange = { memoryCategory = it; selectedMemory = emptySet() },
-                memoryManage = memoryManage,
-                onManageToggle = { memoryManage = it; selectedMemory = emptySet() },
-                selectedMemory = selectedMemory,
-                onSelectedMemoryChange = { selectedMemory = it },
-                onAddMemory = { editingMemory = null; memoryDialog = true },
-                onEditMemory = { editingMemory = it; if (it != null) memoryDialog = true },
-                onDeleteMemory = { deletingMemory = it },
-                onDeleteMemories = { deletingMemories = it }
-            )
-        }
-    }
-    if (memoryDialog) {
-        VisionMemoryEditDialog(editingMemory, center.bookId,
-            onDismiss = { memoryDialog = false },
-            onSave = { entry -> memoryViewModel?.save(entry); memoryDialog = false })
-    }
-    deletingMemory?.let { entry ->
-        AlertDialog(onDismissRequest = { deletingMemory = null },
-            title = { Text(stringResource(R.string.vision_memory_delete_confirm, entry.name)) },
-            confirmButton = {
-                TextButton(onClick = { memoryViewModel?.delete(entry); deletingMemory = null },
-                    modifier = Modifier.testTag("vision-memory-delete-confirm")) {
-                    Text(stringResource(R.string.vision_memory_delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingMemory = null }) { Text(stringResource(R.string.common_close)) }
-            })
     }
     edit?.let { selected ->
         CharacterEditDialog(selected, state.busy, state.error,
@@ -402,22 +353,6 @@ internal fun IllustrationCenterCharacterSection(
                 }
             },
             dismissButton = { TextButton(onClick = { deletingLookId = null }) { Text(stringResource(R.string.i18n_cleanup_cancel)) } })
-    }
-    deletingMemories.takeIf { it.isNotEmpty() }?.let { targets ->
-        AlertDialog(onDismissRequest = { deletingMemories = emptyList() },
-            title = { Text(stringResource(R.string.i18n_cleanup_delete_selected_memories_title, targets.size)) },
-            text = { Text(stringResource(R.string.i18n_cleanup_delete_selected_memories_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    memoryViewModel?.delete(targets)
-                    deletingMemories = emptyList(); selectedMemory = emptySet()
-                }, modifier = Modifier.testTag("vision-memory-batch-delete-confirm")) {
-                    Text(stringResource(R.string.vision_memory_delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingMemories = emptyList() }) { Text(stringResource(R.string.i18n_cleanup_cancel)) }
-            })
     }
     deletingOutfit?.let { target ->
         AlertDialog(onDismissRequest = { deletingOutfit = null },

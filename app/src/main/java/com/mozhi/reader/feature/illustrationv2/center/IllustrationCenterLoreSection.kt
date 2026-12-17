@@ -204,6 +204,14 @@ internal fun IllustrationCenterLoreSection(
             item { CenterBanner(validationWarnings.joinToString("\n"), error = true) }
         }
         item {
+            StylePresetSection(
+                bookId = center.bookId,
+                store = viewModel.runtime.stylePresets,
+                enabled = !state.busy,
+                onStyleChanged = viewModel::reload
+            )
+        }
+        item {
             FoldSection(
                 title = stringResource(R.string.dual_director_section_title),
                 summary = presetSummary,
@@ -275,14 +283,6 @@ internal fun IllustrationCenterLoreSection(
             }
         }
         item {
-            StylePresetSection(
-                bookId = center.bookId,
-                store = viewModel.runtime.stylePresets,
-                enabled = !state.busy,
-                onStyleChanged = viewModel::reload
-            )
-        }
-        item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -306,7 +306,6 @@ internal fun IllustrationCenterLoreSection(
                         Text(stringResource(R.string.i18n_cleanup_add_item), style = MaterialTheme.typography.labelMedium)
                     }
                 }
-                IllustrationCenterRulePanel(center, entries, loreState.directorName)
                 OutlinedTextField(
                     value = loreSearch,
                     onValueChange = { loreSearch = it },
