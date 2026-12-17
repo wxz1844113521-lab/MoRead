@@ -91,7 +91,9 @@ class StylePresetStoreTest {
         assertEquals("My Style copy", copy.name)
         assertFalse(copy.builtIn)
         assertEquals(created.artistTags, copy.artistTags)
-        assertEquals("My Style copy 2", store.duplicatePreset(created.id, "My Style copy")?.name)
+        val copy2 = store.duplicatePreset(created.id, "My Style copy")
+        assertNotNull(copy2)
+        assertEquals("My Style copy 2", copy2!!.name)
 
         val updated = store.savePreset(created.copy(styleTags = "neon glow", recommendedAspect = " "))
         assertTrue(updated.updatedAt > created.updatedAt)
@@ -116,8 +118,10 @@ class StylePresetStoreTest {
         assertEquals(updated.id, reopened.activeStyleForBook(9L)?.id)
         assertTrue(reopened.deletePreset(updated.id))
         assertTrue(reopened.bookStyleOverrides().isEmpty())
-        assertEquals(4, reopened.presets().size)
+        assertEquals(5, reopened.presets().size)
         assertFalse(reopened.deletePreset(updated.id))
+        assertTrue(reopened.deletePreset(copy2.id))
+        assertEquals(4, reopened.presets().size)
     }
 
     @Test fun corruptPrimaryRecoversFromAtomicBackup() {

@@ -71,7 +71,7 @@ internal object ImageClientSupport {
     /** 受控指数退避重试；可注入 delayFn 便于零耗时单元测试。 */
     suspend fun <T> executeWithControlledRetry(
         maxRetries: Int = ImageGenerationErrorClassifier.DEFAULT_MAX_RETRIES,
-        delayFn: suspend (Long) -> Unit = { delay(it) },
+        delayFn: (suspend (Long) -> Unit)? = null,
         block: suspend () -> T
     ): T = ImageGenerationErrorClassifier.executeWithPolicy(maxRetries, delayFn, block)
 
@@ -84,7 +84,7 @@ internal object ImageClientSupport {
         url: okhttp3.HttpUrl,
         authHeader: String? = null,
         maxRetries: Int = ImageGenerationErrorClassifier.DEFAULT_MAX_RETRIES,
-        delayFn: suspend (Long) -> Unit = { delay(it) }
+        delayFn: (suspend (Long) -> Unit)? = null
     ): ByteArray = executeWithControlledRetry(maxRetries, delayFn) {
         download(client, url, authHeader)
     }

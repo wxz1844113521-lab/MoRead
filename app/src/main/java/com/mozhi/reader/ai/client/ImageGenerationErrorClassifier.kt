@@ -96,7 +96,7 @@ object ImageGenerationErrorClassifier {
      */
     suspend fun <T> executeWithPolicy(
         maxRetries: Int = DEFAULT_MAX_RETRIES,
-        delayFn: suspend (Long) -> Unit = { delay(it) },
+        delayFn: (suspend (Long) -> Unit)? = null,
         block: suspend () -> T
     ): T {
         val allowedRetries = maxRetries.coerceAtLeast(0)
@@ -112,7 +112,7 @@ object ImageGenerationErrorClassifier {
                 if (!classified.shouldRetry || retriesUsed >= retryCap) throw error
                 val delayMillis = BASE_RETRY_DELAY_MILLIS shl retriesUsed
                 retriesUsed++
-                delayFn(delayMillis)
+                if (delayFn != null) delayFn(delayMillis) else delay(delayMillis)
             }
         }
     }
