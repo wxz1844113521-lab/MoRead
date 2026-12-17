@@ -8,28 +8,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -57,22 +49,19 @@ import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.SessionStatus
 import com.mozhi.reader.ai.illustrationv2.ShotStatus as SessionShotStatus
-import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
 import com.mozhi.reader.feature.illustrationv2.FoldSection
-import com.mozhi.reader.feature.illustrationv2.IllustrationCandidateUi
-import com.mozhi.reader.feature.illustrationv2.IllustrationImage
 import com.mozhi.reader.feature.illustrationv2.IllustrationNotice
-import com.mozhi.reader.feature.illustrationv2.IllustrationNotices
-import com.mozhi.reader.feature.illustrationv2.IllustrationShotUi
-import com.mozhi.reader.feature.illustrationv2.host.IllustrationPromptEditor
-import com.mozhi.reader.feature.illustrationv2.IllustrationStatus
-import com.mozhi.reader.feature.illustrationv2.IllustrationVersionUi
-import com.mozhi.reader.feature.illustrationv2.ReviewStatus
 import com.mozhi.reader.feature.illustrationv2.ShotStatus
 import com.mozhi.reader.feature.illustrationv2.SplitProposalUi
 import com.mozhi.reader.feature.illustrationv2.controlOptionLabel
+import com.mozhi.reader.feature.illustrationv2.host.GenerateConfirmCoordinator
+import com.mozhi.reader.feature.illustrationv2.host.GenerateConfirmGate
 import com.mozhi.reader.feature.illustrationv2.host.IllustrationHostState
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
+import com.mozhi.reader.feature.illustrationv2.host.availableGenerateConfirmLore
+import com.mozhi.reader.feature.illustrationv2.host.buildGenerateConfirmContext
+import com.mozhi.reader.feature.illustrationv2.host.buildGenerateConfirmTargets
+import com.mozhi.reader.feature.illustrationv2.host.createGenerateConfirmCoordinator
 import com.mozhi.reader.feature.illustrationv2.host.needsSnapshotUpdate
 import com.mozhi.reader.feature.illustrationv2.host.toIllustrationUi
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
@@ -151,15 +140,19 @@ internal fun IllustrationCenterCreateSection(
         onDispose { onDetailOpenChange(false) }
     }
     var confirmation by remember(session?.id) { mutableStateOf<CenterConfirmation?>(null) }
+    var generateConfirm by remember(session?.id) { mutableStateOf<GenerateConfirmCoordinator?>(null) }
     val generation = centerGenerationPlan(session, uiShots, state.candidateCount)
     fun confirmGeneration(plan: CenterGenerationPlan?, refill: Boolean = false) {
+        val currentSession = session ?: return
         if (plan == null || plan.total == 0) return
-        confirmation = CenterConfirmation(
-            if (refill) R.string.iv2_refill_confirm else R.string.iv2_generation_confirm, generation = plan
-        ) {
-            if (refill) stageOverride = 3
-            viewModel.generate(plan.ids)
-        }
+        val finish = { if (refill) stageOverride = 3 }
+        val targets = buildGenerateConfirmTargets(currentSession, uiShots.associate { it.id to it.title }, plan.ids)
+        if (targets.isEmpty()) { finish(); viewModel.generate(plan.ids); return }
+        GenerateConfirmGate.dispatch(state.skipGenerateConfirm, openDialog = {
+            generateConfirm = viewModel.createGenerateConfirmCoordinator(currentSession.id, targets,
+                buildGenerateConfirmContext(currentSession), state.lore.directorPresets,
+                availableGenerateConfirmLore(state, center.bookId), plan.total, finish)
+        }, generateDirectly = { finish(); viewModel.generate(plan.ids) })
     }
     var editingShotId by remember { mutableStateOf<String?>(null) }
     var reconcilingShotId by remember { mutableStateOf<String?>(null) }
@@ -242,6 +235,8 @@ internal fun IllustrationCenterCreateSection(
             )
             CenterShotDialogs(state, uiShots, viewModel, confirmation, { confirmation = null },
                 editingShotId, { editingShotId = null }, reconcilingShotId, { reconcilingShotId = null })
+            GenerateConfirmDialogHost(generateConfirm, state.skipGenerateConfirm,
+                viewModel::setSkipGenerateConfirm) { generateConfirm = null }
             return
         }
     }
@@ -305,22 +300,8 @@ internal fun IllustrationCenterCreateSection(
     }
     CenterShotDialogs(state, uiShots, viewModel, confirmation, { confirmation = null },
         editingShotId, { editingShotId = null }, reconcilingShotId, { reconcilingShotId = null })
-}
-
-@Composable
-internal fun CenterNeedBook(onOpenSection: (IllustrationCenterSection) -> Unit) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.iv2_center_need_book), style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onOpenSection(IllustrationCenterSection.GALLERY) }) {
-                Text(stringResource(R.string.iv2_center_go_gallery))
-            }
-            OutlinedButton(onClick = { onOpenSection(IllustrationCenterSection.SETTINGS) }) {
-                Text(stringResource(R.string.iv2_center_go_settings))
-            }
-        }
-    }
+    GenerateConfirmDialogHost(generateConfirm, state.skipGenerateConfirm,
+        viewModel::setSkipGenerateConfirm) { generateConfirm = null }
 }
 
 @Composable
@@ -405,8 +386,30 @@ private fun DraftStage(
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { ChapterPlanButton(state, onChapter) }
-            item { CenterStageHeader(stringResource(R.string.iv2_center_drafts_title), state.drafts.size) }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.iv2_center_drafts_title),
+                                style = MaterialTheme.typography.titleMedium)
+                            if (state.drafts.isNotEmpty()) Text(" ${state.drafts.size}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.tertiary)
+                        }
+                        Text(stringResource(R.string.generate_confirm_chapter_plan_subtitle),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    FilledTonalButton(onClick = onChapter, enabled = !state.busy,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 36.dp).testTag("chapter-plan")) {
+                        Text(stringResource(if (state.pickingChapter) R.string.chapter_plan_progress
+                            else R.string.chapter_plan_title), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (state.pickingChapter) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
             if (state.drafts.isEmpty()) item {
                 Text(stringResource(R.string.iv2_center_drafts_empty), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -549,19 +552,6 @@ private fun DraftStage(
             dismissButton = {
                 TextButton(onClick = { pendingDeleteSession = null }) { Text("取消") }
             })
-    }
-}
-
-@Composable
-internal fun DraftWarnings(
-    error: String?,
-    blockers: List<String>,
-    notices: List<String>
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (error != null) CenterBanner(error, error = true)
-        if (blockers.isNotEmpty()) CenterBanner(blockers.joinToString("\n"), error = true)
-        if (notices.isNotEmpty()) CenterBanner(notices.joinToString("\n"), error = false)
     }
 }
 

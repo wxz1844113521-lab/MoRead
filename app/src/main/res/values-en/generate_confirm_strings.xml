@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="generate_confirm_title">Confirm before generating</string>
+    <string name="generate_confirm_scope">This will generate %1$d shots (%2$d candidate images). Requests are sent serially and results will not replace reader images automatically.</string>
+    <string name="generate_confirm_target_title">Shot to adjust</string>
+    <string name="generate_confirm_preset_title">Director preset</string>
+    <string name="generate_confirm_repolish_needed">Preset or visual lore changed. Tap “Re-polish” to refresh the prompt.</string>
+    <string name="generate_confirm_repolished">Re-polished with the current preset and visual lore.</string>
+    <string name="generate_confirm_lore_title">Visual lore (%1$d selected)</string>
+    <string name="generate_confirm_lore_empty">No visual lore entries available.</string>
+    <string name="generate_confirm_chip_constant">Constant · %1$s</string>
+    <string name="generate_confirm_chip_triggered">Triggered · %1$s</string>
+    <string name="generate_confirm_chip_constant_manual">Constant (added) · %1$s</string>
+    <string name="generate_confirm_chip_triggered_manual">Triggered (added) · %1$s</string>
+    <string name="generate_confirm_prompt_title">Final prompt preview (editable)</string>
+    <string name="generate_confirm_prompt_changed">Prompt changed. Confirming will save it and re-approve the shot first.</string>
+    <string name="generate_confirm_positive">Final positive prompt</string>
+    <string name="generate_confirm_negative">Final negative prompt</string>
+    <string name="generate_confirm_repolish">Re-polish</string>
+    <string name="generate_confirm_repolishing">Re-polishing…</string>
+    <string name="generate_confirm_submit">Confirm &amp; generate</string>
+    <string name="generate_confirm_submitting">Confirming…</string>
+    <string name="generate_confirm_skip_next">Don’t show again (skip confirmation)</string>
+    <string name="generate_confirm_close">Close</string>
+    <string name="generate_confirm_chapter_plan_subtitle">Auto-select passages and run the full flow</string>
+</resources>

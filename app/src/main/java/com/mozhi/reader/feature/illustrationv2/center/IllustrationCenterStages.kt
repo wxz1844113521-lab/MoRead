@@ -19,10 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -42,7 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
-import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
 import com.mozhi.reader.feature.illustrationv2.IllustrationCandidateUi
 import com.mozhi.reader.feature.illustrationv2.IllustrationImage
 import com.mozhi.reader.feature.illustrationv2.IllustrationShotUi
@@ -51,8 +47,6 @@ import com.mozhi.reader.feature.illustrationv2.IllustrationVersionUi
 import com.mozhi.reader.feature.illustrationv2.ReviewStatus
 import com.mozhi.reader.feature.illustrationv2.ShotStatus
 import com.mozhi.reader.feature.illustrationv2.host.IllustrationHostState
-import com.mozhi.reader.feature.illustrationv2.host.IllustrationPromptEditor
-import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
 import com.mozhi.reader.feature.illustrationv2.host.needsSnapshotUpdate
 
 @Composable
@@ -376,111 +370,24 @@ internal fun CenterBanner(message: String, error: Boolean) {
 }
 
 @Composable
-internal fun CastDialog(
-    chapter: com.mozhi.reader.core.illustrationv2.host.HostChapterContext?,
-    selections: List<HostCharacterSelection>,
-    onToggle: (String, Boolean) -> Unit,
-    onAppearance: (String, String) -> Unit,
-    onOutfit: (String, String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.iv2_center_cast_title)) },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (chapter == null || chapter.characters.isEmpty()) {
-                    Text(stringResource(R.string.iv2_center_cast_empty))
-                }
-                chapter?.characters.orEmpty().forEach { character ->
-                    val selection = selections.firstOrNull { it.characterKey == character.key }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = selection != null, onCheckedChange = { onToggle(character.key, it) })
-                        Text(character.name, style = MaterialTheme.typography.titleSmall)
-                    }
-                    if (selection != null) {
-                        character.appearances.forEach { look ->
-                            FilterChip(selected = selection.appearanceId == look.id,
-                                onClick = { onAppearance(character.key, look.id) },
-                                label = { Text(look.name) })
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = selection.outfitId == null,
-                                onClick = { onOutfit(character.key, "") },
-                                label = { Text(stringResource(R.string.iv2_host_no_outfit)) })
-                            chapter?.outfits.orEmpty().forEach { outfit ->
-                                FilterChip(selected = selection.outfitId == outfit.id,
-                                    onClick = { onOutfit(character.key, outfit.id) },
-                                    label = { Text(outfit.name) })
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.iv2_center_close)) } })
+internal fun CenterNeedBook(onOpenSection: (IllustrationCenterSection) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(stringResource(R.string.iv2_center_need_book), style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ onOpenSection(IllustrationCenterSection.GALLERY) }) {
+                Text(stringResource(R.string.iv2_center_go_gallery)) }
+            OutlinedButton({ onOpenSection(IllustrationCenterSection.SETTINGS) }) {
+                Text(stringResource(R.string.iv2_center_go_settings)) }
+        }
+    }
 }
 
 @Composable
-internal fun CenterShotDialogs(
-    state: IllustrationHostState,
-    shots: List<IllustrationShotUi>,
-    viewModel: NovelAiIllustrationViewModel,
-    confirmation: CenterConfirmation?,
-    onDismissConfirmation: () -> Unit,
-    editingShotId: String?,
-    onDismissEdit: () -> Unit,
-    reconcilingShotId: String?,
-    onDismissReconcile: () -> Unit
-) {
-    confirmation?.let { pending ->
-        val plan = pending.generation
-        val valid = plan == null || plan == centerGenerationPlan(state.session, shots, state.candidateCount)
-            ?.selected(plan.ids.toSet())
-        AlertDialog(onDismissRequest = onDismissConfirmation,
-            text = {
-                Text(when {
-                    !valid -> stringResource(R.string.iv2_generation_changed)
-                    plan != null -> stringResource(pending.message, plan.ids.size, plan.total)
-                    pending.message == R.string.iv2_host_adopt_selected_confirm -> stringResource(pending.message,
-                        shots.count { it.hasSelectedAdoptableCandidate })
-                    else -> stringResource(pending.message)
-                })
-            },
-            confirmButton = {
-                TextButton(onClick = { onDismissConfirmation(); pending.action() }, enabled = !state.busy && valid) {
-                    Text(stringResource(if (pending.unknown) R.string.iv2_host_confirm_not_completed else R.string.iv2_host_confirm))
-                }
-            },
-            dismissButton = { TextButton(onClick = onDismissConfirmation) { Text(stringResource(R.string.iv2_host_cancel)) } })
-    }
-    editingShotId?.let { id ->
-        shots.firstOrNull { it.id == id }?.let { shot ->
-            IllustrationPromptEditor(shot, onDismissEdit) { positive, negative, characters ->
-                onDismissEdit(); viewModel.editPrompt(id, positive, negative, characters)
-            }
-        }
-    }
-    reconcilingShotId?.let { id ->
-        AlertDialog(onDismissRequest = onDismissReconcile,
-            title = { Text(stringResource(R.string.iv2_host_reconcile)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stringResource(R.string.iv2_host_pending_note))
-                    if (state.pendingOptions.isEmpty()) Text(stringResource(R.string.iv2_host_no_formal_match))
-                    state.pendingOptions.forEachIndexed { index, asset ->
-                        coil3.compose.AsyncImage(model = java.io.File(asset.path), contentDescription = null,
-                            modifier = Modifier.fillMaxWidth().height(160.dp))
-                        TextButton(onClick = {
-                            asset.assetId?.let { viewModel.resolvePending(id, it) }
-                            onDismissReconcile()
-                        }, enabled = !state.busy, modifier = Modifier.testTag("iv2-pending-option-${asset.assetId}")) {
-                            Text(stringResource(R.string.iv2_host_formal_match, index + 1))
-                        }
-                    }
-                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = { TextButton(onClick = onDismissReconcile) { Text(stringResource(R.string.iv2_host_cancel)) } })
+internal fun DraftWarnings(error: String?, blockers: List<String>, notices: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (error != null) CenterBanner(error, error = true)
+        if (blockers.isNotEmpty()) CenterBanner(blockers.joinToString("\n"), error = true)
+        if (notices.isNotEmpty()) CenterBanner(notices.joinToString("\n"), error = false)
     }
 }

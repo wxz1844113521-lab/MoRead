@@ -6,12 +6,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -229,36 +229,97 @@ internal fun IllustrationCenterShotDetail(
             }
         }
         CenterBottomBar {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                if (shot.canAnalyze) OutlinedButton(onClick = onAnalyze, enabled = !busy,
-                    modifier = Modifier.weight(1f).testTag("center-shot-analyze")) {
-                    Text(stringResource(R.string.iv2_host_analyze_shot))
-                }
-                if (shot.canReview) Button(onClick = onApprove, enabled = !busy,
-                    modifier = Modifier.weight(1f).testTag("iv2-review")) {
-                    Text(stringResource(R.string.iv2_review_confirm))
-                }
-                if (shot.canGenerate) Button(onClick = onGenerate, enabled = !busy,
-                    modifier = Modifier.weight(1f).testTag("iv2-generate")) {
-                    Text(stringResource(R.string.iv2_host_generate_shot))
-                }
-                if (shot.canAdopt) Button(onClick = { shot.selectedVersion?.let { onAdopt(it.id, null) } },
-                    enabled = !busy, modifier = Modifier.weight(1f).testTag("iv2-adopt")) {
-                    Text(stringResource(R.string.iv2_adopt))
+            val primaryActions = listOfNotNull(
+                "generate".takeIf { shot.canGenerate },
+                "adopt".takeIf { shot.canAdopt },
+                "review".takeIf { shot.canReview },
+                "analyze".takeIf { shot.canAnalyze }
+            )
+            val overflow = primaryActions.drop(2)
+            if (primaryActions.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    primaryActions.take(2).forEach { action ->
+                        ShotPrimaryAction(
+                            action = action,
+                            busy = busy,
+                            modifier = Modifier.weight(1f),
+                            onAnalyze = onAnalyze,
+                            onApprove = onApprove,
+                            onGenerate = onGenerate,
+                            onAdopt = { shot.selectedVersion?.let { onAdopt(it.id, null) } }
+                        )
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                if (shot.canRedraw) TextButton(onClick = onRedraw, enabled = !busy) {
-                    Text(stringResource(R.string.iv2_host_new_version))
+            if (overflow.isNotEmpty() || shot.canRedraw || shot.canEditPrompt) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("center-shot-secondary-actions")) {
+                    overflow.forEach { action ->
+                        ShotSecondaryAction(action, busy, onAnalyze, onApprove, onGenerate,
+                            onAdopt = { shot.selectedVersion?.let { onAdopt(it.id, null) } })
+                    }
+                    if (shot.canRedraw) TextButton(onClick = onRedraw, enabled = !busy,
+                        modifier = Modifier.testTag("center-shot-redraw")) {
+                        Text(stringResource(R.string.iv2_host_new_version))
+                    }
+                    if (shot.canEditPrompt) TextButton(onClick = onEditPrompt, enabled = !busy,
+                        modifier = Modifier.testTag("center-shot-edit-prompt")) {
+                        Text(stringResource(R.string.iv2_host_edit_prompt))
+                    }
                 }
-                if (shot.canEditPrompt) TextButton(onClick = onEditPrompt, enabled = !busy) {
-                    Text(stringResource(R.string.iv2_host_edit_prompt))
-                }
-                if (shot.canAdopt || shot.canGenerate) Text(
-                    stringResource(R.string.iv2_adopt_note), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             }
+            if (shot.canAdopt || shot.canGenerate) Text(
+                stringResource(R.string.iv2_adopt_note), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+private fun shotActionTag(action: String): String = when (action) {
+    "generate" -> "iv2-generate"
+    "adopt" -> "iv2-adopt"
+    "review" -> "iv2-review"
+    else -> "center-shot-analyze"
+}
+
+private fun shotActionLabel(action: String): Int = when (action) {
+    "generate" -> R.string.iv2_host_generate_shot
+    "adopt" -> R.string.iv2_adopt
+    "review" -> R.string.iv2_review_confirm
+    else -> R.string.iv2_host_analyze_shot
+}
+
+private fun shotActionClick(action: String, onAnalyze: () -> Unit, onApprove: () -> Unit,
+    onGenerate: () -> Unit, onAdopt: () -> Unit): () -> Unit = when (action) {
+    "generate" -> onGenerate
+    "adopt" -> onAdopt
+    "review" -> onApprove
+    else -> onAnalyze
+}
+
+@Composable
+private fun ShotPrimaryAction(action: String, busy: Boolean, modifier: Modifier = Modifier,
+    onAnalyze: () -> Unit, onApprove: () -> Unit, onGenerate: () -> Unit, onAdopt: () -> Unit) {
+    val onClick = shotActionClick(action, onAnalyze, onApprove, onGenerate, onAdopt)
+    val tagged = modifier.testTag(shotActionTag(action))
+    if (action == "analyze") {
+        OutlinedButton(onClick = onClick, enabled = !busy, modifier = tagged) {
+            Text(stringResource(shotActionLabel(action)))
+        }
+    } else {
+        Button(onClick = onClick, enabled = !busy, modifier = tagged) {
+            Text(stringResource(shotActionLabel(action)))
+        }
+    }
+}
+
+@Composable
+private fun ShotSecondaryAction(action: String, busy: Boolean, onAnalyze: () -> Unit,
+    onApprove: () -> Unit, onGenerate: () -> Unit, onAdopt: () -> Unit) {
+    val onClick = shotActionClick(action, onAnalyze, onApprove, onGenerate, onAdopt)
+    TextButton(onClick = onClick, enabled = !busy,
+        modifier = Modifier.testTag(shotActionTag(action))) {
+        Text(stringResource(shotActionLabel(action)))
     }
 }
 
