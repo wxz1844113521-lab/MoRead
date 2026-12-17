@@ -183,6 +183,34 @@ class ChapterScenePickerTest {
         assertTrue(error.message.orEmpty().contains("UNSUPPORTED_SCHEMA"))
     }
 
+    @Test fun nonJsonProxyStatusGivesFriendlyDiagnosticWithBoundedSummary() {
+        val raw = "✅ 请求已进入后台并发处理（并发路数：1），请稍后重新发送本条消息获取结果。"
+        val error = runCatching { parseSceneSelection(raw, 2, 3) }.exceptionOrNull()
+        assertTrue(error is SceneResponseException)
+        assertEquals(SceneResponseDiagnostic.NO_JSON_CANDIDATE, (error as SceneResponseException).diagnostic)
+        val message = error.message.orEmpty()
+        assertTrue(message.contains("非 JSON 状态消息"))
+        assertTrue(message.contains("同步直出结果的模型通道"))
+        assertTrue(message.contains("原始返回摘要：✅ 请求已进入后台并发处理"))
+        assertFalse(message.contains("Unexpected JSON"))
+        assertFalse(message.contains("NO_JSON_CANDIDATE"))
+    }
+
+    @Test fun htmlAndOversizedNonJsonRepliesUseBoundedDiagnosticSummary() {
+        val html = "<html><body>502 Bad Gateway</body></html>"
+        val htmlError = runCatching { parseSceneSelection(html, 2, 3) }.exceptionOrNull()
+        assertTrue(htmlError is SceneResponseException)
+        assertEquals(SceneResponseDiagnostic.NO_JSON_CANDIDATE, (htmlError as SceneResponseException).diagnostic)
+        assertTrue(htmlError.message.orEmpty().contains("HTML 错误页"))
+
+        val longRaw = "排队处理中".repeat(40)
+        val longError = runCatching { parseSceneSelection(longRaw, 2, 3) }.exceptionOrNull()
+        assertTrue(longError is SceneResponseException)
+        val summary = longError!!.message.orEmpty().substringAfter("原始返回摘要：", "")
+        assertTrue(summary.isNotEmpty())
+        assertTrue(summary.length <= 80)
+    }
+
     @Test fun noModelCallOnEmptyReadScopeOrInvalidLimit() = runBlocking {
         var calls = 0
         for ((limit, end) in listOf(0 to 3, 21 to 3, 1 to 0, 1 to 1)) {

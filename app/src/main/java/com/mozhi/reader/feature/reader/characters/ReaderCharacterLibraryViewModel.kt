@@ -8,10 +8,13 @@ import com.mozhi.reader.R
 import com.mozhi.reader.ai.media.LookSpec
 import com.mozhi.reader.ai.media.ImageRecipeCodec
 import com.mozhi.reader.ai.novel.NovelWorkbenchRepository
+import com.mozhi.reader.core.characteranalysis.AutoAnalysisOutcome
 import com.mozhi.reader.core.characteranalysis.AutoAnalysisSettings
 import com.mozhi.reader.core.characteranalysis.BookAnalysisState
 import com.mozhi.reader.core.characteranalysis.BookAutoAnalysisOverride
 import com.mozhi.reader.core.characteranalysis.CharacterSuggestion
+import com.mozhi.reader.core.characteranalysis.SuggestionFields
+import com.mozhi.reader.core.characteranalysis.SuggestionStatus
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
 import com.mozhi.reader.core.database.entity.StudioMaterialEntity
@@ -49,6 +52,10 @@ data class ReaderCharacterLibraryState(
     /** Outfit / appearance timeline read from character_looks (DNA 2.0). */
     val looks: List<LookSpec> = emptyList()
 )
+
+/** True when the character has appearance text that still needs one-tap locking. */
+internal fun appearanceNeedsLock(character: NovelWorkbenchCharacterEntity): Boolean =
+    character.appearance.isNotBlank() && !(character.appearanceLocked && character.confirmed)
 
 @HiltViewModel
 class ReaderCharacterLibraryViewModel @Inject constructor(
@@ -134,18 +141,37 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         }
     }
 
-    fun reviewSuggestion(id: String, accept: Boolean) {
+    fun reviewSuggestion(id: String, accept: Boolean, lockAppearance: Boolean = true) {
         if (mutable.value.busy) return
         mutable.update { it.copy(busy = true, error = null) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val allowed = runCatching { runtime.networkAllowsAutoAnalysis() }.getOrDefault(false)
-                val outcome = runtime.characterAnalysis.review(bookId, id, accept, allowed)
+                val suggestion = mutable.value.suggestions.firstOrNull { it.id == id }
+                var outcome: AutoAnalysisOutcome? = null
+                var failure: Exception? = null
+                try {
+                    outcome = runtime.characterAnalysis.review(bookId, id, accept, allowed)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    failure = error
+                }
+                val target = suggestion
+                if (accept && lockAppearance && target != null && target.field == SuggestionFields.APPEARANCE) {
+                    val accepted = failure == null || runCatching {
+                        runtime.characterAnalysis.document().suggestions
+                            .firstOrNull { it.id == id }?.status == SuggestionStatus.ACCEPTED
+                    }.getOrDefault(false)
+                    if (accepted) lockAcceptedAppearance(target)
+                }
                 refresh()
-                val note = if (outcome.ranChapters.isNotEmpty()) {
-                    context.getString(R.string.nai_analysis_checked, outcome.ranChapters.size, outcome.backlogCount)
+                val completed = outcome
+                val note = if (completed != null && completed.ranChapters.isNotEmpty()) {
+                    context.getString(R.string.nai_analysis_checked, completed.ranChapters.size, completed.backlogCount)
                 } else null
                 mutable.update { it.copy(analysisNote = note) }
+                if (failure != null) throw failure
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -262,23 +288,134 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
     }
 
     /** Accepts or rejects every pending suggestion in one pass. */
-    fun reviewAllSuggestions(accept: Boolean) = execute {
-        val ids = mutable.value.suggestions.map { it.id }
-        if (ids.isNotEmpty()) {
+    fun reviewAllSuggestions(accept: Boolean, lockAppearance: Boolean = true) = execute {
+        val pending = mutable.value.suggestions.toList()
+        if (pending.isNotEmpty()) {
             val allowed = runCatching { runtime.networkAllowsAutoAnalysis() }.getOrDefault(false)
             var ran = 0
             var backlog = 0
-            ids.forEach { id ->
-                val outcome = runtime.characterAnalysis.review(bookId, id, accept, allowed)
-                ran += outcome.ranChapters.size
-                backlog = outcome.backlogCount
+            var failure: Exception? = null
+            for (suggestion in pending) {
+                try {
+                    val outcome = runtime.characterAnalysis.review(bookId, suggestion.id, accept, allowed)
+                    ran += outcome.ranChapters.size
+                    backlog = outcome.backlogCount
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    failure = error
+                    break
+                }
+            }
+            if (accept && lockAppearance) {
+                val acceptedIds = if (failure == null) null else runCatching {
+                    runtime.characterAnalysis.document().suggestions
+                        .filter { it.bookId == bookId && it.status == SuggestionStatus.ACCEPTED }
+                        .map { it.id }.toSet()
+                }.getOrDefault(emptySet())
+                pending.filter {
+                    it.field == SuggestionFields.APPEARANCE && (acceptedIds == null || it.id in acceptedIds)
+                }.forEach { lockAcceptedAppearance(it) }
             }
             refresh()
             val note = if (ran > 0) {
                 context.getString(R.string.nai_analysis_checked, ran, backlog)
             } else null
             mutable.update { it.copy(analysisNote = note) }
+            if (failure != null) throw failure
         }
+    }
+
+    /**
+     * One-tap appearance lock/unlock from a character card. Locking also confirms the
+     * profile and guarantees a manual look point so the character is immediately
+     * eligible for illustration generation.
+     */
+    fun setAppearanceLocked(characterKey: String, locked: Boolean) = execute {
+        val scope = scope()
+        val existing = workbench.dao.characters(bookId).firstOrNull { it.characterKey == characterKey }
+            ?: error(context.getString(R.string.nai_library_character_changed))
+        require(scope.allowsPosition(existing.sinceChapter, 0)) {
+            context.getString(R.string.nai_library_unread_character)
+        }
+        if (locked) {
+            require(existing.appearance.isNotBlank()) { context.getString(R.string.nai_library_lock_requires_appearance) }
+        }
+        database.withTransaction {
+            val updated = existing.copy(
+                appearanceLocked = locked,
+                confirmed = if (locked) true else existing.confirmed,
+                updatedAt = System.currentTimeMillis()
+            )
+            workbench.dao.saveCharacter(updated)
+            if (locked) ensureManualLook(updated)
+        }
+        refresh()
+    }
+
+    /** Locks every visible character that already has appearance text and is still unlocked. */
+    fun lockAllAppearances() = execute {
+        val scope = scope()
+        val targets = workbench.dao.characters(bookId).filter {
+            appearanceNeedsLock(it) && scope.allowsPosition(it.sinceChapter, 0)
+        }
+        if (targets.isNotEmpty()) {
+            database.withTransaction {
+                val now = System.currentTimeMillis()
+                targets.forEach { character ->
+                    val locked = character.copy(appearanceLocked = true, confirmed = true, updatedAt = now)
+                    workbench.dao.saveCharacter(locked)
+                    ensureManualLook(locked)
+                }
+            }
+        }
+        refresh()
+    }
+
+    /** Locks the character touched by an accepted appearance suggestion and creates a look if needed. */
+    private suspend fun lockAcceptedAppearance(suggestion: CharacterSuggestion) {
+        database.withTransaction {
+            val all = workbench.dao.characters(bookId)
+            val character = suggestion.characterKey?.let { key -> all.firstOrNull { it.characterKey == key } }
+                ?: all.firstOrNull { it.name.trim() == suggestion.name.trim() }
+            if (character == null || character.appearance.isBlank()) return@withTransaction
+            val locked = character.copy(
+                confirmed = true,
+                appearanceLocked = true,
+                updatedAt = System.currentTimeMillis()
+            )
+            workbench.dao.saveCharacter(locked)
+            ensureManualLook(locked)
+        }
+    }
+
+    /** Ensures a locked appearance has a usable manual look row for the generation gateway. */
+    private suspend fun ensureManualLook(character: NovelWorkbenchCharacterEntity) {
+        val desired = character.appearance.trim()
+        val looks = consistency.looks(bookId).filter { it.characterKey == character.characterKey }
+        val effective = looks.filter {
+            it.sinceChapter <= chapterIndex && it.natural.ifBlank { it.tags }.isNotBlank()
+        }.maxByOrNull { it.sinceChapter }
+        if (effective != null && effective.source == "manual" && effective.natural.trim() == desired) return
+        val atCurrent = looks.firstOrNull { it.sinceChapter == chapterIndex }
+        if (atCurrent != null && atCurrent.source != "manual") return
+        val targetChapter = if (effective == null) character.sinceChapter.coerceIn(0, chapterIndex) else chapterIndex
+        val existing = looks.firstOrNull { it.sinceChapter == targetChapter }
+        if (existing != null && existing.source != "manual") return
+        val look = (existing ?: LookSpec(
+            id = UUID.randomUUID().toString(),
+            characterKey = character.characterKey,
+            name = character.name,
+            sinceChapter = targetChapter
+        )).copy(
+            name = character.name,
+            natural = desired,
+            tags = if (existing?.source == "manual" && existing.natural.trim() == desired) existing.tags else "",
+            attributes = emptyList(),
+            referenceIds = if (existing?.source == "manual") existing.referenceIds else emptyList(),
+            source = "manual"
+        )
+        consistency.saveLook(bookId, look)
     }
 
     /** Merges [alias] into the character's alias list (name merge suggestion accept). */

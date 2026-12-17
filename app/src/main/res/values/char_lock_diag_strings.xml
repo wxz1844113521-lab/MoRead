@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="char_lock_action_lock">锁定</string>
+    <string name="char_lock_action_locked_tap_unlock">已锁定（点击解锁）</string>
+    <string name="char_lock_lock_all">一键锁定全部（%1$d）</string>
+    <string name="char_lock_suggestion_accept_and_lock">接受并锁定</string>
+    <string name="char_lock_accept_all_title">采纳全部建议？</string>
+    <string name="char_lock_accept_all_message">将采纳 %1$d 条建议，并继续分析积压章节，可能产生文本模型费用。</string>
+    <string name="char_lock_accept_all_lock_option">外貌建议将自动确认并锁定，可直接用于生图</string>
+    <string name="char_lock_accept_all_confirm">全部通过</string>
+    <string name="char_lock_cancel">取消</string>
+</resources>

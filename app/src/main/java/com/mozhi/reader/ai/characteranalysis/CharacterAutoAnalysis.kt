@@ -3,6 +3,7 @@ package com.mozhi.reader.ai.characteranalysis
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.LlmJsonResponseDiagnostics
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.database.entity.ModelRole
 import kotlinx.serialization.Serializable
@@ -68,7 +69,11 @@ private data class SuggestionItem(val key: String = "", val name: String = "", v
 
 internal fun parseCharacterSuggestions(existing: List<CharacterProfile>, result: String): List<RawCharacterSuggestion> {
     val raw = result.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-    val response = analysisJson.decodeFromString<SuggestionResponse>(raw)
+    val response = try {
+        analysisJson.decodeFromString<SuggestionResponse>(raw)
+    } catch (error: IllegalArgumentException) {
+        throw IllegalArgumentException(LlmJsonResponseDiagnostics.diagnose(result).userMessage, error)
+    }
     val byKey = existing.associateBy { it.key }
     val byName = existing.associateBy { it.name.trim() }
     return response.suggestions.mapNotNull { item ->
