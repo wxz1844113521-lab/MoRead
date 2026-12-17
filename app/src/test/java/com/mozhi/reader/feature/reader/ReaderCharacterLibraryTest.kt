@@ -15,6 +15,7 @@ import com.mozhi.reader.ai.novel.NovelWorkbenchRepository
 import com.mozhi.reader.core.characteranalysis.AutoAnalysisSettings
 import com.mozhi.reader.core.characteranalysis.CharacterAnalysisDocument
 import com.mozhi.reader.core.characteranalysis.CharacterSuggestion
+import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.BookEntity
 import com.mozhi.reader.core.database.entity.BookSourceType
@@ -29,6 +30,7 @@ import com.mozhi.reader.core.library.StudioLibraryRepository
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
+import com.mozhi.reader.feature.reader.characters.appearanceNeedsLock
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -48,6 +50,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -268,6 +271,130 @@ class ReaderCharacterLibraryTest {
         withTimeout(10_000) { viewModel.state.first { it.analysisNote != null && !it.analyzing } }
         assertEquals(ApplicationProvider.getApplicationContext<Context>().getString(
             R.string.nai_analysis_result_failed, "analysis unavailable"), viewModel.state.value.analysisNote)
+    }
+
+    @Test
+    fun oneTapLockConfirmsCharacterAndCreatesManualLookForGeneration() = runBlocking {
+        runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled = false))
+        database.novelWorkbenchDao().saveCharacter(NovelWorkbenchCharacterEntity(bookId, "hero", "沈棠",
+            appearance = "黑发红瞳", sinceChapter = 0, confirmed = false, appearanceLocked = false, updatedAt = 1))
+        coEvery { consistency.looks(bookId) } returns emptyList()
+        val savedLook = slot<LookSpec>()
+        coEvery { consistency.saveLook(bookId, capture(savedLook)) } returns Unit
+        open()
+        assertTrue(appearanceNeedsLock(viewModel.state.value.characters.single()))
+        viewModel.setAppearanceLocked("hero", true)
+        settled()
+        assertNull(viewModel.state.value.error)
+        val stored = database.novelWorkbenchDao().characters(bookId).single()
+        assertTrue(stored.confirmed && stored.appearanceLocked)
+        assertFalse(appearanceNeedsLock(stored))
+        assertEquals("hero", savedLook.captured.characterKey)
+        assertEquals("黑发红瞳", savedLook.captured.natural)
+        assertEquals("manual", savedLook.captured.source)
+        assertEquals(0, savedLook.captured.sinceChapter)
+
+        viewModel.setAppearanceLocked("hero", false)
+        settled()
+        val unlocked = database.novelWorkbenchDao().characters(bookId).single()
+        assertFalse(unlocked.appearanceLocked)
+        assertTrue(unlocked.confirmed)
+        coVerify(exactly = 1) { consistency.saveLook(bookId, any()) }
+    }
+
+    @Test
+    fun oneTapLockRejectsCharacterWithoutAppearance() = runBlocking {
+        runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled = false))
+        database.novelWorkbenchDao().saveCharacter(NovelWorkbenchCharacterEntity(bookId, "blank", "无名",
+            appearance = "", sinceChapter = 0, updatedAt = 1))
+        open()
+        viewModel.setAppearanceLocked("blank", true)
+        settled()
+        assertEquals(ApplicationProvider.getApplicationContext<Context>().getString(
+            R.string.nai_library_lock_requires_appearance), viewModel.state.value.error)
+        val stored = database.novelWorkbenchDao().characters(bookId).single()
+        assertFalse(stored.appearanceLocked)
+        assertFalse(stored.confirmed)
+        coVerify(exactly = 0) { consistency.saveLook(any(), any()) }
+    }
+
+    @Test
+    fun lockAllLocksOnlyCharactersThatHaveAppearance() = runBlocking {
+        runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled = false))
+        val dao = database.novelWorkbenchDao()
+        dao.saveCharacter(NovelWorkbenchCharacterEntity(bookId, "a", "甲", appearance = "青衣长发",
+            sinceChapter = 0, confirmed = false, appearanceLocked = false, updatedAt = 1))
+        dao.saveCharacter(NovelWorkbenchCharacterEntity(bookId, "b", "乙", appearance = "短发",
+            sinceChapter = 0, confirmed = true, appearanceLocked = true, updatedAt = 1))
+        dao.saveCharacter(NovelWorkbenchCharacterEntity(bookId, "c", "丙", appearance = "",
+            sinceChapter = 0, confirmed = false, appearanceLocked = false, updatedAt = 1))
+        coEvery { consistency.looks(bookId) } returns emptyList()
+        val savedLook = slot<LookSpec>()
+        coEvery { consistency.saveLook(bookId, capture(savedLook)) } returns Unit
+        open()
+        assertEquals(1, viewModel.state.value.characters.count { appearanceNeedsLock(it) })
+        viewModel.lockAllAppearances()
+        settled()
+        assertNull(viewModel.state.value.error)
+        val stored = dao.characters(bookId).associateBy { it.characterKey }
+        assertTrue(stored.getValue("a").confirmed && stored.getValue("a").appearanceLocked)
+        assertTrue(stored.getValue("b").confirmed && stored.getValue("b").appearanceLocked)
+        assertFalse(stored.getValue("c").confirmed || stored.getValue("c").appearanceLocked)
+        assertEquals("a", savedLook.captured.characterKey)
+        assertEquals("青衣长发", savedLook.captured.natural)
+        assertEquals("manual", savedLook.captured.source)
+    }
+
+    @Test
+    fun acceptingAppearanceSuggestionLocksCharacterAndCreatesManualLook() = runBlocking {
+        runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled = false))
+        database.novelWorkbenchDao().saveCharacter(NovelWorkbenchCharacterEntity(bookId, "hero", "沈棠",
+            appearance = "旧外貌", sinceChapter = 0, confirmed = true, appearanceLocked = false, updatedAt = 1))
+        runtime.analysisStore.update { document ->
+            document.copy(suggestions = listOf(
+                CharacterSuggestion("s1", bookId, "hero", "沈棠", SuggestionFields.APPEARANCE,
+                    "旧外貌", "新外貌", 0, 0)
+            ))
+        }
+        coEvery { consistency.looks(bookId) } returns emptyList()
+        val savedLook = slot<LookSpec>()
+        coEvery { consistency.saveLook(bookId, capture(savedLook)) } returns Unit
+        open()
+        assertEquals(1, viewModel.state.value.suggestions.size)
+        viewModel.reviewSuggestion("s1", true)
+        settled()
+        assertNull(viewModel.state.value.error)
+        val stored = database.novelWorkbenchDao().characters(bookId).single()
+        assertEquals("新外貌", stored.appearance)
+        assertTrue(stored.confirmed && stored.appearanceLocked)
+        assertEquals("hero", savedLook.captured.characterKey)
+        assertEquals("新外貌", savedLook.captured.natural)
+        assertEquals("manual", savedLook.captured.source)
+    }
+
+    @Test
+    fun reviewAllAcceptanceLocksNewAppearanceCharacterForGeneration() = runBlocking {
+        runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled = false))
+        runtime.analysisStore.update { document ->
+            document.copy(suggestions = listOf(
+                CharacterSuggestion("s1", bookId, null, "阿青", SuggestionFields.APPEARANCE,
+                    "", "青衫长发", 0, 1)
+            ))
+        }
+        coEvery { consistency.looks(bookId) } returns emptyList()
+        val savedLook = slot<LookSpec>()
+        coEvery { consistency.saveLook(bookId, capture(savedLook)) } returns Unit
+        open()
+        viewModel.reviewAllSuggestions(true)
+        settled()
+        assertNull(viewModel.state.value.error)
+        val stored = database.novelWorkbenchDao().characters(bookId).single()
+        assertEquals("阿青", stored.name)
+        assertTrue(stored.confirmed && stored.appearanceLocked)
+        assertEquals(stored.characterKey, savedLook.captured.characterKey)
+        assertEquals("青衫长发", savedLook.captured.natural)
+        assertEquals("manual", savedLook.captured.source)
+        assertEquals(0, savedLook.captured.sinceChapter)
     }
 
     private suspend fun open() {

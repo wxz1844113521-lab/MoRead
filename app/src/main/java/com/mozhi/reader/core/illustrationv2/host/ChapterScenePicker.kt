@@ -2,6 +2,7 @@ package com.mozhi.reader.core.illustrationv2.host
 
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.LlmJsonResponseDiagnostics
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import java.util.UUID
 import kotlinx.serialization.json.JsonArray
@@ -23,8 +24,10 @@ internal enum class SceneResponseDiagnostic {
     INVALID_SELECTION
 }
 
-internal class SceneResponseException(val diagnostic: SceneResponseDiagnostic) :
-    IllegalArgumentException("选景响应无法安全解析（${diagnostic.name}），请重试或手动选段。")
+internal class SceneResponseException(
+    val diagnostic: SceneResponseDiagnostic,
+    message: String = "选景响应无法安全解析（${diagnostic.name}），请重试或手动选段。"
+) : IllegalArgumentException(message)
 
 private sealed interface SceneParseResult {
     data class Valid(val indexes: List<Int>) : SceneParseResult
@@ -72,7 +75,11 @@ internal suspend fun pickChapterScenes(
 internal fun parseSceneSelection(raw: String, limit: Int, fragmentCount: Int): List<Int> {
     if (raw.isBlank()) throw SceneResponseException(SceneResponseDiagnostic.EMPTY_RESPONSE)
     val candidates = extractJsonCandidates(raw)
-    if (candidates.isEmpty()) throw SceneResponseException(SceneResponseDiagnostic.NO_JSON_CANDIDATE)
+    if (candidates.isEmpty()) {
+        val diagnosis = LlmJsonResponseDiagnostics.diagnose(raw)
+        throw SceneResponseException(SceneResponseDiagnostic.NO_JSON_CANDIDATE,
+            "选景响应无法自动解析：${diagnosis.userMessage}")
+    }
     val parsed = candidates.map(::parseSceneCandidate)
     val valid = parsed.filterIsInstance<SceneParseResult.Valid>()
     if (valid.size > 1) throw SceneResponseException(SceneResponseDiagnostic.AMBIGUOUS_JSON)

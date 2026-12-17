@@ -106,6 +106,31 @@ class CharacterAutoAnalysisCoordinatorTest {
         assertEquals(AutoAnalysisSettings(enabled = true, allowMobileNetwork = false), store.load().settingsFor(3))
     }
 
+    @Test fun nonJsonProxyReplyProducesFriendlyErrorWithoutSerializationStack() {
+        val raw = "✅ 请求已进入后台并发处理（并发路数：1），请稍后重新发送本条消息获取结果。"
+        val error = runCatching { parseCharacterSuggestions(emptyList(), raw) }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        val message = error!!.message.orEmpty()
+        assertTrue(message.contains("非 JSON 状态消息"))
+        assertTrue(message.contains("同步直出结果的模型通道"))
+        assertTrue(message.contains("原始返回摘要：✅ 请求已进入后台并发处理"))
+        assertFalse(message.contains("Unexpected JSON"))
+        assertFalse(message.contains("JSON input"))
+        assertFalse(message.contains("Serializer"))
+    }
+
+    @Test fun htmlAndTruncatedAnalysisRepliesProduceFriendlyErrors() {
+        val html = "<!DOCTYPE html><html><body>Invalid token</body></html>"
+        val htmlError = runCatching { parseCharacterSuggestions(emptyList(), html) }.exceptionOrNull()
+        assertTrue(htmlError is IllegalArgumentException)
+        assertTrue(htmlError!!.message.orEmpty().contains("HTML 错误页"))
+        assertFalse(htmlError.message.orEmpty().contains("Unexpected JSON"))
+        val truncated = runCatching { parseCharacterSuggestions(emptyList(), "{\"suggestions\":[") }
+            .exceptionOrNull()
+        assertTrue(truncated is IllegalArgumentException)
+        assertTrue(truncated!!.message.orEmpty().contains("不完整或格式异常"))
+    }
+
     @Test fun analyzerParsingDropsUnknownLockedAndUnchangedSuggestions() {
         val existing = listOf(CharacterProfile("shen", "沈棠", "旧描述", "黑发", appearanceLocked = true))
         val parsed = parseCharacterSuggestions(existing, """
