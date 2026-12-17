@@ -35,6 +35,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,6 +68,8 @@ import com.mozhi.reader.core.datastore.resolveForBook
 import com.mozhi.reader.core.datastore.tapSentenceReadingEnabled
 import com.mozhi.reader.core.datastore.tapSentenceDialogueOnly
 import com.mozhi.reader.core.datastore.withBookThemeSelection
+import com.mozhi.reader.ai.lorebook.VisualLoreInput
+import com.mozhi.reader.core.lorebook.LoreRepository
 import com.mozhi.reader.feature.reader.engine.ReaderIllustrationMark
 import com.mozhi.reader.feature.reader.engine.InlineMarkerKind
 import com.mozhi.reader.feature.reader.engine.InlineMarkerReservation
@@ -168,6 +171,10 @@ fun ReaderScreen(
     var tapVoiceLoading by remember { mutableStateOf(false) }
     val systemDark = com.mozhi.reader.ui.theme.isDarkTheme()
     val context = LocalContext.current
+    val loreRepository = remember(context) { LoreRepository.privateStorage(context) }
+    val loreExtractor = remember(viewModel) { viewModel.visualLoreExtractor() }
+    val loreExtractBridge = remember { LoreExtractActionBridge() }
+    var loreExtractInput by remember(bookId) { mutableStateOf<VisualLoreInput?>(null) }
     val activity = context.findComponentActivity()
     val lifecycleOwner = LocalLifecycleOwner.current
     var readerStarted by remember {
@@ -937,13 +944,18 @@ fun ReaderScreen(
                         null
                     }
                 val paneImageAction: (String, String, IntRange) -> Unit =
-                    { _, _, range ->
-                        val chapterIndex = state.currentChapterIndex
-                        coroutineScope.launch {
-                            viewModel.illustrationRequestForDisplayed(bookId, chapterIndex, listOf(range))
-                                ?.let(onOpenIllustration)
+                    { text, _, range ->
+                        if (loreExtractBridge.consume()) {
+                            loreExtractInput = viewModel.visualLoreInputForSelection(state.currentChapterIndex, range, text)
+                        } else {
+                            val chapterIndex = state.currentChapterIndex
+                            coroutineScope.launch {
+                                viewModel.illustrationRequestForDisplayed(bookId, chapterIndex, listOf(range))
+                                    ?.let(onOpenIllustration)
+                            }
                         }
                     }
+                CompositionLocalProvider(LocalLoreExtractActionBridge provides loreExtractBridge) {
                 if (scrollMode) {
                     ReaderScrollPane(
                         controller = viewModel.contentController,
@@ -1034,6 +1046,7 @@ fun ReaderScreen(
                         onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
                         modifier = Modifier.fillMaxSize()
                     )
+                }
                 }
             }
             else -> Unit // 书籍数据还没到：只画纸色底，转圈交给下面的慢路径提示
@@ -1181,7 +1194,10 @@ fun ReaderScreen(
                 onBilingual = { screenState.activeSheet = ReaderSheet.BILINGUAL },
                 onEnglishLearning = { screenState.dictionaryHit = null; screenState.activeSheet = ReaderSheet.ENGLISH_LEARNING },
                 onReidentifyChapters = { screenState.activeSheet = ReaderSheet.REIDENTIFY_CHAPTERS },
-                onTextReplacementRules = { screenState.activeSheet = ReaderSheet.TEXT_REPLACEMENT_RULES }
+                onTextReplacementRules = { screenState.activeSheet = ReaderSheet.TEXT_REPLACEMENT_RULES },
+                onExtractLore = {
+                    loreExtractInput = viewModel.visualLoreInputForChapter(state.currentChapterIndex)
+                }
             )
         }
         if (autoRead.phase != AutoReadPhase.OFF && !screenState.chromeVisible && !screenState.detailsVisible && screenState.activeSheet == null) {
@@ -1664,6 +1680,15 @@ fun ReaderScreen(
             }
         }
         null -> Unit
+    }
+    loreExtractInput?.let { input ->
+        ExtractLoreDialog(
+            input = input,
+            bookId = bookId,
+            extractor = loreExtractor,
+            repository = loreRepository,
+            onDismiss = { loreExtractInput = null }
+        )
     }
     state.cleanupPreview?.let { preview ->
         TextCleanupPreviewDialog(preview, viewModel::dismissCleanupPreview, viewModel::applyTextReplacementRules)

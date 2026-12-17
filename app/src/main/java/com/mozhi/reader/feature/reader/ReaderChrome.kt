@@ -317,7 +317,8 @@ internal fun ReaderChrome(
     onSaveBottomBar: (List<String>) -> Unit = {},
     onImagePickModeChange: (Boolean) -> Unit = {},
     onImageQuickPanelClick: () -> Unit = onImagePickClick,
-    onIllustrateChapter: (() -> Unit)? = null
+    onIllustrateChapter: (() -> Unit)? = null,
+    onExtractLore: () -> Unit = {}
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val tablet = com.mozhi.reader.ui.rememberMoReadWindowWidth() != com.mozhi.reader.ui.MoReadWindowWidth.COMPACT && maxWidth >= 600.dp
@@ -353,6 +354,7 @@ internal fun ReaderChrome(
                 onEnglishLearning = onEnglishLearning,
                 onBilingual = onBilingual,
                 onSyntaxHighlight = onSyntaxHighlight,
+                onExtractLore = onExtractLore,
                 onTitleStyle = onTitleStyle,
                 onReidentifyChapters = onReidentifyChapters,
                 onTextReplacementRules = onTextReplacementRules,
@@ -424,7 +426,8 @@ private fun ReaderTopBar(
     onReidentifyChapters: () -> Unit,
     onTextReplacementRules: () -> Unit,
     artEmbedded: Boolean = false,
-    onToggleArtEmbedded: () -> Unit = {}
+    onToggleArtEmbedded: () -> Unit = {},
+    onExtractLore: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -533,6 +536,8 @@ private fun ReaderTopBar(
                             onClick = { menuExpanded = false; onToggleBookmark() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_search), icon = Icons.Outlined.Search,
                             onClick = { menuExpanded = false; onSearch() })
+                        MoReadMenuItem(text = stringResource(R.string.extract_lore_menu_entry), icon = Icons.Outlined.AutoAwesome,
+                            onClick = { menuExpanded = false; onExtractLore() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_auto_read), icon = Icons.Outlined.PlayCircleOutline,
                             onClick = { menuExpanded = false; onAutoRead() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_stage_mode), icon = Icons.Outlined.Theaters,

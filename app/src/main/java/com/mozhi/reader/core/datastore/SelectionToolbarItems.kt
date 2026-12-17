@@ -15,9 +15,10 @@ object SelectionToolbarItems {
     const val SPEAK = "speak"
     const val IMAGE = "image"
     const val EDIT = "edit"
+    const val LORE_EXTRACT = "lore_extract"
 
     val PRIMARY = listOf(ANNOTATE, COPY, DICTIONARY, TRANSLATE, ASK)
-    val OPTIONAL = listOf(ANALYZE, PARAGRAPH, SPEAK, IMAGE, EDIT)
+    val OPTIONAL = listOf(ANALYZE, PARAGRAPH, SPEAK, IMAGE, EDIT, LORE_EXTRACT)
     val ALL = PRIMARY + OPTIONAL
 
     /**
