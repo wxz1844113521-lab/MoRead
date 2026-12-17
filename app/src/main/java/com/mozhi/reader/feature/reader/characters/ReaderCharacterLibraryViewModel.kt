@@ -19,6 +19,11 @@ import com.mozhi.reader.core.characteranalysis.SuggestionStatus
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
 import com.mozhi.reader.core.database.entity.StudioMaterialEntity
+import com.mozhi.reader.core.illustration.vision.AliasMergeSuggestion
+import com.mozhi.reader.core.illustration.vision.DnaCharacter
+import com.mozhi.reader.core.illustration.vision.detectCharacterDnaConflicts
+import com.mozhi.reader.core.illustration.vision.splitAliasTokens
+import com.mozhi.reader.core.illustration.vision.suggestAliasMerges
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.LibraryRepository
@@ -36,7 +41,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
 data class ReaderCharacterLibraryState(
     val characters: List<NovelWorkbenchCharacterEntity> = emptyList(),
     val outfits: List<StudioMaterialEntity> = emptyList(),
@@ -52,15 +56,18 @@ data class ReaderCharacterLibraryState(
     val analysisNote: String? = null,
     /** Outfit / appearance timeline read from character_looks (DNA 2.0). */
     val looks: List<LookSpec> = emptyList(),
+    /** Character DNA 2.0 conflict alerts and alias merge suggestions derived from visible characters. */
+    val dnaConflicts: List<String> = emptyList(),
+    val aliasMergeSuggestions: List<AliasMergeSuggestion> = emptyList(),
+    /** One-shot note shown after a character merge completes. */
+    val mergeNote: String? = null,
     /** AI-assigned protagonist/supporting roles keyed by normalized character name. */
     val roles: Map<String, CharacterRole> = emptyMap(),
     val classifyingRoles: Boolean = false
 )
-
 /** True when the character has appearance text that still needs one-tap locking. */
 internal fun appearanceNeedsLock(character: NovelWorkbenchCharacterEntity): Boolean =
     character.appearance.isNotBlank() && !(character.appearanceLocked && character.confirmed)
-
 @HiltViewModel
 class ReaderCharacterLibraryViewModel @Inject constructor(
     private val library: LibraryRepository,
@@ -76,7 +83,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
     private var bookId = -1L
     private var chapterIndex = -1
     private var roleAutoTried = false
-
     fun open(book: Long, chapter: Int) {
         if (bookId == book && chapterIndex == chapter && mutable.value.ready) return
         bookId = book
@@ -85,7 +91,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         execute { refresh() }
         checkAnalysis()
     }
-
     private suspend fun scope(): ReadingScope {
         val book = library.getBook(bookId) ?: error(context.getString(R.string.nai_library_book_missing))
         require(book.removedAt == 0L) { context.getString(R.string.nai_library_book_removed) }
@@ -93,7 +98,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         require(chapterIndex >= 0 && scope.allowsChapter(chapterIndex)) { context.getString(R.string.nai_library_unread_chapter) }
         return scope
     }
-
     private suspend fun refresh() {
         val scope = scope()
         val characters = workbench.dao.characters(bookId).filter { scope.allowsPosition(it.sinceChapter, 0) }
@@ -101,10 +105,13 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
             it.bookId == bookId && it.kind == MaterialParts.KIND_OUTFIT
         }
         val looks = runCatching { consistency.looks(bookId) }.getOrDefault(emptyList())
-        mutable.update { it.copy(characters = characters, outfits = outfits, looks = looks, ready = true) }
+        val dna = characters.map {
+            DnaCharacter(it.characterKey, it.name, splitAliasTokens(it.aliases), it.appearance, it.appearanceLocked)
+        }
+        mutable.update { it.copy(characters = characters, outfits = outfits, looks = looks,
+            dnaConflicts = detectCharacterDnaConflicts(dna), aliasMergeSuggestions = suggestAliasMerges(dna), ready = true) }
         refreshAnalysis()
     }
-
     private suspend fun refreshAnalysis() {
         runCatching { runtime.characterAnalysis.document() }.onSuccess { document ->
             val pending = document.pendingFor(bookId)
@@ -125,7 +132,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
             }
         }
     }
-
     /** Asks the text model to auto-classify all known characters as protagonist/supporting. */
     fun classifyRoles() {
         if (bookId < 0 || mutable.value.classifyingRoles) return
@@ -144,7 +150,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
             refreshAnalysis()
         }
     }
-
     fun checkAnalysis() = viewModelScope.launch(Dispatchers.IO) {
         if (bookId < 0 || mutable.value.analyzing) return@launch
         mutable.update { it.copy(analyzing = true) }
@@ -171,10 +176,9 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
             refreshAnalysis()
         }
     }
-
     fun reviewSuggestion(id: String, accept: Boolean, lockAppearance: Boolean = true) {
         if (mutable.value.busy) return
-        mutable.update { it.copy(busy = true, error = null) }
+        mutable.update { it.copy(busy = true, error = null, mergeNote = null) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val allowed = runCatching { runtime.networkAllowsAutoAnalysis() }.getOrDefault(false)
@@ -212,18 +216,15 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
             }
         }
     }
-
     fun setGlobalSettings(enabled: Boolean, allowMobile: Boolean) = execute {
         runtime.characterAnalysis.updateSettings(global = AutoAnalysisSettings(enabled, allowMobile))
         refreshAnalysis()
     }
-
     fun setBookOverride(useOverride: Boolean, enabled: Boolean, allowMobile: Boolean) = execute {
         runtime.characterAnalysis.updateSettings(bookId = bookId,
             override = if (useOverride) BookAutoAnalysisOverride(enabled, allowMobile) else null)
         refreshAnalysis()
     }
-
     fun saveCharacter(key: String?, name: String, appearance: String, locked: Boolean, aliases: String? = null) = execute {
         val scope = scope()
         require(name.trim().isNotEmpty() && name.trim().length <= 80 && appearance.length <= 12_000) {
@@ -257,7 +258,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         }
         refresh()
     }
-
     /** Adds a new appearance/outfit point to the character's look timeline (DNA 2.0). */
     fun saveLook(characterKey: String, name: String, sinceChapter: Int, natural: String,
                  tags: String = "", referenceIds: String = "") = execute {
@@ -274,13 +274,30 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         consistency.saveLook(bookId, look)
         refresh()
     }
-
+    /** Merges [sourceKey] into [targetKey]: target keeps aliases/appearance and inherits source looks. */
+    fun mergeCharacters(sourceKey: String, targetKey: String) = execute {
+        val scope = scope()
+        require(sourceKey != targetKey) { context.getString(R.string.nai_library_character_changed) }
+        val rows = workbench.dao.characters(bookId)
+        val source = rows.firstOrNull { it.characterKey == sourceKey }
+            ?: error(context.getString(R.string.nai_library_character_changed))
+        val target = rows.firstOrNull { it.characterKey == targetKey }
+            ?: error(context.getString(R.string.nai_library_character_changed))
+        require(scope.allowsPosition(source.sinceChapter, 0) && scope.allowsPosition(target.sinceChapter, 0)) {
+            context.getString(R.string.nai_library_unread_character)
+        }
+        require(consistency.mergeCharacters(bookId, sourceKey, targetKey)) {
+            context.getString(R.string.nai_library_character_changed)
+        }
+        val note = context.getString(R.string.character_dna2_merge_done, source.name, target.name)
+        refresh()
+        mutable.update { it.copy(mergeNote = note) }
+    }
     /** Removes a single look point from the character's timeline. */
     fun deleteLook(id: String) = execute {
         if (id.isNotBlank()) database.imageConsistencyDao().deleteLook(id)
         refresh()
     }
-
     /** Removes a character together with its look timeline. Adopted illustrations stay untouched. */
     fun deleteCharacter(characterKey: String) = execute {
         val scope = scope()
@@ -297,7 +314,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         }
         refresh()
     }
-
     fun deleteOutfit(id: String) = execute {
         scope()
         val existing = materials.getMaterial(id)
@@ -307,7 +323,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         materials.deleteMaterial(id)
         refresh()
     }
-
     fun setOutfitEnabled(id: String, enabled: Boolean) = execute {
         scope()
         val existing = materials.getMaterial(id)
@@ -317,7 +332,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         materials.saveMaterial(existing.copy(enabled = enabled, updatedAt = System.currentTimeMillis()))
         refresh()
     }
-
     /** Accepts or rejects every pending suggestion in one pass. */
     fun reviewAllSuggestions(accept: Boolean, lockAppearance: Boolean = true) = execute {
         val pending = mutable.value.suggestions.toList()
@@ -356,7 +370,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
             if (failure != null) throw failure
         }
     }
-
     /**
      * One-tap appearance lock/unlock from a character card. Locking also confirms the
      * profile and guarantees a manual look point so the character is immediately
@@ -383,7 +396,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         }
         refresh()
     }
-
     /** Locks every visible character that already has appearance text and is still unlocked. */
     fun lockAllAppearances() = execute {
         val scope = scope()
@@ -402,7 +414,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         }
         refresh()
     }
-
     /** Locks the character touched by an accepted appearance suggestion and creates a look if needed. */
     private suspend fun lockAcceptedAppearance(suggestion: CharacterSuggestion) {
         database.withTransaction {
@@ -419,7 +430,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
             ensureManualLook(locked)
         }
     }
-
     /** Ensures a locked appearance has a usable manual look row for the generation gateway. */
     private suspend fun ensureManualLook(character: NovelWorkbenchCharacterEntity) {
         val desired = character.appearance.trim()
@@ -448,7 +458,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         )
         consistency.saveLook(bookId, look)
     }
-
     /** Merges [alias] into the character's alias list (name merge suggestion accept). */
     fun addAlias(characterKey: String, alias: String) = execute {
         val clean = alias.trim()
@@ -462,7 +471,6 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         }
         refresh()
     }
-
     fun saveOutfit(id: String?, name: String, detail: String, enabled: Boolean) = execute {
         scope()
         require(name.trim().isNotEmpty() && name.trim().length <= 80 && detail.isNotBlank() && detail.length <= 12_000) {
@@ -478,11 +486,9 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         materials.saveMaterial(outfit.copy(name = name.trim(), description = detail.trim(), enabled = enabled, updatedAt = now))
         refresh()
     }
-
-
     private fun execute(action: suspend () -> Unit) {
         if (mutable.value.busy) return
-        mutable.update { it.copy(busy = true, error = null) }
+        mutable.update { it.copy(busy = true, error = null, mergeNote = null) }
         viewModelScope.launch(Dispatchers.IO) {
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
@@ -19,7 +18,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,11 +37,8 @@ import com.mozhi.reader.R
 import com.mozhi.reader.core.characteranalysis.CharacterRole
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.database.entity.StudioMaterialEntity
-import com.mozhi.reader.core.illustration.vision.DnaCharacter
 import com.mozhi.reader.core.illustration.vision.VisionMemoryCategory
 import com.mozhi.reader.core.illustration.vision.VisionMemoryEntry
-import com.mozhi.reader.core.illustration.vision.detectCharacterDnaConflicts
-import com.mozhi.reader.core.illustration.vision.suggestAliasMerges
 import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryState
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
@@ -254,39 +249,7 @@ internal fun IllustrationCenterCharacterSection(
                 }
             }
         }
-        val dnaCharacters = state.characters.map {
-            DnaCharacter(it.characterKey, it.name, aliasTokens(it.aliases))
-        }
-        val conflicts = detectCharacterDnaConflicts(dnaCharacters)
-        val merges = suggestAliasMerges(dnaCharacters).filter { suggestion ->
-            val target = state.characters.firstOrNull { it.characterKey == suggestion.canonicalKey }
-            val aliasOwner = state.characters.firstOrNull { it.name.trim() == suggestion.alias }
-                ?: state.characters.firstOrNull { c -> aliasTokens(c.aliases).contains(suggestion.alias) }
-            target != null && aliasOwner != null &&
-                !aliasTokens(target.aliases).contains(suggestion.alias) &&
-                aliasTokens(target.aliases).size < 12
-        }
-        if (conflicts.isNotEmpty() || merges.isNotEmpty()) item {
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
-                modifier = Modifier.fillMaxWidth().testTag("character-dna-suggestions")) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.i18n_cleanup_character_dna_consistency), style = MaterialTheme.typography.titleSmall)
-                    conflicts.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error) }
-                    merges.forEach { suggestion ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.i18n_cleanup_character_merge_alias, suggestion.alias, suggestion.canonicalName),
-                                style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            TextButton(enabled = !state.busy,
-                                onClick = { viewModel.addAlias(suggestion.canonicalKey, suggestion.alias) },
-                                modifier = Modifier.testTag("character-alias-merge-${suggestion.canonicalKey}-${suggestion.alias}")) {
-                                Text(stringResource(R.string.i18n_cleanup_merge))
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        item { CharacterDnaAlerts(state, viewModel) }
         if (state.characters.isEmpty()) item {
             Text(stringResource(R.string.nai_library_empty_characters), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -360,6 +323,7 @@ internal fun IllustrationCenterCharacterSection(
                 },
                 onDelete = { deletingOutfit = outfit })
         }
+        item { CharacterDnaLookTimeline(state, center.chapterTitles) }
         }
         if (subTab == 2) {
             illustrationCenterMemoryItems(

@@ -3,9 +3,58 @@ package com.mozhi.reader.core.illustration.vision
 import com.mozhi.reader.ai.media.LookSpec
 
 /** Minimal character DNA view used by pure consistency helpers (entity-free for unit tests). */
-data class DnaCharacter(val key: String, val name: String, val aliases: List<String>)
+data class DnaCharacter(
+    val key: String,
+    val name: String,
+    val aliases: List<String>,
+    val appearance: String = "",
+    val appearanceLocked: Boolean = false,
+    val looks: List<LookSpec> = emptyList()
+)
 
 data class AliasMergeSuggestion(val canonicalKey: String, val canonicalName: String, val alias: String)
+
+/** Result of merging [source] into [target] in memory; [targetKey] stays the canonical character. */
+data class CharacterMergeResult(
+    val targetKey: String,
+    val aliases: List<String>,
+    val appearance: String,
+    val appearanceLocked: Boolean,
+    val looks: List<LookSpec>,
+    val inheritedAppearance: Boolean
+)
+
+/** Splits a stored alias string into trimmed, non-empty tokens. */
+fun splitAliasTokens(raw: String?): List<String> =
+    raw.orEmpty().split('，', ',', '、', '；', ';').map { it.trim() }.filter { it.isNotEmpty() }
+
+/**
+ * Plans merging [source] into [target] without touching storage.
+ * - [target] stays canonical; [source.name] and [source.aliases] are deduplicated into its aliases
+ *   (never re-adding [target.name] itself).
+ * - A locked appearance on [target] is never overwritten; a blank appearance inherits [source]'s.
+ * - Looks are ordered by sinceChapter, and same-chapter conflicts keep the target's look.
+ */
+fun planCharacterMerge(source: DnaCharacter, target: DnaCharacter): CharacterMergeResult {
+    val targetName = target.name.trim()
+    val aliases = mutableListOf<String>()
+    fun addAlias(raw: String) {
+        val token = raw.trim()
+        if (token.isNotEmpty() && token != targetName && token !in aliases) aliases += token
+    }
+    target.aliases.forEach(::addAlias)
+    addAlias(source.name)
+    source.aliases.forEach(::addAlias)
+    val inherited = target.appearance.isBlank() && source.appearance.isNotBlank()
+    val appearance = if (inherited) source.appearance else target.appearance
+    val appearanceLocked = target.appearanceLocked || (inherited && source.appearanceLocked)
+    val occupiedChapters = mutableSetOf<Int>()
+    val looks = (target.looks + source.looks)
+        .sortedBy { it.sinceChapter }
+        .map { it.copy(characterKey = target.key, name = target.name) }
+        .filter { occupiedChapters.add(it.sinceChapter) }
+    return CharacterMergeResult(target.key, aliases, appearance, appearanceLocked, looks, inherited)
+}
 
 data class LookTimelinePoint(val sinceChapter: Int, val natural: String, val source: String, val referenceCount: Int, val id: String = "")
 
