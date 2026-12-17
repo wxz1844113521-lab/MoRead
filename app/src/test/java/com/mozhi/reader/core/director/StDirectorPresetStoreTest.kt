@@ -2,7 +2,11 @@ package com.mozhi.reader.core.director
 
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetEntry
+import com.mozhi.reader.core.illustrationv2.IllustrationAuditLog
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -212,6 +216,127 @@ class StDirectorPresetStoreTest {
         assertNull(file.activePresetId)
         assertTrue(!store.lastLoadWarning.isNullOrBlank())
         assertEquals(corrupt, File(directory, "st-director-presets-v1.json").readText(Charsets.UTF_8))
+    }
+
+    @Test fun atomicWriteKeepsBackupOfPreviousVersionAndNoTempFile() {
+        val directory = temporary.newFolder()
+        val store = StDirectorPresetStore(directory)
+        store.savePreset(doc("p1", "First", listOf(entry("scene"))))
+        store.savePreset(doc("p2", "Second", listOf(entry("outline"))))
+
+        val primary = File(directory, "st-director-presets-v1.json")
+        val backup = File(directory, "st-director-presets-v1.backup.json")
+        assertTrue(primary.isFile)
+        assertTrue(backup.isFile)
+        assertTrue(primary.readText(Charsets.UTF_8).contains("\"p2\""))
+        assertTrue(backup.readText(Charsets.UTF_8).contains("\"p1\""))
+        assertFalse(backup.readText(Charsets.UTF_8).contains("\"p2\""))
+        assertTrue(directory.listFiles()!!.none { it.name.endsWith(".tmp") })
+    }
+
+    @Test fun corruptPrimaryRecoversFromBackupAndLogsAuditEntry() {
+        val directory = temporary.newFolder()
+        val store = StDirectorPresetStore(directory)
+        store.savePreset(doc("p1", "First", listOf(entry("scene"))))
+        store.savePreset(doc("p2", "Second", listOf(entry("outline"))))
+        val primary = File(directory, "st-director-presets-v1.json")
+        primary.writeText("{ broken after incident !!!", Charsets.UTF_8)
+
+        val reopened = StDirectorPresetStore(directory)
+        val recovered = reopened.load()
+
+        assertEquals(listOf("p1"), recovered.presets.map { it.id })
+        assertTrue(!reopened.lastLoadWarning.isNullOrBlank())
+        assertEquals("{ broken after incident !!!", primary.readText(Charsets.UTF_8))
+        val audit = reopened.auditLog.entries()
+        val recovery = audit.last { it.action == IllustrationAuditLog.ACTION_RECOVER_BACKUP }
+        assertEquals("st-director-presets-v1.json", recovery.targetId)
+        assertEquals("StDirectorPresetStore.read", recovery.sourceTag)
+        assertEquals(1, recovery.remainingCount)
+    }
+
+    @Test fun missingPrimaryRecoversFromBackupWithWarning() {
+        val directory = temporary.newFolder()
+        val store = StDirectorPresetStore(directory)
+        store.savePreset(doc("p1", "First", listOf(entry("scene"))))
+        store.savePreset(doc("p2", "Second", listOf(entry("outline"))))
+        assertTrue(File(directory, "st-director-presets-v1.json").delete())
+
+        val reopened = StDirectorPresetStore(directory)
+        val recovered = reopened.load()
+
+        assertEquals(listOf("p1"), recovered.presets.map { it.id })
+        assertTrue(!reopened.lastLoadWarning.isNullOrBlank())
+        assertTrue(reopened.auditLog.entries().any {
+            it.action == IllustrationAuditLog.ACTION_RECOVER_BACKUP && it.remainingCount == 1
+        })
+    }
+
+    @Test fun failedWriteKeepsExistingPresetsIntact() {
+        val directory = temporary.newFolder()
+        val store = StDirectorPresetStore(directory)
+        store.savePreset(doc("p1", "First", listOf(entry("scene"))))
+        val blocker = File(directory, "st-director-presets-v1.json.tmp")
+        assertTrue(blocker.mkdirs())
+        File(blocker, "occupant").writeText("x")
+
+        val result = runCatching { store.savePreset(doc("p2", "Second", listOf(entry("outline")))) }
+
+        assertTrue(result.isFailure)
+        assertEquals(listOf("p1"), StDirectorPresetStore(directory).load().presets.map { it.id })
+        assertEquals("First", store.getPreset("p1")?.name)
+    }
+
+    @Test fun concurrentSavePresetKeepsAllPresetsAndValidJson() {
+        val directory = temporary.newFolder()
+        val store = StDirectorPresetStore(directory)
+        val pool = Executors.newFixedThreadPool(8)
+        val start = CountDownLatch(1)
+        val errors = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+        try {
+            val futures = (0 until 24).map { index ->
+                pool.submit {
+                    try {
+                        start.await()
+                        store.savePreset(doc("p$index", "Preset $index", listOf(entry("scene"))))
+                    } catch (error: Throwable) {
+                        errors += error
+                    }
+                }
+            }
+            start.countDown()
+            futures.forEach { it.get(15, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+
+        assertTrue("concurrent errors: $errors", errors.isEmpty())
+        val loaded = StDirectorPresetStore(directory).load()
+        assertEquals((0 until 24).map { "p$it" }.toSet(), loaded.presets.map { it.id }.toSet())
+        assertEquals(24, loaded.presets.size)
+        assertTrue(directory.listFiles()!!.none { it.name.endsWith(".tmp") })
+        assertEquals(24, store.auditLog.entries().count { it.action == IllustrationAuditLog.ACTION_OVERWRITE_STORE })
+    }
+
+    @Test fun deletePresetRecordsAuditEntryWithSourceAndRemainingCount() {
+        val store = StDirectorPresetStore(temporary.newFolder())
+        store.savePreset(doc("p1", "First", listOf(entry("scene"))))
+        store.savePreset(doc("p2", "Second", listOf(entry("outline"))))
+
+        store.deletePreset("p1")
+
+        val entries = store.auditLog.entries()
+        val deleted = entries.last { it.action == IllustrationAuditLog.ACTION_DELETE_PRESET }
+        assertEquals("p1", deleted.targetId)
+        assertEquals("StDirectorPresetStore.deletePreset", deleted.sourceTag)
+        assertEquals(1, deleted.remainingCount)
+        assertTrue(deleted.timestamp > 0L)
+        assertTrue(entries.any { it.action == IllustrationAuditLog.ACTION_OVERWRITE_STORE && it.targetId == "p1" })
+        assertEquals(IllustrationAuditLog.ACTION_DELETE_PRESET, entries.last().action)
+
+        val countBeforeMissingDelete = entries.size
+        store.deletePreset("missing")
+        assertEquals(countBeforeMissingDelete, store.auditLog.entries().size)
     }
 
     private fun doc(

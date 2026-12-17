@@ -10,9 +10,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.io.FileOutputStream
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 @Serializable
 data class GenerationSessionDocument(val schemaVersion: Int = 1, val sessions: List<GenerationSession>,
@@ -21,6 +19,9 @@ data class GenerationSessionDocument(val schemaVersion: Int = 1, val sessions: L
 data class SessionStoreLoad(val sessions: List<GenerationSession>, val warnings: List<String> = emptyList())
 
 class GenerationSessionStore(private val file: File) {
+    /** Exposed internally so repositories can co-locate their audit log beside the session file. */
+    internal val storageFile: File get() = file
+
     suspend fun load(): SessionStoreLoad = withContext(Dispatchers.IO) { processMutex.withLock { read() } }
 
     suspend fun update(transform: (List<GenerationSession>) -> List<GenerationSession>): SessionStoreLoad =
@@ -71,14 +72,14 @@ class GenerationSessionStore(private val file: File) {
 
     private fun write(sessions: List<GenerationSession>, warnings: List<String>) {
         check(file.parentFile?.let { it.isDirectory || it.mkdirs() } != false)
-        val temporary = File(file.parentFile, "${file.name}.tmp")
         val bytes = codec.encodeToString(GenerationSessionDocument(sessions = sessions, warnings = warnings)).toByteArray(Charsets.UTF_8)
         require(bytes.size <= 32 * 1024 * 1024) { "会话文件超过上限" }
-        FileOutputStream(temporary).use { output -> output.write(bytes); output.fd.sync() }
-        if (file.isFile && runCatching { decode(file) }.isSuccess) {
-            Files.copy(file.toPath(), File(file.parentFile, "${file.name}.bak").toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-        Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        AtomicFileStore.writeBytes(
+            target = file,
+            bytes = bytes,
+            backupFile = File(file.parentFile, "${file.name}.bak"),
+            shouldBackup = { existing -> runCatching { decode(existing) }.isSuccess }
+        )
     }
 
     private companion object {
