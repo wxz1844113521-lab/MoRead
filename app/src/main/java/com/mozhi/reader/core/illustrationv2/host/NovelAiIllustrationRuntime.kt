@@ -8,8 +8,6 @@ import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
-import com.mozhi.reader.core.illustration.vision.matchVisionMemories
-import com.mozhi.reader.core.illustration.vision.toLoreEntry
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.core.illustration.vision.StylePreset as ArtStylePreset
 import com.mozhi.reader.core.illustration.vision.composeStyleNegative
@@ -18,10 +16,8 @@ import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.library.effectiveLookForChapter
-import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.MaterialParts
-import com.mozhi.reader.core.media.isNovelAiDialectModel
 import com.mozhi.reader.core.retrieval.ReadingScope
 import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.director.PromptLayer
@@ -117,16 +113,16 @@ class NovelAiIllustrationRuntime @Inject constructor(
         }.map { outfit -> HostOutfit(outfit.id, outfit.name, listOf(outfit.description, outfit.positive,
             MaterialParts.joinPartsForState(outfit.kind, MaterialParts.decodeParts(outfit.partsJson), "intact"))
             .filter(String::isNotBlank).joinToString(", ")) }
-        val schemes = apiSettings.presets.first().filter {
-            it.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(it.profile.model)
-        }.map { preset -> HostScheme(preset.id, preset.name, preset.profile.model, preset.profile.size,
-            preset.profile.steps, preset.profile.sampler, preset.profile.scale) }
-        val loreSnapshot = augmentedLore(bookId, chapterIndex, body, lore.snapshot(bookId))
+        val schemes = apiSettings.presets.first().map { preset ->
+            HostScheme(preset.id, preset.name, preset.profile.model, preset.profile.size,
+                preset.profile.steps, preset.profile.sampler, preset.profile.scale)
+        }
+        val loreSnapshot = augmentedLore(bookId, lore.snapshot(bookId))
         val director = directorPresets.resolveCurrent(true)
         HostChapterContext(chapter.title, body, scope.readableEnd(chapterIndex, body), characters, outfits, schemes,
             loreSnapshot.entries, loreSnapshot.warnings, director.name, buildList {
                 if (characters.isEmpty()) add("当前没有已审核、已锁定且来源可核对的角色外貌，可先生成无人物场景。")
-                if (schemes.isEmpty()) add("请先保存一个 NovelAI 原生协议方案。")
+                if (schemes.isEmpty()) add("请先在设置中保存一个生图方案。")
                 addAll(loreSnapshot.warnings)
             })
     }
@@ -146,11 +142,13 @@ class NovelAiIllustrationRuntime @Inject constructor(
         fullChapterAuthorized: Boolean = false): GenerationSessionInput =
         withContext(Dispatchers.IO) {
             val current = context(bookId, chapterIndex, fullChapterAuthorized)
-            val loreSnapshot = augmentedLore(bookId, chapterIndex, current.body, lore.snapshot(bookId))
+            val loreSnapshot = augmentedLore(bookId, lore.snapshot(bookId))
             val director = directorPresets.resolveCurrent(true)
             val verified = validateHostPassages(current.body, current.readableEnd, chapterIndex, passages)
             require(selections.map { it.characterKey }.distinct().size == selections.size) { "角色选择重复。" }
-            require(current.schemes.any { it.id == schemeId }) { "请选择已保存的 NovelAI 原生方案。" }
+            require(current.schemes.any { it.id == schemeId }) {
+                if (current.schemes.isEmpty()) "请先在设置中保存一个生图方案。" else "请选择已保存的生图方案。"
+            }
             val scope = ReadingScope.upto(chapterIndex, Int.MAX_VALUE)
             val authorized = linkedMapOf(chapterIndex to current.readableEnd)
             val cast = selections.map { selection ->
@@ -170,20 +168,13 @@ class NovelAiIllustrationRuntime @Inject constructor(
                 CharacterSnapshot(character.key, character.name, look.natural.ifBlank { look.tags },
                     outfit?.detail.orEmpty(), sourceChapter, sourceEnd)
             }
-            val weightedTags = com.mozhi.reader.core.illustration.vision.PromptWeightStore.render(promptWeights.forBook(bookId))
-            val baseStyle = consistency.style(bookId)
-            val styleWithWeights = if (weightedTags.isBlank()) baseStyle
-            else baseStyle.copy(tags = listOf(baseStyle.tags, weightedTags).filter { it.isNotBlank() }.joinToString(", "))
-            val style = styleWithWeights.copy(planningInstruction = "", conversionInstruction = "",
+            val style = consistency.style(bookId).copy(planningInstruction = "", conversionInstruction = "",
                 legacySystemInstruction = "")
             val castLooks = selections.map { selection ->
                 current.characters.first { it.key == selection.characterKey }.appearances.first { it.id == selection.appearanceId }
             }
             val resolved = clients.imageGeneration(schemeId)
-            val imageSettings = resolved.settings ?: error("NovelAI 方案缺少有效配置。")
-            require(imageSettings.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(imageSettings.model)) {
-                "此会话仅支持 NovelAI 原生方案。"
-            }
+            requireNotNull(resolved.settings) { "生图方案缺少有效配置。" }
             val referencePlan = planReferences(resolved.client.capabilities, castLooks, style)
             val baseRecipe = ImageRecipe(style = style, cast = castLooks, references = referencePlan.references,
                 referenceVersions = emptyMap(), taskInstruction = instruction,
@@ -226,7 +217,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
         val current = context(bookId, chapterIndex, fullChapterAuthorized)
         val body = current.body
         val readableEnd = current.readableEnd
-        val loreSnapshot = augmentedLore(bookId, chapterIndex, body, lore.snapshot(bookId))
+        val loreSnapshot = augmentedLore(bookId, lore.snapshot(bookId))
         val hits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
         fun formatLore(entries: List<com.mozhi.reader.ai.lorebook.ActiveLore>, label: String): String =
             entries.joinToString("\n\n") { entry ->
@@ -290,7 +281,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
     suspend fun activeNovelAiSchemeId(schemes: List<HostScheme>): String {
         val activeId = apiSettings.activePresetId.first()
         require(activeId != null && schemes.any { it.id == activeId }) {
-            "请先将已保存的 NovelAI 原生方案设为当前生图方案。"
+            if (schemes.isEmpty()) "请先在设置中保存一个生图方案。" else "请先将已保存的 NovelAI 或其它生图方案设为当前生图方案。"
         }
         return activeId
     }
@@ -327,29 +318,15 @@ class NovelAiIllustrationRuntime @Inject constructor(
         )
     }
 
-    /** Mirrors chapter-triggered visual memories and the active style preset into the lore snapshot. */
+    /** Mirrors the active style preset into the lore snapshot; vision memories, variables and weights stay off. */
     private fun augmentedLore(
         bookId: Long,
-        chapterIndex: Int,
-        body: String,
         base: LoreSnapshot
     ): LoreSnapshot {
-        val style = stylePresets.activeStyleForBook(bookId)
-        val hits = matchVisionMemories(visionMemory.entries(bookId), body, chapterIndex)
-        val variables = promptVariables.forBook(bookId)
-        val withVariables = if (variables.isEmpty()) base.entries else base.entries.map { entry ->
-            val resolved = com.mozhi.reader.ai.director.PromptVariables.resolve(entry.content, variables)
-            if (resolved == entry.content) entry else entry.copy(content = resolved)
-        }
-        if (style == null && variables.isEmpty() && hits.isEmpty()) return base
-        val styleEntries = if (style == null) emptyList() else listOf(stylePresetLoreEntry(style, bookId))
-        val entries = styleEntries + withVariables + hits.map { it.toLoreEntry() }
-        val suffix = buildString {
-            if (style != null) append("+style-").append(style.id).append('-').append(style.updatedAt)
-            if (hits.isNotEmpty()) append("+vision-").append(hits.joinToString("-") { it.id.take(8) })
-            if (variables.isNotEmpty()) append("+vars-").append(variables.hashCode())
-        }
-        return base.copy(entries = entries, fingerprint = base.fingerprint + suffix)
+        val style = stylePresets.activeStyleForBook(bookId) ?: return base
+        val entries = listOf(stylePresetLoreEntry(style, bookId)) + base.entries
+        return base.copy(entries = entries,
+            fingerprint = base.fingerprint + "+style-${style.id}-${style.updatedAt}")
     }
 
     suspend fun checkCharacterAnalysis(bookId: Long, networkAllowed: Boolean): com.mozhi.reader.core.characteranalysis.AutoAnalysisOutcome =

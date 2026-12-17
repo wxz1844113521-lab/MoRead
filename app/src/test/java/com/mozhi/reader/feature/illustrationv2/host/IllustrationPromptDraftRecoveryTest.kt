@@ -21,6 +21,7 @@ import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.illustrationv2.validateDirectedFields
 import com.mozhi.reader.ai.lorebook.LoreHits
 import com.mozhi.reader.ai.lorebook.LoreSnapshot
+import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImageRecipe
 import com.mozhi.reader.ai.media.RecipeGenerationParameters
 import com.mozhi.reader.ai.media.ShotSpec
@@ -262,6 +263,23 @@ class IllustrationPromptDraftRecoveryTest {
         assertTrue(error is IllegalArgumentException)
         assertTrue(error!!.message.orEmpty().contains("异步排队状态文案"))
         assertEquals(0, rewrites)
+    }
+
+    @Test fun naturalLanguageProviderKeepsEnglishSentenceWithoutTagsDraftRecovery() = runBlocking {
+        val input = draftInput()
+        val sentence = "A white-dressed girl stands under the moonlight on a rainy night."
+        val plan = DirectorPlan(recipe = input.recipe, scene = sentence, hits = LoreHits())
+        val naturalCaps = ImageCapabilities(maxReferences = 3, seed = true, multilingual = true,
+            imageToImage = true, maxPromptChars = 4000)
+        var rewrites = 0
+        val frozen = freezeDirectedPrompt(input, plan, naturalCaps, novelAiProtocol = false) {
+            rewrites++
+            error("自然语言模型不应触发英文整理")
+        }
+        assertFalse(frozen.draft)
+        assertTrue(frozen.positive.contains(sentence))
+        assertEquals(0, rewrites)
+        validateDirectedFields(frozen.positive, frozen.negative, frozen.targetModelType, naturalCaps)
     }
 
     @Test fun asyncStatusRewriteReplyIsDiscardedAndOriginalSceneKeptAsDraft() = runBlocking {

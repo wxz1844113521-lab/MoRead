@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="multiprovider_center_title">生图接口方案</string>
+    <string name="multiprovider_center_no_presets">还没有保存的生图方案，点击「＋ 新建」添加。</string>
+    <string name="multiprovider_center_provider_switch">服务商</string>
+    <string name="multiprovider_center_choose_provider_title">选择服务商</string>
+    <string name="multiprovider_center_choose_provider_hint">选择服务商后会自动创建一个新方案。</string>
+    <string name="multiprovider_center_cancel">取消</string>
+    <string name="multiprovider_center_close">关闭</string>
+    <string name="multiprovider_center_suggested_name">%1$s 方案 %2$d</string>
+    <string name="multiprovider_center_provider_novelai">NovelAI</string>
+    <string name="multiprovider_center_provider_novelai_desc">NovelAI 官方接口，支持采样器、步数与引导强度</string>
+    <string name="multiprovider_center_provider_openai_images">OpenAI Images</string>
+    <string name="multiprovider_center_provider_openai_images_desc">OpenAI 兼容 /images/generations 接口，如 gpt-image</string>
+    <string name="multiprovider_center_provider_openai_chat">OpenAI 兼容 Chat 中转</string>
+    <string name="multiprovider_center_provider_openai_chat_desc">经 /chat/completions 出图的中转服务</string>
+    <string name="multiprovider_center_provider_gemini">Google Gemini</string>
+    <string name="multiprovider_center_provider_gemini_desc">Gemini 原生生图，支持宽高比与分辨率档位</string>
+    <string name="multiprovider_center_provider_grok">xAI Grok</string>
+    <string name="multiprovider_center_provider_grok_desc">xAI Grok 生图，支持宽高比与分辨率</string>
+    <string name="multiprovider_center_provider_sd_webui">SD WebUI</string>
+    <string name="multiprovider_center_provider_sd_webui_desc">本地或远程 Stable Diffusion WebUI</string>
+    <string name="multiprovider_center_provider_comfyui">ComfyUI</string>
+    <string name="multiprovider_center_provider_comfyui_desc">本地 ComfyUI，通过工作流 JSON 配置（生图暂未支持）</string>
+    <string name="multiprovider_center_fetch_models">获取模型列表</string>
+    <string name="multiprovider_center_model_dialog_title">选择模型</string>
+    <string name="multiprovider_center_model_dialog_loading">正在获取模型列表…</string>
+    <string name="multiprovider_center_model_dialog_empty">没有可用模型，可手动填写模型名。</string>
+    <string name="multiprovider_center_model_dialog_failed">获取模型列表失败</string>
+    <string name="multiprovider_center_model_dialog_error">获取模型列表失败：%1$s</string>
+    <string name="multiprovider_center_local_model_hint">本地服务可留空，使用服务端当前模型</string>
+    <string name="multiprovider_center_size">默认尺寸</string>
+    <string name="multiprovider_center_aspect_ratio">宽高比</string>
+    <string name="multiprovider_center_aspect_auto">自动</string>
+    <string name="multiprovider_center_resolution">分辨率</string>
+    <string name="multiprovider_center_resolution_default">默认</string>
+    <string name="multiprovider_center_novelai_sampling">NovelAI 采样参数</string>
+    <string name="multiprovider_center_free_tier">免费档安全锁</string>
+    <string name="multiprovider_center_free_tier_desc">限制分辨率与步数，避免触发 anlas 点费</string>
+    <string name="multiprovider_center_workflow">ComfyUI 工作流 JSON</string>
+    <string name="multiprovider_center_workflow_hint" formatted="false">粘贴 API 格式工作流 JSON，可使用 %prompt% 等占位符。</string>
+    <string name="multiprovider_center_test_connection">测试连接</string>
+    <string name="multiprovider_center_testing">测试中…</string>
+</resources>

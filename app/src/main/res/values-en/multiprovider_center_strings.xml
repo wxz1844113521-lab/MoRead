@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="multiprovider_center_title">Image API schemes</string>
+    <string name="multiprovider_center_no_presets">No image API scheme yet. Tap ＋ New to add one.</string>
+    <string name="multiprovider_center_provider_switch">Provider</string>
+    <string name="multiprovider_center_choose_provider_title">Choose a provider</string>
+    <string name="multiprovider_center_choose_provider_hint">Picking a provider creates a new scheme automatically.</string>
+    <string name="multiprovider_center_cancel">Cancel</string>
+    <string name="multiprovider_center_close">Close</string>
+    <string name="multiprovider_center_suggested_name">%1$s scheme %2$d</string>
+    <string name="multiprovider_center_provider_novelai">NovelAI</string>
+    <string name="multiprovider_center_provider_novelai_desc">Official NovelAI API with sampler, steps and guidance scale</string>
+    <string name="multiprovider_center_provider_openai_images">OpenAI Images</string>
+    <string name="multiprovider_center_provider_openai_images_desc">OpenAI-compatible /images/generations endpoint, such as gpt-image</string>
+    <string name="multiprovider_center_provider_openai_chat">OpenAI-compatible chat relay</string>
+    <string name="multiprovider_center_provider_openai_chat_desc">Relay services that generate images through /chat/completions</string>
+    <string name="multiprovider_center_provider_gemini">Google Gemini</string>
+    <string name="multiprovider_center_provider_gemini_desc">Native Gemini image generation with aspect ratio and resolution tiers</string>
+    <string name="multiprovider_center_provider_grok">xAI Grok</string>
+    <string name="multiprovider_center_provider_grok_desc">xAI Grok image generation with aspect ratio and resolution</string>
+    <string name="multiprovider_center_provider_sd_webui">SD WebUI</string>
+    <string name="multiprovider_center_provider_sd_webui_desc">Local or remote Stable Diffusion WebUI</string>
+    <string name="multiprovider_center_provider_comfyui">ComfyUI</string>
+    <string name="multiprovider_center_provider_comfyui_desc">Local ComfyUI configured by workflow JSON (generation not supported yet)</string>
+    <string name="multiprovider_center_fetch_models">Fetch model list</string>
+    <string name="multiprovider_center_model_dialog_title">Choose a model</string>
+    <string name="multiprovider_center_model_dialog_loading">Fetching models…</string>
+    <string name="multiprovider_center_model_dialog_empty">No models available. Enter a model name manually.</string>
+    <string name="multiprovider_center_model_dialog_failed">Could not fetch model list</string>
+    <string name="multiprovider_center_model_dialog_error">Could not fetch model list: %1$s</string>
+    <string name="multiprovider_center_local_model_hint">Optional for local services; the server keeps its current model</string>
+    <string name="multiprovider_center_size">Default size</string>
+    <string name="multiprovider_center_aspect_ratio">Aspect ratio</string>
+    <string name="multiprovider_center_aspect_auto">Auto</string>
+    <string name="multiprovider_center_resolution">Resolution</string>
+    <string name="multiprovider_center_resolution_default">Default</string>
+    <string name="multiprovider_center_novelai_sampling">NovelAI sampling</string>
+    <string name="multiprovider_center_free_tier">Free-tier safe lock</string>
+    <string name="multiprovider_center_free_tier_desc">Clamp resolution and steps to avoid anlas charges</string>
+    <string name="multiprovider_center_workflow">ComfyUI workflow JSON</string>
+    <string name="multiprovider_center_workflow_hint" formatted="false">Paste an API-format workflow JSON; placeholders such as %prompt% are supported.</string>
+    <string name="multiprovider_center_test_connection">Test connection</string>
+    <string name="multiprovider_center_testing">Testing…</string>
+</resources>
