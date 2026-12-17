@@ -1535,27 +1535,6 @@ internal class EpubBoxLayoutBackend(
         linkUnderlineOverride = linkUnderlineOverride
     )
 
-    private data class BlockGeometry(
-        val left: Float,
-        val right: Float,
-        val boxLeft: Float,
-        val boxRight: Float
-    ) {
-        val width: Float get() = (right - left).coerceAtLeast(1f)
-    }
-
-    private data class BlockContext(
-        val block: EpubLayoutBlock,
-        val parents: List<EpubLayoutBlock>
-    )
-
-    private data class ResolvedLineMetrics(
-        val ascent: Float,
-        val textHeight: Float,
-        val lineStep: Float,
-        val rubyBaseline: Float?
-    )
-
     private data class PlacedLine(
         val columns: List<TextColumn>,
         val justifyGapExtra: Float,

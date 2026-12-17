@@ -327,42 +327,11 @@ internal fun ReaderScrollPane(
         }
     }
 
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(receiverContext: Context?, intent: Intent?) {
-                if (intent == null) return
-                val changed = when (intent.action) {
-                    Intent.ACTION_TIME_TICK -> holder.updateTime()
-                    Intent.ACTION_BATTERY_CHANGED -> holder.updateBattery(intent)
-                    else -> false
-                }
-                if (changed) frameTick++
-            }
-        }
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK)
-            addAction(Intent.ACTION_BATTERY_CHANGED)
-        }
-        val sticky = context.registerReceiver(receiver, filter)
-        if (sticky != null) holder.updateBattery(sticky)
-        onDispose { context.unregisterReceiver(receiver) }
-    }
+    ScrollPaneClockBatteryEffect(context, holder) { frameTick++ }
 
     Box(modifier = modifier.fillMaxSize()) {
         // 背景独立成静态兄弟层；anchorY 的逐帧变化只会让下面的透明内容层失效。
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { }
-                .drawBehind {
-                    backgroundTick
-                    holder.drawBackground(
-                        drawContext.canvas.nativeCanvas,
-                        size.width,
-                        size.height
-                    )
-                }
-        )
+        ScrollPaneBackgroundLayer({ backgroundTick }, holder)
         Spacer(
             modifier = Modifier
                 .fillMaxSize()

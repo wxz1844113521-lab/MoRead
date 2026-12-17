@@ -383,41 +383,11 @@ internal fun ReaderPane(
         }
     }
 
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(receiverContext: Context?, intent: Intent?) {
-                val changed = when (intent?.action) {
-                    Intent.ACTION_TIME_TICK -> holder.updateTime()
-                    Intent.ACTION_BATTERY_CHANGED -> holder.updateBattery(intent)
-                    else -> false
-                }
-                if (changed) refreshSafely(0)
-            }
-        }
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK)
-            addAction(Intent.ACTION_BATTERY_CHANGED)
-        }
-        val sticky = context.registerReceiver(receiver, filter)
-        if (sticky != null) holder.updateBattery(sticky)
-        onDispose { context.unregisterReceiver(receiver) }
-    }
+    PaneClockBatteryEffect(context, holder) { refreshSafely(0) }
 
     Box(modifier = modifier.fillMaxSize()) {
         // 静态背景是独立兄弟层；翻页/滚动帧只让内容层失效，不再重录背景绘制。
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { }
-                .drawBehind {
-                    backgroundTick
-                    holder.drawBackground(
-                        drawContext.canvas.nativeCanvas,
-                        size.width,
-                        size.height
-                    )
-                }
-        )
+        PaneBackgroundLayer({ backgroundTick }, holder)
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
