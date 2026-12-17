@@ -3,6 +3,7 @@ package com.mozhi.reader.ai.client
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -58,6 +59,34 @@ internal object ImageClientSupport {
         val isLocalHttp = url.scheme == "http" && url.host in LOCAL_HOSTS
         require(url.isHttps || isLocalHttp) { "生图服务返回了不安全的图片地址" }
         return url
+    }
+
+    /** 统一的生图失败分类入口，供各生图客户端/下载路径复用同一套重试与提示策略。 */
+    fun classifyFailure(throwable: Throwable?, httpStatus: Int? = null): ClassifiedImageError =
+        ImageGenerationErrorClassifier.classify(throwable, httpStatus)
+
+    fun classifyHttpFailure(httpStatus: Int): ClassifiedImageError =
+        ImageGenerationErrorClassifier.classifyHttpStatus(httpStatus)
+
+    /** 受控指数退避重试；可注入 delayFn 便于零耗时单元测试。 */
+    suspend fun <T> executeWithControlledRetry(
+        maxRetries: Int = ImageGenerationErrorClassifier.DEFAULT_MAX_RETRIES,
+        delayFn: suspend (Long) -> Unit = { delay(it) },
+        block: suspend () -> T
+    ): T = ImageGenerationErrorClassifier.executeWithPolicy(maxRetries, delayFn, block)
+
+    /**
+     * 下载生成图片并在可安全重发的失败（429/5xx、连接建立前失败）上做受控退避。
+     * 保持既有 [download] 行为不变，由需要自动重试的调用方显式选用。
+     */
+    suspend fun downloadWithPolicy(
+        client: OkHttpClient,
+        url: okhttp3.HttpUrl,
+        authHeader: String? = null,
+        maxRetries: Int = ImageGenerationErrorClassifier.DEFAULT_MAX_RETRIES,
+        delayFn: suspend (Long) -> Unit = { delay(it) }
+    ): ByteArray = executeWithControlledRetry(maxRetries, delayFn) {
+        download(client, url, authHeader)
     }
 
     suspend fun download(

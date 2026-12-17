@@ -290,6 +290,33 @@ class IllustrationSessionService(
         return AdoptBatchResult(adopted, failed)
     }
 
+    /**
+     * 一键把会话切换到新快照：[newSnapshot] 写入会话，尚未采用的镜头回到待分析状态，
+     * 已采用（ADOPTED / 已记录采用版本）或采用中断待核对的镜头保持原样，绝不覆盖。
+     */
+    suspend fun refreshSessionSnapshot(sessionId: String, newSnapshot: GenerationSessionInput): GenerationSession =
+        executionMutex.withLock {
+            val issues = inputIssues(newSnapshot)
+            require(!issues.hasBlockingIssues()) { issues.joinToString { it.message } }
+            repository.update(sessionId) { current ->
+                require(current.input.bookId == newSnapshot.bookId) { "新快照与会话不属于同一本书。" }
+                require(current.shots.all { shot ->
+                    shot.passageIds.all { passageId -> newSnapshot.passages.any { it.id == passageId } }
+                }) { "新快照缺少会话镜头引用的正文选段。" }
+                var resetAny = false
+                val shots = current.shots.map { shot ->
+                    val protectedShot = shot.status == ShotStatus.ADOPTED || shot.adoptedVersionId != null ||
+                        shot.adoptionPendingVersionId != null || shot.versions.any { it.status == ShotStatus.ADOPTED }
+                    if (protectedShot) shot else {
+                        resetAny = true
+                        shot.copy(status = ShotStatus.UNANALYZED, activeVersionId = null)
+                    }
+                }
+                val nextStatus = if (resetAny) SessionStatus.READY else current.status
+                current.copy(input = newSnapshot, shots = shots, currentShotId = null, status = nextStatus)
+            }
+        }
+
     suspend fun recover(): List<String> = executionMutex.withLock {
         val loaded = repository.store.load()
         for (session in loaded.sessions) {

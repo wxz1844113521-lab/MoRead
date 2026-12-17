@@ -104,6 +104,7 @@ internal fun IllustrationCenterSettingsSection(
         item { AnalysisSettingsCard(center, characterState, characterViewModel) }
         item { ApiSettingsCard(state, viewModel) }
         if (center.hasBook) item { IllustrationCenterAdvancedPanel(center) }
+        item { IllustrationDiagnosticCard() }
     }
 }
 
