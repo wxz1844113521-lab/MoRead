@@ -398,59 +398,14 @@ fun BookDetailScreen(
         }
 
         if (showMoreInfo) {
-            MoReadBottomSheet(
-                onDismissRequest = { showMoreInfo = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxHeight(0.82f),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    item {
-                        Text(
-                            "更多书籍信息",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    item {
-                        AudiobookEntryCard(
-                            readyChapters = state.audiobookReadyChapters,
-                            totalChapters = state.chapters.size,
-                            totalMillis = state.audiobookTotalMillis,
-                            roleNames = state.audiobookRoleNames,
-                            onManage = { onOpenAudiobookRoles(book.id) },
-                            onContinue = {
-                                if (state.audiobookRoleNames.isEmpty()) onOpenAudiobookRoles(book.id)
-                                else onOpenAudiobookProduction(book.id)
-                            },
-                            onPlay = { onPlayAudiobook(book.id) }
-                        )
-                    }
-                    item {
-                        FrostedSurface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(24.dp),
-                            shadowElevation = 6.dp
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "阅读热力",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                ReadingHeatmap(
-                                    durationsByEpochDay = state.durationsByEpochDay,
-                                    todayEpochDay = LocalDate.now().toEpochDay(),
-                                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            BookDetailMoreInfoSheet(
+                state = state,
+                book = book,
+                onDismiss = { showMoreInfo = false },
+                onOpenAudiobookRoles = onOpenAudiobookRoles,
+                onOpenAudiobookProduction = onOpenAudiobookProduction,
+                onPlayAudiobook = onPlayAudiobook
+            )
         }
 
         if (showBookExport) {
@@ -834,6 +789,3 @@ fun BookDetailScreen(
         )
     }
 }
-
-private fun String.safeExportName(): String =
-    trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80).ifBlank { "MoRead-Book" }

@@ -468,31 +468,6 @@ class ImageApiSettingsStoreTest {
         }
     }
 
-    private fun inMemoryKeyStore(initial: Map<String, String> = emptyMap()): ApiKeyStore {
-        val values = initial.toMutableMap()
-        val keys = mockk<ApiKeyStore>(relaxed = true)
-        every { keys.get(any()) } answers { values[firstArg()] }
-        every { keys.put(any(), any()) } answers { values[firstArg()] = secondArg() }
-        every { keys.remove(any()) } answers { values.remove(firstArg()) }
-        every { keys.copyAlias(any(), any()) } answers {
-            val oldAlias = firstArg<String>()
-            val newAlias = secondArg<String>()
-            val existing = values[newAlias]
-            if (existing != null) existing else values[oldAlias]?.also { values[newAlias] = it }
-        }
-        every { keys.migrateAlias(any(), any()) } answers {
-            val oldAlias = firstArg<String>()
-            val newAlias = secondArg<String>()
-            val current = values[newAlias]
-            val legacy = values[oldAlias]
-            if (legacy != null) {
-                if (current == null) values[newAlias] = legacy
-                values.remove(oldAlias)
-            }
-            current ?: legacy
-        }
-        return keys
-    }
 
     private fun createStore(scope: CoroutineScope, fileName: String): ImageApiSettingsStore {
         val dataStore = PreferenceDataStoreFactory.create(

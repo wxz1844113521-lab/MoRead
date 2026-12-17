@@ -463,8 +463,6 @@ class ReaderViewModelPersistenceTest {
         }
     }
 
-    private data class SavedProgress(val locator: String, val offset: Int)
-
     /** Real ViewModel/controller/presenter/repositories; only storage and unrelated services are doubled. */
     private class ReaderFixture(body: String, pageMode: PageMode = PageMode.PAGINATED,
         layout: com.mozhi.reader.core.library.EpubLayoutChapterBundle? = null,
