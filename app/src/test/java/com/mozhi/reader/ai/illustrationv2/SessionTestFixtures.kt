@@ -29,6 +29,7 @@ internal class TestSessionGateway(private val directory: File) : SessionGateway 
     val sends = mutableListOf<String>()
     var sending: suspend (String) -> Unit = {}
     var preparing: suspend () -> Unit = {}
+    var failPreparingFor: Set<String> = emptySet()
     var failAfterSend = false
     var adoptionFailure = false
     var adoptionCount = 0
@@ -50,6 +51,7 @@ internal class TestSessionGateway(private val directory: File) : SessionGateway 
 
     override suspend fun generate(input: GenerationSessionInput, shot: PlannedShot, prompt: FrozenPrompt,
         beforeSend: suspend () -> Unit, onSending: suspend () -> Unit): SessionAsset {
+        if (shot.id in failPreparingFor) error("pre-send failure")
         preparing()
         beforeSend()
         onSending()

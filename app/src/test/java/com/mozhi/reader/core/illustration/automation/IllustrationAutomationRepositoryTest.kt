@@ -174,6 +174,71 @@ class IllustrationAutomationRepositoryTest {
     )
 
     @Test
+    fun enqueueOrRequeueResetsFailedTaskKeepingSessionAndProgress() = runTest {
+        val failed = IllustrationAutomationTaskEntity(
+            id = "task-3", bookId = 12L, chapterIndex = 3, sourceFingerprint = "hash",
+            mode = "AUTO_ILLUSTRATION", origin = "PREGENERATE", status = "FAILED",
+            sessionId = "session-9", expectedImages = 4, generatedImages = 2, adoptedImages = 1,
+            error = "NETWORK", createdAt = 10L, updatedAt = 20L
+        )
+        coEvery { dao.task(12L, 3, "hash") } returns failed
+
+        val task = repository.enqueueOrRequeue(
+            bookId = 12L, chapterIndex = 3, sourceFingerprint = "hash",
+            mode = IllustrationAutomationMode.IMMERSIVE,
+            origin = IllustrationAutomationTask.Origin.CURRENT, now = 30L
+        )
+
+        assertEquals(IllustrationAutomationTask.Status.QUEUED, task.status)
+        assertEquals(IllustrationAutomationMode.IMMERSIVE, task.mode)
+        assertEquals(IllustrationAutomationTask.Origin.CURRENT, task.origin)
+        assertEquals("session-9", task.sessionId)
+        assertEquals(2, task.generatedImages)
+        assertEquals(1, task.adoptedImages)
+        assertEquals("", task.error)
+        coVerify(exactly = 1) {
+            dao.saveTask(match { it.id == "task-3" && it.status == "QUEUED" && it.sessionId == "session-9" })
+        }
+    }
+
+    @Test
+    fun enqueueOrRequeueLeavesCompletedTaskUntouched() = runTest {
+        val completed = IllustrationAutomationTaskEntity(
+            id = "task-done", bookId = 12L, chapterIndex = 3, sourceFingerprint = "hash",
+            mode = "IMMERSIVE", origin = "CURRENT", status = "COMPLETED",
+            sessionId = "session-done", createdAt = 10L, updatedAt = 20L
+        )
+        coEvery { dao.task(12L, 3, "hash") } returns completed
+
+        val task = repository.enqueueOrRequeue(
+            bookId = 12L, chapterIndex = 3, sourceFingerprint = "hash",
+            mode = IllustrationAutomationMode.IMMERSIVE,
+            origin = IllustrationAutomationTask.Origin.CURRENT, now = 30L
+        )
+
+        assertEquals(IllustrationAutomationTask.Status.COMPLETED, task.status)
+        coVerify(exactly = 0) { dao.saveTask(any()) }
+    }
+
+    @Test
+    fun requeueResetsCancelledTaskAndKeepsSession() = runTest {
+        val cancelled = IllustrationAutomationTask(
+            id = "task-4", bookId = 12L, chapterIndex = 4, sourceFingerprint = "hash",
+            mode = IllustrationAutomationMode.IMMERSIVE,
+            origin = IllustrationAutomationTask.Origin.PREGENERATE,
+            status = IllustrationAutomationTask.Status.CANCELLED,
+            sessionId = "session-4", createdAt = 1L, updatedAt = 2L
+        )
+
+        val reset = repository.requeue(cancelled, IllustrationAutomationMode.IMMERSIVE, 9L)
+
+        assertEquals(IllustrationAutomationTask.Status.QUEUED, reset.status)
+        assertEquals("session-4", reset.sessionId)
+        assertEquals(9L, reset.updatedAt)
+        coVerify(exactly = 1) { dao.saveTask(match { it.id == "task-4" && it.status == "QUEUED" }) }
+    }
+
+    @Test
     fun readingCurrentPregeneratedChapterPromotesExistingTask() = runTest {
         val promoted = IllustrationAutomationTaskEntity(
             id = "prefetch-task", bookId = 12L, chapterIndex = 3, sourceFingerprint = "chapter-hash",

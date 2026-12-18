@@ -92,17 +92,23 @@ fun ImageApiSettings.sizeOptions(): List<String> =
  * 这类出口仍按 NovelAI 方言出提示词，但界面上要说明高级参数不生效。
  */
 fun ImageApiSettings.usesPassThroughRelay(): Boolean =
-    provider != ImageApiProvider.NOVELAI && isNovelAiDialectModel(model)
+    provider != ImageApiProvider.NOVELAI && isNovelAiDialectModel(model) && novelAiNativeProtocol != true
 
 fun ImageApiSettings.usesOfficialNovelAi(): Boolean {
-    if (provider != ImageApiProvider.NOVELAI) return false
+    if (provider != ImageApiProvider.NOVELAI || novelAiNativeProtocol == false) return false
+    return isOfficialNovelAiHost(baseUrl)
+}
+
+/** 官方域名判定；界面设置开关也用它决定 null 覆盖值下的默认勾选态。 */
+fun isOfficialNovelAiHost(baseUrl: String): Boolean {
     val host = runCatching { URI(baseUrl).host.orEmpty().lowercase() }.getOrDefault("")
     return host == "novelai.net" || host.endsWith(".novelai.net")
 }
 
 /** NovelAI 原生协议无论直连还是经兼容中转，都单独标记费用风险。 */
 fun ImageApiSettings.usesNovelAiRelay(): Boolean =
-    usesPassThroughRelay() || (provider == ImageApiProvider.NOVELAI && !usesOfficialNovelAi())
+    usesPassThroughRelay() || (provider == ImageApiProvider.NOVELAI && !usesOfficialNovelAi()) ||
+        (novelAiNativeProtocol == true && isNovelAiDialectModel(model) && !usesOfficialNovelAi())
 
 /** NovelAI 采样器选项（UI 下拉）；请求侧空串回落 k_euler_ancestral。 */
 val NOVELAI_SAMPLERS = listOf(
@@ -148,7 +154,12 @@ data class ImageApiSettings(
     val userMessagePrefix: String = "",
     val activePresetId: String? = null,
     /** A provider restriction; an NSFW routing allowlist cannot override it. */
-    val sfwOnly: Boolean = false
+    val sfwOnly: Boolean = false,
+    /**
+     * NovelAI 传输协议覆盖：null 沿用域名判定（官方域名走原生、其余走 OpenAI 兼容中转）；
+     * true 允许第三方站点走原生 `/ai/generate-image`；false 强制走 OpenAI 兼容中转。
+     */
+    val novelAiNativeProtocol: Boolean? = null
 ) {
     val apiKeyAlias: String
         get() = activePresetId?.let(ImageApiSettingsStore::presetApiKeyAlias)
@@ -267,7 +278,8 @@ data class ImageProviderProfile(
     val promptAssistant: String = "",
     val systemPrompt: String = "",
     val userMessagePrefix: String = "",
-    val sfwOnly: Boolean = false
+    val sfwOnly: Boolean = false,
+    val novelAiNativeProtocol: Boolean? = null
 )
 
 @Serializable

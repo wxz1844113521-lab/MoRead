@@ -15,6 +15,8 @@ import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.ImageGenerationDispatchSettings
 import com.mozhi.reader.core.media.ImageProviderProfile
+import com.mozhi.reader.core.media.ModelSamplingMemoryStore
+import com.mozhi.reader.core.media.ModelSamplingSnapshot
 import com.mozhi.reader.core.media.defaultBaseUrl
 import com.mozhi.reader.core.media.defaultModel
 import com.mozhi.reader.core.media.usesNovelAiDialect
@@ -70,6 +72,9 @@ class ImageGenSettingsViewModel @Inject constructor(
     private val testImage = MutableStateFlow<String?>(null)
     private val message = MutableStateFlow<String?>(null)
     private val modelCatalog = ImageModelCatalogController(viewModelScope, catalogFetcher)
+    private val samplingMemory: ModelSamplingMemoryStore by lazy {
+        ModelSamplingMemoryStore(File(context.filesDir, "nai-vision/model-params-v1.json"))
+    }
     private val writes = SettingsWriteQueue(
         CoroutineScope(applicationScope.coroutineContext + Dispatchers.Main.immediate)
     ) { error -> message.value = "保存失败：${error.message ?: "请重试"}" }
@@ -174,7 +179,27 @@ class ImageGenSettingsViewModel @Inject constructor(
             modelCatalog.fetch(config, apiKeyStore.get(config.apiKeyAlias))
         }
     }
-    fun setModel(value: String) = update("setModel") { it.copy(model = value) }
+    fun setModel(value: String) = update("setModel") { current ->
+        val previous = current.model
+        val recalled = if (previous.isNotBlank() && value.isNotBlank() &&
+            ModelSamplingMemoryStore.normalizeModel(previous) != ModelSamplingMemoryStore.normalizeModel(value)) {
+            runCatching {
+                samplingMemory.recallOnSwitch(
+                    previous, value,
+                    ModelSamplingSnapshot(current.steps, current.scale, current.sampler)
+                )
+            }.getOrNull()
+        } else null
+        val renamed = current.copy(model = value)
+        if (recalled == null) renamed else {
+            val maxSteps = if (renamed.usesSafeSizeLock()) ImageApiSettingsStore.FREE_TIER_MAX_STEPS else 50
+            renamed.copy(
+                steps = recalled.steps.coerceIn(1, maxSteps),
+                scale = recalled.scale.coerceIn(0f, 10f),
+                sampler = recalled.sampler.ifBlank { renamed.sampler }
+            )
+        }
+    }
     fun setSfwOnly(value: Boolean) = update("setSfwOnly") {
         it.copy(sfwOnly = value || isKnownSfwImageEndpoint(it.baseUrl))
     }
@@ -203,6 +228,9 @@ class ImageGenSettingsViewModel @Inject constructor(
                 current.size
             }
         )
+    }
+    fun setNovelAiNativeProtocol(enabled: Boolean?) = update("setNovelAiNativeProtocol") {
+        it.copy(novelAiNativeProtocol = enabled)
     }
     fun setPromptAssistant(value: String) = update("setPromptAssistant") {
         it.copy(promptAssistant = value.take(MAX_PROMPT_ASSISTANT_CHARS))

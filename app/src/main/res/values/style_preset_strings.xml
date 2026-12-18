@@ -26,6 +26,14 @@
     <string name="style_preset_field_style_tags">色彩 / 光影 / 质感</string>
     <string name="style_preset_field_negative_tags">风格负面词（可空）</string>
     <string name="style_preset_field_aspect">推荐画幅（可空，如 2:3）</string>
+    <string name="style_preset_binding_toggle_expand">绑定模型与参数（可选）</string>
+    <string name="style_preset_binding_toggle_collapse">收起绑定模型与参数</string>
+    <string name="style_preset_binding_model">绑定模型</string>
+    <string name="style_preset_binding_steps">采样步数</string>
+    <string name="style_preset_binding_scale">相关度</string>
+    <string name="style_preset_binding_sampler">采样器</string>
+    <string name="style_preset_binding_placeholder_optional">可空</string>
+    <string name="style_preset_binding_sampler_placeholder">可空，如 k_euler_ancestral</string>
     <string name="style_preset_builtin_notice">内置模板不可删除，可复制为自定义后改写。</string>
     <string name="style_preset_builtin_ink_xianxia_name">修仙水墨国风</string>
     <string name="style_preset_builtin_anime_impasto_name">日系动漫厚涂</string>

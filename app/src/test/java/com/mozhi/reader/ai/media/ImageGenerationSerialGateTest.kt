@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -39,6 +40,41 @@ class ImageGenerationSerialGateTest {
             } }.awaitAll()
             assertEquals(1, peak.get())
             assertEquals(8, finished.get())
+        }
+    }
+
+    @Test fun minIntervalCooldownWaitsBetweenRequestsAndDefaultStaysFast() = runBlocking {
+        withTimeout(5_000) {
+            val finishes = mutableListOf<Long>()
+            ImageGenerationSerialGate.withPermit(120L) {
+                finishes += System.nanoTime()
+                Unit
+            }
+            ImageGenerationSerialGate.withPermit(120L) {
+                finishes += System.nanoTime()
+                Unit
+            }
+            val gapMillis = (finishes[1] - finishes[0]) / 1_000_000L
+            assertTrue("两次请求应至少间隔约 120ms，实际 ${gapMillis}ms", gapMillis >= 100L)
+            val started = System.nanoTime()
+            ImageGenerationSerialGate.withPermit { Unit }
+            val zeroWaitMillis = (System.nanoTime() - started) / 1_000_000L
+            assertTrue("默认无冷却调用不应明显拖慢，实际 ${zeroWaitMillis}ms", zeroWaitMillis < 80L)
+        }
+    }
+
+    @Test fun cancellingDuringCooldownReleasesPermit() = runBlocking {
+        withTimeout(5_000) {
+            // Prime the previous-finish timestamp, then cancel while waiting for the cooldown.
+            ImageGenerationSerialGate.withPermit(2_000L) { Unit }
+            var secondRan = false
+            val waiter = launch { ImageGenerationSerialGate.withPermit(2_000L) { secondRan = true } }
+            yield()
+            waiter.cancelAndJoin()
+            assertEquals(false, secondRan)
+            var nextRan = false
+            ImageGenerationSerialGate.withPermit { nextRan = true }
+            assertEquals(true, nextRan)
         }
     }
 

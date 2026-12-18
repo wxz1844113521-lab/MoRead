@@ -29,6 +29,9 @@ class IllustrationAutomationScheduler @Inject constructor(
     private val repository: IllustrationAutomationRepository,
     private val runtime: NovelAiIllustrationRuntime
 ) {
+    /** 测试可替换；生产环境使用 WorkManager 入队。 */
+    internal var workEnqueuer: (String) -> Unit = { enqueue(it) }
+
     internal suspend fun availabilityIssue(bookId: Long, chapterIndex: Int): AutomationConfigurationIssue? =
         runtime.automationAvailabilityIssue(bookId, chapterIndex)
 
@@ -75,6 +78,107 @@ class IllustrationAutomationScheduler @Inject constructor(
         return null
     }
 
+    /**
+     * 阅读页「原地一键连画」：从 [startChapterIndex] 起连续入队 [chapterCount] 章（自动裁剪到全书总章数）。
+     * 若本书策略为 MANUAL 且 [allowAutoImmersive] 为真，则保存为已授权的沉浸模式并让任务以 IMMERSIVE 运行，
+     * 生成后自动采用到正文；目标章已有失败/暂停/结果待核对/已取消任务时原位重置并复用已有会话补画。
+     */
+    suspend fun enqueueChapterBatch(
+        bookId: Long,
+        startChapterIndex: Int,
+        chapterCount: Int,
+        allowAutoImmersive: Boolean = true
+    ): BatchEnqueueResult {
+        if (bookId <= 0L || startChapterIndex < 0 || chapterCount <= 0) return BatchEnqueueResult()
+        val chapters = runtime.library.getChapters(bookId)
+        if (chapters.isEmpty() || startChapterIndex >= chapters.size) return BatchEnqueueResult()
+        val issue = availabilityIssue(bookId, startChapterIndex)
+        if (issue != null) return BatchEnqueueResult(issue = issue)
+        var policy = repository.policy(bookId)
+        if (allowAutoImmersive && (policy.mode == IllustrationAutomationMode.MANUAL ||
+                (policy.mode == IllustrationAutomationMode.IMMERSIVE && !policy.immersiveAuthorized))
+        ) {
+            policy = policy.copy(
+                mode = IllustrationAutomationMode.IMMERSIVE,
+                immersiveAuthorized = true,
+                preGenerateChapters = policy.preGenerateChapters.coerceAtLeast(1)
+            )
+            repository.savePolicy(bookId, policy, System.currentTimeMillis())
+        }
+        if (!policy.isEnabled()) return BatchEnqueueResult()
+        val queued = mutableListOf<Int>()
+        val skipped = mutableListOf<Int>()
+        var now = System.currentTimeMillis()
+        for (index in batchChapterRange(startChapterIndex, chapterCount, chapters.size)) {
+            val chapter = runtime.library.getChapter(bookId, index)
+            val body = chapter?.let { runCatching { runtime.library.readChapterTextStrict(bookId, it) }.getOrNull() }
+            if (body.isNullOrBlank()) {
+                skipped += index
+                continue
+            }
+            val task = repository.enqueueOrRequeue(
+                bookId = bookId,
+                chapterIndex = index,
+                sourceFingerprint = hostHash(body),
+                mode = policy.mode,
+                origin = if (index == startChapterIndex) {
+                    IllustrationAutomationTask.Origin.CURRENT
+                } else {
+                    IllustrationAutomationTask.Origin.PREGENERATE
+                },
+                now = now++
+            )
+            if (task.status.isResumable()) {
+                queued += index
+                scheduleTask(task.id)
+            } else {
+                skipped += index
+            }
+        }
+        return BatchEnqueueResult(queuedChapters = queued, skippedChapters = skipped)
+    }
+
+    /**
+     * 补画指定章节未完成/失败的任务：保留已有 sessionId 与分镜，只重置状态并重新调度。
+     * 若本书策略被关闭则按用户显式点击补画视为授权沉浸模式；没有可补画任务时返回 false。
+     */
+    suspend fun retryChapterUnfinished(bookId: Long, chapterIndex: Int): Boolean {
+        if (bookId <= 0L || chapterIndex < 0) return false
+        val chapter = runtime.library.getChapter(bookId, chapterIndex) ?: return false
+        val issue = availabilityIssue(bookId, chapterIndex)
+        if (issue != null) return false
+        var policy = repository.policy(bookId)
+        if (!policy.isEnabled()) {
+            policy = policy.copy(
+                mode = IllustrationAutomationMode.IMMERSIVE,
+                immersiveAuthorized = true,
+                preGenerateChapters = policy.preGenerateChapters.coerceAtLeast(1)
+            )
+            repository.savePolicy(bookId, policy, System.currentTimeMillis())
+        }
+        val fingerprint = hostHash(runtime.library.readChapterTextStrict(bookId, chapter))
+        val latest = repository.tasksForChapter(bookId, chapterIndex)
+            .filter { it.sourceFingerprint == fingerprint }
+            .maxByOrNull { it.updatedAt }
+        val task = when {
+            latest == null -> repository.enqueueOrRequeue(
+                bookId = bookId,
+                chapterIndex = chapterIndex,
+                sourceFingerprint = fingerprint,
+                mode = policy.mode,
+                origin = IllustrationAutomationTask.Origin.CURRENT,
+                now = System.currentTimeMillis()
+            )
+            latest.status.isRetryableForRetry() ->
+                repository.requeue(latest, policy.mode, System.currentTimeMillis())
+            latest.status.isResumable() -> latest
+            else -> return false
+        }
+        if (!task.status.isResumable()) return false
+        scheduleTask(task.id)
+        return true
+    }
+
     suspend fun scheduleBook(bookId: Long) {
         val policy = repository.policy(bookId)
         if (policy.mode == IllustrationAutomationMode.MANUAL ||
@@ -90,7 +194,7 @@ class IllustrationAutomationScheduler @Inject constructor(
             pending.forEach { pauseForConfiguration(it, issue) }
             return
         }
-        pending.forEach { enqueue(it.id) }
+        pending.forEach { workEnqueuer(it.id) }
     }
 
     suspend fun scheduleTask(taskId: String) {
@@ -108,7 +212,7 @@ class IllustrationAutomationScheduler @Inject constructor(
                 pauseForConfiguration(task, issue)
                 return
             }
-            enqueue(task.id)
+            workEnqueuer(task.id)
         }
     }
 
@@ -136,15 +240,24 @@ class IllustrationAutomationScheduler @Inject constructor(
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
-            SERIAL_WORK_NAME,
-            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            workName(taskId),
+            ExistingWorkPolicy.KEEP,
             request
         )
     }
 
     private companion object {
-        const val SERIAL_WORK_NAME = "illustration-automation-serial"
+        /** 每个任务/章节独立入队，避免单条串行链阻塞后续章节的分析预热；生图仍由串行闸门统一节流。 */
+        fun workName(taskId: String): String = "illustration-automation-$taskId"
     }
+}
+
+data class BatchEnqueueResult(
+    val queuedChapters: List<Int> = emptyList(),
+    val skippedChapters: List<Int> = emptyList(),
+    val issue: AutomationConfigurationIssue? = null
+) {
+    val queuedCount: Int get() = queuedChapters.size
 }
 
 enum class AutomationConfigurationIssue {
@@ -228,3 +341,17 @@ internal suspend fun automationConfigurationIssue(validate: suspend () -> Unit):
 private fun IllustrationAutomationPolicy.isEnabled(): Boolean =
     mode != IllustrationAutomationMode.MANUAL &&
         (mode != IllustrationAutomationMode.IMMERSIVE || immersiveAuthorized)
+
+internal fun IllustrationAutomationTask.Status.isRetryableForRetry(): Boolean = this in setOf(
+    IllustrationAutomationTask.Status.FAILED,
+    IllustrationAutomationTask.Status.PAUSED,
+    IllustrationAutomationTask.Status.UNKNOWN_RESULT,
+    IllustrationAutomationTask.Status.CANCELLED
+)
+
+internal fun batchChapterRange(startChapterIndex: Int, chapterCount: Int, totalChapters: Int): IntRange {
+    if (startChapterIndex < 0 || chapterCount <= 0 || totalChapters <= 0 || startChapterIndex >= totalChapters) {
+        return IntRange.EMPTY
+    }
+    return startChapterIndex until minOf(totalChapters, startChapterIndex + chapterCount)
+}

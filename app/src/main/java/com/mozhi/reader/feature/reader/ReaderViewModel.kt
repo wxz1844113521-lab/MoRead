@@ -58,6 +58,8 @@ import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.isResumable
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationScheduler
 import com.mozhi.reader.feature.illustrationautomation.AutomationConfigurationIssue
 import com.mozhi.reader.core.novel.NovelStagePresentation
@@ -355,6 +357,82 @@ class ReaderViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    fun startIllustrationBatch(chapterIndex: Int, chapterCount: Int) {
+        viewModelScope.launch {
+            runCatching {
+                val result = illustrationAutomationScheduler.enqueueChapterBatch(bookId, chapterIndex, chapterCount)
+                val issue = result.issue
+                val message = when {
+                    issue != null -> UiText.of(issue.messageResource())
+                    result.queuedCount == 0 -> UiText.of(R.string.reader_illustration_batch_nothing)
+                    else -> UiText.of(R.string.reader_illustration_batch_queued, result.queuedCount)
+                }
+                eventChannel.send(ReaderEvent.ShowLocalizedMessage(message))
+                mutableState.update { it.copy(illustrationAutomationPolicy = illustrationAutomationRepository.policy(bookId)) }
+            }.onFailure { error ->
+                eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.reader_illustration_batch_failed)))
+                mutableState.update { it.copy(errorMessage = error.message ?: "Illustration batch could not be queued.") }
+            }
+        }
+    }
+
+    fun retryIllustrationForChapter(chapterIndex: Int) {
+        viewModelScope.launch {
+            runCatching {
+                val retried = illustrationAutomationScheduler.retryChapterUnfinished(bookId, chapterIndex)
+                eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(
+                    if (retried) R.string.reader_illustration_retry_queued
+                    else R.string.reader_illustration_batch_nothing
+                )))
+                mutableState.update { it.copy(illustrationAutomationPolicy = illustrationAutomationRepository.policy(bookId)) }
+            }.onFailure { error ->
+                eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.reader_illustration_retry_failed)))
+                mutableState.update { it.copy(errorMessage = error.message ?: "Illustration retry could not be queued.") }
+            }
+        }
+    }
+
+    fun cancelAllIllustrationAutomationTasks() {
+        viewModelScope.launch {
+            runCatching {
+                val now = System.currentTimeMillis()
+                val tasks = mutableState.value.illustrationAutomationTasks
+                tasks.filter { it.status.isResumable() || it.status == IllustrationAutomationTask.Status.FAILED }
+                    .forEach { illustrationAutomationRepository.cancelTask(it.id, now) }
+                eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.reader_illustration_all_stopped)))
+            }.onFailure { error ->
+                mutableState.update { it.copy(errorMessage = error.message ?: "Illustration tasks could not be stopped.") }
+            }
+        }
+    }
+
+    suspend fun readerArtVersions(art: IllustrationEntity): List<IllustrationEntity> =
+        runCatching { illustrationRepository.versionsForReaderAnchor(art) }.getOrDefault(listOf(art))
+
+    suspend fun switchReaderArtVersion(current: IllustrationEntity, target: IllustrationEntity) {
+        runCatching { illustrationRepository.switchReaderReference(current, target.id) }
+            .onFailure { eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.reader_art_version_switch_failed))) }
+    }
+
+    /** Fullscreen viewer 里只有 id，用锚点从当前正文引用中找到要切换的 active 版本。 */
+    suspend fun switchReaderArtVersionByIds(bookId: Long, groupImageId: Long, targetVersionId: Long) {
+        runCatching {
+            val target = illustrationRepository.get(targetVersionId) ?: error("target version missing")
+            val group = illustrationRepository.get(groupImageId)
+            val chapter = target.chapterIndex ?: group?.chapterIndex ?: return@runCatching
+            val offset = target.charOffset ?: group?.charOffset ?: return@runCatching
+            val anchor = target.textAnchorJson.ifBlank { group?.textAnchorJson.orEmpty() }
+            val sourceText = target.sourceText.ifBlank { group?.sourceText.orEmpty() }
+            val current = mutableState.value.illustrations.firstOrNull {
+                it.bookId == bookId && it.chapterIndex == chapter && it.charOffset == offset &&
+                    (anchor.isBlank() || it.textAnchorJson == anchor)
+            } ?: return@runCatching
+            illustrationRepository.switchReaderReference(
+                current.copy(chapterIndex = chapter, charOffset = offset, textAnchorJson = anchor, sourceText = sourceText), target.id
+            )
+        }.onFailure { eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.reader_art_version_switch_failed))) }
     }
 
     private fun queueAutomationFor(chapterIndex: Int, chapterProgress: Float = 0f) {

@@ -138,6 +138,49 @@ class StylePresetStoreTest {
         assertEquals(5, recovered.presets.size)
     }
 
+    @Test fun boundModelAndSamplingParametersRoundTripAndLegacyJsonStillLoads() {
+        val file = storeFile()
+        val store = StylePresetStore(file)
+        val created = store.savePreset(
+            StylePreset(
+                id = "custom-bound",
+                name = "Bound",
+                styleTags = "soft light",
+                boundModel = " nai-diffusion-4-5-full ",
+                boundSteps = 30,
+                boundScale = 6.5f,
+                boundSampler = " k_euler_ancestral "
+            )
+        )
+        assertEquals("nai-diffusion-4-5-full", created.boundModel)
+        assertEquals(30, created.boundSteps)
+        assertEquals(6.5f, created.boundScale!!, 0.001f)
+        assertEquals("k_euler_ancestral", created.boundSampler)
+        assertNull(StylePreset(id = "plain", name = "Plain").boundSteps)
+
+        val reopened = StylePresetStore(file).presets().first { it.id == created.id }
+        assertEquals("nai-diffusion-4-5-full", reopened.boundModel)
+        assertEquals(30, reopened.boundSteps)
+        assertEquals(6.5f, reopened.boundScale!!, 0.001f)
+        assertEquals("k_euler_ancestral", reopened.boundSampler)
+
+        val legacyFile = File(temporary.root, "legacy/style-presets-v1.json")
+        legacyFile.parentFile?.mkdirs()
+        legacyFile.writeText(
+            """{"schemaVersion":1,"globalStyleId":null,"bookStyleOverrides":{},"presets":[""" +
+                """{"id":"legacy-1","name":"Legacy","artistTags":"a","styleTags":"b","negativeTags":"c",""" +
+                """"recommendedAspect":"2:3","builtIn":false,"updatedAt":123}]}""",
+            Charsets.UTF_8
+        )
+        val legacy = StylePresetStore(legacyFile).presets().first { it.id == "legacy-1" }
+        assertEquals("Legacy", legacy.name)
+        assertEquals("b", legacy.styleTags)
+        assertNull(legacy.boundModel)
+        assertNull(legacy.boundSteps)
+        assertNull(legacy.boundScale)
+        assertNull(legacy.boundSampler)
+    }
+
     @Test fun composeStylePromptJoinsArtistAndStyleTagsWithDeduplication() {
         val style = StylePreset(
             id = "custom-x",

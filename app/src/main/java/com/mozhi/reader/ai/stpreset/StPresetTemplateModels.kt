@@ -49,7 +49,11 @@ data class StDirectorVariables(
     /** 蓝灯常驻视觉设定，填充 `{{worldInfoBefore}}` / `{{world_info_before}}`。 */
     val constantLoreText: String = "",
     /** 绿灯触发视觉设定，填充 `{{worldInfoAfter}}` / `{{world_info_after}}`。 */
-    val triggeredLoreText: String = ""
+    val triggeredLoreText: String = "",
+    /** 上一章分镜产出的状态账本，填充 `{{分镜账本}}`。 */
+    val prevLedger: String = "",
+    /** 上两章分镜产出的状态账本，填充 `{{分镜账本_上一份}}`。 */
+    val prevPrevLedger: String = ""
 ) {
     /** 本次命中的完整视觉设定：优先使用拆分后的蓝灯/绿灯文本，缺失时回退到合并的 `世界书触发` 文本。 */
     val mergedLoreText: String

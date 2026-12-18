@@ -122,6 +122,7 @@ internal fun imageHttpError(code: Int, detail: String?): AiClientException {
                 "或到「设置 → AI 服务 → 模型分配 → 主对话」分配一个可用对话模型，用于自动转换中文选段"
         isBatchSizeOneDetail(raw) ->
             "该生图服务一次只接受 1 张图；应用已改为逐张生成，请重试"
+        NovelAiPromptGuard.isRecaptchaDetail(raw) -> NovelAiPromptGuard.RECAPTCHA_USER_MESSAGE
         "面积上限" in raw ->
             "图片尺寸超过服务端面积上限（约 1536x2048），请改用 832x1216、1024x1024 等常用尺寸"
         "token 超限" in raw || "token limit" in lower || "too long" in lower ||
@@ -178,7 +179,8 @@ internal fun isBatchSizeOneDetail(raw: String): Boolean {
 internal fun isRetryableImageFailure(code: Int, detail: String?): Boolean {
     if (code !in TRANSIENT_IMAGE_CODES && code != 429) return false
     val raw = detail.orEmpty()
-    return !isModelNotFoundDetail(raw) && !isHanRejectionDetail(raw) && !isBatchSizeOneDetail(raw)
+    return !isModelNotFoundDetail(raw) && !isHanRejectionDetail(raw) && !isBatchSizeOneDetail(raw) &&
+        !NovelAiPromptGuard.isRecaptchaDetail(raw)
 }
 
 internal fun String.containsHan(): Boolean {

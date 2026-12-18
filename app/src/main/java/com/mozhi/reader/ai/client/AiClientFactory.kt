@@ -265,11 +265,8 @@ class AiClientFactory @Inject constructor(
                     steps = config.effectiveSteps(),
                     scale = config.scale,
                     httpClient = imageHttpClient,
-                    maxPixelArea = if (config.freeTierOnly) {
-                        NovelAiImageClient.FREE_TIER_MAX_PIXEL_AREA
-                    } else {
-                        NovelAiImageClient.MAX_PIXEL_AREA
-                    }
+                    maxPixelArea = if (config.freeTierOnly) NovelAiImageClient.FREE_TIER_MAX_PIXEL_AREA else NovelAiImageClient.MAX_PIXEL_AREA,
+                    nativeProtocol = config.novelAiNativeProtocol, freeTierOnly = config.freeTierOnly
                 ),
                 label = "NovelAI ${config.model}",
                 billingSummary = config.billingSummary(),

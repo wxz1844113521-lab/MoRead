@@ -277,7 +277,7 @@ private fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> 
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(0.75f)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                val file = File(item.imagePath)
+                val file = File(com.mozhi.reader.core.media.IllustrationThumbnailCache.resolveDisplayPath(item.imagePath))
                 if (file.isFile) {
                     AsyncImage(model = file, contentDescription = summary, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize())

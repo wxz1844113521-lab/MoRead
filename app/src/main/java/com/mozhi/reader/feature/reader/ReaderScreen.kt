@@ -58,6 +58,7 @@ import com.mozhi.reader.core.datastore.tapSentenceDialogueOnly
 import com.mozhi.reader.core.datastore.withBookThemeSelection
 import com.mozhi.reader.ai.lorebook.VisualLoreInput
 import com.mozhi.reader.core.lorebook.LoreRepository
+import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.feature.reader.engine.ReaderIllustrationMark
 import com.mozhi.reader.feature.reader.engine.InlineMarkerKind
 import com.mozhi.reader.feature.reader.engine.InlineMarkerReservation
@@ -130,7 +131,8 @@ fun ReaderScreen(
     aiViewModel: ReaderAiViewModel = hiltViewModel(),
     companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
     selectionMediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel(),
-    listenViewModel: ReaderListenViewModel = hiltViewModel()
+    listenViewModel: ReaderListenViewModel = hiltViewModel(),
+    inlineArtViewModel: ReaderInlineArtViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val aiState by aiViewModel.uiState.collectAsStateWithLifecycle()
@@ -159,6 +161,12 @@ fun ReaderScreen(
     var tapVoiceLoading by remember { mutableStateOf(false) }
     val systemDark = com.mozhi.reader.ui.theme.isDarkTheme()
     val context = LocalContext.current
+    val inlineArtController = inlineArtViewModel.controller
+    val inPlaceRedrawingIds by inlineArtController.inPlaceRedrawingIds.collectAsStateWithLifecycle()
+    LaunchedEffect(inlineArtController) {
+        inlineArtController.messages.collect { snackbarHostState.showSnackbar(it.resolve(context)) }
+    }
+    var inlineEditArt by remember { mutableStateOf<IllustrationEntity?>(null) }
     val loreRepository = remember(context) { LoreRepository.privateStorage(context) }
     val loreExtractor = remember(viewModel) { viewModel.visualLoreExtractor() }
     val loreExtractBridge = remember { LoreExtractActionBridge() }
@@ -1039,6 +1047,17 @@ fun ReaderScreen(
             }
             else -> Unit // 书籍数据还没到：只画纸色底，转圈交给下面的慢路径提示
         }
+        ReaderIllustrationStatusStripHost(
+            tasks = state.illustrationAutomationTasks,
+            currentChapterIndex = state.currentChapterIndex,
+            visible = !screenState.chromeVisible && !screenState.detailsVisible &&
+                illustrationDisplayMode != IllustrationDisplayMode.TEXT_ONLY && state.isContentReady,
+            palette = palette,
+            inPlaceRedrawing = inPlaceRedrawingIds.isNotEmpty(),
+            onRetryChapter = viewModel::retryIllustrationForChapter,
+            onCancelTask = viewModel::cancelIllustrationAutomationTask,
+            onStopAll = viewModel::cancelAllIllustrationAutomationTasks
+        )
         // 慢路径才转圈：秒开时 contentVisible 早在这 450ms 之前就为真了。
         if (!contentVisible && (showLoadingHint || state.isPreparingText)) {
             Column(
@@ -1070,6 +1089,7 @@ fun ReaderScreen(
             }
         }
         if (screenState.illustrationQuickPanelVisible) {
+            val readerStyleControl = rememberReaderStylePresetControl(bookId, visible = true)
             ReaderIllustrationQuickPanel(
                 chapterTitle = chapterTitle,
                 artEmbedded = artEmbedded,
@@ -1097,7 +1117,17 @@ fun ReaderScreen(
                 onIllustrationDisplayModeChange = { mode ->
                     illustrationDisplayMode = mode
                     illustrationPrefs.save(mode)
-                }
+                },
+                chapterIndex = state.currentChapterIndex,
+                onStartBatch = { count ->
+                    viewModel.startIllustrationBatch(state.currentChapterIndex, count)
+                    screenState.chromeVisible = false
+                },
+                onRetryUnfinished = { viewModel.retryIllustrationForChapter(state.currentChapterIndex) },
+                stylePresets = readerStyleControl.presets,
+                activeStyleId = readerStyleControl.activeStyleId,
+                onSelectStylePreset = readerStyleControl.onSelect,
+                palette = palette
             )
         }
         if (!screenState.detailsVisible) {
@@ -1697,11 +1727,42 @@ fun ReaderScreen(
             snackbarHostState = snackbarHostState,
             onDismiss = { artQuickSheet = null },
             onOpenViewer = openIllustrationViewer,
-            onOpenIllustration = onOpenIllustration
+            onOpenIllustration = onOpenIllustration,
+            inlineController = inlineArtController,
+            redrawingIds = inPlaceRedrawingIds,
+            onOpenInlineEdit = { inlineEditArt = it }
+        )
+    }
+    inlineEditArt?.let { art ->
+        ReaderArtInlineEditSheet(
+            art = art,
+            palette = palette,
+            busy = art.id in inPlaceRedrawingIds,
+            onDismiss = { inlineEditArt = null },
+            onSubmitManual = { positive, negative ->
+                inlineArtController.editPromptInPlace(bookId, art, positive, negative)
+                inlineEditArt = null
+            },
+            onSubmitAi = { instruction ->
+                inlineArtController.aiTweakInPlace(bookId, art, instruction)
+                inlineEditArt = null
+            }
         )
     }
     illustrationViewer?.let { viewer ->
-        ReaderIllustrationViewer(state = viewer, onDismiss = { illustrationViewer = null })
+        ReaderIllustrationViewer(
+            state = viewer,
+            onDismiss = { illustrationViewer = null },
+            onSwitchVersion = { imageId, versionId ->
+                val groupId = imageId.toLongOrNull()
+                val targetId = versionId.toLongOrNull()
+                if (groupId != null && targetId != null) {
+                    coroutineScope.launch {
+                        viewModel.switchReaderArtVersionByIds(bookId, groupId, targetId)
+                    }
+                }
+            }
+        )
     }
     if (generatedImageVisible) {
         ReaderGeneratedImageDialog(

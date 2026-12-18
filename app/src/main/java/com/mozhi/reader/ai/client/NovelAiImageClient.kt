@@ -1,5 +1,6 @@
 package com.mozhi.reader.ai.client
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -44,18 +45,24 @@ class NovelAiImageClient(
     private val maxPixelArea: Long = MAX_PIXEL_AREA,
     /** Tests pass a no-op waiter; production uses real exponential backoff. */
     private val waitBeforeRetry: suspend (Long) -> Unit = { delay(it) },
-    private val userMessagePrefix: String = ""
+    private val userMessagePrefix: String = "",
+    /** null keeps host-based detection; true forces native /ai/generate-image; false forces OpenAI relay. */
+    private val nativeProtocol: Boolean? = null,
+    private val freeTierOnly: Boolean = false
 ) : ImageGenerationClient {
 
-    private val base = normalizeBase(baseUrl.ifBlank { DEFAULT_BASE_URL })
+    private val base = normalizeBase(baseUrl.ifBlank { DEFAULT_BASE_URL }, "/ai/generate-image")
     /**
      * 官方宿主走 `/ai/generate-image`（zip）；其余地址视为 OpenAI 兼容中转，
      * 走 `/images/generations`（JSON），并自动补 `/v1`。中转只透传平铺 prompt，
      * 官方 v4 结构化体会被以「prompt 必填」拒绝。
      */
-    private val isOfficial = base.toHttpUrlOrNull()?.host
+    private val hostIsOfficial = base.toHttpUrlOrNull()?.host
         ?.let { it == "image.novelai.net" || it.endsWith(".novelai.net") } ?: true
+    private val isOfficial = when (nativeProtocol) { true -> true; false -> false; null -> hostIsOfficial }
+    private val isThirdPartyNative = isOfficial && nativeProtocol == true && !hostIsOfficial
     private val relayBase = openAiCompatibleBase(baseUrl.ifBlank { DEFAULT_BASE_URL }, "/images/generations")
+    @Volatile private var resolvedNativeUrl: String? = null
     override val defaultImageSize: String get() = defaultSize
     override val capabilities: ImageCapabilities get() {
         val v45 = model.startsWith("nai-diffusion-4-5")
@@ -99,42 +106,88 @@ class NovelAiImageClient(
         return if (isOfficial) generateViaOfficial(input, size) else generateViaRelay(input, size)
     }
 
-    private suspend fun generateViaOfficial(input: ImageRequest, size: String): GeneratedImage {
+    private suspend fun generateViaOfficial(
+        input: ImageRequest,
+        size: String,
+        allowCharacterFallback: Boolean = true
+    ): GeneratedImage {
         val payload = buildPayload(input, size)
         observeSerializedImageRequest("NovelAI official", payload)
-        val request = Request.Builder()
-            .url("$base/ai/generate-image")
-            .header("Authorization", "Bearer $apiKey")
-            .header("Accept", "*/*")
-            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        val zipBytes = executeImage(request) { response ->
-            val contentType = response.header("Content-Type").orEmpty()
-            if (contentType.contains("json", ignoreCase = true) ||
-                contentType.contains("html", ignoreCase = true)) {
-                throw AiClientException.Malformed(
-                    extractErrorMessage(response.body.string())
-                        ?: "NovelAI 返回了网页而不是图片；请检查 Base URL 是否指向生图接口"
-                )
-            }
-            val declaredLength = response.body.contentLength()
-            require(declaredLength < 0 || declaredLength <= MAX_ARCHIVE_BYTES) {
-                "生成图片超过 30 MB，已取消保存"
-            }
-            response.body.bytes().also { raw ->
-                require(raw.size <= MAX_ARCHIVE_BYTES) { "生成图片超过 30 MB，已取消保存" }
+        val urls = nativeCandidateUrls()
+        var lastError: Exception? = null
+        for ((index, url) in urls.withIndex()) {
+            val request = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $apiKey")
+                .header("Accept", "*/*")
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            try {
+                val imageBytes = executeImage(request) { response -> decodeNativeResponse(response) }
+                resolvedNativeUrl = url
+                return GeneratedImage(bytes = imageBytes, url = null,
+                    mediaType = NovelAiPromptGuard.sniffMediaType(imageBytes))
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (index < urls.lastIndex && isNativeProbeFallback(error)) {
+                    lastError = error
+                    continue
+                }
+                if (allowCharacterFallback && input.characterPrompts.isNotEmpty() &&
+                    error is AiClientException.Http && error.code in 500..504) {
+                    val merged = input.copy(
+                        prompt = NovelAiPromptGuard.mergeCharacterPrompts(input.prompt, input.characterPrompts),
+                        characterPrompts = emptyList(),
+                        characterCenters = emptyList()
+                    )
+                    return generateViaOfficial(merged, size, allowCharacterFallback = false)
+                }
+                throw error
             }
         }
-        val image = NovelAiZipParser.firstImage(zipBytes)
-            ?: throw AiClientException.Malformed("NovelAI 响应里没有图片文件")
+        throw lastError ?: AiClientException.Malformed("NovelAI 响应里没有图片文件")
+    }
+
+    private fun nativeCandidateUrls(): List<String> {
+        resolvedNativeUrl?.let { return listOf(it) }
+        return if (isThirdPartyNative) NovelAiPromptGuard.candidateNativeUrls(base)
+        else listOf("$base/ai/generate-image")
+    }
+
+    private fun isNativeProbeFallback(error: Exception): Boolean =
+        (error is AiClientException.Http && error.code in setOf(404, 405)) ||
+            (error is AiClientException.Malformed && "返回了网页" in error.message.orEmpty())
+
+    private fun decodeNativeResponse(response: okhttp3.Response): ByteArray {
+        val contentType = response.header("Content-Type").orEmpty()
+        if (contentType.contains("json", ignoreCase = true)) {
+            throw AiClientException.Malformed(
+                extractErrorMessage(response.body.string()) ?: "NovelAI 返回的不是图片"
+            )
+        }
+        if (contentType.contains("html", ignoreCase = true)) {
+            throw AiClientException.Malformed(HTML_PAGE_MESSAGE)
+        }
+        val declaredLength = response.body.contentLength()
+        require(declaredLength < 0 || declaredLength <= MAX_ARCHIVE_BYTES) {
+            "生成图片超过 30 MB，已取消保存"
+        }
+        val raw = response.body.bytes().also { bytes ->
+            require(bytes.size <= MAX_ARCHIVE_BYTES) { "生成图片超过 30 MB，已取消保存" }
+        }
+        val image = NovelAiZipParser.extractImage(raw) ?: throw AiClientException.Malformed(
+            if (NovelAiPromptGuard.looksLikeHtml(raw)) HTML_PAGE_MESSAGE
+            else extractErrorMessage(raw.toString(Charsets.UTF_8)) ?: "NovelAI 响应里没有图片文件"
+        )
         if (image.isEmpty()) throw AiClientException.Empty()
-        return GeneratedImage(bytes = image, url = null, mediaType = "image/png")
+        return image
     }
 
     private suspend fun generateViaRelay(input: ImageRequest, size: String): GeneratedImage {
         val (width, height) = parseNovelAiSize(size, maxPixelArea)
-        val prompt = mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, input.prompt))
-            .let(ImageClientSupport::sanitizeEnglishTags)
+        val rawPrompt = mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, input.prompt))
+        val prompt = (if (capabilities.multilingual) rawPrompt else ImageClientSupport.sanitizeEnglishTags(rawPrompt))
+            .let(NovelAiPromptGuard::fixNumericWeightSpacing)
         requirePromptBudget("主提示词", prompt)
         val request = relayRequest("NovelAI relay",
             linkedMapOf<String, JsonElement>(
@@ -267,25 +320,39 @@ class NovelAiImageClient(
 
     internal fun buildPayload(request: ImageRequest, size: String): JsonObject {
         val (width, height) = parseNovelAiSize(size, maxPixelArea)
-        val effectivePrompt = mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, request.prompt))
-            .let(ImageClientSupport::sanitizeEnglishTags)
-        val negative = ImagePromptQuality.mergeUniqueTags(
-            if (exactPrompts) negativePrompt.trim() else negativePrompt.trim().ifBlank { DEFAULT_NEGATIVE_PROMPT },
-            request.negative
-        ).let { ImageClientSupport.sanitizeEnglishTags(it, "负面提示词") }
+        val multilingual = capabilities.multilingual
+        fun prepare(raw: String, label: String): String =
+            (if (multilingual) raw else ImageClientSupport.sanitizeEnglishTags(raw, label))
+                .let(NovelAiPromptGuard::fixNumericWeightSpacing)
+        val effectivePrompt = prepare(
+            mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, request.prompt)), "提示词"
+        )
+        val negative = prepare(
+            ImagePromptQuality.mergeUniqueTags(
+                if (exactPrompts) negativePrompt.trim() else negativePrompt.trim().ifBlank { DEFAULT_NEGATIVE_PROMPT },
+                request.negative
+            ),
+            "负面提示词"
+        )
         val isV4 = capabilities.perCharacterPrompt
         require(request.characterPrompts.size <= capabilities.maxCharacters) { "当前 NovelAI 模型的出场人物数量已达上限" }
         requirePromptBudget("主提示词", effectivePrompt)
         requirePromptBudget("负面提示词", negative)
-        request.characterPrompts.forEachIndexed { index, character ->
-            requirePromptBudget("人物 ${index + 1} 提示词", ImageClientSupport.sanitizeEnglishTags(character, "人物提示词"))
+        val preparedCharacters = request.characterPrompts.mapIndexed { index, character ->
+            NovelAiPromptGuard.cleanCharacterCaption(prepare(character, "人物提示词")).also {
+                requirePromptBudget("人物 ${index + 1} 提示词", it)
+            }
         }
+        val requestedSteps = request.generation?.steps ?: steps
+        val effectiveSteps = if (freeTierOnly) requestedSteps.coerceIn(1, NovelAiPromptGuard.FREE_TIER_MAX_STEPS)
+            else requestedSteps.coerceIn(1, 50)
+        val effectiveSampler = (request.generation?.sampler ?: sampler).trim().ifBlank { DEFAULT_SAMPLER }
         val parameters = linkedMapOf<String, JsonElement>(
             "width" to JsonPrimitive(width),
             "height" to JsonPrimitive(height),
             "scale" to JsonPrimitive((request.generation?.scale ?: scale).coerceIn(0f, 10f)),
-            "sampler" to JsonPrimitive((request.generation?.sampler ?: sampler).trim().ifBlank { DEFAULT_SAMPLER }),
-            "steps" to JsonPrimitive((request.generation?.steps ?: steps).coerceIn(1, 50)),
+            "sampler" to JsonPrimitive(effectiveSampler),
+            "steps" to JsonPrimitive(effectiveSteps),
             "n_samples" to JsonPrimitive(1),
             "ucPreset" to JsonPrimitive(0),
             "qualityToggle" to JsonPrimitive(true),
@@ -331,55 +398,38 @@ class NovelAiImageClient(
             parameters["reference_information_extracted_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(1f) })
             parameters["reference_strength_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(it.spec.strength.coerceIn(0f, 1f)) })
         }
-        if (request.vibeTransfers.isNotEmpty()) {
+        val vibeTransfers = if (freeTierOnly) request.vibeTransfers.take(NovelAiPromptGuard.FREE_TIER_MAX_VIBES)
+            else request.vibeTransfers
+        if (vibeTransfers.isNotEmpty()) {
             require(capabilities.vibe) { "当前 NovelAI 模型或渠道不支持 Vibe Transfer" }
-            require(request.vibeTransfers.size <= MAX_VIBE_TRANSFERS) {
+            require(vibeTransfers.size <= MAX_VIBE_TRANSFERS) {
                 "Vibe Transfer 参考图最多 $MAX_VIBE_TRANSFERS 张"
             }
-            require(request.vibeTransfers.all { it.bytes.isNotEmpty() }) { "Vibe Transfer 参考图不能为空" }
+            require(vibeTransfers.all { it.bytes.isNotEmpty() }) { "Vibe Transfer 参考图不能为空" }
             require(characterRefs.isEmpty()) { "角色参考不能与 Vibe 同时使用" }
             require(styleRefs.isEmpty()) { "Vibe Transfer 不能与风格参考同时提交" }
             parameters["reference_image_multiple"] = JsonArray(
-                request.vibeTransfers.map { JsonPrimitive(Base64.getEncoder().encodeToString(it.bytes)) }
+                vibeTransfers.map { JsonPrimitive(Base64.getEncoder().encodeToString(it.bytes)) }
             )
             parameters["reference_information_extracted_multiple"] = JsonArray(
-                request.vibeTransfers.map { JsonPrimitive(clampVibeWeight(it.informationExtracted, 1f)) }
+                vibeTransfers.map { JsonPrimitive(clampVibeWeight(it.informationExtracted, 1f)) }
             )
             parameters["reference_strength_multiple"] = JsonArray(
-                request.vibeTransfers.map { JsonPrimitive(clampVibeWeight(it.referenceStrength, 0.6f)) }
+                vibeTransfers.map { JsonPrimitive(clampVibeWeight(it.referenceStrength, 0.6f)) }
             )
         }
         if (isV4) {
-            val hasCoords = request.characterCenters.any { it.isNotEmpty() }
-            parameters["params_version"] = JsonPrimitive(3)
-            parameters["v4_prompt"] = JsonObject(
-                mapOf(
-                    "caption" to JsonObject(
-                        mapOf(
-                            "base_caption" to JsonPrimitive(effectivePrompt),
-                            "char_captions" to JsonArray(request.characterPrompts.mapIndexed { index, character ->
-                                val centers = request.characterCenters.getOrNull(index).orEmpty().map { pt ->
-                                    val c = pt.clamped()
-                                    JsonObject(mapOf("x" to JsonPrimitive(c.x), "y" to JsonPrimitive(c.y)))
-                                }
-                                JsonObject(mapOf("char_caption" to JsonPrimitive(character), "centers" to JsonArray(centers)))
-                            })
-                        )
-                    ),
-                    "use_coords" to JsonPrimitive(hasCoords),
-                    "use_order" to JsonPrimitive(true)
+            parameters.putAll(
+                NovelAiPayloadSupport.structuredPromptFields(
+                    effectivePrompt, negative, preparedCharacters, request.characterCenters,
+                    paramsVersion = if (multilingual) 4 else 3,
+                    tagHintQt = if (multilingual) 1 else null
                 )
             )
-            parameters["v4_negative_prompt"] = JsonObject(
-                mapOf(
-                    "caption" to JsonObject(
-                        mapOf(
-                            "base_caption" to JsonPrimitive(negative),
-                            "char_captions" to JsonArray(emptyList())
-                        )
-                    )
-                )
-            )
+        }
+        if (multilingual && effectiveSampler == DEFAULT_SAMPLER) {
+            parameters["prefer_brownian"] = JsonPrimitive(true)
+            parameters["deliberate_euler_ancestral_bug"] = JsonPrimitive(false)
         }
         return JsonObject(
             mapOf(
@@ -436,6 +486,7 @@ class NovelAiImageClient(
         const val DEFAULT_NEGATIVE_PROMPT = ImagePromptQuality.NEGATIVE_NOVELAI_V4_SAFE
         const val MAX_VIBE_TRANSFERS = 4
         private const val MAX_ARCHIVE_BYTES = 30 * 1024 * 1024
+        private const val HTML_PAGE_MESSAGE = "NovelAI 返回了网页而不是图片；请检查 Base URL 是否指向生图接口"
 
         internal fun mergePositivePrompt(fixed: String, dynamic: String): String =
             listOf(fixed, dynamic)

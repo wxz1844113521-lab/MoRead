@@ -3,6 +3,7 @@ package com.mozhi.reader.ai.illustrationv2
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -185,6 +186,77 @@ class NaiSessionRunnerTest {
         assertEquals(listOf(ShotStatus.UNKNOWN, ShotStatus.PAUSED), saved.shots.map { it.status })
         assertEquals(SessionStatus.INTERRUPTED, saved.status)
         assertEquals(1, fixture.gateway.sends.size)
+    }
+
+    @Test fun continueOnShotFailureMarksFailedOrUnknownAndKeepsGoing() = runBlocking {
+        val fixture = SessionFixture(temporary.newFolder())
+        val session = fixture.create()
+        session.shots.forEach { fixture.approve(session, it) }
+        val failedShot = session.shots[0]
+        val okShot = session.shots[1]
+        fixture.gateway.failPreparingFor = setOf(failedShot.id)
+        val ready = mutableListOf<String>()
+        fixture.service.generateApproved(
+            session.id, session.shots.map { it.id },
+            continueOnShotFailure = true,
+            onShotCandidateReady = { ready += it }
+        )
+        val saved = fixture.repository.get(session.id)
+        assertEquals(ShotStatus.FAILED, saved.shots.first { it.id == failedShot.id }.status)
+        assertEquals(ShotStatus.CANDIDATE, saved.shots.first { it.id == okShot.id }.status)
+        assertEquals(listOf(okShot.id), ready)
+        assertEquals(listOf(okShot.id), fixture.gateway.sends)
+        assertEquals(SessionStatus.READY, saved.status)
+
+        val sent = SessionFixture(temporary.newFolder())
+        val sentSession = sent.create()
+        sentSession.shots.forEach { sent.approve(sentSession, it) }
+        val sentFail = sentSession.shots[0]
+        sent.gateway.sending = { if (it == sentFail.id) error("transport interrupted") }
+        sent.service.generateApproved(
+            sentSession.id, sentSession.shots.map { it.id },
+            continueOnShotFailure = true
+        )
+        val savedSent = sent.repository.get(sentSession.id)
+        assertEquals(ShotStatus.UNKNOWN, savedSent.shots.first { it.id == sentFail.id }.status)
+        assertEquals(ShotStatus.CANDIDATE, savedSent.shots[1].status)
+        assertEquals(2, sent.gateway.sends.size)
+        assertEquals(SessionStatus.READY, savedSent.status)
+
+        val legacy = SessionFixture(temporary.newFolder())
+        val legacySession = legacy.create()
+        legacySession.shots.forEach { legacy.approve(legacySession, it) }
+        legacy.gateway.failPreparingFor = setOf(legacySession.shots[0].id)
+        legacy.service.generateApproved(legacySession.id, legacySession.shots.map { it.id })
+        val savedLegacy = legacy.repository.get(legacySession.id)
+        assertEquals(ShotStatus.FAILED, savedLegacy.shots[0].status)
+        assertEquals(ShotStatus.PAUSED, savedLegacy.shots[1].status)
+        assertEquals(SessionStatus.INTERRUPTED, savedLegacy.status)
+        assertTrue(legacy.gateway.sends.isEmpty())
+    }
+
+    @Test fun perShotAdoptCallbackRunsWithoutExecutionMutexDeadlockAndCompletesSession() = runBlocking {
+        withTimeout(5_000) {
+            val fixture = SessionFixture(temporary.newFolder())
+            val session = fixture.create()
+            session.shots.forEach { fixture.approve(session, it) }
+            val adopted = mutableListOf<String>()
+            fixture.service.generateApproved(
+                session.id, session.shots.map { it.id },
+                continueOnShotFailure = true,
+                onShotCandidateReady = { shotId ->
+                    val result = fixture.service.adoptSelected(session.id, listOf(shotId))
+                    assertTrue(result.failed.isEmpty())
+                    adopted += shotId
+                }
+            )
+            assertEquals(session.shots.map { it.id }, adopted)
+            assertEquals(2, fixture.gateway.adoptionCount)
+            val saved = fixture.repository.get(session.id)
+            assertTrue(saved.shots.all { it.status == ShotStatus.ADOPTED })
+            assertEquals(SessionStatus.COMPLETE, saved.status)
+            assertTrue(saved.shots.all { File(it.activeVersion().asset!!.path).exists() })
+        }
     }
 
     @Test fun oldSnapshotCandidateCannotBeAdoptedAndWrongFormalVersionCannotResolve() = runBlocking {

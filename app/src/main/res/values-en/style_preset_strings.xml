@@ -26,6 +26,14 @@
     <string name="style_preset_field_style_tags">Color / lighting / texture</string>
     <string name="style_preset_field_negative_tags">Style negative tags (optional)</string>
     <string name="style_preset_field_aspect">Recommended aspect (optional, e.g. 2:3)</string>
+    <string name="style_preset_binding_toggle_expand">Bound model &amp; parameters (optional)</string>
+    <string name="style_preset_binding_toggle_collapse">Hide bound model &amp; parameters</string>
+    <string name="style_preset_binding_model">Bound model</string>
+    <string name="style_preset_binding_steps">Steps</string>
+    <string name="style_preset_binding_scale">Scale</string>
+    <string name="style_preset_binding_sampler">Sampler</string>
+    <string name="style_preset_binding_placeholder_optional">Optional</string>
+    <string name="style_preset_binding_sampler_placeholder">Optional, e.g. k_euler_ancestral</string>
     <string name="style_preset_builtin_notice">Built-in templates cannot be deleted; duplicate one to customize it.</string>
     <string name="style_preset_builtin_ink_xianxia_name">Ink-Wash Xianxia</string>
     <string name="style_preset_builtin_anime_impasto_name">Anime Impasto</string>

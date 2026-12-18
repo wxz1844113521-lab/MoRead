@@ -17,6 +17,7 @@ import com.mozhi.reader.core.media.ImageGenerationParameters
 import com.mozhi.reader.core.media.ImageMetadataWriter
 import com.mozhi.reader.core.media.ImageStorageSettingsStore
 import com.mozhi.reader.core.media.ImageStorageTranscoder
+import com.mozhi.reader.core.media.isNovelAiDialectModel
 import com.mozhi.reader.core.media.isSfwOnly
 import com.mozhi.reader.core.speech.SpeechCacheStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -254,7 +255,10 @@ class AiMediaGenerationService @Inject constructor(
         var sent = audit
         val generatedPrompt = request.prompt
         check(beforePaidRequest()) { "生成条件已改变" }
-        val bytes = ImageGenerationSerialGate.withPermit { ImageGenerationLanes.withLane(resolved) {
+        val pacingMillis = if (resolved.client is com.mozhi.reader.ai.client.NovelAiImageClient &&
+            isNovelAiDialectModel(resolved.settings?.model.orEmpty())
+        ) NOVELAI_GENERATION_PACING_MS else 0L
+        val bytes = ImageGenerationSerialGate.withPermit(pacingMillis) { ImageGenerationLanes.withLane(resolved) {
             check(beforePaidRequest()) { "生成条件已改变" }
             val latestDispatch = imageApiSettings.currentGenerationDispatchSettings()
             check(!automaticDispatch || latestDispatch.enabled) {
@@ -488,5 +492,7 @@ class AiMediaGenerationService @Inject constructor(
         const val MAX_MEDIA_BYTES = 30 * 1024 * 1024
         /** Fish 冷启动实测可超过 30 秒；留足余量，但绝不无限停留在“正在合成”。 */
         const val TTS_SYNTHESIS_TIMEOUT_MS = 120_000L
+        /** 同一账号连续发起 NovelAI 请求容易触发 429；在串行闸门里补足节拍冷却。 */
+        const val NOVELAI_GENERATION_PACING_MS = 1_200L
     }
 }

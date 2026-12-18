@@ -151,6 +151,73 @@ class StShotAnchorMapperTest {
         assertEquals(120, shots[0].summary.length)
     }
 
+    @Test
+    fun `flexible 模式归一化空白标点后映射回原 UTF-16 区间`() {
+        val body = "她推开木门，\n夜风 灌 进 屋 里。桌上的茶还冒着热气。"
+        val mapped = StShotAnchorMapper.map(body, 0, body.length,
+            images = listOf(image(0, "夜风，灌进屋里！")), flexible = true)
+        val passage = mapped.single().passage
+        assertEquals("夜风 灌 进 屋 里", passage.text)
+        assertEquals(body.substring(passage.startOffset, passage.endOffset), passage.text)
+        assertTrue(passage.startOffset >= 0 && passage.endOffset > passage.startOffset)
+        assertTrue(passage.endOffset <= body.length)
+    }
+
+    @Test
+    fun `flexible 模式过滤危险嵌套量词正则并滑窗相似度兜底`() {
+        val body = "雨夜里的青石板路泛着微光，少女撑着油纸伞慢慢走过长街。"
+        val mapped = StShotAnchorMapper.map(body, 0, body.length,
+            images = listOf(image(0, "(少女撑伞)+"), image(1, "青石板路泛着微微的光")),
+            flexible = true)
+        assertEquals(2, mapped.size)
+        mapped.forEach { shot ->
+            val p = shot.passage
+            assertTrue(p.startOffset in 0 until p.endOffset)
+            assertTrue(p.endOffset <= body.length)
+            assertEquals(body.substring(p.startOffset, p.endOffset), p.text)
+        }
+        assertTrue(mapped[0].passage.startOffset <= mapped[1].passage.startOffset)
+        assertTrue(!StShotAnchorMapper.isSafeRegex("(a+)+"))
+        assertTrue(StShotAnchorMapper.isSafeRegex("夜.巷"))
+    }
+
+    @Test
+    fun `flexible 模式完全找不到时均匀分布到有效段落区间`() {
+        val body = "第一段写的是山间的清晨。\n第二段写的是渡口的黄昏。\n第三段写的是雪夜的灯火。"
+        val mapped = StShotAnchorMapper.map(body, 0, body.length,
+            images = listOf(image(0, "完全不存在甲"), image(1, "完全不存在乙"), image(2, "完全不存在丙")),
+            flexible = true)
+        assertEquals(3, mapped.size)
+        mapped.forEachIndexed { index, shot ->
+            val p = shot.passage
+            assertTrue(p.startOffset in 0 until p.endOffset)
+            assertTrue(p.endOffset <= body.length)
+            assertEquals(body.substring(p.startOffset, p.endOffset), p.text)
+            if (index > 0) assertTrue(p.startOffset >= mapped[index - 1].passage.startOffset)
+        }
+        assertTrue(mapped.map { it.passage.startOffset }.distinct().size >= 2)
+        // 默认严格模式仍应失败。
+        assertThrowsIllegal {
+            StShotAnchorMapper.map(body, 0, body.length, listOf(image(0, "完全不存在甲")))
+        }
+    }
+
+    @Test
+    fun `flexible 模式保证 emoji 与已读边界不越界`() {
+        val body = "她🍃站在桥头看落日余晖。这段在已读边界之后。"
+        val readableEnd = body.indexOf("。") + 1
+        val mapped = StShotAnchorMapper.map(body, 0, readableEnd,
+            images = listOf(image(0, "她🍃站在桥头"), image(1, "已读边界之后")),
+            flexible = true)
+        mapped.forEach { shot ->
+            val p = shot.passage
+            assertTrue(p.startOffset in 0 until p.endOffset)
+            assertTrue(p.endOffset <= readableEnd)
+            assertEquals(body.substring(p.startOffset, p.endOffset), p.text)
+        }
+        assertEquals("她🍃站在桥头", mapped[0].passage.text)
+    }
+
     private fun assertThrowsIllegal(block: () -> Unit) {
         var thrown: IllegalArgumentException? = null
         try {

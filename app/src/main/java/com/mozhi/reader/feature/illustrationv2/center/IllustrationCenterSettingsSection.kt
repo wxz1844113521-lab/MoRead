@@ -222,6 +222,7 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
     }
     var workflow by remember(settings.activePresetId, provider) { mutableStateOf(settings.workflow) }
     var freeTierOnly by remember(settings.activePresetId, provider) { mutableStateOf(settings.freeTierOnly) }
+    var nativeProtocol by remember(settings.activePresetId, provider) { mutableStateOf(settings.novelAiNativeProtocol) }
     var apiKey by remember(settings.activePresetId) { mutableStateOf("") }
     LaunchedEffect(settings.model) { model = settings.model }
     fun applyFields() {
@@ -234,6 +235,7 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
         }
         if (provider == ImageApiProvider.NOVELAI) {
             viewModel.setFreeTierOnly(freeTierOnly)
+            viewModel.setNovelAiNativeProtocol(nativeProtocol)
             steps.toIntOrNull()?.let(viewModel::setSteps)
             viewModel.setSampler(sampler.trim())
             scale.toFloatOrNull()?.let(viewModel::setScale)
@@ -308,8 +310,12 @@ private fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenS
                 }
                 ProviderSizeFields(provider, size, { size = it }, aspectRatio, { aspectRatio = it }, resolution, { resolution = it })
                 if (provider == ImageApiProvider.NOVELAI) {
+                    val officialHost = com.mozhi.reader.core.media.isOfficialNovelAiHost(baseUrl)
                     NovelAiSamplingFields(sampler, { sampler = it }, steps, { steps = it }, scale, { scale = it },
-                        freeTierOnly, { freeTierOnly = it })
+                        freeTierOnly, { freeTierOnly = it },
+                        nativeProtocol = nativeProtocol ?: officialHost,
+                        onNativeProtocolChange = { nativeProtocol = it },
+                        officialHost = officialHost)
                 }
                 if (provider == ImageApiProvider.COMFYUI) {
                     ComfyUiWorkflowField(workflow, { workflow = it })

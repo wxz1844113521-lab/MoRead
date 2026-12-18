@@ -93,8 +93,10 @@ class IllustrationSessionService(
         shotIds: List<String>,
         candidatesPerShot: Int = 1,
         beforeImageRequest: suspend (requestKey: String, count: Int) -> Unit = { _, _ -> },
-        onImageGenerated: suspend (expectedImages: Int, generatedImages: Int) -> Unit = { _, _ -> }
-    ) = executionMutex.withLock {
+        onImageGenerated: suspend (expectedImages: Int, generatedImages: Int) -> Unit = { _, _ -> },
+        continueOnShotFailure: Boolean = false,
+        onShotCandidateReady: suspend (shotId: String) -> Unit = {}
+    ) = generationMutex.withLock { executionMutex.withLock {
         require(candidatesPerShot in 1..4) { "每镜候选数只支持 1 到 4 张。" }
         require(shotIds.isNotEmpty() && shotIds.distinct().size == shotIds.size)
         var session = repository.get(sessionId)
@@ -113,6 +115,7 @@ class IllustrationSessionService(
                 }
             }) }
             shots@ for (shotId in session.shots.sortedBy { it.order }.filter { it.id in shotIds }.map { it.id }) {
+                var candidateReady = false
                 while (true) {
                     session = repository.get(sessionId)
                     if (session.status == SessionStatus.PAUSED) break@shots
@@ -123,6 +126,7 @@ class IllustrationSessionService(
                         if (version.status != ShotStatus.CANDIDATE && version.status != ShotStatus.ADOPTED) {
                             setVersion(sessionId, shotId, version.copy(status = ShotStatus.CANDIDATE))
                         }
+                        candidateReady = true
                         break
                     }
                     if (version.status != ShotStatus.QUEUED) {
@@ -169,32 +173,32 @@ class IllustrationSessionService(
                         val generated = updated.shots.sumOf { shot -> shot.versions.sumOf { it.candidateAssets().size } }
                         onImageGenerated(updated.shots.size, generated)
                     } catch (error: Exception) {
+                        var disposition: ShotFailureDisposition? = null
                         withContext(NonCancellable) {
                             val persisted = repository.get(sessionId).shots.first { it.id == shotId }.activeVersion()
-                            val status = when {
-                                persisted.status == ShotStatus.CANDIDATE && persisted.candidateAssets().isNotEmpty() -> ShotStatus.CANDIDATE
-                                error is SessionInvalidException -> error.status
-                                error is SessionPausedException -> ShotStatus.PAUSED
-                                sending || persisted.status == ShotStatus.REQUESTING -> ShotStatus.UNKNOWN
-                                error is CancellationException -> ShotStatus.PAUSED
-                                else -> ShotStatus.FAILED
-                            }
-                            if (status != ShotStatus.CANDIDATE) {
-                                setVersion(sessionId, shotId, persisted.copy(status = status,
+                            val resolved = shotFailureDisposition(error, persisted, sending, continueOnShotFailure)
+                            disposition = resolved
+                            if (resolved.versionStatus != ShotStatus.CANDIDATE) {
+                                setVersion(sessionId, shotId, persisted.copy(status = resolved.versionStatus,
                                     error = error.message.orEmpty()))
                             }
-                            repository.update(sessionId) { current -> current.copy(
-                                status = when {
-                                    error is SessionPausedException -> SessionStatus.PAUSED
-                                    else -> SessionStatus.INTERRUPTED
-                                },
-                                currentShotId = null, shots = current.shots.map {
-                                    if (it.status == ShotStatus.QUEUED) it.replaceVersion(it.activeVersion().copy(status = ShotStatus.PAUSED)) else it
-                                }) }
+                            if (resolved.abortSession) {
+                                repository.update(sessionId) { current -> current.copy(
+                                    status = resolved.sessionStatus ?: SessionStatus.INTERRUPTED,
+                                    currentShotId = null, shots = current.shots.map {
+                                        if (it.status == ShotStatus.QUEUED) it.replaceVersion(it.activeVersion().copy(status = ShotStatus.PAUSED)) else it
+                                    }) }
+                            }
                         }
                         if (error is CancellationException) throw error
-                        break@shots
+                        val resolved = disposition!!
+                        if (resolved.abortSession) break@shots
+                        candidateReady = resolved.versionStatus == ShotStatus.CANDIDATE
+                        break
                     }
+                }
+                if (candidateReady) {
+                    executionMutex.withTemporarilyUnlocked { onShotCandidateReady(shotId) }
                 }
             }
             repository.update(sessionId) { current -> current.copy(currentShotId = null,
@@ -213,7 +217,7 @@ class IllustrationSessionService(
                 }
             }
         }
-    }
+    } }
 
     suspend fun selectCandidate(sessionId: String, shotId: String, versionId: String, candidateIndex: Int): GenerationPreview =
         executionMutex.withLock {
@@ -458,8 +462,8 @@ class IllustrationSessionService(
         session.copy(shots = session.shots.map { if (it.id == shotId) it.replaceVersion(version) else it })
     }
 
-    private companion object { val executionMutex = Mutex() }
+    private companion object { val executionMutex = Mutex(); val generationMutex = Mutex() }
 }
 
 class SessionInvalidException(val status: ShotStatus, message: String) : IllegalStateException(message)
-private class SessionPausedException : IllegalStateException("会话已暂停，尚未发送请求。")
+internal class SessionPausedException : IllegalStateException("会话已暂停，尚未发送请求。")

@@ -69,6 +69,8 @@ fun suggestAliasMerges(characters: List<DnaCharacter>): List<AliasMergeSuggestio
         val aName = a.name.trim()
         val bName = b.name.trim()
         if (aName.isEmpty() || bName.isEmpty() || aName == bName) continue
+        // 泛称/称谓不是具体角色，不能作为别名合并候选。
+        if (isGenericAlias(aName) || isGenericAlias(bName)) continue
         if (aName.length >= bName.length) continue
         // aName is shorter than bName
         val longer = b
@@ -86,12 +88,15 @@ fun suggestAliasMerges(characters: List<DnaCharacter>): List<AliasMergeSuggestio
 /** Reports duplicate character names and shared name/alias tokens across different characters. */
 fun detectCharacterDnaConflicts(characters: List<DnaCharacter>): List<String> {
     val issues = mutableListOf<String>()
-    val duplicateNames = characters.groupBy { it.name.trim() }.filter { it.key.isNotEmpty() && it.value.size > 1 }.keys
-    characters.groupBy { it.name.trim() }.filter { it.key.isNotEmpty() && it.value.size > 1 }
+    val duplicateNames = characters.map { it.name.trim() }
+        .filter { it.isNotEmpty() && !isGenericAlias(it) }
+        .groupBy { it }.filter { it.value.size > 1 }.keys
+    characters.groupBy { it.name.trim() }.filter { it.key in duplicateNames }
         .forEach { (name, group) -> issues += "存在 ${group.size} 个同名角色「$name」" }
     val owners = mutableMapOf<String, MutableSet<String>>()
     characters.forEach { character ->
-        (listOf(character.name) + character.aliases).map { it.trim() }.filter { it.isNotEmpty() }.forEach { token ->
+        (listOf(character.name) + character.aliases).map { it.trim() }
+            .filter { it.isNotEmpty() && !isGenericAlias(it) }.forEach { token ->
             owners.getOrPut(token) { mutableSetOf() } += character.key
         }
     }

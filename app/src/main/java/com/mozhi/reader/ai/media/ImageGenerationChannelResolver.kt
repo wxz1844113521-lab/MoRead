@@ -27,7 +27,18 @@ internal fun ResolvedImageGeneration.configurationHash(): String = MessageDigest
 
 /** Accepts queued 1.29 snapshots created before per-plan prompt fields were added. */
 internal fun ResolvedImageGeneration.matchesSavedConfigurationHash(savedHash: String): Boolean =
-    configurationHash() == savedHash || legacyConfigurationHash() == savedHash
+    configurationHash() == savedHash || legacyConfigurationHash() == savedHash ||
+        preNativeProtocolConfigurationHash() == savedHash
+
+/** Snapshot hashes created before `novelAiNativeProtocol` existed default to null. */
+private fun ResolvedImageGeneration.preNativeProtocolConfigurationHash(): String {
+    val current = settings ?: return configurationHash()
+    if (current.novelAiNativeProtocol != null) return configurationHash()
+    val previousShape = current.toString().replace(", novelAiNativeProtocol=null", "")
+    return MessageDigest.getInstance("SHA-256")
+        .digest((label + "|" + previousShape + "|" + configurationIdentity).toByteArray())
+        .joinToString("") { "%02x".format(it) }
+}
 
 private fun ResolvedImageGeneration.legacyConfigurationHash(): String {
     val current = settings ?: return configurationHash()

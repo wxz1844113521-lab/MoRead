@@ -68,6 +68,75 @@ class IllustrationAutomationRepository @Inject constructor(
         }.toDomain()
     }
 
+    /**
+     * 批量连画/一键补画用：不存在则入队；已存在且状态为失败、暂停、结果待核对或已取消时，
+     * 原位重置回 QUEUED（保留 sessionId 等进度，处理器可复用会话补画），已完成/进行中的任务保持原状。
+     */
+    suspend fun enqueueOrRequeue(
+        bookId: Long,
+        chapterIndex: Int,
+        sourceFingerprint: String,
+        mode: IllustrationAutomationMode,
+        origin: IllustrationAutomationTask.Origin,
+        now: Long,
+        id: String = UUID.randomUUID().toString()
+    ): IllustrationAutomationTask {
+        require(bookId > 0)
+        require(chapterIndex >= 0)
+        require(sourceFingerprint.isNotBlank())
+        if (origin == IllustrationAutomationTask.Origin.CURRENT) {
+            dao.promotePregeneratedTask(bookId, chapterIndex, sourceFingerprint, mode.name, now)
+        }
+        dao.insertTask(
+            IllustrationAutomationTaskEntity(
+                id = id,
+                bookId = bookId,
+                chapterIndex = chapterIndex,
+                sourceFingerprint = sourceFingerprint,
+                mode = mode.name,
+                origin = origin.name,
+                status = IllustrationAutomationTask.Status.QUEUED.name,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        val stored = requireNotNull(dao.task(bookId, chapterIndex, sourceFingerprint)) {
+            "Inserted automation task could not be read back"
+        }
+        val resettable = stored.status in RETRYABLE_STATUS_NAMES
+        val syncQueuedMode = stored.status == IllustrationAutomationTask.Status.QUEUED.name
+        if (!resettable && !syncQueuedMode) return stored.toDomain()
+        val updated = stored.copy(
+            mode = mode.name,
+            origin = origin.name,
+            status = if (resettable) IllustrationAutomationTask.Status.QUEUED.name else stored.status,
+            error = if (resettable) "" else stored.error,
+            updatedAt = maxOf(now, stored.updatedAt)
+        )
+        dao.saveTask(updated)
+        return updated.toDomain()
+    }
+
+    suspend fun tasksForChapter(bookId: Long, chapterIndex: Int): List<IllustrationAutomationTask> =
+        dao.tasksForChapter(bookId, chapterIndex).map(IllustrationAutomationTaskEntity::toDomain)
+
+    /** 把可重试的未完成任务重置回 QUEUED 并保留已有会话与图片进度。 */
+    suspend fun requeue(
+        task: IllustrationAutomationTask,
+        mode: IllustrationAutomationMode,
+        now: Long
+    ): IllustrationAutomationTask {
+        require(task.status.name in RETRYABLE_STATUS_NAMES) { "Only unfinished tasks can be requeued" }
+        val reset = task.copy(
+            mode = mode,
+            status = IllustrationAutomationTask.Status.QUEUED,
+            error = "",
+            updatedAt = maxOf(now, task.updatedAt)
+        )
+        dao.saveTask(reset.toEntity())
+        return reset
+    }
+
     suspend fun task(id: String): IllustrationAutomationTask? = dao.task(id)?.toDomain()
 
     suspend fun pending(bookId: Long): List<IllustrationAutomationTask> =
@@ -106,6 +175,15 @@ class IllustrationAutomationRepository @Inject constructor(
     /** 取消单个排队/进行中的任务（用户主动取消，不计为失败）。 */
     suspend fun cancelTask(taskId: String, now: Long): Boolean =
         dao.cancelTask(taskId, now) > 0
+
+    private companion object {
+        val RETRYABLE_STATUS_NAMES = setOf(
+            IllustrationAutomationTask.Status.FAILED.name,
+            IllustrationAutomationTask.Status.PAUSED.name,
+            IllustrationAutomationTask.Status.UNKNOWN_RESULT.name,
+            IllustrationAutomationTask.Status.CANCELLED.name
+        )
+    }
 }
 
 private fun IllustrationAutomationPolicyEntity.toDomain(): IllustrationAutomationPolicy {

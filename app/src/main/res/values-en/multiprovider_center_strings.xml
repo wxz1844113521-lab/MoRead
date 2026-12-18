@@ -35,6 +35,9 @@
     <string name="multiprovider_center_resolution">Resolution</string>
     <string name="multiprovider_center_resolution_default">Default</string>
     <string name="multiprovider_center_novelai_sampling">NovelAI sampling</string>
+    <string name="multiprovider_center_native_protocol">Use NovelAI native protocol</string>
+    <string name="multiprovider_center_advanced_connection">Advanced connection</string>
+    <string name="multiprovider_center_native_protocol_desc">For third-party sites or relays, send native /ai/generate-image requests with V4.5/V5 structured prompts, Vibe and character coordinates; off uses the OpenAI-compatible relay.</string>
     <string name="multiprovider_center_free_tier">Free-tier safe lock</string>
     <string name="multiprovider_center_free_tier_desc">Clamp resolution and steps to avoid anlas charges</string>
     <string name="multiprovider_center_workflow">ComfyUI workflow JSON</string>

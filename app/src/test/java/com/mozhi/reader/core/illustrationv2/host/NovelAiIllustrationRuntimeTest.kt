@@ -19,6 +19,9 @@ import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetEntry
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.illustration.vision.StylePreset
+import com.mozhi.reader.core.illustration.vision.StoryLookKind
+import com.mozhi.reader.core.illustration.vision.StoryLookPatch
+import com.mozhi.reader.core.illustration.vision.StoryLookTag
 import com.mozhi.reader.core.illustration.vision.VisionMemoryEntry
 import com.mozhi.reader.core.illustration.vision.WeightedTag
 import com.mozhi.reader.core.illustration.vision.composeStylePrompt
@@ -28,6 +31,7 @@ import com.mozhi.reader.core.database.entity.BookEntity
 import com.mozhi.reader.core.database.entity.BookSourceType
 import com.mozhi.reader.core.database.entity.ChapterEntity
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
@@ -266,6 +270,81 @@ class NovelAiIllustrationRuntimeTest {
         val empty = runtime.context(7, 0)
         assertTrue(empty.schemes.isEmpty())
         assertTrue(empty.notices.contains("请先在设置中保存一个生图方案。"))
+    }
+
+    @Test fun softCharactersExposeExtractedAppearanceWithStoryLookPatchWhenRequested() = runBlocking {
+        coEvery { database.novelWorkbenchDao().characters(7L) } returns listOf(
+            NovelWorkbenchCharacterEntity(
+                bookId = 7L, characterKey = "lin", name = "林晚",
+                appearance = "black hair, green eyes", sinceChapter = 0,
+                confirmed = true, appearanceLocked = false, updatedAt = 1L
+            )
+        )
+        runtime.storyLooks.savePatch(
+            7L,
+            StoryLookPatch(
+                characterKey = "lin",
+                add = listOf(StoryLookTag(en = "silver_hair", kind = StoryLookKind.LOOK)),
+                drop = listOf("black_hair"),
+                updatedChapter = 2
+            )
+        )
+
+        assertTrue(runtime.context(7, 0).characters.isEmpty())
+        val soft = runtime.context(7, 0, includeSoftCharacters = true).characters.single()
+        assertEquals("lin", soft.key)
+        assertFalse(soft.appearanceLocked)
+        assertEquals("green eyes, silver_hair", soft.appearances.single().natural)
+
+        val input = runtime.snapshot(7, 0, listOf(SelectedPassage("selected", 0, 0, 3, "雨停了")),
+            listOf(HostCharacterSelection("lin", soft.appearances.single().id)), "scheme", "只画此刻")
+        assertEquals("green eyes, silver_hair", input.recipe.cast.single().natural)
+    }
+
+    @Test fun activeStylePresetBoundSamplingOverridesRecipeGenerationOnly() = runBlocking {
+        val passages = listOf(SelectedPassage("selected", 0, 0, 3, "雨停了"))
+        assertNull(runtime.snapshot(7, 0, passages, emptyList(), "scheme", "只画此刻").recipe.generation)
+
+        val custom = runtime.stylePresets.savePreset(
+            StylePreset(
+                id = "custom-bound-sampling",
+                name = "Bound Sampling",
+                styleTags = "ink wash",
+                boundModel = "nai-diffusion-4-5-full",
+                boundSteps = 30,
+                boundScale = 6.5f,
+                boundSampler = "k_euler_ancestral"
+            )
+        )
+        assertTrue(runtime.stylePresets.setBookStyle(7L, custom.id))
+
+        val input = runtime.snapshot(7, 0, passages, emptyList(), "scheme", "只画此刻")
+        val generation = input.recipe.generation
+        assertNotNull(generation)
+        assertEquals(ImageApiSettingsStore.FREE_TIER_MAX_STEPS, generation!!.steps)
+        assertEquals(6.5f, generation.scale!!, 0.001f)
+        assertEquals("k_euler_ancestral", generation.sampler)
+        assertEquals("scheme", input.schemeId)
+    }
+
+    @Test fun stDirectorChapterSavesReplyLedgerForNextChapter() = runBlocking {
+        val provider = AiProviderEntity(1, "p", "https://example.test/v1", "k", AiProviderType.CHAT, createdAt = 0)
+        val chat = mockk<ChatApiClient>()
+        coEvery { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) } returns
+            ResolvedChatClient(chat, ChatOptions.Default, provider, "director-model")
+        coEvery { chat.chat(any(), any()) } returns
+            "<images><image><regex>雨停了</regex><title_styled>雨停</title_styled>" +
+                "<prompts><scene_composition>雨后的街道</scene_composition></prompts></image></images>" +
+                "<ledger>\n- 林晚：黑色外套，左臂受伤\n</ledger>"
+        runtime.importStDirectorPreset(StPresetDocument(
+            id = "st-ledger", name = "ST 账本",
+            entries = listOf(StPresetEntry("u", "正文", "user", true, "{{正文}}", 0))
+        ))
+
+        runtime.startStDirectorChapter(7, 0, emptyList(), "scheme")
+
+        assertEquals("- 林晚：黑色外套，左臂受伤", runtime.chapterLedgers.ledger(7, 0))
+        assertEquals("- 林晚：黑色外套，左臂受伤" to "", runtime.chapterLedgers.previousLedgers(7, 1))
     }
 
     @Test fun nonNovelAiSnapshotKeepsStylePresetButDropsMemoryVariablesAndWeights() = runBlocking {

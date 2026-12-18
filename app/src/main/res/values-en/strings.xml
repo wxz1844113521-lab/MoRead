@@ -1370,10 +1370,10 @@
     <string name="reader_dock_tts">Listen</string>
     <string name="reader_previous_chapter">Previous chapter</string>
     <string name="reader_next_chapter">Next chapter</string>
-    <string name="reader_illustration_panel_title">Illustrate text</string>
+    <string name="reader_illustration_panel_title">Chapter illustrations</string>
     <string name="reader_illustration_current_chapter">Current chapter</string>
-    <string name="reader_illustration_select_passage">Select passages</string>
-    <string name="reader_illustration_whole_chapter">Illustrate chapter</string>
+    <string name="reader_illustration_select_passage">Select passage</string>
+    <string name="reader_illustration_whole_chapter">Refine chapter</string>
     <string name="reader_illustration_open_studio">Open illustration center</string>
     <string name="reader_illustration_display_title">Show illustrations in text</string>
     <string name="reader_illustration_display_on">On: show adopted illustrations while reading</string>

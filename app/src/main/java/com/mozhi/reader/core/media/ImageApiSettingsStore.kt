@@ -196,7 +196,8 @@ class ImageApiSettingsStore @Inject constructor(
                         negativePrompt = profile.negativePrompt, sampler = profile.sampler, steps = profile.steps,
                         scale = profile.scale, freeTierOnly = profile.freeTierOnly, aspectRatio = profile.aspectRatio,
                         resolution = profile.resolution, workflow = profile.workflow, promptAssistant = profile.promptAssistant,
-                        systemPrompt = profile.systemPrompt, userMessagePrefix = profile.userMessagePrefix, sfwOnly = profile.sfwOnly)))
+                        systemPrompt = profile.systemPrompt, userMessagePrefix = profile.userMessagePrefix,
+                        sfwOnly = profile.sfwOnly, novelAiNativeProtocol = profile.novelAiNativeProtocol)))
             }
         }.distinctBy { it.first }
     }
@@ -266,7 +267,8 @@ class ImageApiSettingsStore @Inject constructor(
                 promptAssistant = targetProfile.promptAssistant,
                 systemPrompt = targetProfile.systemPrompt,
                 userMessagePrefix = targetProfile.userMessagePrefix,
-                sfwOnly = targetProfile.sfwOnly
+                sfwOnly = targetProfile.sfwOnly,
+                novelAiNativeProtocol = targetProfile.novelAiNativeProtocol
             )
             writeCurrent(prefs, next)
         }
@@ -427,6 +429,9 @@ class ImageApiSettingsStore @Inject constructor(
         prefs[KEY_SCALE] = next.scale
         prefs[KEY_FREE_TIER_ONLY] = next.freeTierOnly
         prefs[KEY_SFW_ONLY] = next.sfwOnly
+        val nativeProtocol = next.novelAiNativeProtocol
+        if (nativeProtocol == null) prefs.remove(KEY_NOVELAI_NATIVE_PROTOCOL)
+        else prefs[KEY_NOVELAI_NATIVE_PROTOCOL] = nativeProtocol.toString()
         prefs[KEY_ASPECT_RATIO] = next.aspectRatio
         prefs[KEY_RESOLUTION] = next.resolution
         prefs[KEY_WORKFLOW] = next.workflow
@@ -449,6 +454,7 @@ class ImageApiSettingsStore @Inject constructor(
         scale = prefs[KEY_SCALE] ?: 5f,
         freeTierOnly = prefs[KEY_FREE_TIER_ONLY] ?: true,
         sfwOnly = prefs[KEY_SFW_ONLY] ?: false,
+        novelAiNativeProtocol = prefs[KEY_NOVELAI_NATIVE_PROTOCOL]?.toBooleanStrictOrNull(),
         aspectRatio = prefs[KEY_ASPECT_RATIO].orEmpty(),
         resolution = prefs[KEY_RESOLUTION].orEmpty(),
         workflow = prefs[KEY_WORKFLOW].orEmpty(),
@@ -511,7 +517,8 @@ class ImageApiSettingsStore @Inject constructor(
         promptAssistant = promptAssistant,
         systemPrompt = systemPrompt,
         userMessagePrefix = userMessagePrefix,
-        sfwOnly = sfwOnly
+        sfwOnly = sfwOnly,
+        novelAiNativeProtocol = novelAiNativeProtocol
     )
 
     /** The old settings page highlighted presets by these five fields. */
@@ -540,7 +547,8 @@ class ImageApiSettingsStore @Inject constructor(
         systemPrompt = profile.systemPrompt,
         userMessagePrefix = profile.userMessagePrefix,
         activePresetId = id,
-        sfwOnly = profile.sfwOnly
+        sfwOnly = profile.sfwOnly,
+        novelAiNativeProtocol = profile.novelAiNativeProtocol
     )
 
     companion object {
@@ -620,6 +628,7 @@ class ImageApiSettingsStore @Inject constructor(
         private val KEY_SCALE = floatPreferencesKey("image_api_scale")
         private val KEY_FREE_TIER_ONLY = booleanPreferencesKey("image_api_free_tier_only")
         private val KEY_SFW_ONLY = booleanPreferencesKey("image_api_sfw_only")
+        private val KEY_NOVELAI_NATIVE_PROTOCOL = stringPreferencesKey("image_api_novelai_native_protocol")
         private val KEY_ASPECT_RATIO = stringPreferencesKey("image_api_aspect_ratio")
         private val KEY_RESOLUTION = stringPreferencesKey("image_api_resolution")
         private val KEY_WORKFLOW = stringPreferencesKey("image_api_workflow")

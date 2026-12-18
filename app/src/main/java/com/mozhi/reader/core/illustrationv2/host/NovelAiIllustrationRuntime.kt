@@ -8,6 +8,8 @@ import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
+import com.mozhi.reader.core.illustration.vision.ChapterLedgerStore
+import com.mozhi.reader.core.illustration.vision.StoryLookStore
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.core.illustration.vision.StylePreset as ArtStylePreset
 import com.mozhi.reader.core.illustration.vision.composeStyleNegative
@@ -63,6 +65,8 @@ class NovelAiIllustrationRuntime @Inject constructor(
     val promptWeights = com.mozhi.reader.core.illustration.vision.PromptWeightStore(
         File(context.filesDir, "nai-vision/prompt-weights-v1.json"))
     val stylePresets = StylePresetStore(File(context.filesDir, "nai-vision/style-presets-v1.json"))
+    val storyLooks = StoryLookStore(File(context.filesDir, "nai-vision/story-look-v1.json"))
+    val chapterLedgers = ChapterLedgerStore(File(context.filesDir, "nai-vision/chapter-ledger-v1.json"))
     val directorPresets = DirectorPresetStore(File(context.filesDir, "nai-director"))
     val stDirectorPresets = com.mozhi.reader.core.director.StDirectorPresetStore(File(context.filesDir, "nai-director"))
     val sessions = IllustrationSessionRepository(GenerationSessionStore(File(context.filesDir, "nai-sessions/sessions-v2.json")))
@@ -90,7 +94,8 @@ class NovelAiIllustrationRuntime @Inject constructor(
     val service = IllustrationSessionService(sessions, gateway, environment)
     val adoptionRecovery = HostAdoptionRecovery(illustrations, sessions, service)
 
-    suspend fun context(bookId: Long, chapterIndex: Int, fullChapterAuthorized: Boolean = false): HostChapterContext = withContext(Dispatchers.IO) {
+    suspend fun context(bookId: Long, chapterIndex: Int, fullChapterAuthorized: Boolean = false,
+        includeSoftCharacters: Boolean = false): HostChapterContext = withContext(Dispatchers.IO) {
         val book = library.getBook(bookId) ?: error("书籍不存在。")
         require(book.removedAt == 0L) { "书籍已移除。" }
         // 阅读前预生成：章节配图与视觉设定可以面向尚未翻开的章节提前设计，只按章节时间线隔离后续章节。
@@ -99,15 +104,9 @@ class NovelAiIllustrationRuntime @Inject constructor(
         require(scope.allowsChapter(chapterIndex)) { "章节不存在或超出范围。" }
         val chapter = library.getChapter(bookId, chapterIndex) ?: error("章节不存在。")
         val body = library.readChapterTextStrict(bookId, chapter)
-        val looks = consistency.looks(bookId)
-        val characters = database.novelWorkbenchDao().characters(bookId).filter {
-            it.confirmed && it.appearanceLocked && it.appearance.isNotBlank() && scope.allowsPosition(it.sinceChapter, 0)
-        }.map { character ->
-            val appearances = looks.filter { it.characterKey == character.characterKey && it.natural.ifBlank { it.tags }.isNotBlank() &&
-                scope.allowsPosition(it.sinceChapter, 0) && lookWithinScope(it, scope) }
-                .effectiveLookForChapter(chapterIndex)?.let(::listOf).orEmpty()
-            HostCharacter(character.characterKey, character.name, appearances, true)
-        }.filter { it.appearances.isNotEmpty() }
+        val looks = consistency.looks(bookId).filter { lookWithinScope(it, scope) }
+        val characters = buildHostCharacters(bookId, chapterIndex, database.novelWorkbenchDao().characters(bookId),
+            looks, scope, includeSoftCharacters, storyLooks)
         val outfits = database.studioLibraryDao().observeMaterials(bookId).first().filter {
             it.enabled && it.kind == MaterialParts.KIND_OUTFIT
         }.map { outfit -> HostOutfit(outfit.id, outfit.name, listOf(outfit.description, outfit.positive,
@@ -127,6 +126,14 @@ class NovelAiIllustrationRuntime @Inject constructor(
             })
     }
 
+    /** Re-loads soft candidates only when a selection references a character missing from the locked set. */
+    private suspend fun contextForSelections(bookId: Long, chapterIndex: Int, fullChapterAuthorized: Boolean,
+        selections: List<HostCharacterSelection>): HostChapterContext {
+        val base = context(bookId, chapterIndex, fullChapterAuthorized)
+        return if (selections.any { selection -> base.characters.none { it.key == selection.characterKey } })
+            context(bookId, chapterIndex, fullChapterAuthorized, includeSoftCharacters = true) else base
+    }
+
     suspend fun pickChapter(bookId: Long, chapterIndex: Int, limit: Int, fullChapterAuthorized: Boolean = false,
         beforeAnalysis: suspend () -> Unit = {}, afterAnalysis: suspend () -> Unit = {}): List<SelectedPassage> =
         withContext(Dispatchers.IO) {
@@ -141,7 +148,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
         selections: List<HostCharacterSelection>, schemeId: String, instruction: String = "",
         fullChapterAuthorized: Boolean = false): GenerationSessionInput =
         withContext(Dispatchers.IO) {
-            val current = context(bookId, chapterIndex, fullChapterAuthorized)
+            val current = contextForSelections(bookId, chapterIndex, fullChapterAuthorized, selections)
             val loreSnapshot = augmentedLore(bookId, lore.snapshot(bookId))
             val director = directorPresets.resolveCurrent(true)
             val verified = validateHostPassages(current.body, current.readableEnd, chapterIndex, passages)
@@ -174,11 +181,12 @@ class NovelAiIllustrationRuntime @Inject constructor(
                 current.characters.first { it.key == selection.characterKey }.appearances.first { it.id == selection.appearanceId }
             }
             val resolved = clients.imageGeneration(schemeId)
-            requireNotNull(resolved.settings) { "生图方案缺少有效配置。" }
+            val settings = requireNotNull(resolved.settings) { "生图方案缺少有效配置。" }
+            val generation = stylePresetGenerationParameters(stylePresets.activeStyleForBook(bookId), settings)
             val referencePlan = planReferences(resolved.client.capabilities, castLooks, style)
             val baseRecipe = ImageRecipe(style = style, cast = castLooks, references = referencePlan.references,
                 referenceVersions = emptyMap(), taskInstruction = instruction,
-                generationChannelPresetId = schemeId, automaticRouting = false)
+                generationChannelPresetId = schemeId, automaticRouting = false, generation = generation)
             val recipe = baseRecipe.copy(referenceVersions = consistency.referenceVersions(baseRecipe))
                 .withHostSelections(selections)
             GenerationSessionInput(bookId, chapterIndex, verified.first().stableAnchor, verified,
@@ -212,9 +220,11 @@ class NovelAiIllustrationRuntime @Inject constructor(
      */
     suspend fun startStDirectorChapter(bookId: Long, chapterIndex: Int, selections: List<HostCharacterSelection>,
         schemeId: String, instruction: String = "", fullChapterAuthorized: Boolean = false,
-        random: kotlin.random.Random = kotlin.random.Random.Default): GenerationSession = withContext(Dispatchers.IO) {
+        random: kotlin.random.Random = kotlin.random.Random.Default,
+        flexibleAnchors: Boolean = false): GenerationSession = withContext(Dispatchers.IO) {
         val document = stDirectorPresets.activePreset() ?: error("请先导入并启用一个 ST 多图导演预设。")
-        val current = context(bookId, chapterIndex, fullChapterAuthorized)
+        val current = contextForSelections(bookId, chapterIndex, fullChapterAuthorized, selections)
+        val (prevLedger, prevPrevLedger) = chapterLedgers.previousLedgers(bookId, chapterIndex)
         val body = current.body
         val readableEnd = current.readableEnd
         val loreSnapshot = augmentedLore(bookId, lore.snapshot(bookId))
@@ -245,14 +255,16 @@ class NovelAiIllustrationRuntime @Inject constructor(
             genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe),
             genericOutfits = current.outfits.map { "${it.name}: ${it.detail}" },
             loreText = loreText, userRequest = instruction,
-            constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText
+            constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText,
+            prevLedger = prevLedger, prevPrevLedger = prevPrevLedger
         )
         val rendered = com.mozhi.reader.ai.stpreset.StPresetDirector.buildMessages(document, variablesInput, random)
         val chat = clients.forRole(ModelRole.ST_MULTI_DIRECTOR)
         val raw = chat.client.chat(rendered.messages, chat.options.copy(reasoning = null))
         com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
         val outcome = com.mozhi.reader.ai.stpreset.StPresetDirector.parseOutcome(
-            document, raw, body, chapterIndex, readableEnd, frozenLoreHits)
+            document, raw, body, chapterIndex, readableEnd, frozenLoreHits, flexibleAnchors)
+        chapterLedgers.save(bookId, chapterIndex, outcome.ledger)
         val base = snapshot(bookId, chapterIndex, outcome.passages, selections, schemeId, instruction, fullChapterAuthorized)
         val input = base.copy(stDirector = outcome.snapshot)
         val windows = outcome.passages.map { passage -> LoreMatcher.windowBefore(body, passage.startOffset, readableEnd) }

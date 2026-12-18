@@ -346,8 +346,9 @@ internal fun normalizeEditedTags(text: String): String =
 internal fun validateDirectedFields(positive: String, negative: String, mode: DirectorModelType,
     caps: ImageCapabilities, requireEnglish: Boolean = true) {
     require(positive.isNotBlank()) { "主提示词不能为空。" }
+    val checkEnglish = requireEnglish && !caps.multilingual
     listOf(positive to caps.maxPromptChars, negative to caps.maxNegativePromptChars).forEach { (text, limit) ->
-        if (requireEnglish) {
+        if (checkEnglish) {
             ImageClientSupport.requireEnglishTags(text)
             if (mode == DirectorModelType.TAG && caps.tags) {
                 require(ImageClientSupport.sanitizeEnglishTags(text) == text) {
@@ -364,9 +365,10 @@ internal fun validateFrozenFields(positive: String, negative: String, characters
     requireEnglish: Boolean = true) {
     require(positive.isNotBlank()) { "主提示词不能为空。" }
     require(characters.size <= caps.maxCharacters && (characters.isEmpty() || caps.perCharacterPrompt))
+    val checkEnglish = requireEnglish && !caps.multilingual
     listOf(positive to caps.maxPromptChars, negative to caps.maxNegativePromptChars).plus(
         characters.map { it to caps.maxCharacterPromptChars }).forEach { (text, limit) ->
-        if (requireEnglish) {
+        if (checkEnglish) {
             ImageClientSupport.requireEnglishTags(text)
             if (caps.tags) {
                 require(ImageClientSupport.sanitizeEnglishTags(text) == text) {

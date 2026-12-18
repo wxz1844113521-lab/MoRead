@@ -37,6 +37,15 @@ object ImageGenerationErrorClassifier {
 
     fun classify(throwable: Throwable?, httpStatus: Int? = null): ClassifiedImageError {
         val status = httpStatus ?: extractHttpStatus(throwable)
+        if (containsRecaptchaToken(throwable)) {
+            return ClassifiedImageError(
+                category = ImageFailureCategory.REQUEST_INVALID,
+                httpStatus = status,
+                shouldRetry = false,
+                maxRetries = 0,
+                userMessage = NovelAiPromptGuard.RECAPTCHA_USER_MESSAGE
+            )
+        }
         if (status != null) return fromHttpStatus(status)
 
         if (throwable != null) {
@@ -115,6 +124,17 @@ object ImageGenerationErrorClassifier {
                 if (delayFn != null) delayFn(delayMillis) else delay(delayMillis)
             }
         }
+    }
+
+    private fun containsRecaptchaToken(throwable: Throwable?): Boolean {
+        var current = throwable
+        var depth = 0
+        while (current != null && depth < MAX_CAUSE_DEPTH) {
+            if (NovelAiPromptGuard.isRecaptchaDetail(current.message.orEmpty())) return true
+            current = current.cause
+            depth++
+        }
+        return false
     }
 
     private fun extractHttpStatus(throwable: Throwable?): Int? {

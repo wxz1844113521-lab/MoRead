@@ -16,7 +16,12 @@ data class StylePreset(
     val negativeTags: String = "",
     val recommendedAspect: String? = null,
     val builtIn: Boolean = false,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    /** 可选绑定模型名；为空表示不限制。 */
+    val boundModel: String? = null,
+    val boundSteps: Int? = null,
+    val boundScale: Float? = null,
+    val boundSampler: String? = null
 )
 
 /** Decoded preset store state with book overrides indexed by numeric book id. */
@@ -198,7 +203,11 @@ class StylePresetStore(private val file: File) {
         artistTags = preset.artistTags.trim(),
         styleTags = preset.styleTags.trim(),
         negativeTags = preset.negativeTags.trim(),
-        recommendedAspect = preset.recommendedAspect?.trim()?.takeIf { it.isNotEmpty() }
+        recommendedAspect = preset.recommendedAspect?.trim()?.takeIf { it.isNotEmpty() },
+        boundModel = preset.boundModel?.trim()?.takeIf { it.isNotEmpty() },
+        boundSteps = preset.boundSteps?.takeIf { it > 0 }?.coerceAtMost(50),
+        boundScale = preset.boundScale?.takeIf { it.isFinite() }?.coerceIn(0f, 10f),
+        boundSampler = preset.boundSampler?.trim()?.takeIf { it.isNotEmpty() }
     )
 
     private fun StylePresetFile.toState(): StylePresetState = StylePresetState(

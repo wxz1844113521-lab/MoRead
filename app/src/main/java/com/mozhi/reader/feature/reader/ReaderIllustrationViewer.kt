@@ -1,6 +1,7 @@
 package com.mozhi.reader.feature.reader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +38,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -68,29 +75,47 @@ internal data class ReaderIllustrationViewerState(
     val initialVersionId: String? = null
 )
 
+internal data class ReaderIllustrationViewerSlot(
+    val imageId: String,
+    val versionId: String,
+    val versionIndex: Int,
+    val versionCount: Int
+)
+
 internal data class ReaderIllustrationViewerPlan(
     val paths: List<String>,
-    val initialIndex: Int
+    val initialIndex: Int,
+    val slots: List<ReaderIllustrationViewerSlot> = emptyList()
 )
 
 internal fun resolveReaderIllustrationViewer(state: ReaderIllustrationViewerState): ReaderIllustrationViewerPlan {
     val flattened = state.images.flatMap { image ->
-        image.versions.filter { it.path.isNotBlank() }.map { image.id to it }
+        val versions = image.versions.filter { it.path.isNotBlank() }
+        versions.mapIndexed { versionIndex, version ->
+            Triple(image.id, version, ReaderIllustrationViewerSlot(
+                image.id, version.id, versionIndex, versions.size
+            ))
+        }
     }
     if (flattened.isEmpty()) return ReaderIllustrationViewerPlan(emptyList(), 0)
 
-    val selectedIndex = flattened.indexOfFirst { (imageId, version) ->
+    val selectedIndex = flattened.indexOfFirst { (imageId, version, _) ->
         imageId == state.initialImageId && version.id == state.initialVersionId
     }.takeIf { it >= 0 }
-        ?: flattened.indexOfFirst { (imageId, _) -> imageId == state.initialImageId }.takeIf { it >= 0 }
+        ?: flattened.indexOfFirst { (imageId, _, _) -> imageId == state.initialImageId }.takeIf { it >= 0 }
         ?: 0
-    return ReaderIllustrationViewerPlan(flattened.map { it.second.path }, selectedIndex)
+    return ReaderIllustrationViewerPlan(
+        flattened.map { it.second.path },
+        selectedIndex,
+        flattened.map { it.third }
+    )
 }
 
 @Composable
 internal fun ReaderIllustrationViewer(
     state: ReaderIllustrationViewerState,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSwitchVersion: (imageId: String, versionId: String) -> Unit = { _, _ -> }
 ) {
     val plan = resolveReaderIllustrationViewer(state)
     if (plan.paths.isEmpty()) return
@@ -99,6 +124,18 @@ internal fun ReaderIllustrationViewer(
     var scale by remember(index) { mutableFloatStateOf(1f) }
     var offsetX by remember(index) { mutableFloatStateOf(0f) }
     var offsetY by remember(index) { mutableFloatStateOf(0f) }
+    fun goTo(target: Int) {
+        if (target !in plan.paths.indices || target == index) return
+        val from = plan.slots.getOrNull(index)
+        val to = plan.slots.getOrNull(target)
+        index = target
+        scale = 1f
+        offsetX = 0f
+        offsetY = 0f
+        if (from != null && to != null && from.imageId == to.imageId && from.versionId != to.versionId) {
+            onSwitchVersion(from.imageId, to.versionId)
+        }
+    }
     val path = plan.paths[index]
     val request = remember(path) {
         ImageRequest.Builder(context).data(File(path)).build()
@@ -122,7 +159,18 @@ internal fun ReaderIllustrationViewer(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF101114))) {
+        Column(
+            Modifier.fillMaxSize().background(Color(0xFF101114))
+                .testTag("reader-illustration-viewer")
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.DirectionLeft, Key.VolumeDown -> { goTo(index - 1); true }
+                        Key.DirectionRight, Key.VolumeUp -> { goTo(index + 1); true }
+                        else -> false
+                    }
+                }
+        ) {
             Surface(color = Color(0xFF1D2024)) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) {
@@ -153,6 +201,16 @@ internal fun ReaderIllustrationViewer(
                             }
                         })
                     }
+                    .pointerInput(index, plan.paths) {
+                        var totalDrag = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { totalDrag = 0f },
+                            onDragEnd = {
+                                if (totalDrag <= -80f) goTo(index + 1)
+                                else if (totalDrag >= 80f) goTo(index - 1)
+                            }
+                        ) { _, dragAmount -> totalDrag += dragAmount }
+                    }
                     .pointerInput(index) {
                         detectTransformGestures { _, pan, zoom, _ ->
                             scale = (scale * zoom).coerceIn(1f, 6f)
@@ -180,29 +238,50 @@ internal fun ReaderIllustrationViewer(
                 )
             }
             Surface(color = Color(0xFF1D2024)) {
+                val currentSlot = plan.slots.getOrNull(index)
+                if (currentSlot != null && currentSlot.versionCount >= 2) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("reader-illustration-viewer-version-bar"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        IconButton(
+                            enabled = currentSlot.versionIndex > 0,
+                            onClick = { goTo(index - 1) },
+                            modifier = Modifier.testTag("reader-illustration-viewer-version-prev")
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack,
+                                stringResource(R.string.reader_art_version_previous), tint = Color.White)
+                        }
+                        Text(
+                            stringResource(R.string.reader_art_version_bar, currentSlot.versionIndex + 1, currentSlot.versionCount),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 8.dp).testTag("reader-illustration-viewer-version-label")
+                        )
+                        IconButton(
+                            enabled = currentSlot.versionIndex < currentSlot.versionCount - 1,
+                            onClick = { goTo(index + 1) },
+                            modifier = Modifier.testTag("reader-illustration-viewer-version-next")
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowForward,
+                                stringResource(R.string.reader_art_version_next), tint = Color.White)
+                        }
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    IconButton(enabled = index > 0, onClick = {
-                        index--
-                        scale = 1f
-                        offsetX = 0f
-                        offsetY = 0f
-                    }) {
+                    IconButton(enabled = index > 0, onClick = { goTo(index - 1) }) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack,
                             stringResource(R.string.reader_illustration_viewer_previous), tint = Color.White)
                     }
                     Text(stringResource(R.string.reader_illustration_viewer_hint), color = Color.LightGray,
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.then(if (showZoomHint) Modifier else Modifier.alpha(0f)))
-                    IconButton(enabled = index < plan.paths.lastIndex, onClick = {
-                        index++
-                        scale = 1f
-                        offsetX = 0f
-                        offsetY = 0f
-                    }) {
+                    IconButton(enabled = index < plan.paths.lastIndex, onClick = { goTo(index + 1) }) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowForward,
                             stringResource(R.string.reader_illustration_viewer_next), tint = Color.White)
                     }

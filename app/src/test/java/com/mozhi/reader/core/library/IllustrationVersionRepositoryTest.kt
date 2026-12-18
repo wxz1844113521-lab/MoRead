@@ -47,6 +47,44 @@ class IllustrationVersionRepositoryTest {
         coVerify(exactly = 0) { dao.switchReaderReference(any(), any()) }
     }
 
+    @Test fun versionsForReaderAnchorListsCurrentAndHistoricalFilesInCreationOrder() = runTest {
+        val oldFile = temporary.newFile("old.png").apply { writeBytes(byteArrayOf(1)) }
+        val currentFile = temporary.newFile("current.png").apply { writeBytes(byteArrayOf(1)) }
+        val dao = mockk<IllustrationDao>()
+        val current = image(15, currentFile.absolutePath).copy(createdAt = 3, id = 15)
+        val old = image(14, oldFile.absolutePath).copy(createdAt = 1, id = 14)
+        val missing = image(13, temporary.root.resolve("missing.png").absolutePath).copy(createdAt = 2, id = 13)
+        coEvery { dao.usesForReaderAnchor(7, 0, 20, "anchor") } returns listOf(
+            use(14, "slot-old", "INLINE"),
+            use(13, "slot-missing", "CG"),
+            use(12, "slot-cover", "COVER")
+        )
+        coEvery { dao.get(14) } returns old
+        coEvery { dao.get(13) } returns missing
+        coEvery { dao.get(12) } returns image(12, oldFile.absolutePath)
+
+        val versions = IllustrationRepository(mockk<Context>(), dao, mockk(relaxed = true))
+            .versionsForReaderAnchor(current)
+
+        assertEquals(listOf(14L, 15L), versions.map { it.id })
+        coVerify(exactly = 0) { dao.get(12) }
+        coVerify(exactly = 1) { dao.usesForReaderAnchor(7, 0, 20, "anchor") }
+    }
+
+    @Test fun versionsForReaderAnchorWithoutChapterOnlyReturnsLiveCurrentArt() = runTest {
+        val dao = mockk<IllustrationDao>()
+        val missing = image(15, temporary.root.resolve("missing.png").absolutePath).copy(chapterIndex = null)
+        val repository = IllustrationRepository(mockk<Context>(), dao, mockk(relaxed = true))
+
+        assertTrue(repository.versionsForReaderAnchor(missing).isEmpty())
+        coVerify(exactly = 0) { dao.usesForReaderAnchor(any(), any(), any(), any()) }
+    }
+
+    private fun use(imageId: Long, key: String, purpose: String) = com.mozhi.reader.core.database.entity.IllustrationUseEntity(
+        bookId = 7, useKey = key, illustrationId = imageId, chapterIndex = 0, charOffset = 20,
+        anchorJson = "anchor", purpose = purpose, characterKey = "", current = false, updatedAt = 1
+    )
+
     private fun image(id: Long, path: String) = IllustrationEntity(id = id, bookId = 7,
         chapterIndex = 0, charOffset = 20, textAnchorJson = "anchor", imagePath = path, prompt = "", createdAt = 1)
 }

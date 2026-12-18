@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import com.mozhi.reader.core.database.dao.IllustrationDao
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
+import com.mozhi.reader.core.media.IllustrationThumbnailCache
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -49,6 +50,30 @@ class IllustrationRepository @Inject constructor(
         return saved
     }
 
+    /**
+     * 同一正文锚点（bookId + chapterIndex + charOffset + anchorJson）下曾使用过的正式历史版本，
+     * 按 createdAt 升序返回；包含当前版本，并过滤掉文件已丢失的资产。
+     */
+    suspend fun versionsForReaderAnchor(image: IllustrationEntity): List<IllustrationEntity> {
+        val chapter = image.chapterIndex ?: return withContext(Dispatchers.IO) {
+            listOf(image).filter { File(it.imagePath).let { file -> file.isFile && file.length() > 0 } }
+        }
+        val anchor = image.textAnchorJson
+        val offset = image.charOffset
+        val ids = linkedSetOf(image.id)
+        if (offset != null) {
+            dao.usesForReaderAnchor(image.bookId, chapter, offset, anchor)
+                .filter { it.purpose in setOf("INLINE", "CG") }
+                .mapTo(ids) { it.illustrationId }
+        }
+        val rows = ids.mapNotNull { id -> if (id == image.id) image else dao.get(id) }
+            .filter { it.bookId == image.bookId && it.imagePath.isNotBlank() }
+        return withContext(Dispatchers.IO) {
+            rows.filter { File(it.imagePath).let { file -> file.isFile && file.length() > 0 } }
+                .sortedWith(compareBy({ it.createdAt }, { it.id }))
+        }
+    }
+
     /** v13 之前选区生图只有文件没有元数据；首次进书籍详情时补进插图廊。 */
     suspend fun backfillLegacyFiles(bookId: Long) {
         val known = dao.getForBook(bookId).mapTo(hashSetOf()) { File(it.imagePath).canonicalPath }
@@ -84,7 +109,13 @@ class IllustrationRepository @Inject constructor(
         if (saved.shouldEmbedInReader()) {
             settingsRepository.setArtEmbedded(saved.bookId, true)
         }
+        warmThumbnail(saved.imagePath)
         return saved
+    }
+
+    private suspend fun warmThumbnail(imagePath: String) {
+        if (imagePath.isBlank()) return
+        withContext(Dispatchers.IO) { runCatching { IllustrationThumbnailCache.ensureThumbnail(imagePath) } }
     }
 
     /** Explicit user acceptance; background annotation assets keep their visibility boundary. */
@@ -99,7 +130,9 @@ class IllustrationRepository @Inject constructor(
                 textAnchorJson = replace.textAnchorJson, sourceText = replace.sourceText)
         }
         // Retain the original until Room has accepted the new path, so a failed save is retryable.
+        warmThumbnail(promoted.imagePath)
         if (discardSourceAfterSave && promoted.imagePath != illustration.imagePath) withContext(Dispatchers.IO) {
+            IllustrationThumbnailCache.deleteThumbnail(illustration.imagePath)
             File(illustration.imagePath).delete()
             File("${illustration.imagePath}.recipe.json").delete()
         }
@@ -112,6 +145,7 @@ class IllustrationRepository @Inject constructor(
         val source = File(imagePath)
         val canonical = runCatching { source.canonicalFile }.getOrNull() ?: return@withContext
         if (canonical.parentFile != annotationsDir) return@withContext
+        IllustrationThumbnailCache.deleteThumbnail(canonical.absolutePath)
         canonical.delete()
         File("${canonical.absolutePath}.recipe.json").delete()
         Unit
@@ -127,6 +161,7 @@ class IllustrationRepository @Inject constructor(
         val root = File(context.filesDir, "illustrations").canonicalFile
         runCatching {
             if (file.canonicalFile.toPath().startsWith(root.toPath())) {
+                IllustrationThumbnailCache.deleteThumbnail(file.absolutePath)
                 file.delete()
                 File("${file.absolutePath}.recipe.json").delete()
             }

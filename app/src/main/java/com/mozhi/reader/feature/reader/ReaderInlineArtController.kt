@@ -1,0 +1,182 @@
+package com.mozhi.reader.feature.reader
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.ai.media.ImagePromptComposer
+import com.mozhi.reader.ai.media.ImageRecipeCodec
+import com.mozhi.reader.ai.media.ReaderInlineArtPrompts
+import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.di.ApplicationScope
+import com.mozhi.reader.core.i18n.UiText
+import com.mozhi.reader.core.library.IllustrationRepository
+import com.mozhi.reader.core.media.ImageApiSettings
+import com.mozhi.reader.core.media.ImageApiSettingsStore
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+internal class BlankInlinePromptException : IllegalArgumentException()
+
+/**
+ * 正文插图「原地微操」协调器：重画 / 改提示词 / AI 一句话改都在后台完成并原地替换正文引用，
+ * 旧图经 [IllustrationRepository.keepStudioCandidate] 自动保留在历史版本中可切回。
+ */
+@Singleton
+class ReaderInlineArtController @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val media: AiMediaGenerationService,
+    private val illustrations: IllustrationRepository,
+    private val settingsStore: ImageApiSettingsStore,
+    private val promptComposer: ImagePromptComposer,
+    @ApplicationScope private val scope: CoroutineScope
+) {
+    private val _inPlaceRedrawingIds = MutableStateFlow<Set<Long>>(emptySet())
+    val inPlaceRedrawingIds: StateFlow<Set<Long>> = _inPlaceRedrawingIds.asStateFlow()
+
+    private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 8)
+    val messages: SharedFlow<UiText> = _messages.asSharedFlow()
+
+    private val jobs = ConcurrentHashMap<Long, Job>()
+
+    fun redrawInPlace(bookId: Long, art: IllustrationEntity) = launchInPlace(art) {
+        performRedraw(bookId, art)
+    }
+
+    fun editPromptInPlace(
+        bookId: Long,
+        art: IllustrationEntity,
+        editedPositive: String,
+        editedNegative: String
+    ) = launchInPlace(art) {
+        performPromptEdit(bookId, art, editedPositive, editedNegative)
+    }
+
+    fun aiTweakInPlace(bookId: Long, art: IllustrationEntity, userInstruction: String) = launchInPlace(art) {
+        performAiTweak(bookId, art, userInstruction)
+    }
+
+    private fun launchInPlace(art: IllustrationEntity, block: suspend () -> Unit) {
+        val id = art.id
+        synchronized(jobs) {
+            if (jobs.containsKey(id)) {
+                _messages.tryEmit(UiText.of(R.string.reader_art_inline_busy))
+                return
+            }
+            jobs[id] = scope.launch {
+                _inPlaceRedrawingIds.update { it + id }
+                try {
+                    block()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: BlankInlinePromptException) {
+                    _messages.tryEmit(UiText.of(R.string.reader_art_inline_blank_prompt))
+                } catch (_: Exception) {
+                    _messages.tryEmit(UiText.of(R.string.reader_art_inline_failed))
+                } finally {
+                    _inPlaceRedrawingIds.update { it - id }
+                    synchronized(jobs) { jobs.remove(id) }
+                }
+            }
+        }
+    }
+
+    /** 直接基于原图提示词与配方在当前激活方案下重画 1 张，成功后原地替换。 */
+    internal suspend fun performRedraw(bookId: Long, art: IllustrationEntity) {
+        val settings = settingsStore.current()
+        val positive = normalizePrompt(art.prompt, settings, negative = false)
+        if (positive.isBlank()) throw BlankInlinePromptException()
+        val savedNegative = ImageRecipeCodec.decode(art.recipeJson)?.style?.negative.orEmpty()
+        val negative = normalizePrompt(savedNegative, settings, negative = true)
+        generateAndReplace(bookId, art, positive, negative.takeIf(String::isNotBlank))
+    }
+
+    /** 「自己改」：剥离全角括号备注；非 V5 且含中文时先经 IMAGE_PROMPT 翻译为英文标签再出图。 */
+    internal suspend fun performPromptEdit(
+        bookId: Long,
+        art: IllustrationEntity,
+        editedPositive: String,
+        editedNegative: String
+    ) {
+        val settings = settingsStore.current()
+        val positive = normalizePrompt(editedPositive, settings, negative = false)
+        if (positive.isBlank()) throw BlankInlinePromptException()
+        val negative = normalizePrompt(editedNegative, settings, negative = true)
+        generateAndReplace(bookId, art, positive, negative.takeIf(String::isNotBlank))
+    }
+
+    /** 「AI 一句话改」：基于原提示词 + 原文语境 + 用户指令改写提示词后直接后台出图。 */
+    internal suspend fun performAiTweak(bookId: Long, art: IllustrationEntity, userInstruction: String) {
+        val settings = settingsStore.current()
+        val basePrompt = art.prompt.trim()
+        if (basePrompt.isBlank()) throw BlankInlinePromptException()
+        val advice = ReaderInlineArtPrompts.tweakAdvice(userInstruction, art.sourceText)
+        val rewritten = ReaderInlineArtPrompts.stripFullWidthNotes(
+            promptComposer.revise(basePrompt, advice, planSettings = settings)
+        )
+        if (rewritten.isBlank()) throw BlankInlinePromptException()
+        val savedNegative = ImageRecipeCodec.decode(art.recipeJson)?.style?.negative.orEmpty()
+        val negative = normalizePrompt(savedNegative, settings, negative = true)
+        generateAndReplace(bookId, art, rewritten, negative.takeIf(String::isNotBlank))
+    }
+
+    internal suspend fun normalizePrompt(raw: String, settings: ImageApiSettings, negative: Boolean): String {
+        val stripped = ReaderInlineArtPrompts.stripFullWidthNotes(raw)
+        if (stripped.isBlank()) return ""
+        if (!ReaderInlineArtPrompts.requiresTranslation(settings, stripped)) return stripped
+        return ReaderInlineArtPrompts.stripFullWidthNotes(
+            promptComposer.compose(
+                stripped,
+                negative = negative,
+                planSettings = settings
+            )
+        )
+    }
+
+    private suspend fun generateAndReplace(
+        bookId: Long,
+        art: IllustrationEntity,
+        positive: String,
+        negative: String?
+    ) {
+        val recipe = ReaderInlineArtPrompts.inlineRecipeFor(art, positive, negative)
+        val candidate = media.generateIllustration(
+            bookId = bookId,
+            chapterIndex = art.chapterIndex,
+            charOffset = art.charOffset,
+            sourceText = art.sourceText,
+            prompt = positive,
+            personaId = art.createdByPersonaId,
+            textAnchorJson = art.textAnchorJson,
+            persist = false,
+            recipe = recipe,
+            size = recipe.size
+        )
+        try {
+            illustrations.keepStudioCandidate(candidate, discardSourceAfterSave = true, replace = art)
+        } catch (error: Throwable) {
+            runCatching { media.discardSelectionCandidate(bookId, candidate.imagePath) }
+            throw error
+        }
+        _messages.tryEmit(UiText.of(R.string.reader_art_inline_done))
+    }
+}
+
+@HiltViewModel
+class ReaderInlineArtViewModel @Inject constructor(
+    val controller: ReaderInlineArtController
+) : ViewModel()

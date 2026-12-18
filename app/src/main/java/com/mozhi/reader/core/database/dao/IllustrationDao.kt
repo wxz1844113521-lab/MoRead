@@ -84,6 +84,14 @@ interface IllustrationDao {
     @Query("SELECT * FROM illustrations WHERE id = :id")
     suspend fun get(id: Long): IllustrationEntity?
 
+    @Query("SELECT * FROM illustration_uses WHERE bookId = :bookId AND chapterIndex = :chapterIndex AND charOffset = :charOffset AND anchorJson = :anchorJson")
+    suspend fun usesForReaderAnchor(
+        bookId: Long,
+        chapterIndex: Int,
+        charOffset: Int,
+        anchorJson: String
+    ): List<IllustrationUseEntity>
+
     @Query("SELECT * FROM illustrations WHERE bookId = :bookId")
     suspend fun getForBook(bookId: Long): List<IllustrationEntity>
 

@@ -33,6 +33,9 @@ interface IllustrationAutomationDao {
     @Query("SELECT * FROM illustration_automation_tasks WHERE id = :id")
     suspend fun task(id: String): IllustrationAutomationTaskEntity?
 
+    @Query("SELECT * FROM illustration_automation_tasks WHERE bookId = :bookId AND chapterIndex = :chapterIndex ORDER BY createdAt, updatedAt")
+    suspend fun tasksForChapter(bookId: Long, chapterIndex: Int): List<IllustrationAutomationTaskEntity>
+
     @Query("SELECT * FROM illustration_automation_tasks WHERE bookId = :bookId AND status IN ('QUEUED','ANALYZING','PLANNED','GENERATING','PAUSED','WAITING_FOR_READER','UNKNOWN_RESULT') ORDER BY createdAt, chapterIndex")
     suspend fun pendingTasks(bookId: Long): List<IllustrationAutomationTaskEntity>
 

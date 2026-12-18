@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.performScrollTo
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.ui.theme.MoReadTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,10 +57,12 @@ class ReaderIllustrationQuickPanelTest {
             )
         }
         compose.onNodeWithTag("reader-illustration-quick-panel").assertIsDisplayed()
+        compose.onNodeWithTag("reader-illustration-style-preset-row").assertDoesNotExist()
         compose.onNodeWithTag("reader-illustration-select-passage").performClick()
         compose.onNodeWithTag("reader-illustration-whole-chapter").performClick()
         compose.onNodeWithTag("reader-illustration-open-studio").performClick()
-        compose.onNodeWithTag("reader-illustration-display-switch").performClick()
+        compose.onNodeWithTag("reader-illustration-policy-section").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-illustration-display-switch").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(1, passage)
             assertEquals(1, chapter)
@@ -103,10 +107,102 @@ class ReaderIllustrationQuickPanelTest {
             )
         }
         compose.onNodeWithText("1 项任务", substring = true).assertIsDisplayed()
-        compose.onAllNodesWithText("章节配图自动化").assertCountEquals(1)
+        compose.onNodeWithText("显示与自动化设置").assertIsDisplayed()
+        compose.onNodeWithText("自然 · 手动 · 1 项任务").assertIsDisplayed()
+        compose.onAllNodesWithText("章节配图自动化").assertCountEquals(0)
         compose.onNodeWithTag("reader-illustration-policy-section").performScrollTo().performClick()
-        compose.onAllNodesWithText("章节配图自动化").assertCountEquals(1)
+        compose.onAllNodesWithText("章节配图自动化").assertCountEquals(0)
         compose.onNodeWithTag("automation-mode-MANUAL").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN")
+    fun batchSectionForwardsSelectedCountAndDismissesPanel() {
+        var batchCount = 0
+        var dismissed = 0
+        render {
+            ReaderIllustrationQuickPanel(
+                chapterTitle = "当前章", artEmbedded = false,
+                onDismiss = { dismissed++ },
+                onSelectPassage = {}, onIllustrateChapter = {}, onOpenStudio = {},
+                onArtEmbeddedChange = {}, onStartBatch = { batchCount = it }, chapterIndex = 2
+            )
+        }
+        compose.onNodeWithTag("reader-illustration-batch-count-5").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-illustration-batch-start").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(5, batchCount)
+            assertEquals(1, dismissed)
+        }
+    }
+
+    @Test
+    @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN")
+    fun stylePresetRowShowsNoneAndPresetsAndForwardsSelection() {
+        val selections = mutableListOf<String?>()
+        val presets = listOf(
+            StylePreset(id = "builtin-ink-xianxia", name = "修仙水墨国风", builtIn = true),
+            StylePreset(id = "custom-ink", name = "Custom Ink")
+        )
+        render {
+            ReaderIllustrationQuickPanel(
+                chapterTitle = "当前章",
+                artEmbedded = false,
+                onDismiss = {},
+                onSelectPassage = {},
+                onIllustrateChapter = {},
+                onOpenStudio = {},
+                onArtEmbeddedChange = {},
+                stylePresets = presets,
+                activeStyleId = "builtin-ink-xianxia",
+                onSelectStylePreset = { selections += it }
+            )
+        }
+        compose.onNodeWithTag("reader-illustration-style-preset-row").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader-illustration-style-preset-builtin-ink-xianxia").assertIsSelected()
+        compose.onNodeWithTag("reader-illustration-style-preset-none").performClick()
+        compose.onNodeWithTag("reader-illustration-style-preset-custom-ink").performClick()
+        compose.runOnIdle { assertEquals(listOf(null, "custom-ink"), selections) }
+    }
+
+    @Test
+    @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN")
+    fun retryUnfinishedButtonAppearsForFailedCurrentChapterAndForwards() {
+        var retries = 0
+        val failed = IllustrationAutomationTask(
+            id = "failed-1", bookId = 1L, chapterIndex = 2, sourceFingerprint = "fp",
+            mode = IllustrationAutomationMode.IMMERSIVE,
+            origin = IllustrationAutomationTask.Origin.CURRENT,
+            status = IllustrationAutomationTask.Status.FAILED, createdAt = 1L, updatedAt = 1L)
+        render {
+            ReaderIllustrationQuickPanel(
+                chapterTitle = "当前章", artEmbedded = false, onDismiss = {},
+                onSelectPassage = {}, onIllustrateChapter = {}, onOpenStudio = {},
+                onArtEmbeddedChange = {}, tasks = listOf(failed), chapterIndex = 2,
+                onRetryUnfinished = { retries++ }
+            )
+        }
+        compose.onNodeWithTag("reader-illustration-retry-unfinished").performScrollTo().assertIsDisplayed()
+            .performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+    }
+
+    @Test
+    @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN")
+    fun retryUnfinishedButtonHiddenForCompletedOrOtherChapterTasks() {
+        val completed = IllustrationAutomationTask(
+            id = "done-1", bookId = 1L, chapterIndex = 2, sourceFingerprint = "fp",
+            mode = IllustrationAutomationMode.IMMERSIVE,
+            origin = IllustrationAutomationTask.Origin.CURRENT,
+            status = IllustrationAutomationTask.Status.COMPLETED, createdAt = 1L, updatedAt = 1L)
+        render {
+            ReaderIllustrationQuickPanel(
+                chapterTitle = "当前章", artEmbedded = false, onDismiss = {},
+                onSelectPassage = {}, onIllustrateChapter = {}, onOpenStudio = {},
+                onArtEmbeddedChange = {}, tasks = listOf(completed), chapterIndex = 2
+            )
+        }
+        compose.onNodeWithTag("reader-illustration-retry-unfinished").assertDoesNotExist()
     }
 
     @Test
@@ -126,8 +222,9 @@ class ReaderIllustrationQuickPanelTest {
                 onPolicyChange = { policy.value = it }
             )
         }
-        compose.onNodeWithTag("reader-illustration-prefetch-quick-row").assertIsDisplayed()
-        compose.onNodeWithTag("reader-illustration-prefetch-quick-switch").performClick()
+        compose.onNodeWithTag("reader-illustration-policy-section").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-illustration-prefetch-quick-row").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader-illustration-prefetch-quick-switch").performScrollTo().performClick()
         compose.onNodeWithText("开启后台预画？").assertIsDisplayed()
         compose.onNodeWithText("授权并开启").performClick()
         compose.runOnIdle {
@@ -135,7 +232,7 @@ class ReaderIllustrationQuickPanelTest {
             assertTrue(policy.value.immersiveAuthorized)
             assertEquals(1, policy.value.preGenerateChapters)
         }
-        compose.onNodeWithTag("reader-illustration-prefetch-quick-switch").performClick()
+        compose.onNodeWithTag("reader-illustration-prefetch-quick-switch").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(IllustrationAutomationMode.MANUAL, policy.value.mode)
             assertFalse(policy.value.immersiveAuthorized)

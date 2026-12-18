@@ -16,14 +16,19 @@ data class StDirectorInput(
     val loreText: String = "",
     val userRequest: String = "",
     val constantLoreText: String = "",
-    val triggeredLoreText: String = ""
+    val triggeredLoreText: String = "",
+    /** 上一章 / 上两章的 `<ledger>` 状态账本，默认空串保持旧调用兼容。 */
+    val prevLedger: String = "",
+    val prevPrevLedger: String = ""
 )
 
 data class StDirectorOutcome(
     val snapshot: StDirectorSnapshot,
     val passages: List<SelectedPassage>,
     val proposals: List<ProposedShot>,
-    val warnings: List<String> = emptyList()
+    val warnings: List<String> = emptyList(),
+    /** 导演回复中可选的 `<ledger>` 状态账本，供下一章续接。 */
+    val ledger: String = ""
 )
 
 /**
@@ -48,7 +53,9 @@ object StPresetDirector {
             genericCharacters = input.genericCharacters.joinToString("\n"),
             genericOutfits = input.genericOutfits.joinToString("\n"),
             constantLoreText = input.constantLoreText,
-            triggeredLoreText = input.triggeredLoreText
+            triggeredLoreText = input.triggeredLoreText,
+            prevLedger = input.prevLedger,
+            prevPrevLedger = input.prevPrevLedger
         )
     }
 
@@ -72,10 +79,13 @@ object StPresetDirector {
         body: String,
         chapterIndex: Int,
         readableEnd: Int,
-        loreHits: List<com.mozhi.reader.ai.illustrationv2.FrozenLoreHit> = emptyList()
+        loreHits: List<com.mozhi.reader.ai.illustrationv2.FrozenLoreHit> = emptyList(),
+        flexibleAnchors: Boolean = false
     ): StDirectorOutcome {
         val parsed = StImageReplyParser.parse(raw)
-        val mapped = StShotAnchorMapper.map(body, chapterIndex, readableEnd, parsed.images)
+        val mapped = StShotAnchorMapper.map(
+            body, chapterIndex, readableEnd, parsed.images, flexible = flexibleAnchors
+        )
         val proposals = StShotAnchorMapper.proposedShots(mapped)
         val snapshot = StDirectorSnapshot(
             presetId = document.id,
@@ -84,6 +94,6 @@ object StPresetDirector {
             warnings = parsed.warnings,
             loreHits = loreHits
         )
-        return StDirectorOutcome(snapshot, mapped.map { it.passage }, proposals, parsed.warnings)
+        return StDirectorOutcome(snapshot, mapped.map { it.passage }, proposals, parsed.warnings, parsed.ledger)
     }
 }

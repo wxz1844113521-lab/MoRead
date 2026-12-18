@@ -35,6 +35,9 @@
     <string name="multiprovider_center_resolution">分辨率</string>
     <string name="multiprovider_center_resolution_default">默认</string>
     <string name="multiprovider_center_novelai_sampling">NovelAI 采样参数</string>
+    <string name="multiprovider_center_native_protocol">使用 NovelAI 原生协议</string>
+    <string name="multiprovider_center_advanced_connection">高级连接</string>
+    <string name="multiprovider_center_native_protocol_desc">第三方站点或反代开启后走原生 /ai/generate-image：可用 V4.5/V5 结构化提示词、Vibe 与多角色坐标；关闭则走 OpenAI 兼容中转。</string>
     <string name="multiprovider_center_free_tier">免费档安全锁</string>
     <string name="multiprovider_center_free_tier_desc">限制分辨率与步数，避免触发 anlas 点费</string>
     <string name="multiprovider_center_workflow">ComfyUI 工作流 JSON</string>

@@ -13,14 +13,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -28,6 +33,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -290,7 +299,10 @@ internal fun NovelAiSamplingFields(
     scale: String,
     onScaleChange: (String) -> Unit,
     freeTierOnly: Boolean,
-    onFreeTierOnlyChange: (Boolean) -> Unit
+    onFreeTierOnlyChange: (Boolean) -> Unit,
+    nativeProtocol: Boolean = true,
+    onNativeProtocolChange: (Boolean) -> Unit = {},
+    officialHost: Boolean = true
 ) {
     FieldLabel(stringResource(R.string.multiprovider_center_novelai_sampling))
     FlowRow(
@@ -325,6 +337,36 @@ internal fun NovelAiSamplingFields(
             modifier = Modifier.weight(1f).testTag("center-settings-scale")
         )
     }
+    if (officialHost && nativeProtocol) {
+        var advancedExpanded by remember { mutableStateOf(false) }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable { advancedExpanded = !advancedExpanded }
+                    .padding(vertical = 6.dp)
+                    .testTag("center-settings-advanced-connection"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.multiprovider_center_advanced_connection),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    if (advancedExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = stringResource(
+                        if (advancedExpanded) R.string.i18n_cleanup_collapse else R.string.i18n_cleanup_expand
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            if (advancedExpanded) NativeProtocolRow(nativeProtocol, onNativeProtocolChange)
+        }
+    } else {
+        NativeProtocolRow(nativeProtocol, onNativeProtocolChange)
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
@@ -342,6 +384,30 @@ internal fun NovelAiSamplingFields(
             checked = freeTierOnly,
             onCheckedChange = onFreeTierOnlyChange,
             modifier = Modifier.testTag("center-settings-free-tier")
+        )
+    }
+}
+
+/** Shared NovelAI native-protocol toggle; collapsed behind "Advanced connection" for official hosts. */
+@Composable
+private fun NativeProtocolRow(nativeProtocol: Boolean, onNativeProtocolChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                stringResource(R.string.multiprovider_center_native_protocol),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                stringResource(R.string.multiprovider_center_native_protocol_desc),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = nativeProtocol,
+            onCheckedChange = onNativeProtocolChange,
+            modifier = Modifier.testTag("center-settings-native-protocol")
         )
     }
 }

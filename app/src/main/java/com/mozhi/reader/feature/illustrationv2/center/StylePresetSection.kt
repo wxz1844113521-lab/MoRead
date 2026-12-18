@@ -319,6 +319,7 @@ private fun StylePresetEditorDialog(
     var styleTags by remember(initial.id) { mutableStateOf(initial.styleTags) }
     var negativeTags by remember(initial.id) { mutableStateOf(initial.negativeTags) }
     var aspect by remember(initial.id) { mutableStateOf(initial.recommendedAspect.orEmpty()) }
+    val binding = remember(initial.id) { StylePresetBindingFields(initial) }
     val canSave = !busy && name.isNotBlank()
 
     AlertDialog(
@@ -363,6 +364,7 @@ private fun StylePresetEditorDialog(
                     label = { Text(stringResource(R.string.style_preset_field_aspect)) },
                     modifier = Modifier.fillMaxWidth().testTag("style-preset-field-aspect")
                 )
+                StylePresetBindingEditor(binding, enabled = !busy, modifier = Modifier.fillMaxWidth())
             }
         },
         dismissButton = {
@@ -371,30 +373,18 @@ private fun StylePresetEditorDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    onSave(initial.copy(
+                    onSave(binding.applyTo(initial.copy(
                         name = name,
                         artistTags = artistTags,
                         styleTags = styleTags,
                         negativeTags = negativeTags,
                         recommendedAspect = aspect.trim().takeIf { it.isNotEmpty() },
                         builtIn = false
-                    ))
+                    )))
                 },
                 enabled = canSave,
                 modifier = Modifier.testTag("style-preset-save")
             ) { Text(stringResource(R.string.style_preset_save)) }
         }
     )
-}
-
-@Composable
-private fun stylePresetName(preset: StylePreset): String =
-    builtInStyleNameRes(preset.id)?.let { stringResource(it) } ?: preset.name
-
-private fun builtInStyleNameRes(id: String): Int? = when (id) {
-    "builtin-ink-xianxia" -> R.string.style_preset_builtin_ink_xianxia_name
-    "builtin-anime-impasto" -> R.string.style_preset_builtin_anime_impasto_name
-    "builtin-cinematic-realism" -> R.string.style_preset_builtin_cinematic_realism_name
-    "builtin-cyber-neon" -> R.string.style_preset_builtin_cyber_neon_name
-    else -> null
 }
