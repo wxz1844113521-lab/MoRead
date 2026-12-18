@@ -137,7 +137,8 @@ fun SettingsScreen(
     onOpenDictionaries: () -> Unit = {},
     onOpenVocabulary: () -> Unit = {},
     onOpenReadingReview: () -> Unit = {},
-    onOpenLanguage: () -> Unit = onOpenDictionaries
+    onOpenLanguage: () -> Unit = onOpenDictionaries,
+    onOpenImageGenSettings: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     MoReadRootPage(title = stringResource(R.string.nav_settings), contentPadding = contentPadding) {
@@ -166,21 +167,12 @@ fun SettingsScreen(
             }
         }
         item {
-            MoReadSection(title = stringResource(R.string.settings_section_ai), icon = Icons.Outlined.AutoAwesome, tone = SemanticSlot.AI) {
-                MoReadRow(
-                    icon = Icons.Outlined.Hub,
-                    title = stringResource(R.string.settings_ai_services),
-                    subtitle = aiServiceSummary(state.providers.size, state.models.size),
-                    onClick = onOpenAiServices
-                )
-                MoReadRowDivider()
-                MoReadRow(
-                    icon = Icons.Outlined.Psychology,
-                    title = stringResource(R.string.settings_ai_companion_title),
-                    subtitle = stringResource(R.string.settings_companion_summary),
-                    onClick = onOpenAi
-                )
-            }
+            AiServicesSettingsSection(
+                servicesSubtitle = aiServiceSummary(state.providers.size, state.models.size),
+                onOpenAiServices = onOpenAiServices,
+                onOpenAi = onOpenAi,
+                onOpenImageGenSettings = onOpenImageGenSettings
+            )
         }
         item {
             MoReadSection(title = stringResource(R.string.settings_section_data), icon = Icons.Outlined.Storage, tone = SemanticSlot.KNOWLEDGE) {

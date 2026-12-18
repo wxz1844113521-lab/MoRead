@@ -50,4 +50,27 @@
     <string name="v132_reader_strip_redrawing_keep_old">Redrawing in place — the old image stays visible…</string>
     <string name="v132_reader_inline_done_switch_hint">Switched to the new version — long-press to switch back</string>
     <string name="v132_reader_strip_retry_inline">Finish</string>
+
+    <!-- v1.32 settings trim: standalone image settings and per-book settings sheet -->
+    <string name="v132_image_gen_settings_title">Image settings</string>
+    <string name="v132_image_gen_settings_subtitle">Image API, keys and the default policy for new books</string>
+    <string name="v132_image_gen_settings_summary">Models, API keys and per-book auto illustration</string>
+    <string name="v132_image_gen_defaults_title">Default policy for new books</string>
+    <string name="v132_image_gen_defaults_unset">Not set — new books use the conservative default (Manual · Adaptive)</string>
+    <string name="v132_image_gen_defaults_current">%1$s · %2$s · %3$d chapters ahead</string>
+    <string name="v132_image_gen_defaults_mode">Default mode</string>
+    <string name="v132_image_gen_defaults_density">Default density</string>
+    <string name="v132_image_gen_defaults_save">Save as new-book default</string>
+    <string name="v132_image_gen_analysis_title">Automatic character analysis</string>
+    <string name="v132_image_gen_analysis_note">Global switch; when off, page turns never trigger analysis. Each book can override it.</string>
+    <string name="v132_center_book_settings_open">Book settings</string>
+    <string name="v132_book_settings_title">Book settings</string>
+    <string name="v132_book_settings_scheme_title">Active image scheme</string>
+    <string name="v132_book_settings_manage">Manage schemes ›</string>
+    <string name="v132_book_settings_scheme_empty">No image scheme configured yet</string>
+    <string name="v132_book_settings_auto_title">Automation &amp; character analysis</string>
+    <string name="v132_book_settings_reconfigure">Reconfigure</string>
+    <string name="v132_book_settings_save_default">Make new-book default</string>
+    <string name="v132_book_settings_analysis_book">Override for this book</string>
+    <string name="v132_book_settings_analysis_enabled">Enable auto analysis</string>
 </resources>

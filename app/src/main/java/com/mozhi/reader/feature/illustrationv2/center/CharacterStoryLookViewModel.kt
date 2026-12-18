@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 
 data class CharacterStoryLookUiState(
     val patches: Map<String, StoryLookPatch> = emptyMap(),
-    val autoEnabled: Boolean = true,
+    val autoEnabled: Boolean = false,
     val updating: Boolean = false,
     val note: String? = null,
     val noteIsError: Boolean = false,
@@ -74,7 +74,7 @@ class CharacterStoryLookViewModel @Inject constructor(
         if (bookId <= 0L) return
         viewModelScope.launch(Dispatchers.IO) {
             val patches = runCatching { runtime.storyLooks.patchesForBook(bookId) }.getOrDefault(emptyMap())
-            val auto = runCatching { runtime.storyLookUpdater.isAutoEnabled(bookId) }.getOrDefault(true)
+            val auto = runCatching { runtime.storyLookUpdater.isAutoEnabled(bookId) }.getOrDefault(false)
             mutable.value = mutable.value.copy(patches = patches, autoEnabled = auto, loaded = true)
         }
     }

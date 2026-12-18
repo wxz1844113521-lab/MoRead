@@ -3,14 +3,18 @@ package com.mozhi.reader.feature.illustrationv2.center
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.mozhi.reader.R
@@ -193,6 +197,21 @@ class StylePresetEditorSheetTest {
         assertEquals("Clear", actual.name)
     }
 
+    @Test fun sizePillsStayOnASingleScrollableRow() {
+        setEditor(
+            initial = StylePreset(id = "custom-row", name = "Row", artistTags = "ink"),
+            onSave = {}
+        )
+
+        val row = compose.onNodeWithTag("style-preset-size-row").assertExists()
+        row.assert(hasScrollAction())
+        val tops = listOf("follow", "832x1216", "1216x832", "1024x1024", "custom").map { suffix ->
+            compose.onNodeWithTag("style-preset-size-$suffix")
+                .getUnclippedBoundsInRoot().top.value.toInt()
+        }
+        assertEquals(1, tops.distinct().size)
+    }
+
     @Test fun sizePillsAndCustomInputNormalizeToPixelSizes() {
         var saved: StylePreset? = null
         setEditor(
@@ -205,17 +224,17 @@ class StylePresetEditorSheetTest {
         compose.onNodeWithTag("style-preset-save").performClick()
         assertEquals("1216x832", saved!!.boundSize)
 
-        compose.onNodeWithTag("style-preset-size-custom").performClick()
+        compose.onNodeWithTag("style-preset-size-custom").performScrollTo().performClick()
         compose.onNodeWithTag("style-preset-field-size-custom").performTextReplacement("1024×1536")
         compose.onNodeWithTag("style-preset-save").performClick()
         assertEquals("1024x1536", saved!!.boundSize)
 
-        compose.onNodeWithTag("style-preset-size-custom").performClick()
+        compose.onNodeWithTag("style-preset-size-custom").performScrollTo().performClick()
         compose.onNodeWithTag("style-preset-field-size-custom").performTextReplacement(" 1536X1024 ")
         compose.onNodeWithTag("style-preset-save").performClick()
         assertEquals("1536x1024", saved!!.boundSize)
 
-        compose.onNodeWithTag("style-preset-size-follow").performClick()
+        compose.onNodeWithTag("style-preset-size-follow").performScrollTo().performClick()
         compose.onNodeWithTag("style-preset-save").performClick()
         assertNull(saved!!.boundSize)
     }

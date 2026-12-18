@@ -1,6 +1,5 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,9 +24,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +51,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
 import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
+import com.mozhi.reader.feature.settings.ImageGenSettingsScreen
 import com.mozhi.reader.feature.settings.ImageGenSettingsViewModel
 import com.mozhi.reader.ui.components.MoReadBackdrop
 
@@ -65,22 +63,38 @@ fun IllustrationCenterScreen(
     incomingSelection: ReaderIllustrationRequest? = null,
     onSelectionConsumed: (ReaderIllustrationRequest) -> Unit = {},
     onBack: () -> Unit,
+    onOpenGlobalSettings: () -> Unit = {},
     centerViewModel: IllustrationCenterViewModel = hiltViewModel(),
     createViewModel: NovelAiIllustrationViewModel = hiltViewModel(),
     characterViewModel: ReaderCharacterLibraryViewModel = hiltViewModel(),
     settingsViewModel: ImageGenSettingsViewModel = hiltViewModel()
 ) {
+    // 旧深链会以 bookId=0 + section=settings 借壳打开一个 5 个空 Tab 的智绘中心：直接给独立生图设置页。
+    if (bookId <= 0L) {
+        ImageGenSettingsScreen(onBack = onBack)
+        return
+    }
     val center by centerViewModel.state.collectAsStateWithLifecycle()
     val create by createViewModel.state.collectAsStateWithLifecycle()
     val characters by characterViewModel.state.collectAsStateWithLifecycle()
     val settings by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    var section by rememberSaveable { mutableStateOf(IllustrationCenterSection.fromRoute(initialSection)) }
+    val legacySettingsEntry = remember(initialSection) {
+        IllustrationCenterSection.fromRoute(initialSection) == IllustrationCenterSection.SETTINGS
+    }
+    // 中心只剩 4 个内容 Tab：section=settings 落回创作页，并自动弹出右上角「本书设置」。
+    var section by rememberSaveable(bookId) {
+        mutableStateOf(
+            if (legacySettingsEntry) IllustrationCenterSection.CREATE
+            else IllustrationCenterSection.fromRoute(initialSection)
+        )
+    }
+    var bookSettingsOpen by rememberSaveable(bookId) { mutableStateOf(legacySettingsEntry) }
     var detailOpen by remember { mutableStateOf(false) }
     var wizardDismissed by rememberSaveable(bookId) { mutableStateOf(false) }
     var chapterDialog by rememberSaveable(bookId, chapterIndex) { mutableStateOf(false) }
     var chapterPlanLimit by rememberSaveable(bookId, chapterIndex) { mutableIntStateOf(5) }
     var chapterPlanPrepare by rememberSaveable(bookId, chapterIndex) { mutableStateOf(false) }
-        var characterAnalysisRequest by remember { mutableIntStateOf(0) }
+    var characterAnalysisRequest by remember { mutableIntStateOf(0) }
     var focusSelectionKey by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(bookId, chapterIndex) { centerViewModel.open(bookId, chapterIndex) }
@@ -110,7 +124,7 @@ fun IllustrationCenterScreen(
     MoReadBackdrop {
         Column(Modifier.fillMaxSize()) {
             if (!(detailOpen && section == IllustrationCenterSection.CREATE)) {
-                CenterTopBar(center, onBack)
+                CenterTopBar(center, onBack, onOpenBookSettings = { bookSettingsOpen = true })
                 CenterTabBar(section) {
                     section = it
                     detailOpen = false
@@ -121,30 +135,35 @@ fun IllustrationCenterScreen(
                 if (!center.ready) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 } else when (section) {
-                    IllustrationCenterSection.CREATE -> IllustrationCenterCreateSection(
-                        center = center, state = create, viewModel = createViewModel,
-                        characterViewModel = characterViewModel, chapterDialog = chapterDialog,
-                        chapterPlanLimit = chapterPlanLimit,
-                        onChapterPlanLimit = { chapterPlanLimit = it },
-                        chapterPlanPrepare = chapterPlanPrepare,
-                        onChapterPlanPrepare = { chapterPlanPrepare = it },
-                        onChapterDialog = { chapterDialog = it },
-                        onOpenSection = {
-                            if (it == IllustrationCenterSection.CHARACTERS) characterAnalysisRequest++
-                            section = it
-                        },
-                        focusSelectionKey = focusSelectionKey,
-                        onFocusSelectionConsumed = { focusSelectionKey = null },
-                        onDetailOpenChange = { detailOpen = it })
+                    // SETTINGS 已从 Tab 栏移除：旧状态一律按创作页渲染，避免留下空壳分支。
+                    IllustrationCenterSection.CREATE, IllustrationCenterSection.SETTINGS ->
+                        IllustrationCenterCreateSection(
+                            center = center, state = create, viewModel = createViewModel,
+                            characterViewModel = characterViewModel, chapterDialog = chapterDialog,
+                            chapterPlanLimit = chapterPlanLimit,
+                            onChapterPlanLimit = { chapterPlanLimit = it },
+                            chapterPlanPrepare = chapterPlanPrepare,
+                            onChapterPlanPrepare = { chapterPlanPrepare = it },
+                            onChapterDialog = { chapterDialog = it },
+                            onOpenSection = { target ->
+                                when (target) {
+                                    // 中心内所有「去配置生图方案」都直达外部独立设置页。
+                                    IllustrationCenterSection.SETTINGS -> onOpenGlobalSettings()
+                                    IllustrationCenterSection.CHARACTERS -> {
+                                        characterAnalysisRequest++
+                                        section = target
+                                    }
+                                    else -> section = target
+                                }
+                            },
+                            focusSelectionKey = focusSelectionKey,
+                            onFocusSelectionConsumed = { focusSelectionKey = null },
+                            onDetailOpenChange = { detailOpen = it })
                     IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(center, centerViewModel)
                     IllustrationCenterSection.CHARACTERS -> IllustrationCenterCharacterSection(
                         center, characters, characterViewModel,
                         analysisExpandSignal = characterAnalysisRequest)
                     IllustrationCenterSection.LORE -> IllustrationCenterLoreSection(center, create, createViewModel)
-                    IllustrationCenterSection.SETTINGS -> IllustrationCenterSettingsSection(
-                        center, settings, settingsViewModel, characters, characterViewModel,
-                        onOpenWizard = { wizardDismissed = false; centerViewModel.reopenVisionSetup() },
-                        onSaveDefaultPolicy = centerViewModel::saveCurrentPolicyAsDefault)
                 }
             }
         }
@@ -155,14 +174,39 @@ fun IllustrationCenterScreen(
                     centerViewModel.saveVisionSetup(policy, presetId, followModel)
                 },
                 onDismiss = { wizardDismissed = true; centerViewModel.dismissVisionSetup() },
-                onOpenSection = { section = it }
+                onOpenSection = { target ->
+                    if (target == IllustrationCenterSection.SETTINGS) onOpenGlobalSettings() else section = target
+                }
+            )
+        }
+        if (center.hasBook && bookSettingsOpen) {
+            BookIllustrationSettingsSheet(
+                center = center,
+                settings = settings,
+                characterState = characters,
+                onApplyPreset = settingsViewModel::applyPreset,
+                onSetBookAnalysisOverride = { useOverride, enabled ->
+                    characterViewModel.setBookOverride(useOverride, enabled, true)
+                },
+                onDismiss = { bookSettingsOpen = false },
+                onOpenGlobalSettings = { bookSettingsOpen = false; onOpenGlobalSettings() },
+                onReconfigure = {
+                    bookSettingsOpen = false
+                    wizardDismissed = false
+                    centerViewModel.reopenVisionSetup()
+                },
+                onSaveAsDefault = centerViewModel::saveCurrentPolicyAsDefault
             )
         }
     }
 }
 
 @Composable
-private fun CenterTopBar(center: IllustrationCenterState, onBack: () -> Unit) {
+internal fun CenterTopBar(
+    center: IllustrationCenterState,
+    onBack: () -> Unit,
+    onOpenBookSettings: () -> Unit
+) {
     val subtitle = when {
         center.error != null -> center.error
         center.hasBook -> listOf(center.bookTitle, center.chapterTitle).filter(String::isNotBlank).joinToString(" · ")
@@ -184,6 +228,16 @@ private fun CenterTopBar(center: IllustrationCenterState, onBack: () -> Unit) {
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (center.hasBook) {
+            IconButton(
+                onClick = onOpenBookSettings,
+                modifier = Modifier.testTag("center-open-book-settings")
+            ) {
+                Icon(Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.v132_center_book_settings_open),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 
@@ -193,8 +247,7 @@ internal fun CenterTabBar(selected: IllustrationCenterSection, onSelect: (Illust
         Triple(IllustrationCenterSection.CREATE, R.string.iv2_center_tab_create, Icons.Outlined.AutoAwesome),
         Triple(IllustrationCenterSection.GALLERY, R.string.iv2_center_tab_gallery, Icons.Outlined.PhotoLibrary),
         Triple(IllustrationCenterSection.CHARACTERS, R.string.iv2_center_tab_characters, Icons.Outlined.Person),
-        Triple(IllustrationCenterSection.LORE, R.string.iv2_center_tab_lore, Icons.AutoMirrored.Outlined.MenuBook),
-        Triple(IllustrationCenterSection.SETTINGS, R.string.iv2_center_tab_settings, Icons.Outlined.Settings)
+        Triple(IllustrationCenterSection.LORE, R.string.iv2_center_tab_lore, Icons.AutoMirrored.Outlined.MenuBook)
     )
     Column(Modifier.fillMaxWidth()) {
         Row(

@@ -29,6 +29,29 @@ class StoryLookAutoUpdaterTest {
         StoryLookChapterText(index = it, title = "Chapter $it", text = "Chapter $it text with rain.")
     }
 
+    @Test fun autoTrackingIsOffUntilTheUserTurnsItOn() = runBlocking {
+        val store = StoryLookStore(storeFile())
+        val cursor = StoryLookCursorStore(cursorFile())
+        var calls = 0
+        val updater = StoryLookAutoUpdater(store, cursor) { _, _ ->
+            calls++
+            """{"characters":[]}"""
+        }
+        val people = characters("lin" to "林")
+        // 新书默认关闭：打开「角色」页不会悄悄消耗文本模型请求。
+        assertFalse(updater.isAutoEnabled(7L))
+        val skipped = updater.updateIfDue(7L, 4, chapters(6), people)
+        assertEquals(StoryLookAutoUpdater.REASON_DISABLED, skipped.skippedReason)
+        assertFalse(updater.isAutoUpdateDue(7L, 4))
+        assertEquals(0, calls)
+
+        updater.setAutoEnabled(7L, true)
+        assertTrue(updater.isAutoEnabled(7L))
+        assertTrue(updater.isAutoUpdateDue(7L, 4))
+        assertTrue(updater.updateIfDue(7L, 4, chapters(6), people).ran)
+        assertEquals(1, calls)
+    }
+
     @Test fun autoUpdateRunsEveryFourChaptersAndPersistsCursorSidecar() = runBlocking {
         val store = StoryLookStore(storeFile())
         val cursor = StoryLookCursorStore(cursorFile())
@@ -38,6 +61,7 @@ class StoryLookAutoUpdaterTest {
             """{"characters":[{"name":"林","add":[{"en":"wet hair","zh":"湿发","k":"look"}],"drop":["Ribbon"],"note":"淋雨后披散着湿发"}]}"""
         }
         val people = characters("lin" to "林")
+        updater.setAutoEnabled(7L, true)
         val first = updater.updateIfDue(7L, 0, chapters(4), people)
         assertTrue(first.ran)
         assertEquals(listOf("lin"), first.updatedCharacters)
@@ -168,6 +192,7 @@ class StoryLookAutoUpdaterTest {
         val store = StoryLookStore(storeFile())
         val cursor = StoryLookCursorStore(cursorFile())
         val updater = StoryLookAutoUpdater(store, cursor) { _, _ -> error("network down") }
+        updater.setAutoEnabled(7L, true)
         val result = updater.updateIfDue(7L, 0, chapters(2), characters("lin" to "林"))
         assertEquals("network down", result.error)
         assertFalse(result.ran)

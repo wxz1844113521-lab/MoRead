@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -188,9 +189,11 @@ internal fun StylePresetEditorContent(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            // 5 档像素尺寸统一走单行横向滚动：不换行，也不会出现第 5 颗孤立掉到第二行。
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .testTag("style-preset-size-row"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StylePresetPill(
                     label = stringResource(R.string.style_preset_size_follow),

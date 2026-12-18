@@ -7,8 +7,12 @@ import kotlinx.serialization.json.Json
 
 /** Sidecar `story-look-cursor-v1.json`: per-book last updated chapter and the auto-tracking switch. */
 class StoryLookCursorStore(private val file: File) {
+    /**
+     * 自动追踪默认关闭：开启后每 4 章消耗一次文本模型请求，必须由用户手动打开，
+     * 避免刚进「角色」页就悄悄发请求。
+     */
     @Serializable
-    data class BookCursor(val lastUpdatedChapter: Int = -1, val autoEnabled: Boolean = true)
+    data class BookCursor(val lastUpdatedChapter: Int = -1, val autoEnabled: Boolean = false)
 
     @Serializable
     private data class CursorFile(

@@ -12,10 +12,16 @@ import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
 import com.mozhi.reader.feature.reader.consumeReaderIllustration
 import com.mozhi.reader.feature.reader.readerIllustrationRequest
 import com.mozhi.reader.feature.reader.requestReaderIllustration
+import com.mozhi.reader.feature.settings.ImageGenSettingsScreen
 import com.mozhi.reader.ui.theme.ReaderAppearanceScope
 
 internal fun NavHostController.openIllustrationCenter(bookId: Long, chapter: Int = -1, section: String = "create") {
     navigate("illustration-center/$bookId/$chapter?section=$section") { launchSingleTop = true }
+}
+
+/** 独立「生图设置」页：与具体书籍无关，所有「去配置生图方案」都走这里。 */
+internal fun NavHostController.openImageGenSettings() {
+    navigate("image-gen-settings") { launchSingleTop = true }
 }
 
 internal fun NavHostController.openReaderIllustration(request: ReaderIllustrationRequest) {
@@ -26,6 +32,11 @@ internal fun NavHostController.openReaderIllustration(request: ReaderIllustratio
 internal fun NavGraphBuilder.readerIllustrationNavigation(
     navController: NavHostController
 ) {
+    pushComposable(route = "image-gen-settings") {
+        ReaderAppearanceScope {
+            ImageGenSettingsScreen(onBack = { navController.popBackStack() })
+        }
+    }
     pushComposable(
         route = "illustration-center/{bookId}/{chapter}?section={section}",
         arguments = listOf(
@@ -45,7 +56,8 @@ internal fun NavGraphBuilder.readerIllustrationNavigation(
                 initialSection = section,
                 incomingSelection = selection,
                 onSelectionConsumed = entry.savedStateHandle::consumeReaderIllustration,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenGlobalSettings = { navController.openImageGenSettings() }
             )
         }
     }

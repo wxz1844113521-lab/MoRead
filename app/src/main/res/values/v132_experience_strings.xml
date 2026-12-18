@@ -50,4 +50,27 @@
     <string name="v132_reader_strip_redrawing_keep_old">正在原地重画，旧图保持可见…</string>
     <string name="v132_reader_inline_done_switch_hint">已切换为新版本，长按可切回旧版</string>
     <string name="v132_reader_strip_retry_inline">补画</string>
+
+    <!-- v1.32 设置降噪：独立生图设置页与本书设置抽屉 -->
+    <string name="v132_image_gen_settings_title">生图设置</string>
+    <string name="v132_image_gen_settings_subtitle">生图接口、密钥与新书默认配图策略</string>
+    <string name="v132_image_gen_settings_summary">模型、密钥与每本书的自动配图策略</string>
+    <string name="v132_image_gen_defaults_title">新书默认配图策略</string>
+    <string name="v132_image_gen_defaults_unset">尚未设置，新书沿用保守默认（手动 · 自适应）</string>
+    <string name="v132_image_gen_defaults_current">%1$s · %2$s · 预画 %3$d 章</string>
+    <string name="v132_image_gen_defaults_mode">默认模式</string>
+    <string name="v132_image_gen_defaults_density">默认密度</string>
+    <string name="v132_image_gen_defaults_save">保存为新书默认</string>
+    <string name="v132_image_gen_analysis_title">角色自动分析</string>
+    <string name="v132_image_gen_analysis_note">全局总开关；关闭后不会因翻页自动分析角色，本书可单独覆盖。</string>
+    <string name="v132_center_book_settings_open">本书设置</string>
+    <string name="v132_book_settings_title">本书设置</string>
+    <string name="v132_book_settings_scheme_title">当前生图方案</string>
+    <string name="v132_book_settings_manage">管理方案 ›</string>
+    <string name="v132_book_settings_scheme_empty">尚未配置生图方案</string>
+    <string name="v132_book_settings_auto_title">本书自动化与角色分析</string>
+    <string name="v132_book_settings_reconfigure">重新配置</string>
+    <string name="v132_book_settings_save_default">设为新书默认</string>
+    <string name="v132_book_settings_analysis_book">本书单独设置</string>
+    <string name="v132_book_settings_analysis_enabled">开启自动分析</string>
 </resources>

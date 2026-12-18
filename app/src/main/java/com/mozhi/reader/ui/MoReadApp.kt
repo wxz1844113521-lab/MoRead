@@ -282,7 +282,8 @@ fun MoReadApp(
                         onOpenDictionaries = { navController.navigate("settings-dictionaries") },
                         onOpenVocabulary = { navController.navigate("settings-vocabulary") },
                         onOpenLanguage = { navController.navigate("settings-language") },
-                        onOpenReadingReview = { navController.navigate("settings-review") }
+                        onOpenReadingReview = { navController.navigate("settings-review") },
+                        onOpenImageGenSettings = { navController.openImageGenSettings() }
                     )
                 }
                 settingsComposable("settings-review", navController) {
@@ -339,7 +340,7 @@ fun MoReadApp(
                         onOpenUserMasks = { navController.navigate("user-masks") },
                         onOpenTtsSettings = { navController.navigate("tts-settings") },
                         onOpenVoiceLibrary = { navController.navigate("tts-voices") },
-                        onOpenImageGenSettings = { navController.openIllustrationCenter(0, -1, "settings") },
+                        onOpenImageGenSettings = { navController.openImageGenSettings() },
                         viewModel = hiltViewModel<SettingsViewModel>(settingsEntry),
                         onOpenChatDisplay = { navController.navigate("settings-chat-display") },
                         onOpenProactive = { navController.navigate("settings-proactive") },
@@ -575,7 +576,7 @@ fun MoReadApp(
                                 navController.navigate("ai-services") { launchSingleTop = true }
                             },
                             onOpenImageGenSettings = {
-                                navController.openIllustrationCenter(0, -1, "settings")
+                                navController.openImageGenSettings()
                             },
                             onOpenIllustration = navController::openReaderIllustration,
                             onOpenIllustrationSection = { book, chapter, section ->
@@ -638,7 +639,7 @@ fun MoReadApp(
                                 navController.navigate("ai-services") { launchSingleTop = true }
                             },
                             onOpenImageGenSettings = {
-                                navController.openIllustrationCenter(0, -1, "settings")
+                                navController.openImageGenSettings()
                             }
                         )
                     }
