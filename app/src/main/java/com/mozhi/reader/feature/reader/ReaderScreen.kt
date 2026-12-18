@@ -163,6 +163,7 @@ fun ReaderScreen(
     val context = LocalContext.current
     val inlineArtController = inlineArtViewModel.controller
     val inPlaceRedrawingIds by inlineArtController.inPlaceRedrawingIds.collectAsStateWithLifecycle()
+    val inPlaceCompletedTick by inlineArtController.inPlaceCompletedTick.collectAsStateWithLifecycle()
     LaunchedEffect(inlineArtController) {
         inlineArtController.messages.collect { snackbarHostState.showSnackbar(it.resolve(context)) }
     }
@@ -1058,6 +1059,7 @@ fun ReaderScreen(
             onCancelTask = viewModel::cancelIllustrationAutomationTask,
             onStopAll = viewModel::cancelAllIllustrationAutomationTasks
         )
+        ReaderInlineArtStatusOverlay(inPlaceCompletedTick, palette, Modifier.align(Alignment.TopCenter))
         // 慢路径才转圈：秒开时 contentVisible 早在这 450ms 之前就为真了。
         if (!contentVisible && (showLoadingHint || state.isPreparingText)) {
             Column(

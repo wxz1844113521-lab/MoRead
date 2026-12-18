@@ -39,6 +39,7 @@ import com.mozhi.reader.core.characteranalysis.CharacterSuggestion
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
 import com.mozhi.reader.core.database.entity.StudioMaterialEntity
+import com.mozhi.reader.core.illustration.vision.StoryLookPatch
 import com.mozhi.reader.core.illustration.vision.lookTimeline
 
 @Composable
@@ -53,7 +54,10 @@ internal fun CharacterCard(
     onEditLook: (LookSpec) -> Unit,
     onDeleteLook: (String) -> Unit,
     role: CharacterRole? = null,
-    chapterTitles: Map<Int, String> = emptyMap()
+    chapterTitles: Map<Int, String> = emptyMap(),
+    storyLook: StoryLookPatch? = null,
+    storyLookBusy: Boolean = false,
+    onResetStoryLook: (() -> Unit)? = null
 ) {
     var menuOpen by remember(character.characterKey) { mutableStateOf(false) }
     val locked = character.appearanceLocked && character.confirmed
@@ -117,6 +121,14 @@ internal fun CharacterCard(
                 }
             }
             val aliases = aliasTokens(character.aliases)
+            if (storyLook != null && onResetStoryLook != null) {
+                CharacterStoryLookBadge(
+                    characterKey = character.characterKey,
+                    patch = storyLook,
+                    busy = storyLookBusy || busy,
+                    onReset = onResetStoryLook
+                )
+            }
             if (aliases.isNotEmpty()) Text(stringResource(R.string.i18n_cleanup_aliases_line, aliases.joinToString("、")),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
             Text(character.appearance.ifBlank { stringResource(R.string.nai_library_no_appearance) },

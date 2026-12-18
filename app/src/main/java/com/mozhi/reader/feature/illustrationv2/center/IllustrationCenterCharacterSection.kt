@@ -28,6 +28,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -49,8 +51,13 @@ internal fun IllustrationCenterCharacterSection(
     center: IllustrationCenterState,
     state: ReaderCharacterLibraryState,
     viewModel: ReaderCharacterLibraryViewModel,
-    analysisExpandSignal: Int = 0
+    analysisExpandSignal: Int = 0,
+    storyLookViewModel: CharacterStoryLookViewModel = hiltViewModel()
 ) {
+    val storyLookState by storyLookViewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(center.bookId, center.chapterIndex) {
+        storyLookViewModel.open(center.bookId, center.chapterIndex)
+    }
     if (!center.hasBook) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.iv2_center_need_book), style = MaterialTheme.typography.bodyMedium,
@@ -88,6 +95,14 @@ internal fun IllustrationCenterCharacterSection(
             }
         }
         if (subTab == 0) {
+        item {
+            CharacterStoryLookStatusBar(
+                state = storyLookState,
+                onToggleAuto = storyLookViewModel::setAutoEnabled,
+                onUpdateNow = storyLookViewModel::updateNow,
+                onClearAll = storyLookViewModel::clearAll
+            )
+        }
         item {
             val protagonistCount = state.characters.count { state.roles[it.name.trim()] == CharacterRole.PROTAGONIST }
             val supportingCount = state.characters.count { state.roles[it.name.trim()] == CharacterRole.SUPPORTING }
@@ -302,7 +317,10 @@ internal fun IllustrationCenterCharacterSection(
                     lookEdit = LookEdit(character.characterKey, character.name,
                         (lookSpec.sinceChapter + 1).toString(), existing = lookSpec)
                 },
-                onDeleteLook = { deletingLookId = it }
+                onDeleteLook = { deletingLookId = it },
+                storyLook = storyLookState.patches[character.characterKey],
+                storyLookBusy = storyLookState.updating,
+                onResetStoryLook = { storyLookViewModel.clearForCharacter(character.characterKey) }
             )
         }
         }

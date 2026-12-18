@@ -12,6 +12,7 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationDefau
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
@@ -58,6 +59,7 @@ class IllustrationCenterViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         every { runtime.directorPresets } returns directorPresets
         every { directorPresets.load() } returns DirectorPresetFile()
+        every { automation.observeTasks(any()) } returns flowOf(emptyList())
     }
     @After fun tearDown() { Dispatchers.resetMain() }
 
@@ -180,5 +182,94 @@ class IllustrationCenterViewModelTest {
         assertEquals(policy, vm.state.value.newBookDefaultPolicy)
         assertEquals(context.getString(R.string.vision_settings_default_saved), vm.state.value.defaultPolicyNotice)
         assertFalse(vm.state.value.defaultPolicyNoticeIsError)
+    }
+
+    private fun queueTask(id: String, chapter: Int, status: IllustrationAutomationTask.Status) =
+        IllustrationAutomationTask(
+            id = id, bookId = 10L, chapterIndex = chapter, sourceFingerprint = "fp",
+            mode = IllustrationAutomationMode.IMMERSIVE,
+            origin = IllustrationAutomationTask.Origin.CURRENT,
+            status = status, createdAt = 1L, updatedAt = 1L
+        )
+
+    @Test fun queueRetriesAllFailedDistinctChaptersAndShowsNotice() = runTest {
+        coEvery { library.getBook(10L) } returns book(10L, chapter = 1)
+        coEvery { library.getChapter(10L, 1) } returns null
+        coEvery { library.getChapters(10L) } returns emptyList()
+        coEvery { illustrations.observeForBook(10L) } returns flowOf(emptyList())
+        val tasks = listOf(
+            queueTask("f1", 2, IllustrationAutomationTask.Status.FAILED),
+            queueTask("p2", 2, IllustrationAutomationTask.Status.PAUSED),
+            queueTask("u5", 5, IllustrationAutomationTask.Status.UNKNOWN_RESULT),
+            queueTask("g3", 3, IllustrationAutomationTask.Status.GENERATING),
+            queueTask("c7", 7, IllustrationAutomationTask.Status.COMPLETED)
+        )
+        every { automation.observeTasks(10L) } returns flowOf(tasks)
+        coEvery { scheduler.retryChapterUnfinished(10L, any()) } returns true
+        val vm = viewModel()
+        vm.open(10L, 1)
+        awaitState(vm) { it.automationTasks.size == 5 }
+
+        vm.retryAllFailedAutomationTasks()
+
+        coVerify(timeout = 3000, exactly = 1) { scheduler.retryChapterUnfinished(10L, 2) }
+        coVerify(timeout = 3000, exactly = 1) { scheduler.retryChapterUnfinished(10L, 5) }
+        coVerify(exactly = 0) { scheduler.retryChapterUnfinished(10L, 3) }
+        awaitState(vm) { it.galleryNotice == context.getString(R.string.v132_queue_retry_all_done, 2) }
+        assertFalse(vm.state.value.galleryNoticeIsError)
+    }
+
+    @Test fun stopAllQueueCancelsResumableAndFailedTasksOnly() = runTest {
+        coEvery { library.getBook(11L) } returns book(11L, chapter = 1)
+        coEvery { library.getChapter(11L, 1) } returns null
+        coEvery { library.getChapters(11L) } returns emptyList()
+        coEvery { illustrations.observeForBook(11L) } returns flowOf(emptyList())
+        val tasks = listOf(
+            queueTask("queued", 2, IllustrationAutomationTask.Status.QUEUED),
+            queueTask("failed", 3, IllustrationAutomationTask.Status.FAILED),
+            queueTask("done", 4, IllustrationAutomationTask.Status.COMPLETED)
+        )
+        every { automation.observeTasks(11L) } returns flowOf(tasks)
+        val vm = viewModel()
+        vm.open(11L, 1)
+        awaitState(vm) { it.automationTasks.size == 3 }
+
+        vm.stopAllAutomationTasks()
+
+        coVerify(timeout = 3000, exactly = 1) { automation.cancelTask("queued", any()) }
+        coVerify(timeout = 3000, exactly = 1) { automation.cancelTask("failed", any()) }
+        coVerify(exactly = 0) { automation.cancelTask("done", any()) }
+        awaitState(vm) { it.galleryNotice == context.getString(R.string.v132_queue_stopped) }
+    }
+
+    @Test fun singleQueueTaskRetryAndCancelDelegateToRepository() = runTest {
+        coEvery { library.getBook(12L) } returns book(12L, chapter = 1)
+        coEvery { library.getChapter(12L, 1) } returns null
+        coEvery { library.getChapters(12L) } returns emptyList()
+        coEvery { illustrations.observeForBook(12L) } returns flowOf(emptyList())
+        coEvery { scheduler.retryChapterUnfinished(12L, 3) } returns true
+        val vm = viewModel()
+        vm.open(12L, 1)
+
+        vm.retryAutomationChapter(3)
+        coVerify(timeout = 3000, exactly = 1) { scheduler.retryChapterUnfinished(12L, 3) }
+        awaitState(vm) { it.galleryNotice == context.getString(R.string.v132_queue_retry_all_done, 1) }
+
+        vm.cancelAutomationTask("t1")
+        coVerify(timeout = 3000, exactly = 1) { automation.cancelTask("t1", any()) }
+    }
+
+    @Test fun retryingWhenNothingFailedShowsEmptyNotice() = runTest {
+        coEvery { library.getBook(13L) } returns book(13L, chapter = 1)
+        coEvery { library.getChapter(13L, 1) } returns null
+        coEvery { library.getChapters(13L) } returns emptyList()
+        coEvery { illustrations.observeForBook(13L) } returns flowOf(emptyList())
+        val vm = viewModel()
+        vm.open(13L, 1)
+
+        vm.retryAllFailedAutomationTasks()
+
+        awaitState(vm) { it.galleryNotice == context.getString(R.string.v132_queue_retry_all_none) }
+        coVerify(exactly = 0) { scheduler.retryChapterUnfinished(any(), any()) }
     }
 }

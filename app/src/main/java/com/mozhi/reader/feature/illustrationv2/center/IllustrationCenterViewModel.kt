@@ -12,6 +12,8 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationDefau
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.isResumable
 import com.mozhi.reader.core.illustration.vision.VisionSetupStore
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.library.IllustrationRepository
@@ -64,7 +66,8 @@ data class IllustrationCenterState(
     val lockedCharacterCount: Int = 0,
     val galleryBusyId: Long? = null,
     val galleryNotice: String? = null,
-    val galleryNoticeIsError: Boolean = false
+    val galleryNoticeIsError: Boolean = false,
+    val automationTasks: List<IllustrationAutomationTask> = emptyList()
 ) {
     val hasBook: Boolean get() = bookId > 0L && chapterIndex >= 0 && error == null
 }
@@ -127,6 +130,13 @@ class IllustrationCenterViewModel @Inject constructor(
                 launch {
                     illustrations.observeForBook(bookId).collectLatest { items ->
                         mutable.value = mutable.value.copy(gallery = items.sortedByDescending { it.createdAt })
+                    }
+                }
+                launch {
+                    runCatching {
+                        automation.observeTasks(bookId).collectLatest { tasks ->
+                            mutable.value = mutable.value.copy(automationTasks = tasks)
+                        }
                     }
                 }
             }
@@ -381,6 +391,97 @@ class IllustrationCenterViewModel @Inject constructor(
                     galleryNotice = error.message ?: context.getString(R.string.i18n_cleanup_redraw_failed),
                     galleryNoticeIsError = true
                 )
+            }
+        }
+    }
+
+    /** 一键补画本书所有失败/暂停/结果待核对章节：沿用已有会话逐章重排。 */
+    fun retryAllFailedAutomationTasks() {
+        val bookId = mutable.value.bookId
+        if (bookId <= 0L) return
+        viewModelScope.launch {
+            val chapters = mutable.value.automationTasks
+                .filter { it.status == IllustrationAutomationTask.Status.FAILED ||
+                    it.status == IllustrationAutomationTask.Status.PAUSED ||
+                    it.status == IllustrationAutomationTask.Status.UNKNOWN_RESULT }
+                .map { it.chapterIndex }.distinct().sorted()
+            if (chapters.isEmpty()) {
+                mutable.value = mutable.value.copy(
+                    galleryNotice = context.getString(R.string.v132_queue_retry_all_none),
+                    galleryNoticeIsError = false)
+                return@launch
+            }
+            var queued = 0
+            var failure: String? = null
+            withContext(Dispatchers.IO) {
+                chapters.forEach { chapter ->
+                    runCatching { automationScheduler.retryChapterUnfinished(bookId, chapter) }
+                        .onSuccess { if (it) queued++ }
+                        .onFailure { failure = it.message ?: it.javaClass.simpleName }
+                }
+            }
+            val failureMessage = failure
+            mutable.value = mutable.value.copy(
+                galleryNotice = if (failureMessage != null) context.getString(R.string.v132_queue_action_failed, failureMessage)
+                    else if (queued > 0) context.getString(R.string.v132_queue_retry_all_done, queued)
+                    else context.getString(R.string.v132_queue_retry_all_none),
+                galleryNoticeIsError = failureMessage != null)
+        }
+    }
+
+    /** 队列卡片「补画重试」：重试单章未完成配图。 */
+    fun retryAutomationChapter(chapterIndex: Int) {
+        val bookId = mutable.value.bookId
+        if (bookId <= 0L || chapterIndex < 0) return
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { automationScheduler.retryChapterUnfinished(bookId, chapterIndex) }
+            }
+            outcome.onSuccess { retried ->
+                mutable.value = mutable.value.copy(
+                    galleryNotice = if (retried) context.getString(R.string.v132_queue_retry_all_done, 1)
+                    else context.getString(R.string.v132_queue_retry_all_none),
+                    galleryNoticeIsError = false)
+            }.onFailure { error ->
+                mutable.value = mutable.value.copy(
+                    galleryNotice = context.getString(R.string.v132_queue_action_failed, error.message ?: error.javaClass.simpleName),
+                    galleryNoticeIsError = true)
+            }
+        }
+    }
+
+    /** 队列卡片「取消」：取消单条任务。 */
+    fun cancelAutomationTask(taskId: String) {
+        if (taskId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { automation.cancelTask(taskId, System.currentTimeMillis()) } }
+                .onFailure { error ->
+                    mutable.value = mutable.value.copy(
+                        galleryNotice = context.getString(R.string.v132_queue_action_failed, error.message ?: error.javaClass.simpleName),
+                        galleryNoticeIsError = true)
+                }
+        }
+    }
+
+    /** 停止本书全部进行中/失败队列任务。 */
+    fun stopAllAutomationTasks() {
+        val bookId = mutable.value.bookId
+        if (bookId <= 0L) return
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    mutable.value.automationTasks
+                        .filter { it.status.isResumable() || it.status == IllustrationAutomationTask.Status.FAILED }
+                        .forEach { automation.cancelTask(it.id, now) }
+                }
+            }
+            result.onSuccess {
+                mutable.value = mutable.value.copy(galleryNotice = context.getString(R.string.v132_queue_stopped), galleryNoticeIsError = false)
+            }.onFailure { error ->
+                mutable.value = mutable.value.copy(
+                    galleryNotice = context.getString(R.string.v132_queue_action_failed, error.message ?: error.javaClass.simpleName),
+                    galleryNoticeIsError = true)
             }
         }
     }

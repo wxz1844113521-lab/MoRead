@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.32 C 线：自动剧情外貌追踪 -->
+    <string name="v132_story_look_now">Now: %1$s</string>
+    <string name="v132_story_look_reset">Reset</string>
+    <string name="v132_story_look_bar_title">Story look tracking</string>
+    <string name="v132_story_look_bar_summary">Extracts appearance changes from prose every %1$d chapters and layers them on prompts without editing the base look</string>
+    <string name="v132_story_look_auto">Auto</string>
+    <string name="v132_story_look_update_now">Update now</string>
+    <string name="v132_story_look_updating">Updating…</string>
+    <string name="v132_story_look_clear_all">Clear all</string>
+    <string name="v132_story_look_note_updated">Updated story looks for %1$d characters</string>
+    <string name="v132_story_look_note_none">No new appearance changes in recent chapters</string>
+    <string name="v132_story_look_note_failed">Update failed: %1$s</string>
+    <string name="v132_story_look_note_cleared">Cleared all story looks</string>
+    <string name="v132_story_look_note_reset">Reset this story look</string>
+    <string name="v132_story_look_note_disabled">Auto tracking is off</string>
+
+    <!-- v1.32 C line: gallery tabs and illustration queue -->
+    <string name="v132_gallery_tab_all">All images</string>
+    <string name="v132_gallery_tab_chapters">By chapter</string>
+    <string name="v132_gallery_tab_queue">Queue</string>
+    <string name="v132_queue_active_count">%1$d active</string>
+    <string name="v132_queue_failed_count">%1$d failed / pending</string>
+    <string name="v132_queue_retry_all">Retry all failed</string>
+    <string name="v132_queue_stop_all">Stop all</string>
+    <string name="v132_queue_empty">No active or failed illustration tasks</string>
+    <string name="v132_queue_group_active">Active</string>
+    <string name="v132_queue_group_failed">Failed / pending</string>
+    <string name="v132_queue_chapter">Chapter %1$d</string>
+    <string name="v132_queue_status_drawing">Drawing</string>
+    <string name="v132_queue_status_planning">Planning</string>
+    <string name="v132_queue_status_queued">Queued</string>
+    <string name="v132_queue_status_failed">Failed</string>
+    <string name="v132_queue_progress">%1$d/%2$d images</string>
+    <string name="v132_queue_retry">Retry</string>
+    <string name="v132_queue_cancel">Cancel</string>
+    <string name="v132_queue_retry_all_done">Requeued %1$d chapters</string>
+    <string name="v132_queue_retry_all_none">No failed chapters to retry</string>
+    <string name="v132_queue_stopped">Stopped all queued tasks</string>
+    <string name="v132_queue_action_failed">Action failed: %1$s</string>
+
+    <!-- v1.32 C line: settings folded groups -->
+    <string name="v132_settings_advanced_group_title">Advanced creation, weights &amp; mask</string>
+    <string name="v132_settings_advanced_group_summary">Prompt layer preview, inpainting mask and style references; tap to expand</string>
+    <string name="v132_settings_diag_group_title">Diagnostics &amp; log export</string>
+    <string name="v132_settings_diag_group_summary">Export a redacted diagnostic bundle or clear local audit logs after confirmation</string>
+
+    <!-- v1.32 C line: reader in-place redraw and inline retry -->
+    <string name="v132_reader_strip_redrawing_keep_old">Redrawing in place — the old image stays visible…</string>
+    <string name="v132_reader_inline_done_switch_hint">Switched to the new version — long-press to switch back</string>
+    <string name="v132_reader_strip_retry_inline">Finish</string>
+</resources>

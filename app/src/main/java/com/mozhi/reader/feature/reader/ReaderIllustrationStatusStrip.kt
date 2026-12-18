@@ -47,7 +47,8 @@ internal data class ReaderArtStripCurrent(
     val kind: ReaderArtStripCurrentKind,
     val chapterIndex: Int = 0,
     val generated: Int = 0,
-    val expected: Int = 0
+    val expected: Int = 0,
+    val canRetry: Boolean = false
 )
 
 internal data class ReaderArtStripQueue(val nextChapterIndex: Int, val remainingChapters: Int)
@@ -68,10 +69,10 @@ internal fun buildReaderArtStripModel(
         inPlaceRedrawing -> ReaderArtStripCurrent(ReaderArtStripCurrentKind.REDRAWING, currentChapterIndex)
         currentTask == null -> null
         currentTask.status == IllustrationAutomationTask.Status.FAILED ->
-            ReaderArtStripCurrent(ReaderArtStripCurrentKind.FAILED, currentChapterIndex)
+            ReaderArtStripCurrent(ReaderArtStripCurrentKind.FAILED, currentChapterIndex, canRetry = true)
         currentTask.status == IllustrationAutomationTask.Status.PAUSED ||
             currentTask.status == IllustrationAutomationTask.Status.UNKNOWN_RESULT ->
-            ReaderArtStripCurrent(ReaderArtStripCurrentKind.INCOMPLETE, currentChapterIndex)
+            ReaderArtStripCurrent(ReaderArtStripCurrentKind.INCOMPLETE, currentChapterIndex, canRetry = true)
         currentTask.status.isResumable() -> if (currentTask.expectedImages > 0) {
             ReaderArtStripCurrent(
                 ReaderArtStripCurrentKind.DRAWING, currentChapterIndex,
@@ -127,10 +128,17 @@ internal fun ReaderIllustrationStatusStripHost(
                     ReaderArtStripCurrentKind.INCOMPLETE -> MaterialTheme.colorScheme.error
                     else -> palette.accent
                 }
-                Box(
-                    Modifier.size(6.dp).clip(CircleShape).background(dotColor)
-                        .testTag("reader-illustration-status-dot")
-                )
+                if (model.current?.kind == ReaderArtStripCurrentKind.REDRAWING) {
+                    ReaderBreathingDot(
+                        color = dotColor,
+                        modifier = Modifier.size(7.dp).testTag("reader-illustration-status-dot")
+                    )
+                } else {
+                    Box(
+                        Modifier.size(6.dp).clip(CircleShape).background(dotColor)
+                            .testTag("reader-illustration-status-dot")
+                    )
+                }
                 model.current?.let { current ->
                     Text(
                         currentStripLabel(current),
@@ -139,6 +147,22 @@ internal fun ReaderIllustrationStatusStripHost(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("reader-illustration-status-current")
                     )
+                    if (current.canRetry) {
+                        Surface(
+                            onClick = { onRetryChapter(current.chapterIndex) },
+                            shape = RoundedCornerShape(999.dp),
+                            color = palette.accentContainer,
+                            contentColor = palette.accent,
+                            modifier = Modifier.testTag("reader-illustration-status-retry-inline")
+                        ) {
+                            Text(
+                                stringResource(R.string.v132_reader_strip_retry_inline),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
                 if (model.current != null && model.queue != null) {
                     Text("·", style = MaterialTheme.typography.labelSmall, color = palette.muted)
@@ -267,7 +291,7 @@ private fun currentStripLabel(current: ReaderArtStripCurrent): String = when (cu
     }
     ReaderArtStripCurrentKind.FAILED -> stringResource(R.string.reader_illustration_strip_failed)
     ReaderArtStripCurrentKind.INCOMPLETE -> stringResource(R.string.reader_illustration_strip_incomplete)
-    ReaderArtStripCurrentKind.REDRAWING -> stringResource(R.string.reader_illustration_strip_redrawing)
+    ReaderArtStripCurrentKind.REDRAWING -> stringResource(R.string.v132_reader_strip_redrawing_keep_old)
 }
 
 @Composable

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.32 C 线：自动剧情外貌追踪 -->
+    <string name="v132_story_look_now">现在：%1$s</string>
+    <string name="v132_story_look_reset">重置</string>
+    <string name="v132_story_look_bar_title">按剧情记外貌</string>
+    <string name="v132_story_look_bar_summary">每 %1$d 章自动从正文提取外貌变化，只叠加到提示词，不改基础外貌</string>
+    <string name="v132_story_look_auto">自动</string>
+    <string name="v132_story_look_update_now">立即更新</string>
+    <string name="v132_story_look_updating">更新中…</string>
+    <string name="v132_story_look_clear_all">清空全部</string>
+    <string name="v132_story_look_note_updated">已更新 %1$d 位角色的剧情外貌</string>
+    <string name="v132_story_look_note_none">最近章节没有新的外貌变化</string>
+    <string name="v132_story_look_note_failed">更新失败：%1$s</string>
+    <string name="v132_story_look_note_cleared">已清空全部剧情外貌</string>
+    <string name="v132_story_look_note_reset">已重置该角色的剧情外貌</string>
+    <string name="v132_story_look_note_disabled">自动追踪已关闭</string>
+
+    <!-- v1.32 C 线：智绘中心图库三段切换与生图队列 -->
+    <string name="v132_gallery_tab_all">全部图片</string>
+    <string name="v132_gallery_tab_chapters">按章相册</string>
+    <string name="v132_gallery_tab_queue">生图队列</string>
+    <string name="v132_queue_active_count">进行中 %1$d</string>
+    <string name="v132_queue_failed_count">失败/待补 %1$d</string>
+    <string name="v132_queue_retry_all">一键补画全部失败</string>
+    <string name="v132_queue_stop_all">停止全部队列</string>
+    <string name="v132_queue_empty">暂无进行中或失败的生图任务</string>
+    <string name="v132_queue_group_active">进行中</string>
+    <string name="v132_queue_group_failed">失败 / 待补</string>
+    <string name="v132_queue_chapter">第 %1$d 章</string>
+    <string name="v132_queue_status_drawing">绘图中</string>
+    <string name="v132_queue_status_planning">规划中</string>
+    <string name="v132_queue_status_queued">排队中</string>
+    <string name="v132_queue_status_failed">失败</string>
+    <string name="v132_queue_progress">%1$d/%2$d 张</string>
+    <string name="v132_queue_retry">补画重试</string>
+    <string name="v132_queue_cancel">取消</string>
+    <string name="v132_queue_retry_all_done">已重新排队 %1$d 章</string>
+    <string name="v132_queue_retry_all_none">没有可补画的失败章节</string>
+    <string name="v132_queue_stopped">已停止全部队列</string>
+    <string name="v132_queue_action_failed">操作失败：%1$s</string>
+
+    <!-- v1.32 C 线：智绘中心设置页折叠分组 -->
+    <string name="v132_settings_advanced_group_title">高级创作、权重与蒙版</string>
+    <string name="v132_settings_advanced_group_summary">提示词分层预览、局部蒙版与风格参考，点击展开</string>
+    <string name="v132_settings_diag_group_title">诊断与日志导出</string>
+    <string name="v132_settings_diag_group_summary">导出脱敏诊断包，或在确认后清空本地审计日志</string>
+
+    <!-- v1.32 C 线：阅读页原地重画与补画状态 -->
+    <string name="v132_reader_strip_redrawing_keep_old">正在原地重画，旧图保持可见…</string>
+    <string name="v132_reader_inline_done_switch_hint">已切换为新版本，长按可切回旧版</string>
+    <string name="v132_reader_strip_retry_inline">补画</string>
+</resources>

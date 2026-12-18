@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,8 @@ internal fun IllustrationCenterGallerySection(
     var manageMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingBatchDelete by remember { mutableStateOf(false) }
+    var viewTab by rememberSaveable { mutableStateOf(GalleryViewTab.ALL) }
+    val queueBadge = remember(center.automationTasks) { queueBadgeCount(center.automationTasks) }
     val chapters = remember(center.gallery) {
         center.gallery.mapNotNull { it.chapterIndex }.distinct().sorted()
     }
@@ -91,7 +94,16 @@ internal fun IllustrationCenterGallerySection(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        GallerySegmentedTabs(
+            selected = viewTab,
+            queueBadge = queueBadge,
+            onSelect = { tab ->
+                viewTab = tab
+                if (tab == GalleryViewTab.QUEUE) { manageMode = false; selectedIds = emptySet() }
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+        if (viewTab != GalleryViewTab.QUEUE) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(if (filtered.size == center.gallery.size) stringResource(R.string.i18n_cleanup_gallery_count, center.gallery.size)
                 else stringResource(R.string.i18n_cleanup_gallery_filtered_count, filtered.size, center.gallery.size),
@@ -122,7 +134,7 @@ internal fun IllustrationCenterGallerySection(
                 }
             }
         }
-        if (center.gallery.isNotEmpty()) {
+        if (viewTab != GalleryViewTab.QUEUE && center.gallery.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -170,14 +182,25 @@ internal fun IllustrationCenterGallerySection(
                 }
             }
         }
-        if (filtered.isEmpty()) {
+        if (viewTab == GalleryViewTab.QUEUE) {
+            IllustrationCenterQueueTab(center, viewModel, Modifier.fillMaxWidth().weight(1f))
+        } else if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(if (center.gallery.isEmpty()) stringResource(R.string.iv2_center_gallery_empty) else stringResource(R.string.i18n_cleanup_gallery_empty_filtered),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
             }
         } else {
-            LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(12.dp),
+            if (viewTab == GalleryViewTab.CHAPTERS) {
+                GalleryChapterAlbum(filtered, center.chapterTitles, center.galleryBusyId, manageMode, selectedIds,
+                    onCardClick = { item ->
+                        if (manageMode) selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id
+                        else detailId = item.id
+                    },
+                    onSelectChange = { item -> selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
+                    onToggleFavorite = { item -> viewModel.toggleGalleryFavorite(item) },
+                    modifier = Modifier.fillMaxWidth().weight(1f))
+            } else LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth().weight(1f)) {
                 items(filtered, key = { it.id }) { item ->
@@ -261,7 +284,7 @@ private fun GalleryChip(label: String, selected: Boolean, tag: String, onClick: 
 }
 
 @Composable
-private fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> Unit,
+internal fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> Unit,
     chapterTitles: Map<Int, String> = emptyMap(),
     selectable: Boolean = false, selected: Boolean = false, onSelectChange: () -> Unit = {},
     onToggleFavorite: () -> Unit = {}) {
