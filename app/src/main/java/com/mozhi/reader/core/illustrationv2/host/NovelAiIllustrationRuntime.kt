@@ -9,7 +9,11 @@ import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
 import com.mozhi.reader.core.illustration.vision.ChapterLedgerStore
+import com.mozhi.reader.core.illustration.vision.StoryLookAutoUpdater
+import com.mozhi.reader.core.illustration.vision.StoryLookChapterText
+import com.mozhi.reader.core.illustration.vision.StoryLookCharacterInput
 import com.mozhi.reader.core.illustration.vision.StoryLookStore
+import com.mozhi.reader.core.illustration.vision.StoryLookUpdateResult
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.core.illustration.vision.StylePreset as ArtStylePreset
 import com.mozhi.reader.core.illustration.vision.composeStyleNegative
@@ -66,6 +70,8 @@ class NovelAiIllustrationRuntime @Inject constructor(
         File(context.filesDir, "nai-vision/prompt-weights-v1.json"))
     val stylePresets = StylePresetStore(File(context.filesDir, "nai-vision/style-presets-v1.json"))
     val storyLooks = StoryLookStore(File(context.filesDir, "nai-vision/story-look-v1.json"))
+    val storyLookUpdater = StoryLookAutoUpdater(
+        storyLooks, File(context.filesDir, "nai-vision/story-look-cursor-v1.json"), clients)
     val chapterLedgers = ChapterLedgerStore(File(context.filesDir, "nai-vision/chapter-ledger-v1.json"))
     val directorPresets = DirectorPresetStore(File(context.filesDir, "nai-director"))
     val stDirectorPresets = com.mozhi.reader.core.director.StDirectorPresetStore(File(context.filesDir, "nai-director"))
@@ -345,6 +351,25 @@ class NovelAiIllustrationRuntime @Inject constructor(
         return base.copy(entries = entries,
             fingerprint = base.fingerprint + "+style-${style.id}-${style.updatedAt}")
     }
+
+    suspend fun updateStoryLooks(bookId: Long, chapterIndex: Int, force: Boolean = false): StoryLookUpdateResult =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (bookId <= 0L || chapterIndex < 0) {
+                    return@runCatching StoryLookUpdateResult(skippedReason = StoryLookAutoUpdater.REASON_INVALID)
+                }
+                val chapters = (maxOf(0, chapterIndex - 3)..chapterIndex).mapNotNull { index ->
+                    val chapter = library.getChapter(bookId, index) ?: return@mapNotNull null
+                    val text = runCatching { library.readChapterTextStrict(bookId, chapter) }.getOrNull().orEmpty()
+                    if (text.isBlank()) null else StoryLookChapterText(index, chapter.title, text)
+                }
+                val patches = storyLooks.patchesForBook(bookId)
+                val characters = database.novelWorkbenchDao().characters(bookId).filter { it.name.isNotBlank() }
+                    .map { StoryLookCharacterInput(it.characterKey, it.name, it.appearance, patches[it.characterKey]) }
+                if (force) storyLookUpdater.updateNow(bookId, chapterIndex, chapters, characters)
+                else storyLookUpdater.updateIfDue(bookId, chapterIndex, chapters, characters)
+            }.getOrElse { StoryLookUpdateResult(error = it.message ?: it.javaClass.simpleName) }
+        }
 
     suspend fun checkCharacterAnalysis(bookId: Long, networkAllowed: Boolean): com.mozhi.reader.core.characteranalysis.AutoAnalysisOutcome =
         characterAnalysis.onProgress(bookId, completedChapters(bookId), networkAllowed)

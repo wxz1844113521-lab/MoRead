@@ -48,6 +48,9 @@ class ReaderInlineArtController @Inject constructor(
     private val _inPlaceRedrawingIds = MutableStateFlow<Set<Long>>(emptySet())
     val inPlaceRedrawingIds: StateFlow<Set<Long>> = _inPlaceRedrawingIds.asStateFlow()
 
+    private val _inPlaceCompletedTick = MutableStateFlow(0L)
+    val inPlaceCompletedTick: StateFlow<Long> = _inPlaceCompletedTick.asStateFlow()
+
     private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 8)
     val messages: SharedFlow<UiText> = _messages.asSharedFlow()
 
@@ -172,6 +175,7 @@ class ReaderInlineArtController @Inject constructor(
             runCatching { media.discardSelectionCandidate(bookId, candidate.imagePath) }
             throw error
         }
+        _inPlaceCompletedTick.update { it + 1L }
         _messages.tryEmit(UiText.of(R.string.reader_art_inline_done))
     }
 }

@@ -110,8 +110,24 @@ internal fun IllustrationCenterSettingsSection(
         if (center.hasBook) item { VisionSetupCard(center, onOpenWizard, onSaveDefaultPolicy) }
         item { AnalysisSettingsCard(center, characterState, characterViewModel) }
         item { ApiSettingsCard(state, viewModel) }
-        if (center.hasBook) item { IllustrationCenterAdvancedPanel(center) }
-        item { IllustrationDiagnosticCard() }
+        if (center.hasBook) item {
+            FoldSection(
+                title = stringResource(R.string.v132_settings_advanced_group_title),
+                summary = stringResource(R.string.v132_settings_advanced_group_summary),
+                initiallyExpanded = false,
+                bordered = true,
+                testTag = "settings-advanced-fold"
+            ) { IllustrationCenterAdvancedPanel(center) }
+        }
+        item {
+            FoldSection(
+                title = stringResource(R.string.v132_settings_diag_group_title),
+                summary = stringResource(R.string.v132_settings_diag_group_summary),
+                initiallyExpanded = false,
+                bordered = true,
+                testTag = "settings-diag-fold"
+            ) { IllustrationDiagnosticCard() }
+        }
     }
 }
 
