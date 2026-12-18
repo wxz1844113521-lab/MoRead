@@ -37,9 +37,12 @@ object StPresetFrozenPrompt {
         )
         validateStFields(positive, negative, characters, capabilities)
         val centers = parseCenters(image.characters.sortedBy { it.index }.map { it.centers })
+        val sizeMatch = Regex("""^(\d{2,5})\s*[xX×]\s*(\d{2,5})$""").matchEntire(image.size.trim())
+        val shotSize = sizeMatch?.let { "${it.groupValues[1]}x${it.groupValues[2]}" }
         val recipe = input.recipe.copy(
             cast = emptyList(),
             style = input.recipe.style.copy(tags = "", natural = "", negative = negative),
+            size = shotSize ?: input.recipe.size,
             promptOverride = positive,
             frozenCharacterPrompts = characters.ifEmpty { null },
             characterCenters = centers,

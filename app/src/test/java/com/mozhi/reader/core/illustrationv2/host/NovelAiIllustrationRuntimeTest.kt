@@ -3,6 +3,7 @@ package com.mozhi.reader.core.illustrationv2.host
 import android.content.Context
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ChatApiClient
+import com.mozhi.reader.ai.client.ChatDelta
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ImageGenerationClient
 import com.mozhi.reader.ai.client.ResolvedChatClient
@@ -374,5 +375,43 @@ class NovelAiIllustrationRuntimeTest {
         assertTrue(input.lore.entries.none { it.id.startsWith("vision-") || it.content.contains("记忆特征") })
         assertFalse(input.recipe.style.tags.contains("cyan glow"))
         assertFalse(input.recipe.style.natural.contains("cyan glow"))
+    }
+
+    @Test fun builtinMultiShotChapterStreamsPlanCompilesPromptsAndCreatesAnchoredSession() = runBlocking {
+        val provider = AiProviderEntity(1, "p", "https://example.test/v1", "k", AiProviderType.CHAT, createdAt = 0)
+        val chat = mockk<ChatApiClient>()
+        coEvery { clients.forRole(ModelRole.IMAGE_PROMPT) } returns
+            ResolvedChatClient(chat, ChatOptions.Default, provider, "prompt-model")
+        val raw = """<think>内部推理不出镜</think>{"images":[""" +
+            """{"source":"雨停了","title":"雨停","rating":"sfw","size":"832x1216","scene":"rainy street, 832x1216",""" +
+            """"composition":{"shot":"wide shot"},"characters":[{"name":"女主（主角）","gender":"girl","registered":false,""" +
+            """"appearance":"long black hair","outfit":"white dress","position":{"x":0.2,"y":0.5}}]},""" +
+            """{"source":"这是已经阅读的正文","title":"阅读","rating":"sfw","size":"1216x832","scene":"reading room","characters":[]}]}"""
+        every { chat.chatStream(any(), any(), any()) } returns flowOf(
+            ChatDelta.Text(raw.substring(0, raw.length / 2)),
+            ChatDelta.Text(raw.substring(raw.length / 2))
+        )
+
+        val session = runtime.startBuiltinMultiShotChapter(7, 0, emptyList(), "scheme", imageLimit = 2)
+
+        assertNotNull(session)
+        session!!
+        assertEquals("builtin-multi-shot", session.input.stDirector?.presetId)
+        assertEquals(2, session.shots.size)
+        val firstImage = session.input.stDirector!!.images[0]
+        assertEquals("sfw, 1girl, rainy street, wide shot", firstImage.sceneComposition)
+        assertEquals("832x1216", firstImage.size)
+        assertEquals("long black hair, white dress, on left", firstImage.characters.single().prompt)
+        assertEquals("0.1,0.5", firstImage.characters.single().centers)
+        assertEquals("st-img-0", session.shots[0].passageIds.single())
+        assertEquals("st-img-1", session.shots[1].passageIds.single())
+        val firstPassage = session.input.passages.first { it.id == "st-img-0" }
+        assertEquals(0, firstPassage.startOffset)
+        assertEquals("雨停了", firstPassage.text)
+        assertEquals(body.substring(firstPassage.startOffset, firstPassage.endOffset), firstPassage.text)
+        assertEquals("1216x832", session.input.stDirector!!.images[1].size)
+        assertEquals("sfw, no humans, reading room", session.input.stDirector!!.images[1].sceneComposition)
+        assertTrue(session.shots.all { it.status == com.mozhi.reader.ai.illustrationv2.ShotStatus.UNANALYZED })
+        coVerify(exactly = 0) { chat.chat(any(), any()) }
     }
 }

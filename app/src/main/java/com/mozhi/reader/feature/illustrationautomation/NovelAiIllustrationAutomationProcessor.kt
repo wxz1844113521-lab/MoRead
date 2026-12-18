@@ -9,6 +9,7 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationOutcome.*
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -136,31 +137,52 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
         val selectedCharacters = chapter.characters.mapNotNull { character ->
             character.appearances.firstOrNull()?.let { HostCharacterSelection(character.key, it.id) }
         }
+        val schemeId = runtime.activeNovelAiSchemeId(chapter.schemes)
         if (runtime.activeStDirectorPreset() != null) {
             // 单次 LLM 产出整章分镜与提示词；后续 analyze() 在本地冻结，不再二次调用模型。
-            val stSchemeId = runtime.activeNovelAiSchemeId(chapter.schemes)
             progress.beforeTextAnalysis()
             val session = runtime.startStDirectorChapter(
                 task.bookId,
                 task.chapterIndex,
                 selectedCharacters,
-                stSchemeId,
+                schemeId,
                 fullChapterAuthorized = true,
                 flexibleAnchors = true
             )
             progress.analysisPrepared(session.id, session.shots.size)
             return session
         }
+        // 未导入 ST 预设的默认用户：优先走内置单次（流式）多镜规划；失败或无结果时安全回退旧链路。
+        val builtinLimit = illustrationDensityLimit(policy, chapter.body.length)
+        progress.beforeTextAnalysis()
+        val builtinSession = try {
+            runtime.startBuiltinMultiShotChapter(
+                task.bookId,
+                task.chapterIndex,
+                selectedCharacters,
+                schemeId,
+                instruction = "",
+                fullChapterAuthorized = true,
+                imageLimit = builtinLimit
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        if (builtinSession != null && builtinSession.shots.isNotEmpty()) {
+            progress.analysisPrepared(builtinSession.id, builtinSession.shots.size)
+            return builtinSession
+        }
         val passages = runtime.pickChapter(
             task.bookId,
             task.chapterIndex,
-            illustrationDensityLimit(policy, chapter.body.length),
+            builtinLimit,
             fullChapterAuthorized = true,
             beforeAnalysis = { progress.beforeTextAnalysis() },
             afterAnalysis = { progress.analysisPrepared("", 0) }
         )
         require(passages.isNotEmpty()) { "NO_VISUAL_SCENES" }
-        val schemeId = runtime.activeNovelAiSchemeId(chapter.schemes)
         val input = runtime.snapshot(task.bookId, task.chapterIndex, passages, selectedCharacters,
             schemeId, fullChapterAuthorized = true)
         val groups = passages.map { listOf(it.id) }

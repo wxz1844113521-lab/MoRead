@@ -39,13 +39,17 @@ class ImageReferenceProtocolTest {
         assertEquals(.9f, parameters["director_reference_secondary_strength_values"]!!.jsonArray[0].jsonPrimitive.float, .001f)
         assertFalse(parameters.containsKey("reference_image_multiple"))
     }
-    @Test fun vibePayloadUsesCachedBinaryAndV5DoesNotClaimPreciseReference() {
+    @Test fun vibePayloadUsesCachedBinaryAndV5ClaimsPreciseReference() {
         val params = novel().buildPayload(ImageRequest("snow", references = listOf(ref(ReferenceKind.STYLE, true))), "832x1216")["parameters"]!!.jsonObject
         assertTrue(params.containsKey("reference_image_multiple"))
         assertFalse(params.containsKey("director_reference_images"))
         val v5 = novel("nai-diffusion-5-full")
-        assertEquals(0, v5.capabilities.maxCharacterReferences)
+        assertEquals(1, v5.capabilities.maxCharacterReferences)
         assertEquals(22, v5.capabilities.maxCharacters)
+        val v5Params = v5.buildPayload(ImageRequest("snow", references = listOf(ref())), "832x1216")["parameters"]!!.jsonObject
+        assertEquals("character&style_anyoutfit", v5Params["director_reference_descriptions"]!!.jsonArray[0].jsonObject["caption"]!!.jsonObject["base_caption"]!!.jsonPrimitive.content)
+        assertEquals(3.4f, v5Params["director_reference_strength_values"]!!.jsonArray[0].jsonPrimitive.float, .001f)
+        assertEquals(0f, v5Params["director_reference_secondary_strength_values"]!!.jsonArray[0].jsonPrimitive.float, .001f)
         assertTrue(v5.buildPayload("snow", "832x1216")["parameters"]!!.jsonObject.containsKey("v4_prompt"))
     }
     @Test fun novelAiGeneratesRequestedCandidatesWithDistinctSeeds() = runBlocking {
