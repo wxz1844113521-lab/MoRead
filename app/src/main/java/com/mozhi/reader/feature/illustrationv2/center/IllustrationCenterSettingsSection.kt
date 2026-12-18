@@ -101,12 +101,13 @@ internal fun IllustrationCenterSettingsSection(
     viewModel: ImageGenSettingsViewModel,
     characterState: ReaderCharacterLibraryState,
     characterViewModel: ReaderCharacterLibraryViewModel,
-    onOpenWizard: () -> Unit = {}
+    onOpenWizard: () -> Unit = {},
+    onSaveDefaultPolicy: () -> Unit = {}
 ) {
     if (!state.isLoaded) return
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (center.hasBook) item { VisionSetupCard(center, onOpenWizard) }
+        if (center.hasBook) item { VisionSetupCard(center, onOpenWizard, onSaveDefaultPolicy) }
         item { AnalysisSettingsCard(center, characterState, characterViewModel) }
         item { ApiSettingsCard(state, viewModel) }
         if (center.hasBook) item { IllustrationCenterAdvancedPanel(center) }
@@ -116,7 +117,11 @@ internal fun IllustrationCenterSettingsSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VisionSetupCard(center: IllustrationCenterState, onOpenWizard: () -> Unit) {
+private fun VisionSetupCard(
+    center: IllustrationCenterState,
+    onOpenWizard: () -> Unit,
+    onSaveDefaultPolicy: () -> Unit
+) {
     val policy = center.automationPolicy ?: IllustrationAutomationPolicy()
     IllustrationSettingsCard(
         title = stringResource(R.string.vision_settings_card_title),
@@ -130,7 +135,47 @@ private fun VisionSetupCard(center: IllustrationCenterState, onOpenWizard: () ->
                 modifier = Modifier.testTag("vision-settings-reopen")
             ) { Text(stringResource(R.string.vision_settings_reopen), style = MaterialTheme.typography.labelMedium) }
         }
-    ) {}
+    ) {
+        val defaultPolicy = center.newBookDefaultPolicy
+        Text(
+            text = if (defaultPolicy == null) {
+                stringResource(R.string.vision_settings_default_unset)
+            } else {
+                stringResource(
+                    R.string.vision_settings_default_status,
+                    modeLabel(defaultPolicy.mode),
+                    densityLabel(defaultPolicy.density)
+                )
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("vision-settings-default-status")
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                center.defaultPolicyNotice?.let { notice ->
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (center.defaultPolicyNoticeIsError) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("vision-settings-default-notice")
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = onSaveDefaultPolicy,
+                enabled = !center.defaultPolicySaving && !center.visionSetupSaving,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("vision-settings-save-default")
+            ) {
+                Text(
+                    stringResource(R.string.vision_settings_save_default),
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+    }
 }
 
 @Composable

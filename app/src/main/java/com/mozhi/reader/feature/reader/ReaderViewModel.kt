@@ -55,10 +55,8 @@ import com.mozhi.reader.core.library.ReaderTextAnchorCodec
 import com.mozhi.reader.core.library.ReaderTextAnchors
 import com.mozhi.reader.core.library.ResolvedTextAnchor
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
-import com.mozhi.reader.core.illustrationv2.host.hostHash
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
-import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationScheduler
 import com.mozhi.reader.feature.illustrationautomation.AutomationConfigurationIssue
@@ -331,7 +329,7 @@ class ReaderViewModel @Inject constructor(
                 lastAutomationChapter = -1
                 if (policy.mode != IllustrationAutomationMode.MANUAL) {
                     illustrationAutomationScheduler.scheduleBook(bookId)
-                    queueAutomationFor(contentController.chapterIndex)
+                    queueAutomationFor(contentController.chapterIndex, contentController.chapterProgress())
                 } else {
                     illustrationAutomationScheduler.scheduleBook(bookId)
                 }
@@ -359,47 +357,25 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    private fun queueAutomationFor(chapterIndex: Int) {
+    private fun queueAutomationFor(chapterIndex: Int, chapterProgress: Float = 0f) {
         if (chapterIndex < 0 || chapterIndex == lastAutomationChapter) return
         lastAutomationChapter = chapterIndex
         viewModelScope.launch {
             val policy = illustrationAutomationRepository.policy(bookId)
-            if (policy.mode == IllustrationAutomationMode.MANUAL) return@launch
+            if (policy.mode == IllustrationAutomationMode.MANUAL ||
+                (policy.mode == IllustrationAutomationMode.IMMERSIVE && !policy.immersiveAuthorized)
+            ) return@launch
             try {
-                val chapter = novelAiRuntime.library.getChapter(bookId, chapterIndex) ?: return@launch
-                val missingConfiguration = illustrationAutomationScheduler.availabilityIssue(bookId, chapterIndex)
+                val missingConfiguration = illustrationAutomationScheduler.enqueueForPosition(
+                    bookId = bookId,
+                    chapterIndex = chapterIndex,
+                    chapterProgress = chapterProgress
+                )
                 if (missingConfiguration != null) {
                     lastAutomationChapter = -1
                     eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(
                         missingConfiguration.messageResource()
                     )))
-                    return@launch
-                }
-                val body = novelAiRuntime.library.readChapterTextStrict(bookId, chapter)
-                val currentTask = illustrationAutomationRepository.enqueueIfAbsent(
-                    bookId = bookId,
-                    chapterIndex = chapterIndex,
-                    sourceFingerprint = hostHash(body),
-                    mode = policy.mode,
-                    origin = IllustrationAutomationTask.Origin.CURRENT,
-                    now = System.currentTimeMillis()
-                )
-                illustrationAutomationScheduler.scheduleTask(currentTask.id)
-                val chapterCount = chapterEntities.size
-                for (ahead in 1..policy.preGenerateChapters) {
-                    val targetChapter = chapterIndex + ahead
-                    if (targetChapter !in 0 until chapterCount) break
-                    val future = novelAiRuntime.library.getChapter(bookId, targetChapter) ?: continue
-                    val futureBody = novelAiRuntime.library.readChapterTextStrict(bookId, future)
-                    val pregen = illustrationAutomationRepository.enqueueIfAbsent(
-                        bookId = bookId,
-                        chapterIndex = targetChapter,
-                        sourceFingerprint = hostHash(futureBody),
-                        mode = policy.mode,
-                        origin = IllustrationAutomationTask.Origin.PREGENERATE,
-                        now = System.currentTimeMillis()
-                    )
-                    illustrationAutomationScheduler.scheduleTask(pregen.id)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -975,7 +951,9 @@ class ReaderViewModel @Inject constructor(
                 chapterProgress = contentController.chapterProgress()
             )
         }
-        if (chapterIndex != previous?.chapterIndex) queueAutomationFor(chapterIndex)
+        if (chapterIndex != previous?.chapterIndex) {
+            queueAutomationFor(chapterIndex, contentController.chapterProgress())
+        }
         progressSaveJob?.cancel()
         val progressEvent = libraryRepository.readingProgress.event(progressSession)
         progressSaveJob = viewModelScope.launch {

@@ -10,10 +10,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 class IllustrationAutomationRepository @Inject constructor(
-    private val dao: IllustrationAutomationDao
+    private val dao: IllustrationAutomationDao,
+    private val defaultsStore: IllustrationAutomationDefaultsStore
 ) {
+    /** Compatibility constructor for callers that only exercise per-book rows. */
+    constructor(dao: IllustrationAutomationDao) : this(
+        dao,
+        IllustrationAutomationDefaultsStore.defaultsOnly()
+    )
+
     suspend fun policy(bookId: Long): IllustrationAutomationPolicy =
-        dao.policy(bookId)?.toDomain() ?: IllustrationAutomationPolicy()
+        dao.policy(bookId)?.toDomain() ?: defaultsStore.defaultPolicy()
 
     suspend fun savePolicy(
         bookId: Long,

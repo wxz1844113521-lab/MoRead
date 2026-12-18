@@ -1412,7 +1412,7 @@
     <string name="illustration_automation_wifi_detail">Requires a system-classified unmetered network; weak Wi-Fi may still be slow or fail.</string>
     <string name="illustration_automation_battery_title">Pause on low battery</string>
     <string name="illustration_automation_battery_detail">Pause background work on low battery; Android power policy still controls scheduling.</string>
-    <string name="illustration_automation_background_disclaimer">Android schedules background work. Power saving, vendor restrictions, or process termination may delay or pause tasks; this setting cannot guarantee lock-screen execution.</string>
+    <string name="illustration_automation_background_disclaimer">Android schedules background work and shows foreground progress in the notification bar to keep it running when possible. Power saving, vendor restrictions, or process termination may still delay or pause tasks; allow background activity in system settings. This setting cannot guarantee lock-screen execution.</string>
     <string name="illustration_automation_immersive_authorized">Immersive authorization is on; book authorization is checked again before automatic adoption.</string>
     <string name="illustration_automation_tasks_title">Chapter tasks</string>
     <string name="illustration_automation_tasks_open">Open task details</string>
@@ -1434,9 +1434,26 @@
     <string name="illustration_automation_error_no_scenes">AI found no suitable illustration scenes in this chapter.</string>
     <string name="illustration_automation_auth_generation_title">Step 1: authorize background generation</string>
     <string name="illustration_automation_auth_adoption_title">Step 2: authorize automatic adoption</string>
-    <string name="illustration_automation_auth_generation_message">Immersive mode queues chapter analysis and NovelAI requests in the background and may incur service charges. Network, battery, and Android scheduling affect the work. Automatic adoption requires separate authorization.</string>
+    <string name="illustration_automation_auth_generation_message">Immersive mode queues chapter analysis and requests the image service in the background and may incur service charges. Network, battery, and Android scheduling affect the work. Automatic adoption requires separate authorization.</string>
     <string name="illustration_automation_auth_adoption_message">Generated images are inserted into the text without individual confirmation. Immersive mode activates only after your explicit authorization, and you can switch modes later.</string>
     <string name="illustration_automation_auth_generation_confirm">Continue to adoption authorization</string>
     <string name="illustration_automation_auth_adoption_confirm">Authorize and enable immersive mode</string>
     <string name="reader_illustration_auto_running">Auto illustration running (%1$d pending)</string>
+    <string name="reader_illustration_prefetch_quick_title">Pre-illustrate next chapters</string>
+    <string name="reader_illustration_prefetch_quick_summary_on">%1$s · %2$d chapters ahead · %3$d running</string>
+    <string name="reader_illustration_prefetch_quick_summary_off">Turn on to generate and insert illustrations in the background</string>
+    <string name="reader_illustration_prefetch_confirm_title">Enable background pre-illustration?</string>
+    <string name="reader_illustration_prefetch_confirm_message">This analyzes chapters and requests the image service in the background (charges may apply) and inserts results into the text automatically. You can turn it off anytime.</string>
+    <string name="reader_illustration_prefetch_confirm_action">Authorize and enable</string>
+    <string name="vision_settings_default_unset">New books default: not set (conservative default)</string>
+    <string name="vision_settings_default_status">New books default: %1$s · %2$s</string>
+    <string name="vision_settings_save_default">Use as default for new books</string>
+    <string name="vision_settings_default_saved">Saved as the new-book default</string>
+    <string name="vision_settings_default_save_failed">Failed to save the default policy</string>
+    <string name="illustration_automation_notification_channel_name">Background illustration</string>
+    <string name="illustration_automation_notification_channel_description">Shows background illustration automation progress</string>
+    <string name="illustration_automation_notification_title">Pre-illustrating in background</string>
+    <string name="illustration_automation_notification_preparing">Chapter %1$d · Preparing</string>
+    <string name="illustration_automation_notification_analyzing">Chapter %1$d · Analyzing scenes</string>
+    <string name="illustration_automation_notification_generating">Chapter %1$d · Generating %2$d/%3$d</string>
 </resources>

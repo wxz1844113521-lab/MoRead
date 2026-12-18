@@ -143,7 +143,8 @@ fun IllustrationCenterScreen(
                     IllustrationCenterSection.LORE -> IllustrationCenterLoreSection(center, create, createViewModel)
                     IllustrationCenterSection.SETTINGS -> IllustrationCenterSettingsSection(
                         center, settings, settingsViewModel, characters, characterViewModel,
-                        onOpenWizard = { wizardDismissed = false; centerViewModel.reopenVisionSetup() })
+                        onOpenWizard = { wizardDismissed = false; centerViewModel.reopenVisionSetup() },
+                        onSaveDefaultPolicy = centerViewModel::saveCurrentPolicyAsDefault)
                 }
             }
         }

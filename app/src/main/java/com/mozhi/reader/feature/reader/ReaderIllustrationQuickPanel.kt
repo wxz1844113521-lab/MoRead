@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +26,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -58,6 +63,7 @@ internal fun ReaderIllustrationQuickPanel(
     illustrationDisplayMode: IllustrationDisplayMode = IllustrationDisplayMode.NATURAL,
     onIllustrationDisplayModeChange: (IllustrationDisplayMode) -> Unit = {}
 ) {
+    var showPrefetchConfirm by remember { mutableStateOf(false) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -130,6 +136,56 @@ internal fun ReaderIllustrationQuickPanel(
                         IllustrationDensity.CUSTOM -> R.string.illustration_automation_density_custom
                     })
                     val activeTaskCount = tasks.count { it.status.isResumable() }
+                    val prefetchEnabled = policy.mode != IllustrationAutomationMode.MANUAL &&
+                        (policy.mode != IllustrationAutomationMode.IMMERSIVE || policy.immersiveAuthorized)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().testTag("reader-illustration-prefetch-quick-row"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.reader_illustration_prefetch_quick_title),
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                if (prefetchEnabled) {
+                                    stringResource(
+                                        R.string.reader_illustration_prefetch_quick_summary_on,
+                                        modeLabel,
+                                        policy.preGenerateChapters,
+                                        activeTaskCount
+                                    )
+                                } else {
+                                    stringResource(R.string.reader_illustration_prefetch_quick_summary_off)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = prefetchEnabled,
+                            onCheckedChange = { enable ->
+                                when {
+                                    !enable -> onPolicyChange(
+                                        policy.copy(
+                                            mode = IllustrationAutomationMode.MANUAL,
+                                            immersiveAuthorized = false
+                                        )
+                                    )
+                                    policy.immersiveAuthorized -> onPolicyChange(
+                                        policy.copy(
+                                            mode = IllustrationAutomationMode.IMMERSIVE,
+                                            immersiveAuthorized = true,
+                                            preGenerateChapters = policy.preGenerateChapters.coerceAtLeast(1)
+                                        )
+                                    )
+                                    else -> showPrefetchConfirm = true
+                                }
+                            },
+                            modifier = Modifier.testTag("reader-illustration-prefetch-quick-switch")
+                        )
+                    }
                     val autoRunningLabel = if (policy.mode != IllustrationAutomationMode.MANUAL && activeTaskCount > 0)
                         stringResource(R.string.reader_illustration_auto_running, activeTaskCount) else null
                     FoldSection(
@@ -153,6 +209,33 @@ internal fun ReaderIllustrationQuickPanel(
                         )
                     }
                 }
+            }
+            if (showPrefetchConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showPrefetchConfirm = false },
+                    title = { Text(stringResource(R.string.reader_illustration_prefetch_confirm_title)) },
+                    text = { Text(stringResource(R.string.reader_illustration_prefetch_confirm_message)) },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showPrefetchConfirm = false
+                                onPolicyChange(
+                                    policy.copy(
+                                        mode = IllustrationAutomationMode.IMMERSIVE,
+                                        immersiveAuthorized = true,
+                                        preGenerateChapters = policy.preGenerateChapters.coerceAtLeast(1)
+                                    )
+                                )
+                            },
+                            modifier = Modifier.testTag("reader-illustration-prefetch-confirm")
+                        ) { Text(stringResource(R.string.reader_illustration_prefetch_confirm_action)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showPrefetchConfirm = false }) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                    }
+                )
             }
         }
     }

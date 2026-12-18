@@ -51,7 +51,7 @@ class IllustrationAutomationPolicyCardTest {
         compose.onNodeWithTag("automation-mode-SMART_ASSISTED").performClick()
         compose.onNodeWithTag("automation-density-RICH").performScrollTo().performClick()
         compose.onNodeWithTag("automation-prefetch-increase").performScrollTo().performClick()
-        compose.onNodeWithText("后台任务由 Android 调度。系统省电、厂商后台限制或进程被结束时，任务可能延后或暂停；本设置不保证锁屏后持续运行。")
+        compose.onNodeWithText("后台任务由 Android 调度，并会在通知栏显示前台进度以尽量保持运行。系统省电、厂商后台限制或进程被结束时，任务仍可能延后或暂停；请在系统设置中允许后台运行。本设置不保证锁屏后持续运行。")
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("automation-mode-SMART_ASSISTED").assertIsSelected()
         compose.onNodeWithTag("automation-density-RICH").assertIsSelected()

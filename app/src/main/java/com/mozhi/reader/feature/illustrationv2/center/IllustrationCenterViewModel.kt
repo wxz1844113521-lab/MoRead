@@ -8,6 +8,8 @@ import com.mozhi.reader.ai.media.AiMediaGenerationService
 import com.mozhi.reader.ai.media.ImageRecipeCodec
 import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationDefaultsStore
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
 import com.mozhi.reader.core.illustration.vision.VisionSetupStore
@@ -50,6 +52,11 @@ data class IllustrationCenterState(
     val visionSetupDone: Boolean = true,
     val visionSetupSaving: Boolean = false,
     val automationPolicy: IllustrationAutomationPolicy? = null,
+    /** Global fallback policy used for books without a per-book policy; null when never configured. */
+    val newBookDefaultPolicy: IllustrationAutomationPolicy? = null,
+    val defaultPolicySaving: Boolean = false,
+    val defaultPolicyNotice: String? = null,
+    val defaultPolicyNoticeIsError: Boolean = false,
     val directorPresets: List<Pair<String, String>> = emptyList(),
     val activeDirectorPresetId: String? = null,
     val directorFollowModel: Boolean = true,
@@ -68,10 +75,25 @@ class IllustrationCenterViewModel @Inject constructor(
     private val illustrations: IllustrationRepository,
     private val automation: IllustrationAutomationRepository,
     private val automationScheduler: IllustrationAutomationScheduler,
+    private val defaultsStore: IllustrationAutomationDefaultsStore,
     private val runtime: NovelAiIllustrationRuntime,
     private val media: AiMediaGenerationService,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
+    /** Compatibility constructor for tests or callers created before the global default store was added. */
+    constructor(
+        library: LibraryRepository,
+        illustrations: IllustrationRepository,
+        automation: IllustrationAutomationRepository,
+        automationScheduler: IllustrationAutomationScheduler,
+        runtime: NovelAiIllustrationRuntime,
+        media: AiMediaGenerationService,
+        context: Context
+    ) : this(
+        library, illustrations, automation, automationScheduler,
+        IllustrationAutomationDefaultsStore.defaultsOnly(), runtime, media, context
+    )
+
     private val mutable = MutableStateFlow(IllustrationCenterState())
     val state = mutable.asStateFlow()
     private val setupStore = VisionSetupStore(File(context.filesDir, "nai-vision/setup-v1.json"))
@@ -119,18 +141,20 @@ class IllustrationCenterViewModel @Inject constructor(
             val overview = withContext(Dispatchers.IO) {
                 runCatching {
                     val policy = automation.policy(bookId)
+                    val defaultPolicy = defaultsStore.configuredDefaultPolicy()
                     val presetFile = runtime.directorPresets.load()
                     val loreCount = runtime.lore.snapshot(bookId).entries.count {
                         it.enabled && (it.scope == LoreScope.GLOBAL || it.bookId == bookId)
                     }
                     val locked = runtime.lockedCharacterCount(bookId)
-                    VisionOverview(policy, presetFile.presets.map { it.id to it.name },
+                    VisionOverview(policy, defaultPolicy, presetFile.presets.map { it.id to it.name },
                         presetFile.activePresetId, presetFile.followModelType, loreCount, locked)
                 }.getOrNull()
             } ?: return@launch
             if (mutable.value.bookId == bookId) {
                 mutable.value = mutable.value.copy(
                     automationPolicy = overview.policy,
+                    newBookDefaultPolicy = overview.defaultPolicy,
                     directorPresets = overview.presets,
                     activeDirectorPresetId = overview.activePresetId,
                     directorFollowModel = overview.followModel,
@@ -161,7 +185,16 @@ class IllustrationCenterViewModel @Inject constructor(
                     }
                     setupStore.markInitialized(bookId)
                     runtime.directorPresets.load()
-                }.also { automationScheduler.scheduleBook(bookId) }
+                }.also {
+                    if (policy.mode != IllustrationAutomationMode.MANUAL) {
+                        val resolvedChapter = mutable.value.chapterIndex.takeIf { it >= 0 }
+                            ?: library.getBook(bookId)?.lastReadChapterIndex
+                            ?: 0
+                        automationScheduler.enqueueForPosition(bookId, resolvedChapter)
+                    } else {
+                        automationScheduler.scheduleBook(bookId)
+                    }
+                }
             }
             result.onSuccess { presetFile ->
                 if (mutable.value.bookId == bookId) {
@@ -178,6 +211,41 @@ class IllustrationCenterViewModel @Inject constructor(
                 if (mutable.value.bookId == bookId) {
                     mutable.value = mutable.value.copy(visionSetupSaving = false,
                         error = error.message ?: context.getString(R.string.iv2_center_book_missing))
+                }
+            }
+        }
+    }
+
+    /** Persists the current book's automation policy as the global default for future books. */
+    fun saveCurrentPolicyAsDefault() {
+        val bookId = mutable.value.bookId
+        if (bookId <= 0L || mutable.value.defaultPolicySaving) return
+        mutable.value = mutable.value.copy(defaultPolicySaving = true, defaultPolicyNotice = null)
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val policy = mutable.value.automationPolicy ?: automation.policy(bookId)
+                    defaultsStore.saveDefaultPolicy(policy)
+                    policy
+                }
+            }
+            result.onSuccess { policy ->
+                if (mutable.value.bookId == bookId) {
+                    mutable.value = mutable.value.copy(
+                        defaultPolicySaving = false,
+                        newBookDefaultPolicy = policy,
+                        defaultPolicyNotice = context.getString(R.string.vision_settings_default_saved),
+                        defaultPolicyNoticeIsError = false
+                    )
+                }
+            }.onFailure { error ->
+                if (mutable.value.bookId == bookId) {
+                    mutable.value = mutable.value.copy(
+                        defaultPolicySaving = false,
+                        defaultPolicyNotice = error.message
+                            ?: context.getString(R.string.vision_settings_default_save_failed),
+                        defaultPolicyNoticeIsError = true
+                    )
                 }
             }
         }
@@ -319,6 +387,7 @@ class IllustrationCenterViewModel @Inject constructor(
 
     private data class VisionOverview(
         val policy: IllustrationAutomationPolicy,
+        val defaultPolicy: IllustrationAutomationPolicy?,
         val presets: List<Pair<String, String>>,
         val activePresetId: String?,
         val followModel: Boolean,

@@ -280,8 +280,13 @@ class NovelAiIllustrationRuntime @Inject constructor(
 
     suspend fun activeNovelAiSchemeId(schemes: List<HostScheme>): String {
         val activeId = apiSettings.activePresetId.first()
-        require(activeId != null && schemes.any { it.id == activeId }) {
-            if (schemes.isEmpty()) "请先在设置中保存一个生图方案。" else "请先将已保存的 NovelAI 或其它生图方案设为当前生图方案。"
+        if (activeId == null || schemes.none { it.id == activeId }) {
+            val message = if (schemes.isEmpty()) {
+                "请先在设置中保存一个生图方案。"
+            } else {
+                "请先将已保存的生图方案设为当前生图方案。"
+            }
+            throw NoActiveImageSchemeException(message)
         }
         return activeId
     }
