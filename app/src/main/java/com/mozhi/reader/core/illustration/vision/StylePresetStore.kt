@@ -14,6 +14,7 @@ data class StylePreset(
     val artistTags: String = "",
     val styleTags: String = "",
     val negativeTags: String = "",
+    /** Legacy aspect field kept for older JSON files; migrated into [boundSize] on load. */
     val recommendedAspect: String? = null,
     val builtIn: Boolean = false,
     val updatedAt: Long = 0L,
@@ -21,8 +22,52 @@ data class StylePreset(
     val boundModel: String? = null,
     val boundSteps: Int? = null,
     val boundScale: Float? = null,
-    val boundSampler: String? = null
+    val boundSampler: String? = null,
+    /** 用户备注，例如适合的题材或权重心得。 */
+    val note: String = "",
+    /** 推荐/绑定像素尺寸，形如 832x1216、1216x832、1024x1024。 */
+    val boundSize: String? = null
 )
+
+/** Returns the preset's pixel size, preferring [StylePreset.boundSize] and falling back to legacy aspect values. */
+fun StylePreset.effectivePixelSize(): String? =
+    normalizeStylePixelSize(boundSize) ?: normalizeStylePixelSize(recommendedAspect)
+
+/**
+ * Normalizes legacy aspect ratios (2:3, 3:2, 16:9, 1:1) and user-entered WxH / W×H pixel sizes
+ * into a lowercase `WxH` string. Returns null for blank or malformed input.
+ */
+fun normalizeStylePixelSize(raw: String?): String? {
+    val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    when (text.replace('：', ':')) {
+        "2:3" -> return "832x1216"
+        "3:2", "16:9" -> return "1216x832"
+        "1:1" -> return "1024x1024"
+    }
+    val match = Regex("^(\\d{2,5})\\s*[xX×*]\\s*(\\d{2,5})$").matchEntire(text) ?: return null
+    val width = match.groupValues[1].toIntOrNull() ?: return null
+    val height = match.groupValues[2].toIntOrNull() ?: return null
+    if (width !in 64..8192 || height !in 64..8192) return null
+    return "${width}x${height}"
+}
+
+/**
+ * Infers a readable preset name from the first artist tag when the name field is left blank.
+ * Strips weight wrappers such as `0.8::...::` and an `artist:` prefix; falls back when no tag exists.
+ */
+fun inferStylePresetName(artistString: String, fallback: String): String {
+    for (rawPart in artistString.split(',', '，', '\n', '\r')) {
+        var token = rawPart.trim()
+        if (token.isEmpty()) continue
+        token = token.replace(Regex("^(?:\\s*::\\s*|\\s*[-+]?\\d+(?:\\.\\d+)?\\s*::\\s*)+"), "")
+        token = token.replace("::", "").trim()
+        if (token.startsWith("artist:", ignoreCase = true)) {
+            token = token.substring("artist:".length).trim()
+        }
+        if (token.isNotEmpty()) return token
+    }
+    return fallback.trim()
+}
 
 /** Decoded preset store state with book overrides indexed by numeric book id. */
 data class StylePresetState(
@@ -61,10 +106,11 @@ class StylePresetStore(private val file: File) {
 
     @Serializable
     private data class StylePresetFile(
-        val schemaVersion: Int = SCHEMA_VERSION,
+        val schemaVersion: Int = 1,
         val globalStyleId: String? = null,
         val bookStyleOverrides: Map<String, String> = emptyMap(),
-        val presets: List<StylePreset> = emptyList()
+        val presets: List<StylePreset> = emptyList(),
+        val seededBuiltIns: Boolean = false
     )
 
     fun load(): StylePresetState = AtomicFileStore.withFileLock(file) { read().toState() }
@@ -88,17 +134,26 @@ class StylePresetStore(private val file: File) {
         com.mozhi.reader.core.illustration.vision.composeStylePrompt(style)
 
     /**
-     * Creates or updates a custom preset. Built-in templates are immutable and must be duplicated first.
+     * Creates or updates any preset, including the seeded default templates.
+     * When [StylePreset.name] is blank, the first artist tag is used as the saved name.
      * Returns the normalized preset with its server-stamped [StylePreset.updatedAt].
      */
     fun savePreset(preset: StylePreset): StylePreset = AtomicFileStore.withFileLock(file) {
         require(preset.id.isNotBlank()) { "画风预设 ID 不能为空" }
-        require(preset.name.isNotBlank()) { "画风预设名称不能为空" }
+        val cleaned = sanitize(preset)
+        val combinedArtist = cleaned.artistTags.ifBlank { cleaned.styleTags }
+        require(cleaned.name.isNotBlank() || combinedArtist.isNotBlank()) { "画风预设名称不能为空" }
         val current = read()
-        val existing = current.presets.firstOrNull { it.id == preset.id.trim() }
-        require(existing?.builtIn != true) { "内置画风模板不可直接改写，请先复制为自定义画风" }
+        val existing = current.presets.firstOrNull { it.id == cleaned.id }
         val stamp = maxOf(System.currentTimeMillis(), (existing?.updatedAt ?: 0L) + 1L)
-        val saved = sanitize(preset).copy(builtIn = false, updatedAt = stamp)
+        val resolvedName = cleaned.name.ifBlank {
+            inferStylePresetName(combinedArtist, fallback = "未命名画风")
+        }
+        val saved = cleaned.copy(
+            name = resolvedName,
+            builtIn = existing?.builtIn ?: false,
+            updatedAt = stamp
+        )
         val updated = if (existing == null) current.presets + saved
         else current.presets.map { if (it.id == saved.id) saved else it }
         write(current.copy(presets = updated))
@@ -127,11 +182,10 @@ class StylePresetStore(private val file: File) {
         copy
     }
 
-    /** Deletes a custom preset and clears every reference to it. Built-in templates cannot be deleted. */
+    /** Deletes any preset (seeded templates included) and clears every reference to it. */
     fun deletePreset(id: String): Boolean = AtomicFileStore.withFileLock(file) {
         val current = read()
-        val target = current.presets.firstOrNull { it.id == id } ?: return@withFileLock false
-        require(!target.builtIn) { "内置画风模板不可删除" }
+        current.presets.firstOrNull { it.id == id } ?: return@withFileLock false
         val updated = current.copy(
             presets = current.presets.filterNot { it.id == id },
             globalStyleId = current.globalStyleId?.takeIf { it != id },
@@ -139,6 +193,19 @@ class StylePresetStore(private val file: File) {
         )
         write(updated)
         true
+    }
+
+    /**
+     * Re-adds any missing default template (checked by id) without overwriting presets the user
+     * renamed, edited, or created. Returns how many templates were restored.
+     */
+    fun restoreDefaultPresets(): Int = AtomicFileStore.withFileLock(file) {
+        val current = read()
+        val existingIds = current.presets.mapTo(mutableSetOf()) { it.id }
+        val missing = BUILT_IN_PRESETS.map(::sanitize).filter { it.id !in existingIds }
+        if (missing.isEmpty()) return@withFileLock 0
+        write(current.copy(presets = current.presets + missing))
+        missing.size
     }
 
     /** Sets or clears (null) the global default style. Returns false when the id does not exist. */
@@ -171,30 +238,47 @@ class StylePresetStore(private val file: File) {
                 json.decodeFromString(StylePresetFile.serializer(), target.readText(Charsets.UTF_8))
             }?.value
         }.getOrNull()
-        return normalize(loaded ?: StylePresetFile())
+        val normalized = normalize(loaded)
+        if (loaded == null || loaded != normalized) {
+            runCatching { write(normalized) }
+        }
+        return normalized
     }
 
     private fun write(value: StylePresetFile) {
-        val payload = json.encodeToString(StylePresetFile.serializer(), value.copy(schemaVersion = SCHEMA_VERSION))
+        val payload = json.encodeToString(
+            StylePresetFile.serializer(),
+            value.copy(schemaVersion = SCHEMA_VERSION, seededBuiltIns = true)
+        )
         AtomicFileStore.writeText(file, payload)
     }
 
-    private fun normalize(raw: StylePresetFile): StylePresetFile {
-        val builtIns = BUILT_IN_PRESETS
-        val builtInIds = builtIns.mapTo(mutableSetOf()) { it.id }
-        val customs = raw.presets
+    private fun normalize(raw: StylePresetFile?): StylePresetFile {
+        val templates = BUILT_IN_PRESETS.map(::sanitize)
+        val templateIds = templates.mapTo(mutableSetOf()) { it.id }
+        val cleaned = raw?.presets.orEmpty()
             .map(::sanitize)
-            .filter { it.id.isNotEmpty() && it.id !in builtInIds }
-            .map { it.copy(builtIn = false) }
+            .filter { it.id.isNotEmpty() }
             .distinctBy { it.id }
-        val all = builtIns + customs
-        val ids = all.mapTo(mutableSetOf()) { it.id }
-        val global = raw.globalStyleId?.takeIf { it in ids }
-        val overrides = raw.bookStyleOverrides.mapNotNull { (rawBookId, styleId) ->
+        val presets: List<StylePreset> = when {
+            raw == null -> templates
+            raw.schemaVersion < SCHEMA_VERSION -> {
+                val customs = cleaned.filter { it.id !in templateIds }.map { it.copy(builtIn = false) }
+                templates + customs
+            }
+            !raw.seededBuiltIns -> {
+                if (cleaned.isEmpty()) templates
+                else templates + cleaned.filter { it.id !in templateIds }.map { it.copy(builtIn = false) }
+            }
+            else -> cleaned
+        }
+        val ids = presets.mapTo(mutableSetOf()) { it.id }
+        val global = raw?.globalStyleId?.takeIf { it in ids }
+        val overrides = raw?.bookStyleOverrides.orEmpty().mapNotNull { (rawBookId, styleId) ->
             val bookId = rawBookId.toLongOrNull()?.takeIf { it > 0L } ?: return@mapNotNull null
             styleId.takeIf { it in ids }?.let { bookId.toString() to it }
         }.toMap()
-        return StylePresetFile(SCHEMA_VERSION, global, overrides, all)
+        return StylePresetFile(SCHEMA_VERSION, global, overrides, presets, seededBuiltIns = true)
     }
 
     private fun sanitize(preset: StylePreset): StylePreset = preset.copy(
@@ -203,11 +287,13 @@ class StylePresetStore(private val file: File) {
         artistTags = preset.artistTags.trim(),
         styleTags = preset.styleTags.trim(),
         negativeTags = preset.negativeTags.trim(),
-        recommendedAspect = preset.recommendedAspect?.trim()?.takeIf { it.isNotEmpty() },
+        recommendedAspect = null,
         boundModel = preset.boundModel?.trim()?.takeIf { it.isNotEmpty() },
         boundSteps = preset.boundSteps?.takeIf { it > 0 }?.coerceAtMost(50),
         boundScale = preset.boundScale?.takeIf { it.isFinite() }?.coerceIn(0f, 10f),
-        boundSampler = preset.boundSampler?.trim()?.takeIf { it.isNotEmpty() }
+        boundSampler = preset.boundSampler?.trim()?.takeIf { it.isNotEmpty() },
+        note = preset.note.trim(),
+        boundSize = normalizeStylePixelSize(preset.boundSize) ?: normalizeStylePixelSize(preset.recommendedAspect)
     )
 
     private fun StylePresetFile.toState(): StylePresetState = StylePresetState(
@@ -219,7 +305,7 @@ class StylePresetStore(private val file: File) {
     )
 
     companion object {
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
         const val LORE_ID_PREFIX = "style-preset-"
         private const val BUILT_IN_STAMP = 1_700_000_000_000L
 
@@ -231,7 +317,7 @@ class StylePresetStore(private val file: File) {
         fun composeStylePrompt(style: StylePreset): String =
             com.mozhi.reader.core.illustration.vision.composeStylePrompt(style)
 
-        /** Four curated built-in templates; they are always available and always read-only. */
+        /** Four curated default templates; seeded once and freely editable/deletable afterwards. */
         val BUILT_IN_PRESETS: List<StylePreset> = listOf(
             StylePreset(
                 id = "builtin-ink-xianxia",
@@ -239,7 +325,7 @@ class StylePresetStore(private val file: File) {
                 artistTags = "chinese ink wash painting, shan shui, xieyi, gongbi, traditional chinese painting, xianxia, wuxia",
                 styleTags = "flowing robes, misty mountains, rice paper texture, muted ink palette, soft rim light, generous negative space, ethereal atmosphere, elegant brush strokes",
                 negativeTags = "modern clothing, neon, photo, 3d render, text, watermark, lowres, blurry, bad anatomy",
-                recommendedAspect = "2:3",
+                boundSize = "832x1216",
                 builtIn = true,
                 updatedAt = BUILT_IN_STAMP + 1
             ),
@@ -249,7 +335,7 @@ class StylePresetStore(private val file: File) {
                 artistTags = "anime style, japanese anime, thick paint, impasto illustration, painterly cel, detailed character art",
                 styleTags = "vibrant colors, detailed shading, expressive brush strokes, soft glow, detailed eyes, clean lineart, dramatic lighting, rich texture",
                 negativeTags = "realistic, photo, 3d render, text, watermark, lowres, blurry, bad anatomy, extra fingers",
-                recommendedAspect = "2:3",
+                boundSize = "832x1216",
                 builtIn = true,
                 updatedAt = BUILT_IN_STAMP + 2
             ),
@@ -259,7 +345,7 @@ class StylePresetStore(private val file: File) {
                 artistTags = "cinematic photography, photorealistic, film still, anamorphic lens, 35mm film, dramatic composition",
                 styleTags = "dramatic rim lighting, volumetric light, shallow depth of field, film grain, moody atmosphere, teal and orange palette, high contrast, detailed textures",
                 negativeTags = "cartoon, anime, illustration, sketch, text, watermark, lowres, blurry, oversaturated",
-                recommendedAspect = "16:9",
+                boundSize = "1216x832",
                 builtIn = true,
                 updatedAt = BUILT_IN_STAMP + 3
             ),
@@ -269,7 +355,7 @@ class StylePresetStore(private val file: File) {
                 artistTags = "cyberpunk illustration, neon art, synthwave, digital painting, futuristic concept art",
                 styleTags = "neon lighting, magenta and cyan glow, glowing reflections, rain-soaked city, holographic signs, night scene, glossy surfaces, high tech atmosphere",
                 negativeTags = "daylight, medieval, text, watermark, lowres, blurry, dull colors, bad anatomy",
-                recommendedAspect = "1:1",
+                boundSize = "1024x1024",
                 builtIn = true,
                 updatedAt = BUILT_IN_STAMP + 4
             )

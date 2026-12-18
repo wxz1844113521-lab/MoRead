@@ -14,6 +14,7 @@ import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.core.illustration.vision.StylePreset as ArtStylePreset
 import com.mozhi.reader.core.illustration.vision.composeStyleNegative
 import com.mozhi.reader.core.illustration.vision.composeStylePrompt
+import com.mozhi.reader.core.illustration.vision.effectivePixelSize
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
@@ -182,10 +183,12 @@ class NovelAiIllustrationRuntime @Inject constructor(
             }
             val resolved = clients.imageGeneration(schemeId)
             val settings = requireNotNull(resolved.settings) { "生图方案缺少有效配置。" }
-            val generation = stylePresetGenerationParameters(stylePresets.activeStyleForBook(bookId), settings)
+            val activeStyle = stylePresets.activeStyleForBook(bookId)
+            val generation = stylePresetGenerationParameters(activeStyle, settings)
+            val presetSize = stylePresetTargetSize(activeStyle, settings)
             val referencePlan = planReferences(resolved.client.capabilities, castLooks, style)
             val baseRecipe = ImageRecipe(style = style, cast = castLooks, references = referencePlan.references,
-                referenceVersions = emptyMap(), taskInstruction = instruction,
+                referenceVersions = emptyMap(), taskInstruction = instruction, size = presetSize,
                 generationChannelPresetId = schemeId, automaticRouting = false, generation = generation)
             val recipe = baseRecipe.copy(referenceVersions = consistency.referenceVersions(baseRecipe))
                 .withHostSelections(selections)
@@ -314,7 +317,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
         val content = buildList {
             positive.takeIf { it.isNotBlank() }?.let { add("画风：$it") }
             negative.takeIf { it.isNotBlank() }?.let { add("风格负面：$it") }
-            style.recommendedAspect?.takeIf { it.isNotBlank() }?.let { add("推荐画幅：$it") }
+            style.effectivePixelSize()?.let { add("推荐尺寸：$it") }
         }.joinToString("\n").ifBlank { "画风预设：${style.name}" }
         return LoreEntry(
             id = StylePresetStore.loreEntryId(style.id),
@@ -377,7 +380,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
                 add("画风预设：${preset.name}")
                 composeStylePrompt(preset).takeIf { it.isNotBlank() }?.let { add("画风正向：$it") }
                 composeStyleNegative(preset).takeIf { it.isNotBlank() }?.let { add("画风负面：$it") }
-                preset.recommendedAspect?.takeIf { it.isNotBlank() }?.let { add("推荐画幅：$it") }
+                preset.effectivePixelSize()?.let { add("推荐尺寸：$it") }
             }.joinToString("\n")
         }.orEmpty()
         val loreText = current.lore

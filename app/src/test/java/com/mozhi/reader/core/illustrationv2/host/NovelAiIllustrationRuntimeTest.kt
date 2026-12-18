@@ -25,6 +25,7 @@ import com.mozhi.reader.core.illustration.vision.StoryLookTag
 import com.mozhi.reader.core.illustration.vision.VisionMemoryEntry
 import com.mozhi.reader.core.illustration.vision.WeightedTag
 import com.mozhi.reader.core.illustration.vision.composeStylePrompt
+import com.mozhi.reader.core.illustration.vision.effectivePixelSize
 import com.mozhi.reader.core.database.entity.AiProviderEntity
 import com.mozhi.reader.core.database.entity.AiProviderType
 import com.mozhi.reader.core.database.entity.BookEntity
@@ -204,7 +205,9 @@ class NovelAiIllustrationRuntimeTest {
         assertTrue(styleLayer.content.contains("画风预设：${preset.name}"))
         assertTrue(styleLayer.content.contains(composeStylePrompt(preset)))
         assertTrue(styleLayer.content.contains(preset.negativeTags))
-        assertTrue(styleLayer.content.contains(preset.recommendedAspect!!))
+        assertEquals("1024x1024", preset.effectivePixelSize())
+        assertTrue(styleEntry.content.contains("推荐尺寸：1024x1024"))
+        assertTrue(styleLayer.content.contains("推荐尺寸：1024x1024"))
         val bookLoreLayer = afterPreview.layers.first { it.layer == PromptLayer.BOOK_LORE }
         assertFalse(bookLoreLayer.content.contains("画风预设："))
         assertEquals(beforePreview.layers.first { it.layer == PromptLayer.BOOK_LORE }.content, bookLoreLayer.content)
@@ -374,5 +377,26 @@ class NovelAiIllustrationRuntimeTest {
         assertTrue(input.lore.entries.none { it.id.startsWith("vision-") || it.content.contains("记忆特征") })
         assertFalse(input.recipe.style.tags.contains("cyan glow"))
         assertFalse(input.recipe.style.natural.contains("cyan glow"))
+        assertNull(input.recipe.size)
+        assertEquals("1:1", input.recipe.generation?.aspectRatio)
+        assertEquals("2K", input.recipe.generation?.resolution)
+    }
+
+    @Test fun activeStylePresetPixelSizeFillsRecipeSizeWithoutChangingScheme() = runBlocking {
+        val passages = listOf(SelectedPassage("selected", 0, 0, 3, "雨停了"))
+        assertTrue(runtime.stylePresets.setGlobalStyle("builtin-cyber-neon"))
+
+        val cyber = runtime.snapshot(7, 0, passages, emptyList(), "scheme", "只画此刻")
+        assertEquals("1024x1024", cyber.recipe.size)
+        assertEquals("scheme", cyber.schemeId)
+        assertNull(cyber.recipe.generation)
+
+        val landscape = runtime.stylePresets.savePreset(
+            StylePreset(id = "custom-landscape", name = "Landscape", artistTags = "film", boundSize = "1536x1024")
+        )
+        assertTrue(runtime.stylePresets.setBookStyle(7L, landscape.id))
+        val clamped = runtime.snapshot(7, 0, passages, emptyList(), "scheme", "只画此刻")
+        assertEquals("1216x832", clamped.recipe.size)
+        assertEquals("scheme", clamped.schemeId)
     }
 }

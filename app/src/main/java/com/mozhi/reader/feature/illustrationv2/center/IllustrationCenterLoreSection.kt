@@ -180,6 +180,17 @@ internal fun IllustrationCenterLoreSection(
         activeStName ?: stringResource(R.string.dual_director_st_none)
     )
     val presetSummary = "$directorSummary · $stSummary"
+    val activeScheme = state.chapter?.schemes?.firstOrNull { it.id == state.schemeId }
+        ?: state.chapter?.schemes?.firstOrNull()
+    val presetDefaults = activeScheme?.let { scheme ->
+        StylePresetSchemeDefaults(
+            model = scheme.model,
+            sampler = scheme.sampler,
+            steps = scheme.steps,
+            scale = scheme.scale,
+            size = scheme.dimensions
+        )
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -208,6 +219,7 @@ internal fun IllustrationCenterLoreSection(
                 bookId = center.bookId,
                 store = viewModel.runtime.stylePresets,
                 enabled = !state.busy,
+                currentDefaults = presetDefaults,
                 onStyleChanged = viewModel::reload
             )
         }

@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -21,7 +19,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +41,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.illustration.vision.StylePresetState
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
+import com.mozhi.reader.core.illustration.vision.effectivePixelSize
 import com.mozhi.reader.feature.illustrationv2.FoldSection
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +50,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Lightweight art-style preset block on the lore page: shows the active style for this book,
- * supports one-tap switching (global default or per-book override) and custom preset dialogs.
+ * supports one-tap switching (global default or per-book override) and paper-ink editor sheet.
  */
 @Composable
 internal fun StylePresetSection(
@@ -60,6 +58,7 @@ internal fun StylePresetSection(
     store: StylePresetStore,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    currentDefaults: StylePresetSchemeDefaults? = null,
     onStyleChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -164,6 +163,10 @@ internal fun StylePresetSection(
                     val displayName = stylePresetName(preset)
                     var menu by remember(preset.id) { mutableStateOf(false) }
                     val selected = active?.id == preset.id
+                    val primarySubtitle = preset.note.trim().takeIf { it.isNotEmpty() }
+                        ?: listOf(preset.artistTags, preset.styleTags)
+                            .filter(String::isNotBlank).joinToString(", ")
+                    val bindingSummary = stylePresetRowMeta(preset)
                     Row(
                         Modifier.fillMaxWidth().testTag("style-preset-row-${preset.id}")
                             .clickable(enabled = canEdit) { selectPreset(preset) }
@@ -184,15 +187,23 @@ internal fun StylePresetSection(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val tagsPreview = listOf(preset.artistTags, preset.styleTags)
-                                .filter(String::isNotBlank).joinToString(", ")
-                            if (tagsPreview.isNotBlank()) {
+                            if (primarySubtitle.isNotBlank()) {
                                 Text(
-                                    tagsPreview,
+                                    primarySubtitle,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (bindingSummary.isNotBlank()) {
+                                Text(
+                                    bindingSummary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("style-preset-meta-${preset.id}")
                                 )
                             }
                         }
@@ -210,20 +221,18 @@ internal fun StylePresetSection(
                                 )
                             }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                if (!preset.builtIn) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.style_preset_edit)) },
-                                        onClick = {
-                                            menu = false
-                                            failed = false
-                                            editingIsNew = false
-                                            editing = preset
-                                        },
-                                        modifier = Modifier.testTag("style-preset-edit-${preset.id}")
-                                    )
-                                }
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.style_preset_duplicate)) },
+                                    text = { Text(stringResource(R.string.style_preset_action_edit)) },
+                                    onClick = {
+                                        menu = false
+                                        failed = false
+                                        editingIsNew = false
+                                        editing = preset
+                                    },
+                                    modifier = Modifier.testTag("style-preset-edit-${preset.id}")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.style_preset_action_duplicate)) },
                                     onClick = {
                                         menu = false
                                         val copyName = context.getString(R.string.style_preset_copy_name, displayName)
@@ -234,15 +243,10 @@ internal fun StylePresetSection(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            stringResource(
-                                                if (preset.builtIn) R.string.style_preset_builtin_cannot_delete
-                                                else R.string.style_preset_delete
-                                            ),
-                                            color = if (preset.builtIn) MaterialTheme.colorScheme.onSurfaceVariant
-                                            else MaterialTheme.colorScheme.error
+                                            stringResource(R.string.style_preset_action_delete),
+                                            color = MaterialTheme.colorScheme.error
                                         )
                                     },
-                                    enabled = !preset.builtIn,
                                     onClick = {
                                         menu = false
                                         pendingDelete = preset
@@ -254,20 +258,30 @@ internal fun StylePresetSection(
                     }
                 }
             }
-            Text(
-                stringResource(R.string.style_preset_builtin_notice),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(
+                    enabled = canEdit,
+                    onClick = { failed = false; mutate({ store.restoreDefaultPresets() }) },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.testTag("style-preset-restore-defaults")
+                ) {
+                    Text(
+                        stringResource(R.string.style_preset_restore_defaults),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 
     editing?.let { preset ->
-        StylePresetEditorDialog(
+        StylePresetEditorSheet(
             initial = preset,
             isNew = editingIsNew,
             busy = busy,
             failed = failed,
+            currentDefaults = currentDefaults,
             onDismiss = {
                 if (!busy) {
                     editing = null
@@ -306,85 +320,15 @@ internal fun StylePresetSection(
 }
 
 @Composable
-private fun StylePresetEditorDialog(
-    initial: StylePreset,
-    isNew: Boolean,
-    busy: Boolean,
-    failed: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (StylePreset) -> Unit
-) {
-    var name by remember(initial.id) { mutableStateOf(initial.name) }
-    var artistTags by remember(initial.id) { mutableStateOf(initial.artistTags) }
-    var styleTags by remember(initial.id) { mutableStateOf(initial.styleTags) }
-    var negativeTags by remember(initial.id) { mutableStateOf(initial.negativeTags) }
-    var aspect by remember(initial.id) { mutableStateOf(initial.recommendedAspect.orEmpty()) }
-    val binding = remember(initial.id) { StylePresetBindingFields(initial) }
-    val canSave = !busy && name.isNotBlank()
-
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = {
-            Text(stringResource(if (isNew) R.string.style_preset_new_title else R.string.style_preset_edit_title))
-        },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (failed) {
-                    Text(
-                        stringResource(R.string.style_preset_error_generic),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it }, enabled = !busy, singleLine = true,
-                    label = { Text(stringResource(R.string.style_preset_field_name)) },
-                    modifier = Modifier.fillMaxWidth().testTag("style-preset-field-name")
-                )
-                OutlinedTextField(
-                    value = artistTags, onValueChange = { artistTags = it }, enabled = !busy, minLines = 2,
-                    label = { Text(stringResource(R.string.style_preset_field_artist_tags)) },
-                    modifier = Modifier.fillMaxWidth().testTag("style-preset-field-artist")
-                )
-                OutlinedTextField(
-                    value = styleTags, onValueChange = { styleTags = it }, enabled = !busy, minLines = 2,
-                    label = { Text(stringResource(R.string.style_preset_field_style_tags)) },
-                    modifier = Modifier.fillMaxWidth().testTag("style-preset-field-style")
-                )
-                OutlinedTextField(
-                    value = negativeTags, onValueChange = { negativeTags = it }, enabled = !busy, minLines = 2,
-                    label = { Text(stringResource(R.string.style_preset_field_negative_tags)) },
-                    modifier = Modifier.fillMaxWidth().testTag("style-preset-field-negative")
-                )
-                OutlinedTextField(
-                    value = aspect, onValueChange = { aspect = it }, enabled = !busy, singleLine = true,
-                    label = { Text(stringResource(R.string.style_preset_field_aspect)) },
-                    modifier = Modifier.fillMaxWidth().testTag("style-preset-field-aspect")
-                )
-                StylePresetBindingEditor(binding, enabled = !busy, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.style_preset_cancel)) }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onSave(binding.applyTo(initial.copy(
-                        name = name,
-                        artistTags = artistTags,
-                        styleTags = styleTags,
-                        negativeTags = negativeTags,
-                        recommendedAspect = aspect.trim().takeIf { it.isNotEmpty() },
-                        builtIn = false
-                    )))
-                },
-                enabled = canSave,
-                modifier = Modifier.testTag("style-preset-save")
-            ) { Text(stringResource(R.string.style_preset_save)) }
-        }
+private fun stylePresetRowMeta(preset: StylePreset): String {
+    val steps = preset.boundSteps?.let { stringResource(R.string.style_preset_summary_steps, it) }
+    val cfg = preset.boundScale?.let { stringResource(R.string.style_preset_summary_cfg, formatStyleScale(it)) }
+    val parts = listOfNotNull(
+        stylePixelSizeDisplay(preset.effectivePixelSize()),
+        shortStyleModelName(preset.boundModel),
+        steps,
+        cfg
     )
+    if (parts.isNotEmpty()) return parts.joinToString(" · ")
+    return preset.boundSampler?.trim()?.takeIf { it.isNotEmpty() }.orEmpty()
 }
