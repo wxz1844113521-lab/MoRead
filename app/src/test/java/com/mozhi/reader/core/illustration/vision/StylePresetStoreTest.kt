@@ -16,8 +16,9 @@ class StylePresetStoreTest {
 
     private fun storeFile() = File(temporary.root, "nai-vision/style-presets-v1.json")
 
-    @Test fun builtInTemplatesArePresentAndProtected() {
-        val store = StylePresetStore(storeFile())
+    @Test fun freshStoreSeedsPixelSizedDefaultsAndAllowsEditingAnyPreset() {
+        val file = storeFile()
+        val store = StylePresetStore(file)
         val state = store.load()
 
         assertEquals(4, state.presets.size)
@@ -27,15 +28,59 @@ class StylePresetStoreTest {
             state.presets.map { it.id }
         )
         assertTrue(state.presets.all { it.name.isNotBlank() && it.artistTags.isNotBlank() && it.styleTags.isNotBlank() })
-        assertTrue(state.presets.all { !it.recommendedAspect.isNullOrBlank() })
+        assertEquals(
+            listOf("832x1216", "832x1216", "1216x832", "1024x1024"),
+            state.presets.map { it.effectivePixelSize() }
+        )
+        assertTrue(state.presets.all { it.recommendedAspect == null })
         assertNull(state.globalStyleId)
         assertTrue(state.bookStyleOverrides.isEmpty())
         assertNull(store.activeStyleForBook(7L))
 
         val builtIn = state.presets.first()
-        assertTrue(runCatching { store.savePreset(builtIn.copy(name = "changed")) }.isFailure)
-        assertTrue(runCatching { store.deletePreset(builtIn.id) }.isFailure)
-        assertEquals(builtIn, store.presets().first())
+        val edited = store.savePreset(builtIn.copy(name = "我的水墨", note = " 适合雨夜 "))
+        assertEquals("我的水墨", edited.name)
+        assertEquals("适合雨夜", edited.note)
+        assertEquals("832x1216", edited.boundSize)
+        assertTrue(edited.updatedAt > builtIn.updatedAt)
+
+        val reopened = StylePresetStore(file).presets().first { it.id == builtIn.id }
+        assertEquals("我的水墨", reopened.name)
+        assertEquals("适合雨夜", reopened.note)
+        assertEquals("832x1216", reopened.boundSize)
+    }
+
+    @Test fun deletedBuiltInsNeverResurrectAndRestoreOnlyFillsMissingTemplates() {
+        val file = storeFile()
+        val store = StylePresetStore(file)
+
+        assertTrue(store.deletePreset("builtin-cyber-neon"))
+        assertEquals(3, store.presets().size)
+        val reopenedAfterDelete = StylePresetStore(file)
+        assertFalse(reopenedAfterDelete.presets().any { it.id == "builtin-cyber-neon" })
+        assertEquals(3, reopenedAfterDelete.presets().size)
+
+        val editedInk = reopenedAfterDelete.savePreset(
+            reopenedAfterDelete.presets().first { it.id == "builtin-ink-xianxia" }.copy(name = "改名水墨")
+        )
+        val custom = reopenedAfterDelete.savePreset(StylePreset(id = "custom-1", name = "Custom", artistTags = "a"))
+
+        assertEquals(1, reopenedAfterDelete.restoreDefaultPresets())
+        val restored = reopenedAfterDelete.presets()
+        assertEquals(5, restored.size)
+        assertEquals("赛博霓虹插画", restored.first { it.id == "builtin-cyber-neon" }.name)
+        assertEquals("1024x1024", restored.first { it.id == "builtin-cyber-neon" }.effectivePixelSize())
+        assertEquals("改名水墨", restored.first { it.id == "builtin-ink-xianxia" }.name)
+        assertEquals(editedInk.id, restored.first { it.id == "builtin-ink-xianxia" }.id)
+        assertEquals(custom.id, restored.first { it.id == custom.id }.id)
+        assertEquals(0, reopenedAfterDelete.restoreDefaultPresets())
+
+        // Deleting every preset persists an empty list instead of silently re-seeding on restart.
+        restored.forEach { reopenedAfterDelete.deletePreset(it.id) }
+        assertTrue(reopenedAfterDelete.presets().isEmpty())
+        assertTrue(StylePresetStore(file).presets().isEmpty())
+        assertEquals(4, reopenedAfterDelete.restoreDefaultPresets())
+        assertEquals(4, StylePresetStore(file).presets().size)
     }
 
     @Test fun globalDefaultAndPerBookOverridesResolveIndependently() {
@@ -61,6 +106,13 @@ class StylePresetStoreTest {
         assertEquals("builtin-ink-xianxia", store.globalStyleId())
         assertTrue(store.setGlobalStyle(null))
         assertNull(store.activeStyleForBook(7L))
+
+        // Deleting a referenced built-in clears both global and book references.
+        assertTrue(store.setGlobalStyle("builtin-anime-impasto"))
+        assertTrue(store.setBookStyle(9L, "builtin-anime-impasto"))
+        assertTrue(store.deletePreset("builtin-anime-impasto"))
+        assertNull(store.globalStyleId())
+        assertTrue(store.bookStyleOverrides().isEmpty())
     }
 
     @Test fun customPresetCrudRoundTripsThroughAtomicFile() {
@@ -79,7 +131,8 @@ class StylePresetStoreTest {
 
         assertEquals("custom-1", created.id)
         assertEquals("My Style", created.name)
-        assertEquals("2:3", created.recommendedAspect)
+        assertEquals("832x1216", created.boundSize)
+        assertNull(created.recommendedAspect)
         assertFalse(created.builtIn)
         assertTrue(created.updatedAt > 0L)
         assertEquals(5, store.presets().size)
@@ -91,6 +144,7 @@ class StylePresetStoreTest {
         assertEquals("My Style copy", copy.name)
         assertFalse(copy.builtIn)
         assertEquals(created.artistTags, copy.artistTags)
+        assertEquals("832x1216", copy.boundSize)
         val copy2 = store.duplicatePreset(created.id, "My Style copy")
         assertNotNull(copy2)
         assertEquals("My Style copy 2", copy2!!.name)
@@ -98,6 +152,7 @@ class StylePresetStoreTest {
         val updated = store.savePreset(created.copy(styleTags = "neon glow", recommendedAspect = " "))
         assertTrue(updated.updatedAt > created.updatedAt)
         assertNull(updated.recommendedAspect)
+        assertEquals("832x1216", updated.boundSize)
         assertEquals(7, store.presets().size)
 
         assertTrue(store.setGlobalStyle(copy.id))
@@ -138,7 +193,7 @@ class StylePresetStoreTest {
         assertEquals(5, recovered.presets.size)
     }
 
-    @Test fun boundModelAndSamplingParametersRoundTripAndLegacyJsonStillLoads() {
+    @Test fun boundModelNoteAndPixelSizeRoundTripAndLegacyJsonStillLoads() {
         val file = storeFile()
         val store = StylePresetStore(file)
         val created = store.savePreset(
@@ -146,6 +201,8 @@ class StylePresetStoreTest {
                 id = "custom-bound",
                 name = "Bound",
                 styleTags = "soft light",
+                note = " 雨夜权重心得 ",
+                boundSize = " 1024×1536 ",
                 boundModel = " nai-diffusion-4-5-full ",
                 boundSteps = 30,
                 boundScale = 6.5f,
@@ -156,6 +213,8 @@ class StylePresetStoreTest {
         assertEquals(30, created.boundSteps)
         assertEquals(6.5f, created.boundScale!!, 0.001f)
         assertEquals("k_euler_ancestral", created.boundSampler)
+        assertEquals("1024x1536", created.boundSize)
+        assertEquals("雨夜权重心得", created.note)
         assertNull(StylePreset(id = "plain", name = "Plain").boundSteps)
 
         val reopened = StylePresetStore(file).presets().first { it.id == created.id }
@@ -163,6 +222,8 @@ class StylePresetStoreTest {
         assertEquals(30, reopened.boundSteps)
         assertEquals(6.5f, reopened.boundScale!!, 0.001f)
         assertEquals("k_euler_ancestral", reopened.boundSampler)
+        assertEquals("1024x1536", reopened.boundSize)
+        assertEquals("雨夜权重心得", reopened.note)
 
         val legacyFile = File(temporary.root, "legacy/style-presets-v1.json")
         legacyFile.parentFile?.mkdirs()
@@ -172,13 +233,65 @@ class StylePresetStoreTest {
                 """"recommendedAspect":"2:3","builtIn":false,"updatedAt":123}]}""",
             Charsets.UTF_8
         )
-        val legacy = StylePresetStore(legacyFile).presets().first { it.id == "legacy-1" }
+        val legacyStore = StylePresetStore(legacyFile)
+        val legacy = legacyStore.presets().first { it.id == "legacy-1" }
         assertEquals("Legacy", legacy.name)
         assertEquals("b", legacy.styleTags)
         assertNull(legacy.boundModel)
         assertNull(legacy.boundSteps)
         assertNull(legacy.boundScale)
         assertNull(legacy.boundSampler)
+        assertNull(legacy.recommendedAspect)
+        assertEquals("832x1216", legacy.boundSize)
+        assertEquals(5, legacyStore.presets().size)
+        assertTrue(legacyFile.readText(Charsets.UTF_8).contains("\"schemaVersion\": 2"))
+        assertTrue(legacyFile.readText(Charsets.UTF_8).contains("\"seededBuiltIns\": true"))
+    }
+
+    @Test fun normalizeStylePixelSizeMapsAspectsAndNormalizesPixels() {
+        assertEquals("832x1216", normalizeStylePixelSize("2:3"))
+        assertEquals("1216x832", normalizeStylePixelSize("3:2"))
+        assertEquals("1216x832", normalizeStylePixelSize("16:9"))
+        assertEquals("1024x1024", normalizeStylePixelSize("1:1"))
+        assertEquals("832x1216", normalizeStylePixelSize(" 832×1216 "))
+        assertEquals("1024x1536", normalizeStylePixelSize("1024×1536"))
+        assertEquals("1536x1024", normalizeStylePixelSize("1536X1024"))
+        assertNull(normalizeStylePixelSize(null))
+        assertNull(normalizeStylePixelSize("   "))
+        assertNull(normalizeStylePixelSize("wide"))
+        assertNull(normalizeStylePixelSize("0x0"))
+        assertNull(normalizeStylePixelSize("99999x99999"))
+
+        val legacyAspect = StylePreset(id = "legacy", name = "Legacy", recommendedAspect = "3:2")
+        assertEquals("1216x832", legacyAspect.effectivePixelSize())
+        val boundWins = StylePreset(id = "bound", name = "Bound", recommendedAspect = "1:1", boundSize = "832x1216")
+        assertEquals("832x1216", boundWins.effectivePixelSize())
+    }
+
+    @Test fun inferStylePresetNameExtractsFirstArtistWithoutWeightsOrPrefix() {
+        assertEquals("foo", inferStylePresetName("0.8::artist:foo, bar", fallback = "fallback"))
+        assertEquals("ink master", inferStylePresetName("0.8::artist:ink master::, second", fallback = "fallback"))
+        assertEquals("bar", inferStylePresetName("artist:bar::\nsecond", fallback = "fallback"))
+        assertEquals("plain tag", inferStylePresetName("  plain tag , another", fallback = "fallback"))
+        assertEquals("fallback", inferStylePresetName("   ,  ", fallback = " fallback "))
+        assertEquals("fallback", inferStylePresetName("", fallback = "fallback"))
+
+        val store = StylePresetStore(storeFile())
+        val saved = store.savePreset(
+            StylePreset(
+                id = "custom-auto-name",
+                name = "   ",
+                artistTags = "0.8::artist:mist painter::, ink wash",
+                styleTags = "soft light"
+            )
+        )
+        assertEquals("mist painter", saved.name)
+        assertEquals("mist painter", StylePresetStore(storeFile()).presets().first { it.id == saved.id }.name)
+    }
+
+    @Test fun savePresetRequiresEitherNameOrArtistText() {
+        val store = StylePresetStore(storeFile())
+        assertTrue(runCatching { store.savePreset(StylePreset(id = "empty", name = " ", artistTags = " ")) }.isFailure)
     }
 
     @Test fun composeStylePromptJoinsArtistAndStyleTagsWithDeduplication() {
