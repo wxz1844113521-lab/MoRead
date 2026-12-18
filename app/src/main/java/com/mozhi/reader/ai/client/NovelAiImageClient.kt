@@ -60,6 +60,7 @@ class NovelAiImageClient(
     private val hostIsOfficial = base.toHttpUrlOrNull()?.host
         ?.let { it == "image.novelai.net" || it.endsWith(".novelai.net") } ?: true
     private val isOfficial = when (nativeProtocol) { true -> true; false -> false; null -> hostIsOfficial }
+    private val isV5 = model.startsWith("nai-diffusion-5")
     private val isThirdPartyNative = isOfficial && nativeProtocol == true && !hostIsOfficial
     private val relayBase = openAiCompatibleBase(baseUrl.ifBlank { DEFAULT_BASE_URL }, "/images/generations")
     @Volatile private var resolvedNativeUrl: String? = null
@@ -67,10 +68,10 @@ class NovelAiImageClient(
     override val capabilities: ImageCapabilities get() {
         val v45 = model.startsWith("nai-diffusion-4-5")
         val v4 = model.startsWith("nai-diffusion-4")
-        val v5 = model.startsWith("nai-diffusion-5")
+        val v5 = isV5
         // 中转不保证支持 Vibe / 角色参考，官方端点才声明参考图能力。
         return ImageCapabilities(maxReferences = if (isOfficial && (v4 || v5)) 3 else 0,
-            maxCharacterReferences = if (isOfficial && v45) 1 else 0,
+            maxCharacterReferences = if (isOfficial && (v45 || v5)) 1 else 0,
             maxCharacters = if (!isOfficial) Int.MAX_VALUE else if (v5) 22 else if (v4) 6 else Int.MAX_VALUE,
             perCharacterPrompt = isOfficial && (v4 || v5), seed = true, vibe = isOfficial && (v4 || v5),
             exclusiveCharacterAndStyle = true, characterReferenceCost = 5, tags = true, multilingual = v5,
@@ -384,13 +385,7 @@ class NovelAiImageClient(
         require(characterRefs.size <= capabilities.maxCharacterReferences)
         require(characterRefs.isEmpty() || styleRefs.isEmpty()) { "角色参考不能与 Vibe 同时使用" }
         if (characterRefs.isNotEmpty()) {
-            parameters["director_reference_images"] = JsonArray(characterRefs.map { JsonPrimitive(Base64.getEncoder().encodeToString(it.bytes)) })
-            parameters["director_reference_descriptions"] = JsonArray(characterRefs.map {
-                JsonObject(mapOf("caption" to JsonObject(mapOf("base_caption" to JsonPrimitive("character"), "char_captions" to JsonArray(emptyList())))))
-            })
-            parameters["director_reference_information_extracted"] = JsonArray(characterRefs.map { JsonPrimitive(1f) })
-            parameters["director_reference_strength_values"] = JsonArray(characterRefs.map { JsonPrimitive(it.spec.strength.coerceIn(0f, 1f)) })
-            parameters["director_reference_secondary_strength_values"] = JsonArray(characterRefs.map { JsonPrimitive(it.spec.fidelity.coerceIn(0f, 1f)) })
+            parameters.putAll(novelAiCharacterReferenceParameters(characterRefs, isV5))
         }
         if (styleRefs.isNotEmpty()) {
             require(capabilities.vibe && styleRefs.all { it.encodedVibe })

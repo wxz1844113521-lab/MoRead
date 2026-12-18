@@ -274,6 +274,21 @@ class NovelAiIllustrationRuntime @Inject constructor(
         sessions.create(input, outcome.proposals.map { it.passageIds }, outcome.proposals, windows)
     }
 
+    /**
+     * 默认（未启用 ST 预设）单次流式多镜整章规划：单次 LLM 产出整章（超长章按 floor 拆分）多镜分镜，
+     * 本地确定性编译提示词并锚定到章节坐标；返回 null 表示无可用镜头，调用方可回退到 pickChapter。
+     */
+    suspend fun startBuiltinMultiShotChapter(bookId: Long, chapterIndex: Int,
+        selections: List<HostCharacterSelection>, schemeId: String, instruction: String = "",
+        fullChapterAuthorized: Boolean = false, imageLimit: Int = 4,
+        maxFloorChars: Int = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS,
+        previousChapterSummary: String = ""): GenerationSession? = withContext(Dispatchers.IO) {
+        val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
+        BuiltinMultiShotChapterRunner.run(this@NovelAiIllustrationRuntime, chat, bookId, chapterIndex,
+            selections, schemeId, instruction, fullChapterAuthorized, imageLimit, maxFloorChars,
+            previousChapterSummary)
+    }
+
     suspend fun create(input: GenerationSessionInput, groups: List<List<String>>,
         selections: List<HostCharacterSelection>, proposals: List<ProposedShot>? = null): GenerationSession {
         require(input.recipe.hostSelections() == selections) { "资料选择与审核输入不一致，请重新选择。" }

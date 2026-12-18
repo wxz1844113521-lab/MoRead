@@ -2,6 +2,7 @@ package com.mozhi.reader.feature.illustrationautomation
 
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.SessionFixture
+import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import com.mozhi.reader.ai.illustrationv2.activeVersion
 import com.mozhi.reader.ai.illustrationv2.NovelAiSessionGateway
 import com.mozhi.reader.ai.stpreset.StPresetDocument
@@ -169,5 +170,76 @@ class NovelAiIllustrationAutomationProcessorTest {
         // The failed shot stays recorded, and the already-adopted shot is never rolled back.
         assertEquals(ShotStatus.FAILED, failed.status)
         assertTrue(session.status != com.mozhi.reader.ai.illustrationv2.SessionStatus.COMPLETE)
+    }
+
+    @Test
+    fun defaultUserPlansOnceWithBuiltinMultiShotInsteadOfLegacyPickChapter() = runBlocking {
+        val harness = Harness(temporary.newFolder())
+        every { harness.runtime.activeStDirectorPreset() } returns null
+        var createdId = ""
+        coEvery {
+            harness.runtime.startBuiltinMultiShotChapter(7L, 2, any(), "scheme", any(), true, any(), any(), any())
+        } coAnswers {
+            harness.fixture.create().also { createdId = it.id }
+        }
+        val progress = RecordingProgress()
+
+        val outcome = harness.processor.process(harness.task(), harness.immersivePolicy(), progress)
+
+        assertEquals(IllustrationAutomationOutcome.COMPLETED, outcome)
+        coVerify(exactly = 1) {
+            harness.runtime.startBuiltinMultiShotChapter(7L, 2, any(), "scheme", any(), true, any(), any(), any())
+        }
+        coVerify(exactly = 0) {
+            harness.runtime.pickChapter(any(), any(), any(), any(), any(), any())
+        }
+        assertEquals(listOf(1, 2), progress.adoptedCounts)
+        val shots = harness.fixture.repository.get(createdId).shots
+        assertTrue(shots.isNotEmpty() && shots.all { it.status == ShotStatus.ADOPTED })
+    }
+
+    @Test
+    fun defaultUserFallsBackToLegacyPickChapterWhenBuiltinThrowsOrReturnsNull() = runBlocking {
+        val harness = Harness(temporary.newFolder())
+        every { harness.runtime.activeStDirectorPreset() } returns null
+        coEvery {
+            harness.runtime.startBuiltinMultiShotChapter(7L, 2, any(), "scheme", any(), true, any(), any(), any())
+        } throws IllegalStateException("planner unavailable")
+        val passages = listOf(
+            SelectedPassage("one", 2, 10, 13, "雨停了", "anchor-one"),
+            SelectedPassage("two", 2, 30, 33, "她回头", "anchor-two")
+        )
+        coEvery { harness.runtime.pickChapter(7L, 2, any(), true, any(), any()) } returns passages
+        coEvery { harness.runtime.snapshot(7L, 2, any(), any(), "scheme", any(), true) } returns harness.fixture.live
+        coEvery { harness.runtime.create(any(), any(), any(), any()) } coAnswers { harness.fixture.create() }
+        val progress = RecordingProgress()
+
+        val outcome = harness.processor.process(harness.task(), harness.immersivePolicy(), progress)
+
+        assertEquals(IllustrationAutomationOutcome.COMPLETED, outcome)
+        coVerify(exactly = 1) {
+            harness.runtime.startBuiltinMultiShotChapter(7L, 2, any(), "scheme", any(), true, any(), any(), any())
+        }
+        coVerify(exactly = 1) {
+            harness.runtime.pickChapter(7L, 2, any(), true, any(), any())
+        }
+        assertEquals(listOf(1, 2), progress.adoptedCounts)
+
+        val nullHarness = Harness(temporary.newFolder())
+        every { nullHarness.runtime.activeStDirectorPreset() } returns null
+        coEvery {
+            nullHarness.runtime.startBuiltinMultiShotChapter(7L, 2, any(), "scheme", any(), true, any(), any(), any())
+        } returns null
+        coEvery { nullHarness.runtime.pickChapter(7L, 2, any(), true, any(), any()) } returns passages
+        coEvery { nullHarness.runtime.snapshot(7L, 2, any(), any(), "scheme", any(), true) } returns nullHarness.fixture.live
+        coEvery { nullHarness.runtime.create(any(), any(), any(), any()) } coAnswers { nullHarness.fixture.create() }
+
+        val fallbackOutcome = nullHarness.processor.process(
+            nullHarness.task(), nullHarness.immersivePolicy(), RecordingProgress()
+        )
+        assertEquals(IllustrationAutomationOutcome.COMPLETED, fallbackOutcome)
+        coVerify(exactly = 1) {
+            nullHarness.runtime.pickChapter(7L, 2, any(), true, any(), any())
+        }
     }
 }

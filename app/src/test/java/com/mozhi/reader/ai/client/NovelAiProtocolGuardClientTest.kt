@@ -1,6 +1,8 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.ai.media.RecipeGenerationParameters
+import com.mozhi.reader.ai.media.ReferenceKind
+import com.mozhi.reader.ai.media.ReferenceSpec
 import com.mozhi.reader.ai.media.SlotCenter
 import java.io.ByteArrayOutputStream
 import java.util.Base64
@@ -254,6 +256,51 @@ class NovelAiProtocolGuardClientTest {
         val image = client.generateImages("rain").single()
         assertArrayEquals(png, image.bytes)
         assertEquals("image/png", image.mediaType)
+    }
+
+    @Test
+    fun v5CharacterReferenceUsesMappedStrengthZeroSecondaryAndAnyOutfitCaption() {
+        val ref = ImageReferenceInput(
+            ReferenceSpec("asset-1", ReferenceKind.CHARACTER, strength = 0.6f, fidelity = 0.9f),
+            pngBytes(9)
+        )
+        val request = ImageRequest(prompt = "rain", references = listOf(ref))
+        val v5 = officialClient("nai-diffusion-5-full")
+        assertEquals(1, v5.capabilities.maxCharacterReferences)
+
+        val params = v5.buildPayload(request, "832x1216")["parameters"]!!.jsonObject
+        assertEquals(
+            "character&style_anyoutfit",
+            params["director_reference_descriptions"]!!.jsonArray[0].jsonObject.obj("caption").string("base_caption")
+        )
+        assertEquals(3.4f, params["director_reference_strength_values"]!!.jsonArray[0].jsonPrimitive.content.toFloat(), 0.001f)
+        assertEquals(0f, params["director_reference_secondary_strength_values"]!!.jsonArray[0].jsonPrimitive.content.toFloat(), 0.001f)
+        assertEquals(
+            Base64.getEncoder().encodeToString(pngBytes(9)),
+            params["director_reference_images"]!!.jsonArray[0].jsonPrimitive.content
+        )
+        assertEquals(1f, params["director_reference_information_extracted"]!!.jsonArray[0].jsonPrimitive.content.toFloat(), 0.001f)
+
+        val v45 = officialClient("nai-diffusion-4-5-full")
+        val v45Params = v45.buildPayload(request, "832x1216")["parameters"]!!.jsonObject
+        assertEquals(
+            "character",
+            v45Params["director_reference_descriptions"]!!.jsonArray[0].jsonObject.obj("caption").string("base_caption")
+        )
+        assertEquals(0.6f, v45Params["director_reference_strength_values"]!!.jsonArray[0].jsonPrimitive.content.toFloat(), 0.001f)
+        assertEquals(0.9f, v45Params["director_reference_secondary_strength_values"]!!.jsonArray[0].jsonPrimitive.content.toFloat(), 0.001f)
+    }
+
+    @Test
+    fun characterReferenceCapabilityOpensForOfficialV5Only() {
+        assertEquals(1, officialClient("nai-diffusion-5-full").capabilities.maxCharacterReferences)
+        assertEquals(1, officialClient("nai-diffusion-4-5-full").capabilities.maxCharacterReferences)
+        assertEquals(0, officialClient("nai-diffusion-4-full").capabilities.maxCharacterReferences)
+        val relay = NovelAiImageClient(
+            baseUrl = "https://relay.example.test", apiKey = "k", model = "nai-diffusion-5-full",
+            defaultSize = "832x1216", negativePrompt = "", httpClient = OkHttpClient()
+        )
+        assertEquals(0, relay.capabilities.maxCharacterReferences)
     }
 
     private fun officialClient(model: String) = NovelAiImageClient(
