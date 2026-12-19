@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -92,11 +91,11 @@ internal fun IllustrationDisplayModeChips(
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         IllustrationDisplayMode.entries.forEach { mode ->
-            FilterChip(
+            ReaderSelectableChip(
+                label = stringResource(illustrationDisplayLabel(mode)),
                 selected = mode == selected,
-                onClick = { onSelect(mode) },
-                label = { Text(stringResource(illustrationDisplayLabel(mode))) },
-                modifier = Modifier.testTag("reader-illustration-style-${mode.key}")
+                tag = "reader-illustration-style-${mode.key}",
+                onClick = { onSelect(mode) }
             )
         }
     }

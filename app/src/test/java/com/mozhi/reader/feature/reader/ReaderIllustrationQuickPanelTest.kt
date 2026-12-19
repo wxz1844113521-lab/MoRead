@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -237,5 +238,106 @@ class ReaderIllustrationQuickPanelTest {
             assertEquals(IllustrationAutomationMode.MANUAL, policy.value.mode)
             assertFalse(policy.value.immersiveAuthorized)
         }
+    }
+
+    @Test
+    @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN")
+    fun batchSegmentsUseSolidSelectedStateWithCheckIconAndEqualWidths() {
+        render {
+            ReaderIllustrationQuickPanel(
+                chapterTitle = "当前章", artEmbedded = false, onDismiss = {},
+                onSelectPassage = {}, onIllustrateChapter = {}, onOpenStudio = {},
+                onArtEmbeddedChange = {}
+            )
+        }
+        compose.onNodeWithTag("reader-illustration-batch-count-1").assertIsSelected()
+        compose.onNodeWithTag("reader-illustration-batch-count-3").assertIsNotSelected()
+        compose.onNodeWithTag("reader-illustration-batch-count-1-check", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("reader-illustration-batch-count-3-check", useUnmergedTree = true).assertDoesNotExist()
+        val first = compose.onNodeWithTag("reader-illustration-batch-count-1").fetchSemanticsNode().boundsInRoot
+        val second = compose.onNodeWithTag("reader-illustration-batch-count-3").fetchSemanticsNode().boundsInRoot
+        val third = compose.onNodeWithTag("reader-illustration-batch-count-5").fetchSemanticsNode().boundsInRoot
+        assertEquals(first.width, second.width, 1f)
+        assertEquals(first.width, third.width, 1f)
+
+        compose.onNodeWithTag("reader-illustration-batch-count-3").performClick()
+        compose.onNodeWithTag("reader-illustration-batch-count-3").assertIsSelected()
+        compose.onNodeWithTag("reader-illustration-batch-count-1").assertIsNotSelected()
+        compose.onNodeWithTag("reader-illustration-batch-count-3-check", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN")
+    fun secondaryOptionsShowThemeTintAndCheckIconForSelection() {
+        val active = mutableStateOf<String?>("builtin-ink-xianxia")
+        val display = mutableStateOf(IllustrationDisplayMode.NATURAL)
+        val presets = listOf(
+            StylePreset(id = "builtin-ink-xianxia", name = "修仙水墨国风", builtIn = true),
+            StylePreset(id = "custom-ink", name = "Custom Ink")
+        )
+        render {
+            ReaderIllustrationQuickPanel(
+                chapterTitle = "当前章", artEmbedded = false, onDismiss = {},
+                onSelectPassage = {}, onIllustrateChapter = {}, onOpenStudio = {},
+                onArtEmbeddedChange = {},
+                illustrationDisplayMode = display.value,
+                onIllustrationDisplayModeChange = { display.value = it },
+                stylePresets = presets,
+                activeStyleId = active.value,
+                onSelectStylePreset = { active.value = it }
+            )
+        }
+        compose.onNodeWithTag("reader-illustration-style-preset-builtin-ink-xianxia").assertIsSelected()
+        compose.onNodeWithTag("reader-illustration-style-preset-builtin-ink-xianxia-check", useUnmergedTree = true)
+            .assertExists()
+        compose.onNodeWithTag("reader-illustration-style-preset-none").assertIsNotSelected()
+        compose.onNodeWithTag("reader-illustration-style-preset-none-check", useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        compose.onNodeWithTag("reader-illustration-style-preset-none").performClick()
+        compose.onNodeWithTag("reader-illustration-style-preset-none").assertIsSelected()
+        compose.onNodeWithTag("reader-illustration-style-preset-none-check", useUnmergedTree = true)
+            .assertExists()
+        compose.onNodeWithTag("reader-illustration-style-preset-builtin-ink-xianxia-check", useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        compose.onNodeWithTag("reader-illustration-policy-section").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-illustration-style-natural").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("reader-illustration-style-natural-check", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("reader-illustration-style-small").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-illustration-style-small").assertIsSelected()
+        compose.onNodeWithTag("reader-illustration-style-small-check", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN")
+    fun topActionsShareWidthAndStatusSummaryKeepsUnitsWithoutTruncation() {
+        val tasks = (1..3).map { index ->
+            IllustrationAutomationTask(
+                id = "task-$index", bookId = 1L, chapterIndex = index, sourceFingerprint = "fp",
+                mode = IllustrationAutomationMode.SMART_ASSISTED,
+                origin = IllustrationAutomationTask.Origin.CURRENT,
+                status = IllustrationAutomationTask.Status.QUEUED, createdAt = 1L, updatedAt = 1L
+            )
+        }
+        render {
+            ReaderIllustrationQuickPanel(
+                chapterTitle = "当前章", artEmbedded = false, onDismiss = {},
+                onSelectPassage = {}, onIllustrateChapter = {}, onOpenStudio = {},
+                onArtEmbeddedChange = {}, tasks = tasks
+            )
+        }
+        val passage = compose.onNodeWithTag("reader-illustration-select-passage").fetchSemanticsNode().boundsInRoot
+        val chapter = compose.onNodeWithTag("reader-illustration-whole-chapter").fetchSemanticsNode().boundsInRoot
+        assertEquals(passage.width, chapter.width, 1f)
+        assertEquals(passage.height, chapter.height, 1f)
+        compose.onNodeWithText("自然 · 手动 · 3 项任务").assertIsDisplayed()
+        compose.onAllNodesWithText("3").assertCountEquals(0)
+
+        compose.onNodeWithTag("reader-illustration-policy-section").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-illustration-policy-section").performScrollTo()
+        val root = compose.onNodeWithTag("reader-illustration-quick-panel").fetchSemanticsNode().boundsInRoot
+        val section = compose.onNodeWithTag("reader-illustration-policy-section").fetchSemanticsNode().boundsInRoot
+        assertTrue(section.bottom <= root.bottom + 1f)
     }
 }

@@ -6,8 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -73,9 +74,9 @@ internal fun IllustrationDiagnosticCard(
             modifier = Modifier.testTag("resilience-diag-count")
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            FilledTonalButton(
                 onClick = {
-                    if (busy) return@Button
+                    if (busy) return@FilledTonalButton
                     busy = true
                     scope.launch {
                         val targetDir = cacheDir ?: appContext.cacheDir
@@ -101,14 +102,14 @@ internal fun IllustrationDiagnosticCard(
                     }
                 },
                 enabled = !busy,
-                modifier = Modifier.testTag("resilience-diag-export")
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("resilience-diag-export")
             ) {
                 Text(stringResource(R.string.resilience_diag_export_action))
             }
             OutlinedButton(
                 onClick = { showClearConfirm = true },
                 enabled = !busy,
-                modifier = Modifier.testTag("resilience-diag-clear")
+                modifier = Modifier.heightIn(min = 44.dp).testTag("resilience-diag-clear")
             ) {
                 Text(stringResource(R.string.resilience_diag_clear_action))
             }
