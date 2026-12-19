@@ -1,6 +1,7 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,12 +11,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
@@ -72,40 +79,58 @@ internal fun DraftStage(
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(Modifier.weight(1f)) {
                         CenterStageHeader(stringResource(R.string.iv2_center_drafts_title), state.drafts.size)
+                    }
+                    if (state.drafts.isNotEmpty()) {
+                        TextButton(enabled = !state.busy, onClick = onClearDrafts,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.testTag("single-shot-clear")) {
+                            Text(stringResource(R.string.single_shot_clear))
+                        }
                     }
                     ChapterPlanButton(state, onChapter)
                 }
             }
-            if (state.drafts.isNotEmpty()) item {
+            if (state.drafts.size > 1 || splitMergedCount > 1) item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (state.drafts.size > 1) {
-                            TextButton(enabled = !state.busy, onClick = onMergeDrafts,
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                modifier = Modifier.testTag("single-shot-merge")) {
-                                Text(stringResource(R.string.single_shot_merge_to_one))
-                            }
-                        } else if (splitMergedCount > 1) {
-                            TextButton(enabled = !state.busy, onClick = onSplitDrafts,
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                modifier = Modifier.testTag("single-shot-split")) {
-                                Text(stringResource(R.string.single_shot_split_to_paragraphs, splitMergedCount))
-                            }
+                    if (state.drafts.size > 1) {
+                        TextButton(enabled = !state.busy, onClick = onMergeDrafts,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.testTag("single-shot-merge")) {
+                            Text(stringResource(R.string.single_shot_merge_to_one))
                         }
-                    }
-                    TextButton(enabled = !state.busy, onClick = onClearDrafts,
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                        modifier = Modifier.testTag("single-shot-clear")) {
-                        Text(stringResource(R.string.single_shot_clear))
+                    } else if (splitMergedCount > 1) {
+                        TextButton(enabled = !state.busy, onClick = onSplitDrafts,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.testTag("single-shot-split")) {
+                            Text(stringResource(R.string.single_shot_split_to_paragraphs, splitMergedCount))
+                        }
                     }
                 }
             }
             if (state.drafts.isEmpty()) item {
-                Text(stringResource(R.string.iv2_center_drafts_empty), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth().testTag("center-create-empty")) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Outlined.AutoStories, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.size(36.dp))
+                        Text(stringResource(R.string.v133_center_create_empty_title),
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.v133_center_create_empty_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        OutlinedButton(onClick = onChapter,
+                            modifier = Modifier.testTag("center-empty-chapter-plan")) {
+                            Text(stringResource(R.string.v133_center_create_empty_action))
+                        }
+                    }
+                }
             }
             itemsIndexed(state.drafts, key = { _, passage -> passage.id }) { index, passage ->
                 Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 1.dp) {
@@ -141,7 +166,24 @@ internal fun DraftStage(
                         CenterSummaryRow(stringResource(R.string.iv2_center_summary_lore), loreSummary) {
                             onOpenSection(IllustrationCenterSection.LORE)
                         }
-                        CenterSummaryRow(stringResource(R.string.iv2_center_summary_characters), castSummary) { onOpenCast() }
+                        if (castSummary.isNotBlank()) {
+                            CenterSummaryRow(stringResource(R.string.iv2_center_summary_characters), castSummary) { onOpenCast() }
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable { onOpenSection(IllustrationCenterSection.CHARACTERS) }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .testTag("center-cast-unlocked"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(stringResource(R.string.v133_center_cast_unlocked),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f))
+                                Text("›", style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
@@ -151,7 +193,9 @@ internal fun DraftStage(
                 }
             }
             if (state.pendingSuggestions > 0) item {
-                Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(12.dp)) {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    modifier = Modifier.testTag("center-pending-suggestions-banner")) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.iv2_pending_suggestions_banner, state.pendingSuggestions),
                             Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
@@ -224,19 +268,35 @@ internal fun DraftStage(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("center-go-split")) {
                     Text(stringResource(R.string.iv2_split_title))
                 }
-                state.drafts.size == 1 -> {
-                    Button(onClick = onDirectGenerate, enabled = canAnalyze,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("single-shot-direct-generate")) {
-                        Text(stringResource(R.string.single_shot_direct_generate))
-                    }
-                    TextButton(onClick = onAnalyze, enabled = canAnalyze,
-                        modifier = Modifier.fillMaxWidth().testTag("single-shot-ai-split")) {
-                        Text(stringResource(R.string.single_shot_ai_split))
-                    }
+                state.drafts.isEmpty() -> OutlinedButton(onClick = onChapter,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("center-empty-start")) {
+                    Text(stringResource(R.string.v133_center_create_empty_action))
                 }
-                else -> Button(onClick = onAnalyze, enabled = canAnalyze,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("iv2-analyze")) {
-                    Text(stringResource(R.string.iv2_analyze))
+                state.drafts.size == 1 -> {
+                    Button(onClick = onAnalyze, enabled = canAnalyze,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("single-shot-ai-split")) {
+                        Text(stringResource(R.string.v133_center_create_primary_split))
+                    }
+                    OutlinedButton(onClick = onDirectGenerate, enabled = canAnalyze,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("single-shot-direct-generate")) {
+                        Text(stringResource(R.string.v133_center_create_skip_split))
+                    }
+                    Text(stringResource(R.string.v133_center_create_skip_split_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth())
+                }
+                else -> {
+                    Button(onClick = onAnalyze, enabled = canAnalyze,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("iv2-analyze")) {
+                        Text(stringResource(R.string.v133_center_create_primary_split))
+                    }
+                    Text(stringResource(R.string.v133_center_create_primary_split_cost),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth())
                 }
             }
         }

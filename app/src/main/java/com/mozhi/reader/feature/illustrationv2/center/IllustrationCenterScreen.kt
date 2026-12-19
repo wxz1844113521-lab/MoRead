@@ -159,7 +159,10 @@ fun IllustrationCenterScreen(
                             focusSelectionKey = focusSelectionKey,
                             onFocusSelectionConsumed = { focusSelectionKey = null },
                             onDetailOpenChange = { detailOpen = it })
-                    IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(center, centerViewModel)
+                    IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(
+                        center, centerViewModel,
+                        onGoCreate = { section = IllustrationCenterSection.CREATE; createViewModel.reload() }
+                    )
                     IllustrationCenterSection.CHARACTERS -> IllustrationCenterCharacterSection(
                         center, characters, characterViewModel,
                         analysisExpandSignal = characterAnalysisRequest)

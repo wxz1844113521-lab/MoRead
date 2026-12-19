@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 书籍详情 · 图文小说导出弹窗 -->
+    <string name="v133_book_export_description_short">仅导出已正式放入正文的插图，可按章节范围导出。</string>
+    <string name="v133_book_export_album_desc">仅打包已采用插图</string>
+    <string name="v133_book_export_portable_desc">含书籍元数据与封面</string>
+    <string name="v133_book_export_preview_desc">只校验文件并预览内容，不改动书架</string>
+
+    <!-- 智绘中心 · 创作页 -->
+    <string name="v133_center_create_primary_split">AI 拆分分镜</string>
+    <string name="v133_center_create_primary_split_cost">会调用文本模型，可能产生少量费用。</string>
+    <string name="v133_center_create_skip_split">跳过分镜 · 直出单图</string>
+    <string name="v133_center_create_skip_split_hint">不拆分镜，直接把这段正文画成一张插图</string>
+    <string name="v133_center_create_empty_title">还没有选段</string>
+    <string name="v133_center_create_empty_body">回到阅读页长按选中正文并选择「配图」，选段会出现在这里；也可以直接点「本章智能配图」自动挑选画面。</string>
+    <string name="v133_center_create_empty_action">本章智能配图</string>
+    <string name="v133_center_cast_unlocked">还没有锁定的角色外貌，本次只画场景 · 去锁定</string>
+
+    <!-- 智绘中心 · 图库空态 -->
+    <string name="v133_center_gallery_empty_title">还没有插图</string>
+    <string name="v133_center_gallery_empty_desc">在创作页选段或使用「本章智能配图」生成候选，采用后就会收进图库。</string>
+    <string name="v133_center_gallery_empty_action">去创作</string>
+</resources>
