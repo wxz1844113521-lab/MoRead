@@ -3,6 +3,7 @@ package com.mozhi.reader.ai.illustrationv2
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -62,25 +63,19 @@ class IllustrationSessionService(
         setVersion(sessionId, shotId, version.copy(status = ShotStatus.APPROVED))
     }
 
-    /** Approves every shot whose frozen prompt still matches the current snapshot; stale shots are skipped. */
+    /** Approves every non-draft shot whose frozen prompt still matches; stale and draft shots are skipped. */
     suspend fun approveAll(sessionId: String): List<String> = executionMutex.withLock {
         val session = repository.get(sessionId)
         validate(session)
-        val eligible = session.shots.filter { shot ->
-            shot.status == ShotStatus.REVIEW && shot.adoptionPendingVersionId == null && shot.versions.any { it.id == shot.activeVersionId }
-        }.filter { shot ->
-            val input = session.input
-            val prompt = shot.activeVersion().frozenPrompt
-            prompt.approvedInputFingerprint == sessionFingerprint(input) && prompt.bodyHash == input.bodyHash &&
-                prompt.loreFingerprint == input.lore.fingerprint && prompt.configFingerprint == input.configFingerprint
-        }
-        require(eligible.isNotEmpty()) { "没有可批量通过的镜头。" }
-        eligible.forEach { shot -> gateway.validateReview(session.input, shot.activeVersion().frozenPrompt) }
-        val ids = eligible.map { it.id }.toSet()
+        val candidates = session.reviewApprovalCandidates()
+        require(candidates.approvable.isNotEmpty() || candidates.drafts.isNotEmpty()) { "没有可批量通过的镜头。" }
+        require(candidates.approvable.isNotEmpty()) { "当前镜头均为超预算草稿，请先编辑缩短提示词后再审核。" }
+        candidates.approvable.forEach { shot -> gateway.validateReview(session.input, shot.activeVersion().frozenPrompt) }
+        val ids = candidates.approvable.map { it.id }.toSet()
         repository.update(sessionId) { current -> current.copy(shots = current.shots.map { shot ->
             if (shot.id !in ids) shot else shot.replaceVersion(shot.activeVersion().copy(status = ShotStatus.APPROVED))
         }) }
-        eligible.map { it.id }
+        candidates.approvable.map { it.id }
     }
 
     suspend fun pause(sessionId: String) = repository.update(sessionId) { session ->
@@ -96,7 +91,9 @@ class IllustrationSessionService(
         beforeImageRequest: suspend (requestKey: String, count: Int) -> Unit = { _, _ -> },
         onImageGenerated: suspend (expectedImages: Int, generatedImages: Int) -> Unit = { _, _ -> },
         continueOnShotFailure: Boolean = false,
-        onShotCandidateReady: suspend (shotId: String) -> Unit = {}
+        onShotCandidateReady: suspend (shotId: String) -> Unit = {},
+        interShotCooldownMillis: Long = 0L,
+        interShotCooldown: suspend (Long) -> Unit = { delay(it) }
     ) = generationMutex.withLock { executionMutex.withLock {
         require(candidatesPerShot in 1..4) { "每镜候选数只支持 1 到 4 张。" }
         require(shotIds.isNotEmpty() && shotIds.distinct().size == shotIds.size)
@@ -115,8 +112,10 @@ class IllustrationSessionService(
                         candidates = existing, selectedCandidateIndex = active.selectedCandidateIndex.coerceIn(0, maxOf(existing.lastIndex, 0))))
                 }
             }) }
-            shots@ for (shotId in session.shots.sortedBy { it.order }.filter { it.id in shotIds }.map { it.id }) {
+            val orderedIds = session.shots.sortedBy { it.order }.filter { it.id in shotIds }.map { it.id }
+            shots@ for ((shotIndex, shotId) in orderedIds.withIndex()) {
                 var candidateReady = false
+                var shotSent = false
                 while (true) {
                     session = repository.get(sessionId)
                     if (session.status == SessionStatus.PAUSED) break@shots
@@ -160,6 +159,7 @@ class IllustrationSessionService(
                                     })
                                 }
                                 sending = true
+                                shotSent = true
                             })
                         require(gateway.assetExists(asset)) { "生成结果文件不存在。" }
                         withContext(NonCancellable) {
@@ -200,6 +200,13 @@ class IllustrationSessionService(
                 }
                 if (candidateReady) {
                     executionMutex.withTemporarilyUnlocked { onShotCandidateReady(shotId) }
+                }
+                if (shotSent && interShotCooldownMillis > 0L) {
+                    val latest = repository.get(sessionId)
+                    if (latest.status != SessionStatus.PAUSED &&
+                        latest.hasPendingGenerationAfter(orderedIds, shotIndex)) {
+                        interShotCooldown(interShotCooldownMillis)
+                    }
                 }
             }
             repository.update(sessionId) { current -> current.copy(currentShotId = null,

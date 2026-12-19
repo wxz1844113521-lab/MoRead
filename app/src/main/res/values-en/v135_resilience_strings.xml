@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v135_resilience_draft_only_review">All shots are still over-budget drafts. Edit and shorten the prompts before reviewing.</string>
+    <string name="v135_resilience_draft_skipped_notice">Over-budget draft shots were skipped and the other results were kept. Edit and shorten the draft prompts before reviewing again.</string>
+    <string name="v135_resilience_shot_failed_continue">Some shots failed while the remaining shots continued. Failed shots will be retried on the next run.</string>
+    <string name="v135_resilience_background_gate_busy">The background model channel is busy. The task was delayed and will retry automatically to avoid overloading the service.</string>
+</resources>

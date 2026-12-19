@@ -51,3 +51,43 @@ internal suspend fun Mutex.withTemporarilyUnlocked(block: suspend () -> Unit) {
         withContext(NonCancellable) { lock() }
     }
 }
+
+/** REVIEW shots whose frozen prompt still matches the current snapshot, split into approvable and draft shots. */
+internal data class ReviewApprovalCandidates(
+    val approvable: List<PlannedShot>,
+    val drafts: List<PlannedShot>
+)
+
+/**
+ * Selects batch-approval candidates: stale shots (fingerprint mismatch, pending adoption, missing
+ * active version) are ignored, and over-budget draft prompts stay in REVIEW so the user can edit
+ * and shorten them instead of blocking the whole chapter.
+ */
+internal fun GenerationSession.reviewApprovalCandidates(): ReviewApprovalCandidates {
+    val matched = shots.filter { shot ->
+        shot.status == ShotStatus.REVIEW && shot.adoptionPendingVersionId == null &&
+            shot.versions.any { it.id == shot.activeVersionId }
+    }.filter { shot ->
+        val prompt = shot.activeVersion().frozenPrompt
+        prompt.approvedInputFingerprint == sessionFingerprint(input) && prompt.bodyHash == input.bodyHash &&
+            prompt.loreFingerprint == input.lore.fingerprint && prompt.configFingerprint == input.configFingerprint
+    }
+    val (drafts, approvable) = matched.partition { it.activeVersion().frozenPrompt.draft }
+    return ReviewApprovalCandidates(approvable = approvable, drafts = drafts)
+}
+
+/** True when a later shot in [orderedShotIds] still needs an actual image request (not cached/complete). */
+internal fun GenerationSession.hasPendingGenerationAfter(orderedShotIds: List<String>, currentIndex: Int): Boolean {
+    if (currentIndex >= orderedShotIds.lastIndex) return false
+    val laterIds = orderedShotIds.subList(currentIndex + 1, orderedShotIds.size).toSet()
+    return shots.any { shot ->
+        if (shot.id !in laterIds) return@any false
+        val version = shot.versions.firstOrNull { it.id == shot.activeVersionId } ?: return@any false
+        version.status !in TERMINAL_GENERATION_STATUSES &&
+            version.candidateAssets().size < version.requestedCandidates.coerceAtLeast(1)
+    }
+}
+
+private val TERMINAL_GENERATION_STATUSES = setOf(
+    ShotStatus.CANDIDATE, ShotStatus.ADOPTED, ShotStatus.FAILED, ShotStatus.UNKNOWN
+)

@@ -2,119 +2,87 @@ package com.mozhi.reader.feature.illustrationautomation
 
 import android.content.Context
 import com.mozhi.reader.R
-import com.mozhi.reader.ai.client.AiClientException
+import com.mozhi.reader.ai.client.BackgroundLlmGate
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * Serializes background chapter text planning (whole-chapter director / built-in multi-shot /
  * scene picking / legacy per-shot director analysis) across every automation worker, and keeps a
- * cooldown window after each call. Only one chapter can run its planning LLM request at a time,
- * and back-to-back chapters wait at least [baseCooldownMillis] instead of firing in the same
- * second. Transient upstream failures (429 / 502 / 503 / 504) escalate the next window
- * exponentially (5s → 10s → 20s → 30s, capped at [maxBackoffMillis]) so multiple workers never
- * stampede a struggling relay.
+ * cooldown window after each call. Delegates to the process-wide [BackgroundLlmGate.shared], so
+ * chapter planning, character analysis and story-look tracking never stampede the same relay.
+ * Back-to-back calls wait at least [baseCooldownMillis] and transient upstream failures
+ * (429 / 502 / 503 / 504) escalate the next window exponentially (5s → 10s → 20s → 30s, capped at
+ * [maxBackoffMillis]).
  */
 @Singleton
-class IllustrationPlanningThrottle @Inject constructor() {
-    /** Test seams: replace clock/sleeper before use. */
-    internal var clock: () -> Long = System::currentTimeMillis
-    internal var sleeper: suspend (Long) -> Unit = { delay(it) }
-    internal var baseCooldownMillis: Long = DEFAULT_COOLDOWN_MILLIS
-    internal var backoffBaseMillis: Long = TRANSIENT_BACKOFF_BASE_MILLIS
-    internal var maxBackoffMillis: Long = MAX_BACKOFF_MILLIS
+class IllustrationPlanningThrottle internal constructor(
+    private val gate: BackgroundLlmGate
+) {
+    @Inject constructor() : this(BackgroundLlmGate.shared)
 
-    private val mutex = Mutex()
-    private var nextAllowedAtMillis = 0L
-    private var consecutiveTransientFailures = 0
+    /** Test seams: delegate to the underlying gate; replace before use via [forTest]. */
+    internal var clock: () -> Long
+        get() = gate.clock
+        set(value) { gate.clock = value }
+
+    internal var sleeper: suspend (Long) -> Unit
+        get() = gate.sleeper
+        set(value) { gate.sleeper = value }
+
+    internal var baseCooldownMillis: Long
+        get() = gate.baseCooldownMillis
+        set(value) { gate.baseCooldownMillis = value }
+
+    internal var backoffBaseMillis: Long
+        get() = gate.backoffBaseMillis
+        set(value) { gate.backoffBaseMillis = value }
+
+    internal var maxBackoffMillis: Long
+        get() = gate.maxBackoffMillis
+        set(value) { gate.maxBackoffMillis = value }
 
     /** Diagnostic view of the current cooldown window. */
-    internal val nextAllowedAt: Long
-        @Synchronized get() = nextAllowedAtMillis
+    internal val nextAllowedAt: Long get() = gate.nextAllowedAt
 
-    internal val transientFailureCount: Int
-        @Synchronized get() = consecutiveTransientFailures
+    internal val transientFailureCount: Int get() = gate.transientFailureCount
 
-    suspend fun <T> plan(block: suspend () -> T): T = mutex.withLock {
-        val waitMillis = nextAllowedAtMillis - clock()
-        if (waitMillis > 0L) sleeper(waitMillis)
-        try {
-            val result = block()
-            consecutiveTransientFailures = 0
-            nextAllowedAtMillis = clock() + baseCooldownMillis
-            result
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
-            if (isTransientPlanningError(error)) {
-                consecutiveTransientFailures++
-                nextAllowedAtMillis = clock() + transientBackoffMillis(consecutiveTransientFailures)
-            } else {
-                consecutiveTransientFailures = 0
-                nextAllowedAtMillis = clock() + baseCooldownMillis
-            }
-            throw error
-        }
-    }
+    suspend fun <T> plan(block: suspend () -> T): T = gate.run(block)
 
     /** 5s → 10s → 20s → 30s (cap), for consecutive transient failures starting at 1. */
-    internal fun transientBackoffMillis(failures: Int): Long {
-        var value = backoffBaseMillis.coerceAtLeast(1L)
-        repeat(failures.coerceAtLeast(1) - 1) {
-            value = if (value >= maxBackoffMillis) maxBackoffMillis else (value * 2).coerceAtMost(maxBackoffMillis)
-        }
-        return value.coerceIn(1L, maxBackoffMillis)
-    }
+    internal fun transientBackoffMillis(failures: Int): Long = gate.transientBackoffMillis(failures)
 
     companion object {
-        const val DEFAULT_COOLDOWN_MILLIS = 2_500L
-        const val TRANSIENT_BACKOFF_BASE_MILLIS = 5_000L
-        const val MAX_BACKOFF_MILLIS = 30_000L
-        internal val TRANSIENT_STATUS_CODES = setOf(429, 502, 503, 504)
+        const val DEFAULT_COOLDOWN_MILLIS = BackgroundLlmGate.DEFAULT_COOLDOWN_MILLIS
+        const val TRANSIENT_BACKOFF_BASE_MILLIS = BackgroundLlmGate.TRANSIENT_BACKOFF_BASE_MILLIS
+        const val MAX_BACKOFF_MILLIS = BackgroundLlmGate.MAX_BACKOFF_MILLIS
+        internal val TRANSIENT_STATUS_CODES = BackgroundLlmGate.TRANSIENT_STATUS_CODES
 
         internal fun forTest(
             nowMillis: () -> Long,
             sleeper: suspend (Long) -> Unit,
             baseCooldownMillis: Long = DEFAULT_COOLDOWN_MILLIS,
             maxBackoffMillis: Long = MAX_BACKOFF_MILLIS
-        ): IllustrationPlanningThrottle = IllustrationPlanningThrottle().apply {
-            clock = nowMillis
-            this.sleeper = sleeper
-            this.baseCooldownMillis = baseCooldownMillis
-            this.maxBackoffMillis = maxBackoffMillis
-            backoffBaseMillis = TRANSIENT_BACKOFF_BASE_MILLIS.coerceAtMost(maxBackoffMillis)
-        }
+        ): IllustrationPlanningThrottle = IllustrationPlanningThrottle(
+            BackgroundLlmGate.forTest(nowMillis, sleeper, baseCooldownMillis, maxBackoffMillis)
+        )
     }
 }
 
-/** Resolves an HTTP status code from our typed AI exceptions or a nested "HTTP 503" message. */
-internal fun httpStatusCodeOf(error: Throwable): Int? {
-    var current: Throwable? = error
-    var depth = 0
-    while (current != null && depth < 6) {
-        val code = when (current) {
-            is AiClientException.Http -> current.code
-            is AiClientException.RateLimited -> 429
-            is AiClientException.InvalidKey -> current.code
-            is AiClientException.FallbackExhausted ->
-                httpStatusCodeOf(current.original) ?: current.fallback?.let(::httpStatusCodeOf)
-            else -> null
-        }
-        if (code != null) return code
-        val match = HTTP_STATUS_REGEX.find(current.message.orEmpty())
-        if (match != null) return match.groupValues[1].toIntOrNull()
-        current = current.cause
-        depth++
-    }
-    return null
-}
+/** Compatibility wrappers: the status helpers now live in [com.mozhi.reader.ai.client]. */
+internal fun httpStatusCodeOf(error: Throwable): Int? =
+    com.mozhi.reader.ai.client.httpStatusCodeOf(error)
 
 internal fun isTransientPlanningError(error: Throwable): Boolean =
-    httpStatusCodeOf(error) in IllustrationPlanningThrottle.TRANSIENT_STATUS_CODES
+    com.mozhi.reader.ai.client.isTransientPlanningError(error)
+
+/** Localized notice when every review shot is an over-budget draft waiting for manual editing. */
+internal fun draftOnlyReviewMessage(context: Context): String =
+    context.getString(R.string.v135_resilience_draft_only_review)
+
+/** Localized notice when over-budget draft shots were skipped while the rest of the chapter continued. */
+internal fun draftSkippedNotice(context: Context): String =
+    context.getString(R.string.v135_resilience_draft_skipped_notice)
 
 /** Human-readable task failure reason persisted for the automation queue drawer. */
 internal fun automationFailureReason(context: Context, error: Throwable): String {
@@ -129,5 +97,3 @@ internal fun automationFailureReason(context: Context, error: Throwable): String
     val message = error.message.orEmpty().trim()
     return message.ifBlank { context.getString(R.string.v134_engine_error_unknown) }
 }
-
-private val HTTP_STATUS_REGEX = Regex("""\bHTTP\s*(\d{3})\b""")

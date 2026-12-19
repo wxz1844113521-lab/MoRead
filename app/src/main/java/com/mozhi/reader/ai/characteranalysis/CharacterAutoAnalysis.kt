@@ -1,6 +1,7 @@
 package com.mozhi.reader.ai.characteranalysis
 
 import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.client.BackgroundLlmGate
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.LlmJsonResponseDiagnostics
@@ -44,7 +45,10 @@ fun interface CharacterAnalyzer {
 }
 
 /** Text-model analyzer that turns finished chapters into field-level profile suggestions and role labels. */
-class NovelAiCharacterAnalyzer(private val clients: AiClientFactory) : CharacterAnalyzer {
+class NovelAiCharacterAnalyzer(
+    private val clients: AiClientFactory,
+    private val gate: BackgroundLlmGate = BackgroundLlmGate.shared
+) : CharacterAnalyzer {
     override suspend fun analyze(chapters: List<AnalysisChapter>, existing: List<CharacterProfile>): CharacterAnalysisResult {
         require(chapters.isNotEmpty())
         val system = "You extract character profile updates and narrative roles from supplied novel chapters. " +
@@ -76,8 +80,10 @@ class NovelAiCharacterAnalyzer(private val clients: AiClientFactory) : Character
             }
         }
         val chat = clients.forRole(ModelRole.CHEAP)
-        val result = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, system), ChatMessage(ChatRole.USER, user)),
-            chat.options.copy(reasoning = null))
+        val result = gate.run {
+            chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, system), ChatMessage(ChatRole.USER, user)),
+                chat.options.copy(reasoning = null))
+        }
         return parseCharacterAnalysis(existing, result)
     }
 }

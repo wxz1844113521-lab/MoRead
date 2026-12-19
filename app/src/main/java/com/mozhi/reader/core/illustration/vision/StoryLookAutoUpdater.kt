@@ -1,6 +1,7 @@
 package com.mozhi.reader.core.illustration.vision
 
 import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.client.BackgroundLlmGate
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.core.database.entity.ModelRole
@@ -33,10 +34,12 @@ data class StoryLookUpdateResult(
 class StoryLookAutoUpdater(
     private val store: StoryLookStore,
     private val cursors: StoryLookCursorStore,
+    private val gate: BackgroundLlmGate = BackgroundLlmGate.shared,
     private val askLlm: suspend (system: String, user: String) -> String
 ) {
     constructor(store: StoryLookStore, cursorFile: File, clients: AiClientFactory) : this(
-        store, StoryLookCursorStore(cursorFile), { system, user ->
+        store, StoryLookCursorStore(cursorFile), BackgroundLlmGate.shared,
+        { system, user ->
             val chat = clients.forRole(ModelRole.CHEAP)
             chat.client.chat(
                 listOf(ChatMessage(ChatRole.SYSTEM, system), ChatMessage(ChatRole.USER, user)),
@@ -102,7 +105,7 @@ class StoryLookAutoUpdater(
             val targets = characters.filter { it.characterKey.isNotBlank() && it.name.isNotBlank() }
             if (targets.isEmpty()) return StoryLookUpdateResult(skippedReason = REASON_NO_CHARACTERS)
             val raw = try {
-                askLlm(SYSTEM_PROMPT, buildUserPrompt(recent, targets))
+                gate.run { askLlm(SYSTEM_PROMPT, buildUserPrompt(recent, targets)) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
