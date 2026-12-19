@@ -70,24 +70,21 @@ import kotlinx.coroutines.launch
 fun CompanionChatScreen(
     bookId: Long,
     onBack: () -> Unit,
-    onLocateInBook: (
-        chapterIndex: Int,
-        startCharOffset: Int,
-        endCharOffset: Int,
-        sourceAnchorJson: String
-    ) -> Unit = { _, _, _, _ -> },
-    onOpenIllustrationCenter: () -> Unit = {},
-    companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
+    onLocateInBook: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
+    onOpenIllustrationCenter: (() -> Unit)? = null,
+    initialTab: String = "companion", chapterIndex: Int = -1, illustrationSection: String = "create",
+    incomingIllustration: ReaderIllustrationRequest? = null,
+    onIllustrationConsumed: (ReaderIllustrationRequest) -> Unit = {},
+    onOpenGlobalImageSettings: () -> Unit = {}, companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
     mediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel()
 ) {
     CompanionChatPane(
-        bookId = bookId,
-        onClose = onBack,
-        companionViewModel = companionViewModel,
-        mediaViewModel = mediaViewModel,
-        onLocateInBook = onLocateInBook,
+        bookId = bookId, onClose = onBack, companionViewModel = companionViewModel,
+        mediaViewModel = mediaViewModel, onLocateInBook = onLocateInBook,
         onOpenIllustrationCenter = onOpenIllustrationCenter,
-        embedded = false
+        initialTab = initialTab, chapterIndex = chapterIndex, illustrationSection = illustrationSection,
+        incomingIllustration = incomingIllustration, onIllustrationConsumed = onIllustrationConsumed,
+        onOpenGlobalImageSettings = onOpenGlobalImageSettings, embedded = false
     )
 }
 
@@ -100,10 +97,15 @@ fun CompanionChatPane(
     companionViewModel: ReaderCompanionViewModel,
     mediaViewModel: ReaderSelectionMediaViewModel,
     onLocateInBook: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
-    onOpenIllustrationCenter: () -> Unit = {},
+    onOpenIllustrationCenter: (() -> Unit)? = null,
+    initialTab: String = "companion", chapterIndex: Int = -1, illustrationSection: String = "create",
+    incomingIllustration: ReaderIllustrationRequest? = null,
+    onIllustrationConsumed: (ReaderIllustrationRequest) -> Unit = {},
+    onOpenGlobalImageSettings: () -> Unit = {},
     embedded: Boolean = true
 ) {
     val onBack = onClose
+    var activeTab by rememberSaveable(bookId) { mutableStateOf(companionAssistantTab(initialTab)) }
     val state by companionViewModel.uiState.collectAsStateWithLifecycle()
     val chatContext by companionViewModel.chatContext.collectAsStateWithLifecycle()
     LaunchedEffect(bookId) { companionViewModel.bind(bookId) }
@@ -326,7 +328,7 @@ fun CompanionChatPane(
             companionViewModel.generatePlotSummary(sceneQuote)
         },
         onGenerateIllustration = {
-            onOpenIllustrationCenter()
+            onOpenIllustrationCenter?.invoke() ?: run { activeTab = COMPANION_ASSISTANT_TAB_ILLUSTRATION }
         },
         onToggleSpoilerProtection = {
             companionViewModel.setSpoilerProtectionEnabled(!state.spoilerProtectionEnabled)
@@ -351,6 +353,16 @@ fun CompanionChatPane(
         )
     }
 
+    val topBar: @Composable () -> Unit = {
+        CompanionAssistantTopBar(
+            embedded, persona, state.personas, chatContext.bookTitle, personaMenuExpanded,
+            state.isStreaming, palette, activeTab, { activeTab = it }, onBack,
+            { personaMenuExpanded = true }, { personaMenuExpanded = false },
+            { id -> personaMenuExpanded = false; companionViewModel.selectPersona(id) },
+            companionViewModel::newConversation, { showConversations = true }
+        )
+    }
+
     CompanionWorkspace(state.conversations, state.conversationId, "阅读伴读", !state.isStreaming,
         onBack, companionViewModel::newConversation, companionViewModel::selectConversation,
         onManage = { showConversations = true }, embedded = embedded) {
@@ -370,6 +382,10 @@ fun CompanionChatPane(
                     .background(palette.background.copy(alpha = state.appearance.backgroundDim))
             )
         }
+        if (activeTab == COMPANION_ASSISTANT_TAB_ILLUSTRATION) {
+            CompanionIllustrationTab(bookId, chapterIndex, illustrationSection, incomingIllustration,
+                onIllustrationConsumed, onOpenGlobalImageSettings, onBack, palette, topBar)
+        } else {
         MoReadBoundedContent(maxWidth = if (LocalCompanionSidebarVisible.current) 880.dp else 720.dp) {
         // 没有顶栏：返回、角色、会话按钮是浮在对话上方的玻璃小件，消息从它们底下滚过，
         // 顶部一层渐隐的纸色让穿过的文字淡出，而不是被一条硬边截断。
@@ -501,24 +517,7 @@ fun CompanionChatPane(
                         )
                         .safeTopPadding()
                 ) {
-                CompanionChatHeader(
-                    embedded = embedded,
-                    persona = persona,
-                    personas = state.personas,
-                    bookTitle = chatContext.bookTitle,
-                    personaMenuExpanded = personaMenuExpanded,
-                    isStreaming = state.isStreaming,
-                    palette = palette,
-                    onBack = onBack,
-                    onOpenPersonaMenu = { personaMenuExpanded = true },
-                    onDismissPersonaMenu = { personaMenuExpanded = false },
-                    onSelectPersona = { personaId ->
-                        personaMenuExpanded = false
-                        companionViewModel.selectPersona(personaId)
-                    },
-                    onNewConversation = companionViewModel::newConversation,
-                    onShowConversations = { showConversations = true }
-                )
+                topBar()
                 }
 
                 val followScope = rememberCoroutineScope()
@@ -596,6 +595,7 @@ fun CompanionChatPane(
             )
         }
         }
+        }
     }
     }
 
@@ -661,5 +661,5 @@ fun CompanionChatPane(
         text = { Column { com.mozhi.reader.ui.components.ImageExportActions(path); AsyncImage(model = File(path), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth()) } }) }
 }
 
-/** 浮动顶部按钮行的高度（44dp 按钮 + 上下 8dp），列表据此留出顶部空间。 */
-private val CHAT_FLOATING_HEADER_HEIGHT = 60.dp
+/** 浮动顶部区域（角色栏 + 伴读｜生图分段条）高度，列表据此留出顶部空间。 */
+private val CHAT_FLOATING_HEADER_HEIGHT = 96.dp

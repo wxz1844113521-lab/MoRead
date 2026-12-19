@@ -88,12 +88,9 @@ internal fun IllustrationCenterShotDetail(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     IllustrationImage(shot.selectedVersion, Modifier.fillMaxWidth().height(220.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IllustrationStatus(shot)
-                        if (shot.candidates.isNotEmpty()) Text(stringResource(R.string.i18n_cleanup_shot_candidates_count, shot.candidates.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    if (shot.candidates.isNotEmpty()) Text(stringResource(R.string.i18n_cleanup_shot_candidates_count, shot.candidates.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (shot.pendingAdoption) {
                         Text(stringResource(R.string.iv2_host_pending_note), color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall)
@@ -168,17 +165,14 @@ internal fun IllustrationCenterShotDetail(
                     Text(stringResource(R.string.iv2_review_title), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.iv2_review_note), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (shot.review != ReviewStatus.CURRENT) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (shot.review != ReviewStatus.CURRENT) {
                         Text(
                             when {
                                 shot.review == ReviewStatus.STALE && !shot.canAnalyze -> stringResource(R.string.i18n_cleanup_shot_review_stale)
                                 shot.review == ReviewStatus.STALE -> stringResource(R.string.iv2_review_stale)
                                 else -> stringResource(R.string.iv2_review_missing)
                             },
-                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f))
-                        if (shot.canAnalyze) TextButton(onClick = onAnalyze, enabled = !busy,
-                            modifier = Modifier.testTag("iv2-review-stale-analyze")) { Text(stringResource(R.string.i18n_cleanup_reanalyze)) }
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                     FoldSection(
                         title = stringResource(R.string.i18n_cleanup_actual_sent_content),
@@ -233,6 +227,12 @@ internal fun IllustrationCenterShotDetail(
             }
         }
         CenterBottomBar {
+            // 草稿态即使超预算也要让「编辑提示词」清晰可点，避免被底部按钮淹没。
+            val prominentEditPrompt = shot.promptDraft && shot.canEditPrompt
+            if (prominentEditPrompt) OutlinedButton(onClick = onEditPrompt, enabled = !busy,
+                modifier = Modifier.fillMaxWidth().testTag("center-shot-edit-prompt")) {
+                Text(stringResource(R.string.iv2_host_edit_prompt))
+            }
             val primaryActions = listOfNotNull(
                 "generate".takeIf { shot.canGenerate },
                 "adopt".takeIf { shot.canAdopt },
@@ -255,7 +255,7 @@ internal fun IllustrationCenterShotDetail(
                     }
                 }
             }
-            if (overflow.isNotEmpty() || shot.canRedraw || shot.canEditPrompt) {
+            if (overflow.isNotEmpty() || shot.canRedraw || (shot.canEditPrompt && !prominentEditPrompt)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth().testTag("center-shot-secondary-actions")) {
                     overflow.forEach { action ->
@@ -266,7 +266,7 @@ internal fun IllustrationCenterShotDetail(
                         modifier = Modifier.testTag("center-shot-redraw")) {
                         Text(stringResource(R.string.iv2_host_new_version))
                     }
-                    if (shot.canEditPrompt) TextButton(onClick = onEditPrompt, enabled = !busy,
+                    if (shot.canEditPrompt && !prominentEditPrompt) TextButton(onClick = onEditPrompt, enabled = !busy,
                         modifier = Modifier.testTag("center-shot-edit-prompt")) {
                         Text(stringResource(R.string.iv2_host_edit_prompt))
                     }
