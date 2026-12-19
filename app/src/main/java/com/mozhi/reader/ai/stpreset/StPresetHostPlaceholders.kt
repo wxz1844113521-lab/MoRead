@@ -29,6 +29,8 @@ internal object StPresetHostPlaceholders {
             "通用服装启用列表" -> host.genericOutfits
             "分镜账本" -> host.prevLedger
             "分镜账本_上一份" -> host.prevPrevLedger
+            "楼层信息" -> host.context
+            "user" -> host.userName
             else -> when (key.lowercase()) {
                 "worldinfobefore", "world_info_before" -> host.constantLoreText
                 "worldinfoafter", "world_info_after" -> host.triggeredLoreText
@@ -64,7 +66,9 @@ internal object StPresetHostPlaceholders {
             "通用角色列表" to host.genericCharacters,
             "通用服装启用列表" to host.genericOutfits,
             "分镜账本" to host.prevLedger,
-            "分镜账本_上一份" to host.prevPrevLedger
+            "分镜账本_上一份" to host.prevPrevLedger,
+            "楼层信息" to host.context,
+            "user" to host.userName
         ).forEach { (key, repl) ->
             val token = "{{$key}}"
             if (out.contains(token)) {

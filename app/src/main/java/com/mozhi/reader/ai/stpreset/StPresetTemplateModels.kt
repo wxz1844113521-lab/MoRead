@@ -31,7 +31,9 @@ data class StPresetDocument(
     val sourceSha256: String = "",
     val createdAt: Long = 0,
     /** User-edited values for `{@setvar::key::value@}` variables (e.g. 生图数量 / 彩蛋开关); these win over setvar. */
-    val variableOverrides: Map<String, String> = emptyMap()
+    val variableOverrides: Map<String, String> = emptyMap(),
+    /** 对齐智绘姬的可选开关：发送前把 system 消息并入 user 再合并相邻同角色消息。 */
+    val mergeSystemUser: Boolean = false
 ) {
     val enabledEntries: List<StPresetEntry>
         get() = entries.filter { it.enabled && it.content.isNotBlank() }
@@ -53,7 +55,9 @@ data class StDirectorVariables(
     /** 上一章分镜产出的状态账本，填充 `{{分镜账本}}`。 */
     val prevLedger: String = "",
     /** 上两章分镜产出的状态账本，填充 `{{分镜账本_上一份}}`。 */
-    val prevPrevLedger: String = ""
+    val prevPrevLedger: String = "",
+    /** `{{user}}` / `<user>` 占位符的默认称呼。 */
+    val userName: String = "读者"
 ) {
     /** 本次命中的完整视觉设定：优先使用拆分后的蓝灯/绿灯文本，缺失时回退到合并的 `世界书触发` 文本。 */
     val mergedLoreText: String

@@ -73,6 +73,12 @@ internal fun EntryList(
                 Text("＋ " + stringResource(R.string.st_editor_add_entry), style = MaterialTheme.typography.labelMedium)
             }
         }
+        Text(
+            stringResource(R.string.v132_st_editor_entries_estimate, totalChars, (totalChars + 1) / 2),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("st-editor-entries-estimate")
+        )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
         doc.entries.forEachIndexed { index, entry ->
             EntryRow(

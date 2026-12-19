@@ -19,7 +19,8 @@ data class StDirectorInput(
     val triggeredLoreText: String = "",
     /** 上一章 / 上两章的 `<ledger>` 状态账本，默认空串保持旧调用兼容。 */
     val prevLedger: String = "",
-    val prevPrevLedger: String = ""
+    val prevPrevLedger: String = "",
+    val userName: String = "读者"
 )
 
 data class StDirectorOutcome(
@@ -55,14 +56,22 @@ object StPresetDirector {
             constantLoreText = input.constantLoreText,
             triggeredLoreText = input.triggeredLoreText,
             prevLedger = input.prevLedger,
-            prevPrevLedger = input.prevPrevLedger
+            prevPrevLedger = input.prevPrevLedger,
+            userName = input.userName
         )
     }
 
-    fun buildMessages(document: StPresetDocument, input: StDirectorInput, random: kotlin.random.Random = kotlin.random.Random(0)): StRenderResult {
+    fun buildMessages(
+        document: StPresetDocument,
+        input: StDirectorInput,
+        random: kotlin.random.Random = kotlin.random.Random(0),
+        mergeAdjacent: Boolean = false,
+        mergeSystemUser: Boolean = false
+    ): StRenderResult {
         require(document.enabledEntries.isNotEmpty()) { "ST 多图导演预设没有启用的条目。" }
         return StPresetTemplateEngine.render(
-            document, buildVariables(input), random, initialVariables = document.variableOverrides
+            document, buildVariables(input), random, initialVariables = document.variableOverrides,
+            mergeAdjacent = mergeAdjacent, mergeSystemUser = mergeSystemUser
         )
     }
 

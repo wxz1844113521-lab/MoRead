@@ -55,13 +55,13 @@ fun StPresetPreviewDialog(
     document: StPresetDocument,
     onDismiss: () -> Unit
 ) {
-    var result by remember(document.id, document.entries, document.variableOverrides) {
+    var result by remember(document.id, document.entries, document.variableOverrides, document.mergeSystemUser) {
         mutableStateOf<StEntriesRenderResult?>(null)
     }
-    var error by remember(document.id, document.entries, document.variableOverrides) {
+    var error by remember(document.id, document.entries, document.variableOverrides, document.mergeSystemUser) {
         mutableStateOf<String?>(null)
     }
-    var skippedExpanded by remember(document.id, document.entries, document.variableOverrides) {
+    var skippedExpanded by remember(document.id, document.entries, document.variableOverrides, document.mergeSystemUser) {
         mutableStateOf(false)
     }
 
@@ -83,7 +83,9 @@ fun StPresetPreviewDialog(
             StPresetTemplateEngine.renderEntries(
                 doc = document,
                 vars = vars,
-                initialVariables = document.variableOverrides
+                initialVariables = document.variableOverrides,
+                mergeAdjacent = true,
+                mergeSystemUser = document.mergeSystemUser
             )
         }.onSuccess {
             result = it
@@ -134,9 +136,16 @@ fun StPresetPreviewDialog(
                     val conditionSkipped = res.entries.filter { it.status == StEntryRenderStatus.SKIPPED_CONDITION }
                     val disabledCount = res.entries.count { it.status == StEntryRenderStatus.DISABLED }
                     val sentChars = res.messages.sumOf { it.content.length }
+                    val estimatedTokens = (sentChars + 1) / 2
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            stringResource(R.string.st_trigger_preview_sent_stats, res.messages.size, sentChars),
+                            stringResource(
+                                R.string.v132_st_preview_merged_stats,
+                                res.messages.size,
+                                sentEntries.size,
+                                sentChars,
+                                estimatedTokens
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -149,6 +158,20 @@ fun StPresetPreviewDialog(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    if (sentChars > 50_000) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.fillMaxWidth().testTag("st-preview-heavy-hint")
+                        ) {
+                            Text(
+                                stringResource(R.string.v132_st_preview_heavy_hint),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
+                        }
                     }
                     // Escaped markers mirror the engine's warning prefixes without Han literals in UI code.
                     val skippedPrefix = "\u5df2\u8df3\u8fc7"

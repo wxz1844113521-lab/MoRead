@@ -58,7 +58,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
     private val consistency: ImageConsistencyRepository,
     private val database: MoReadDatabase,
     private val apiSettings: ImageApiSettingsStore,
-    private val clients: AiClientFactory,
+    internal val clients: AiClientFactory,
     media: AiMediaGenerationService,
     illustrations: IllustrationRepository
 ) {
@@ -134,7 +134,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
     }
 
     /** Re-loads soft candidates only when a selection references a character missing from the locked set. */
-    private suspend fun contextForSelections(bookId: Long, chapterIndex: Int, fullChapterAuthorized: Boolean,
+    internal suspend fun contextForSelections(bookId: Long, chapterIndex: Int, fullChapterAuthorized: Boolean,
         selections: List<HostCharacterSelection>): HostChapterContext {
         val base = context(bookId, chapterIndex, fullChapterAuthorized)
         return if (selections.any { selection -> base.characters.none { it.key == selection.characterKey } })
@@ -230,55 +230,11 @@ class NovelAiIllustrationRuntime @Inject constructor(
     suspend fun startStDirectorChapter(bookId: Long, chapterIndex: Int, selections: List<HostCharacterSelection>,
         schemeId: String, instruction: String = "", fullChapterAuthorized: Boolean = false,
         random: kotlin.random.Random = kotlin.random.Random.Default,
-        flexibleAnchors: Boolean = false): GenerationSession = withContext(Dispatchers.IO) {
-        val document = stDirectorPresets.activePreset() ?: error("请先导入并启用一个 ST 多图导演预设。")
-        val current = contextForSelections(bookId, chapterIndex, fullChapterAuthorized, selections)
-        val (prevLedger, prevPrevLedger) = chapterLedgers.previousLedgers(bookId, chapterIndex)
-        val body = current.body
-        val readableEnd = current.readableEnd
-        val loreSnapshot = augmentedLore(bookId, lore.snapshot(bookId))
-        val hits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
-        fun formatLore(entries: List<com.mozhi.reader.ai.lorebook.ActiveLore>, label: String): String =
-            entries.joinToString("\n\n") { entry ->
-                "【$label】" + (if (entry.title.isNotBlank()) "${entry.title}: " else "") + entry.content.trim()
-            }
-        val constantLoreText = formatLore(hits.constant, "常驻设定")
-        val triggeredLoreText = formatLore(hits.triggered, "本段命中")
-        val loreText = listOf(constantLoreText, triggeredLoreText)
-            .filter { it.isNotBlank() }.joinToString("\n\n")
-        val frozenLoreHits = (hits.constant + hits.triggered).map {
-            FrozenLoreHit(it.id, it.title, it.constant, it.matchedKeys, it.content.take(200))
-        }
-        val selectedKeys = selections.map { it.characterKey }.toSet()
-        fun describe(character: HostCharacter): String {
-            val look = character.appearances.firstOrNull()?.let { it.natural.ifBlank { it.tags } }.orEmpty()
-            return if (look.isBlank()) character.name else "${character.name}: $look"
-        }
-        val chosenOutfits = selections.mapNotNull { sel -> sel.outfitId?.let { id -> current.outfits.firstOrNull { it.id == id } } }
-        val enabledCharacters = current.characters.filter { it.key in selectedKeys }.map(::describe) +
-            chosenOutfits.map { "服装·${it.name}: ${it.detail}" }
-        val variablesInput = com.mozhi.reader.ai.stpreset.StDirectorInput(
-            body = body, readableEnd = readableEnd,
-            context = LoreMatcher.windowBefore(body, 0, readableEnd),
-            characters = enabledCharacters,
-            genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe),
-            genericOutfits = current.outfits.map { "${it.name}: ${it.detail}" },
-            loreText = loreText, userRequest = instruction,
-            constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText,
-            prevLedger = prevLedger, prevPrevLedger = prevPrevLedger
+        flexibleAnchors: Boolean = false): GenerationSession =
+        StDirectorHostSupport.startStDirectorChapter(
+            this, bookId, chapterIndex, selections, schemeId, instruction,
+            fullChapterAuthorized, random, flexibleAnchors
         )
-        val rendered = com.mozhi.reader.ai.stpreset.StPresetDirector.buildMessages(document, variablesInput, random)
-        val chat = clients.forRole(ModelRole.ST_MULTI_DIRECTOR)
-        val raw = chat.client.chat(rendered.messages, chat.options.copy(reasoning = null))
-        com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
-        val outcome = com.mozhi.reader.ai.stpreset.StPresetDirector.parseOutcome(
-            document, raw, body, chapterIndex, readableEnd, frozenLoreHits, flexibleAnchors)
-        chapterLedgers.save(bookId, chapterIndex, outcome.ledger)
-        val base = snapshot(bookId, chapterIndex, outcome.passages, selections, schemeId, instruction, fullChapterAuthorized)
-        val input = base.copy(stDirector = outcome.snapshot)
-        val windows = outcome.passages.map { passage -> LoreMatcher.windowBefore(body, passage.startOffset, readableEnd) }
-        sessions.create(input, outcome.proposals.map { it.passageIds }, outcome.proposals, windows)
-    }
 
     /**
      * 默认（未启用 ST 预设）单次流式多镜整章规划：单次 LLM 产出整章（超长章按 floor 拆分）多镜分镜，
@@ -360,7 +316,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
     }
 
     /** Mirrors the active style preset into the lore snapshot; vision memories, variables and weights stay off. */
-    private fun augmentedLore(
+    internal fun augmentedLore(
         bookId: Long,
         base: LoreSnapshot
     ): LoreSnapshot {

@@ -37,7 +37,7 @@ internal object StLoreTemplateSafeEvaluator {
         while (i < text.length) {
             when {
                 text.startsWith("{@", i) -> {
-                    val close = text.indexOf("@}", i)
+                    val close = StChatu8Compat.findDirectiveClose(text, i)
                     if (close < 0) {
                         warnings.addOnce("视觉设定中存在未闭合的指令标记，已保留原文")
                         out.append(text.substring(i))
@@ -68,8 +68,8 @@ internal object StLoreTemplateSafeEvaluator {
                             warnings.addOnce("视觉设定中存在多余的 if 结束标记，已忽略")
                             i = close + 2
                         }
-                        inner.startsWith("getvar::") -> {
-                            val key = inner.removePrefix("getvar::").trim()
+                        inner.startsWith("getvar::") || inner.startsWith("getglobalvar::") -> {
+                            val key = inner.substringAfter("::").trim()
                             val value = vars[key]
                             if (value == null) {
                                 warnings.addOnce(undefinedVarWarning(key))
@@ -78,8 +78,8 @@ internal object StLoreTemplateSafeEvaluator {
                             }
                             i = close + 2
                         }
-                        inner.startsWith("setvar::") -> {
-                            val body = inner.removePrefix("setvar::")
+                        inner.startsWith("setvar::") || inner.startsWith("setglobalvar::") -> {
+                            val body = inner.substringAfter("::")
                             val sep = body.indexOf("::")
                             if (sep < 0) {
                                 warnings.addOnce("$SETVAR_WARNING（格式非法，已忽略）")
@@ -105,8 +105,10 @@ internal object StLoreTemplateSafeEvaluator {
                     }
                     val inner = text.substring(i + 2, close)
                     val trimmed = inner.trim()
-                    if (trimmed.startsWith("getvar::", ignoreCase = true)) {
-                        val key = trimmed.substring("getvar::".length).trim()
+                    if (trimmed.startsWith("getvar::", ignoreCase = true) ||
+                        trimmed.startsWith("getglobalvar::", ignoreCase = true)
+                    ) {
+                        val key = trimmed.substringAfter("::").trim()
                         val value = vars[key]
                         if (value == null) {
                             warnings.addOnce(undefinedVarWarning(key))

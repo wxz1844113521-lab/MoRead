@@ -151,6 +151,7 @@ fun StPresetEditorDialog(
                                     if (editingIndex == index) editingIndex = null
                                 }
                             )
+                            MergeSystemUserSection(doc = doc, onWorkingChange = { working = it })
                             VariableSection(doc = doc, onWorkingChange = { working = it })
                         }
                     }

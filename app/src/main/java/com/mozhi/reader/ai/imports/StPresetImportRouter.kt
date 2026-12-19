@@ -47,9 +47,19 @@ object StPresetImportRouter {
             .getOrElse { throw IllegalArgumentException("预设 JSON 格式无效", it) } as? JsonObject
             ?: throw IllegalArgumentException("预设 JSON 根节点必须是对象")
         val presetObject = locatePresetObject(root)
-        val entries = extractEntries(presetObject) ?: return StPresetImportKind.LIGHTWEIGHT_DIRECTOR
-        val roleEntries = entries.filter { it.string("role").isNotBlank() }
-        if (roleEntries.size >= 2 && roleEntries.any { templateFeatureRegex.containsMatchIn(it.string("content")) }) {
+        val entries = extractEntries(presetObject)
+        if (entries != null) {
+            val roleEntries = entries.filter { it.string("role").isNotBlank() }
+            if (roleEntries.size >= 2 && roleEntries.any { templateFeatureRegex.containsMatchIn(it.string("content")) }) {
+                return StPresetImportKind.MULTI_IMAGE_TEMPLATE
+            }
+            return StPresetImportKind.LIGHTWEIGHT_DIRECTOR
+        }
+        val history = presetObject["history"] as? JsonArray ?: return StPresetImportKind.LIGHTWEIGHT_DIRECTOR
+        val turns = history.mapNotNull { it as? JsonObject }.flatMap { turn ->
+            listOf(turn.string("user"), turn.string("assistant")).filter(String::isNotBlank)
+        }
+        if (turns.size >= 2 && turns.any { templateFeatureRegex.containsMatchIn(it) }) {
             return StPresetImportKind.MULTI_IMAGE_TEMPLATE
         }
         return StPresetImportKind.LIGHTWEIGHT_DIRECTOR
@@ -77,9 +87,11 @@ object StPresetImportRouter {
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: fallbackName
 
     private fun locatePresetObject(root: JsonObject): JsonObject {
-        if (root["entries"] != null || root["prompts"] != null) return root
+        fun hasPresetShape(obj: JsonObject): Boolean =
+            obj["entries"] != null || obj["prompts"] != null || obj["history"] is JsonArray
+        if (hasPresetShape(root)) return root
         root.values.firstOrNull { value ->
-            value is JsonObject && (value["entries"] != null || value["prompts"] != null)
+            value is JsonObject && hasPresetShape(value)
         }?.let { return it as JsonObject }
         return root.values.firstOrNull { it is JsonObject } as? JsonObject
             ?: throw IllegalArgumentException("未找到预设对象")

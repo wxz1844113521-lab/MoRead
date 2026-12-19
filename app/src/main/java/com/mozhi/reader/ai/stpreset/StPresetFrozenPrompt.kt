@@ -1,6 +1,7 @@
 package com.mozhi.reader.ai.stpreset
 
 import com.mozhi.reader.ai.client.ImageClientSupport
+import com.mozhi.reader.ai.client.NovelAiPromptGuard
 import com.mozhi.reader.ai.director.DirectorPresets
 import com.mozhi.reader.ai.director.DirectorPromptBuilder
 import com.mozhi.reader.ai.illustrationv2.FrozenPrompt
@@ -24,32 +25,39 @@ import com.mozhi.reader.ai.media.SlotCenter
 object StPresetFrozenPrompt {
 
     fun freeze(input: GenerationSessionInput, shot: PlannedShot, capabilities: ImageCapabilities): FrozenPrompt {
-        require(capabilities.tags) { "ST 多图导演仅支持 NovelAI tags 方案。" }
+        val snapshot = input.stDirector ?: error("这不是 ST 多图导演会话。")
+        val allowNonTag = snapshot.presetId == "builtin-multi-shot"
+        require(capabilities.tags || allowNonTag) { "ST 多图导演仅支持 NovelAI tags 方案。" }
         val preset = input.director
         val image = stImageForShot(input, shot)
         val scene = image.sceneComposition.trim()
-        val characters = image.characters.sortedBy { it.index }.map { it.prompt.trim() }
-        val positive = DirectorPromptBuilder.composePositive(preset, scene)
-        val ucParts = image.characters.sortedBy { it.index }.map { stripCharacterPrefix(it.uc) }.filter(String::isNotBlank)
+        var characters = image.characters.sortedBy { it.index }.map { it.prompt.trim() }
+        var positive = DirectorPromptBuilder.composePositive(preset, scene)
+        if (!capabilities.perCharacterPrompt && characters.isNotEmpty()) {
+            positive = NovelAiPromptGuard.mergeCharacterPrompts(positive, characters).trim()
+            characters = emptyList()
+        }
+        val ucParts = image.characters.sortedBy { it.index }.map { sanitizeUc(it.uc, capabilities) }
+            .filter(String::isNotBlank)
         val presetNegative = preset.negativePrompt.trim().ifBlank { DirectorPresets.DEFAULT_NEGATIVE }
         val negative = ImagePromptQuality.mergeUniqueTags(
             presetNegative, ucParts.joinToString(", "), ImagePromptQuality.defaultNegativeFor(capabilities.modelFamily)
         )
         validateStFields(positive, negative, characters, capabilities)
-        val centers = parseCenters(image.characters.sortedBy { it.index }.map { it.centers })
-        val sizeMatch = Regex("""^(\d{2,5})\s*[xX×]\s*(\d{2,5})$""").matchEntire(image.size.trim())
+        val centers = if (characters.isEmpty()) emptyList()
+        else parseCenters(image.characters.sortedBy { it.index }.map { it.centers })
+        val sizeMatch = Regex("""(\d{2,5})\s*[xX×]\s*(\d{2,5})""").find(image.size.trim())
         val shotSize = sizeMatch?.let { "${it.groupValues[1]}x${it.groupValues[2]}" }
         val recipe = input.recipe.copy(
             cast = emptyList(),
             style = input.recipe.style.copy(tags = "", natural = "", negative = negative),
             size = shotSize ?: input.recipe.size,
             promptOverride = positive,
-            frozenCharacterPrompts = characters.ifEmpty { null },
+            frozenCharacterPrompts = characters,
             characterCenters = centers,
             exactRequest = true,
             savedAudit = null
         )
-        val snapshot = input.stDirector ?: error("这不是 ST 多图导演会话。")
         val sources = buildList {
             fun add(id: String, kind: PromptSourceKind, label: String, field: PromptSourceField, text: String) {
                 val tags = text.split(',', '\n').map(String::trim).filter(String::isNotBlank).take(48)
@@ -93,8 +101,14 @@ object StPresetFrozenPrompt {
     }
 
     /** Review-time validation for the ST path (also re-run after manual prompt edits). */
-    fun validate(positive: String, negative: String, characters: List<String>, capabilities: ImageCapabilities) {
-        require(capabilities.tags) { "ST 多图导演仅支持 NovelAI tags 方案。" }
+    fun validate(
+        positive: String,
+        negative: String,
+        characters: List<String>,
+        capabilities: ImageCapabilities,
+        allowNonTag: Boolean = false
+    ) {
+        require(capabilities.tags || allowNonTag) { "ST 多图导演仅支持 NovelAI tags 方案。" }
         validateStFields(positive, negative, characters, capabilities)
     }
 
@@ -112,12 +126,14 @@ object StPresetFrozenPrompt {
         }
         checks.forEach { (label, text, limit) ->
             require(text.none { it == '<' || it == '>' }) { "${label}包含 XML 标签字符，疑似多图输出残留；已停止审核。" }
-            require(text.count { it == ':' } % 2 == 0 && balancedWeights(text)) {
+            require(balancedWeights(text)) {
                 "${label}的 NovelAI 权重语法（1.3::…::）不完整，请修正后重新审核。"
             }
-            ImageClientSupport.requireEnglishTags(text, label)
-            require(text.all { it == '\n' || it == '\r' || it == '\t' || it in ' '..'~' }) {
-                "${label}包含英文 tags 之外的控制或非 ASCII 字符，请整理后重新审核。"
+            if (!caps.multilingual) {
+                ImageClientSupport.requireEnglishTags(text, label)
+                require(text.all { it == '\n' || it == '\r' || it == '\t' || it in ' '..'~' }) {
+                    "${label}包含英文 tags 之外的控制或非 ASCII 字符，请整理后重新审核。"
+                }
             }
             require(limit == null || text.length <= limit) {
                 "${label}超出模型预算（${text.length}/${limit ?: 0} 字符），不会静默截断，请精简后重新审核。"
@@ -142,6 +158,20 @@ object StPresetFrozenPrompt {
 
     private fun stripCharacterPrefix(uc: String): String =
         uc.trim().replace(Regex("^第\\s*\\d+\\s*个?角色\\s*[:：]\\s*"), "").trim()
+
+    /** 非多语言模型下静默过滤模型抄进 `<uc>` 的中文占位词（如“路人屏蔽”），避免整张图失败。 */
+    private fun sanitizeUc(uc: String, caps: ImageCapabilities): String {
+        val stripped = stripCharacterPrefix(uc)
+        if (caps.multilingual || stripped.isEmpty()) return stripped
+        return stripped.split(',', '，', '\n')
+            .map(String::trim)
+            .filter { segment ->
+                segment.isNotEmpty() && segment.none {
+                    Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN
+                }
+            }
+            .joinToString(", ")
+    }
 
     private val CENTER = Regex("""(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)""")
 

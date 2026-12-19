@@ -58,38 +58,71 @@ class NovelAiSessionGateway(
             // per-shot analysis only freezes it (multi-character slots, weights, UC) without another LLM call.
             val frozen = com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.freeze(input, shot, resolved.client.capabilities)
             resolve(input)
-            return frozen
+            val boundRecipe = frozen.recipe.bindGenerationParameters(input, resolved)
+            return frozen.copy(
+                recipe = boundRecipe,
+                baseRecipe = boundRecipe,
+                fingerprint = fingerprint(sessionFingerprint(input) + boundRecipe.encode())
+            )
         }
         val plan = planner.analyze(input, shot)
-        val planned = plan.recipe
-        val api = resolved.settings!!
-        val aspectOnly = api.provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK)
-        val requested = planned.size?.let(api::workbenchSize).orEmpty()
-            .ifBlank { api.workbenchSize(api.effectiveSize) }
-        require(requested.isNotBlank() || aspectOnly) { "尺寸无效，请重新选择尺寸。" }
-        val size = if (requested.isNotBlank()) media.authorizeImageRequest(requested, resolved = resolved).effectiveSize else ""
-        val source = planned.generation
-        val effective = api.copy(steps = source?.steps ?: api.steps, scale = source?.scale ?: api.scale,
-            sampler = source?.sampler ?: api.sampler, aspectRatio = source?.aspectRatio ?: api.aspectRatio,
-            resolution = source?.resolution ?: api.resolution)
-        val sampling = api.provider in setOf(ImageApiProvider.NOVELAI, ImageApiProvider.SD_WEBUI) ||
-            isNovelAiDialectModel(api.model)
-        val recipe = planned.copy(size = size, backend = resolved.label,
-            seed = (planned.seed ?: Random.nextLong(0x100000000L)) and 0xffffffffL, seedIsAutomatic = false,
-            generation = RecipeGenerationParameters(
-                steps = effective.effectiveSteps().takeIf { sampling },
-                sampler = effective.sampler.trim().ifBlank { "k_euler_ancestral" }.takeIf { sampling },
-                scale = effective.scale.coerceIn(0f, 10f).takeIf { sampling },
-                aspectRatio = effective.aspectRatio.takeIf(String::isNotBlank),
-                resolution = effective.resolution.takeIf(String::isNotBlank)),
-            generationChannelBound = true, generationChannelPresetId = input.schemeId,
-            generationChannelConfigHash = input.configFingerprint)
+        val recipe = plan.recipe.bindGenerationParameters(input, resolved)
         resolve(input)
         return freezeDirectedPrompt(input, plan.copy(recipe = recipe), resolved.client.capabilities,
             novelAiProtocol = resolved.usesNovelAiNativeProtocol()) { messages ->
             val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
             chat.client.chat(messages, chat.options.copy(reasoning = null))
         }
+    }
+
+    /**
+     * 统一冻结生成参数（ST/内置多镜与单图导演共用）：绑定授权后的 size、backend、seed 与
+     * generation 采样参数，确保与 [AiMediaGenerationService] 计算出的实际请求配方逐字段一致。
+     */
+    private suspend fun ImageRecipe.bindGenerationParameters(
+        input: GenerationSessionInput,
+        resolved: ResolvedImageGeneration
+    ): ImageRecipe {
+        val api = resolved.settings!!
+        val aspectOnly = api.provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK)
+        val requested = size?.let(api::workbenchSize).orEmpty().ifBlank { api.workbenchSize(api.effectiveSize) }
+        require(requested.isNotBlank() || aspectOnly) { "尺寸无效，请重新选择尺寸。" }
+        val authorizedSize = if (requested.isNotBlank()) {
+            media.authorizeImageRequest(requested, resolved = resolved).effectiveSize
+        } else {
+            ""
+        }
+        val source = generation
+        val effective = api.copy(
+            steps = source?.steps ?: api.steps,
+            scale = source?.scale ?: api.scale,
+            sampler = source?.sampler ?: api.sampler,
+            aspectRatio = source?.aspectRatio ?: api.aspectRatio,
+            resolution = source?.resolution ?: api.resolution
+        )
+        val sampling = api.provider in setOf(ImageApiProvider.NOVELAI, ImageApiProvider.SD_WEBUI) ||
+            isNovelAiDialectModel(api.model)
+        val boundSeed = if (resolved.client.capabilities.seed) {
+            (seed ?: Random.nextLong(0x100000000L)) and 0xffffffffL
+        } else {
+            null
+        }
+        return copy(
+            size = authorizedSize,
+            backend = resolved.label,
+            seed = boundSeed,
+            seedIsAutomatic = false,
+            generation = RecipeGenerationParameters(
+                steps = effective.effectiveSteps().takeIf { sampling },
+                sampler = effective.sampler.trim().ifBlank { "k_euler_ancestral" }.takeIf { sampling },
+                scale = effective.scale.coerceIn(0f, 10f).takeIf { sampling },
+                aspectRatio = effective.aspectRatio.takeIf(String::isNotBlank),
+                resolution = effective.resolution.takeIf(String::isNotBlank)
+            ),
+            generationChannelBound = true,
+            generationChannelPresetId = input.schemeId,
+            generationChannelConfigHash = input.configFingerprint
+        )
     }
 
     override suspend fun split(input: GenerationSessionInput, passages: List<SelectedPassage>): List<ProposedShot> {
@@ -118,7 +151,9 @@ class NovelAiSessionGateway(
         require(prompt.approvedInputFingerprint == sessionFingerprint(input)) { "审核快照已变化。" }
         if (input.stDirector != null) {
             com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.validate(
-                prompt.positive, prompt.negative, prompt.character, resolved.client.capabilities)
+                prompt.positive, prompt.negative, prompt.character, resolved.client.capabilities,
+                allowNonTag = input.stDirector.presetId == "builtin-multi-shot"
+            )
         } else {
             validateDirectedFields(prompt.positive, prompt.negative, prompt.targetModelType, resolved.client.capabilities)
         }

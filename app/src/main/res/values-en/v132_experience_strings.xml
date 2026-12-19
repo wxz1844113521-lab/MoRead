@@ -73,4 +73,9 @@
     <string name="v132_book_settings_save_default">Make new-book default</string>
     <string name="v132_book_settings_analysis_book">Override for this book</string>
     <string name="v132_book_settings_analysis_enabled">Enable auto analysis</string>
+    <string name="v132_st_preview_merged_stats">Sending %1$d messages (merged from %2$d enabled entries) · ~%3$d chars (~%4$d tokens est.)</string>
+    <string name="v132_st_preview_heavy_hint">Enabled content is heavy. Disable long example entries or use a lighter preset in the editor to save tokens.</string>
+    <string name="v132_st_editor_merge_system_user">Merge System into User</string>
+    <string name="v132_st_editor_merge_system_user_hint">Convert system messages to user before sending and merge adjacent same-role messages</string>
+    <string name="v132_st_editor_entries_estimate">Enabled before merge: %1$d chars (~%2$d tokens)</string>
 </resources>

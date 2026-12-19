@@ -1,0 +1,152 @@
+package com.mozhi.reader.core.illustrationv2.host
+
+import com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard
+import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
+import com.mozhi.reader.ai.illustrationv2.GenerationSession
+import com.mozhi.reader.ai.lorebook.LoreMatcher
+import com.mozhi.reader.ai.stpreset.StChatu8Compat
+import com.mozhi.reader.ai.stpreset.StDirectorInput
+import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
+import com.mozhi.reader.ai.stpreset.StPresetDirector
+import com.mozhi.reader.core.database.entity.ModelRole
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.random.Random
+
+/**
+ * ST 多图导演的宿主支撑：从运行时抽出整章入口，补齐上一章末尾上下文（`{{上下文}}`），
+ * 并在写入冻结快照前展开 `$角色名$` / `$服装名$` 与剥除未命中的 `$...$` 占位词。
+ */
+internal object StDirectorHostSupport {
+
+    suspend fun startStDirectorChapter(
+        runtime: NovelAiIllustrationRuntime,
+        bookId: Long,
+        chapterIndex: Int,
+        selections: List<HostCharacterSelection>,
+        schemeId: String,
+        instruction: String,
+        fullChapterAuthorized: Boolean,
+        random: Random,
+        flexibleAnchors: Boolean
+    ): GenerationSession = withContext(Dispatchers.IO) {
+        val document = runtime.stDirectorPresets.activePreset() ?: error("请先导入并启用一个 ST 多图导演预设。")
+        val current = runtime.contextForSelections(bookId, chapterIndex, fullChapterAuthorized, selections)
+        val (prevLedger, prevPrevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
+        val body = current.body
+        val readableEnd = current.readableEnd
+        val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
+        val hits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
+        fun formatLore(entries: List<com.mozhi.reader.ai.lorebook.ActiveLore>, label: String): String =
+            entries.joinToString("\n\n") { entry ->
+                "【$label】" + (if (entry.title.isNotBlank()) "${entry.title}: " else "") + entry.content.trim()
+            }
+        val constantLoreText = formatLore(hits.constant, "常驻设定")
+        val triggeredLoreText = formatLore(hits.triggered, "本段命中")
+        val loreText = listOf(constantLoreText, triggeredLoreText)
+            .filter { it.isNotBlank() }.joinToString("\n\n")
+        val frozenLoreHits = (hits.constant + hits.triggered).map {
+            FrozenLoreHit(it.id, it.title, it.constant, it.matchedKeys, it.content.take(200))
+        }
+        val selectedKeys = selections.map { it.characterKey }.toSet()
+        fun describe(character: HostCharacter): String {
+            val look = character.appearances.firstOrNull()?.let { it.natural.ifBlank { it.tags } }.orEmpty()
+            return if (look.isBlank()) character.name else "${character.name}: $look"
+        }
+        val chosenOutfits = selections.mapNotNull { sel -> sel.outfitId?.let { id -> current.outfits.firstOrNull { it.id == id } } }
+        val enabledCharacters = current.characters.filter { it.key in selectedKeys }.map(::describe) +
+            chosenOutfits.map { "服装·${it.name}: ${it.detail}" }
+        val variablesInput = StDirectorInput(
+            body = body, readableEnd = readableEnd,
+            context = previousChapterTail(runtime, bookId, chapterIndex),
+            characters = enabledCharacters,
+            genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe),
+            genericOutfits = current.outfits.map { "${it.name}: ${it.detail}" },
+            loreText = loreText, userRequest = instruction,
+            constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText,
+            prevLedger = prevLedger, prevPrevLedger = prevPrevLedger
+        )
+        val rendered = StPresetDirector.buildMessages(
+            document, variablesInput, random,
+            mergeAdjacent = true, mergeSystemUser = document.mergeSystemUser
+        )
+        val chat = runtime.clients.forRole(ModelRole.ST_MULTI_DIRECTOR)
+        val raw = chat.client.chat(rendered.messages, chat.options.copy(reasoning = null))
+        AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
+        val outcome = StPresetDirector.parseOutcome(
+            document, raw, body, chapterIndex, readableEnd, frozenLoreHits, flexibleAnchors
+        )
+        runtime.chapterLedgers.save(bookId, chapterIndex, outcome.ledger)
+        val expanded = expandDollarMarkers(outcome.snapshot, current.characters, current.outfits, selections)
+        val base = runtime.snapshot(bookId, chapterIndex, outcome.passages, selections, schemeId, instruction, fullChapterAuthorized)
+        val input = base.copy(stDirector = expanded)
+        val windows = outcome.passages.map { passage -> LoreMatcher.windowBefore(body, passage.startOffset, readableEnd) }
+        runtime.sessions.create(input, outcome.proposals.map { it.passageIds }, outcome.proposals, windows)
+    }
+
+    /** 读取上一章末尾约 800 字作为 `{{上下文}}`；第 0 章或读取失败时返回空串。 */
+    suspend fun previousChapterTail(
+        runtime: NovelAiIllustrationRuntime,
+        bookId: Long,
+        chapterIndex: Int,
+        limit: Int = 800
+    ): String {
+        if (chapterIndex <= 0) return ""
+        val previous = runtime.library.getChapter(bookId, chapterIndex - 1) ?: return ""
+        val text = runCatching { runtime.library.readChapterTextStrict(bookId, previous) }
+            .getOrNull().orEmpty().trim()
+        if (text.isEmpty()) return ""
+        if (text.length <= limit) return text
+        return tailAtParagraphBoundary(text.takeLast(limit))
+    }
+
+    internal fun tailAtParagraphBoundary(tail: String): String {
+        val trimmed = tail.trim()
+        if (trimmed.length < 40) return trimmed
+        val newline = trimmed.indexOf('\n')
+        if (newline in 1 until trimmed.length - 20) return trimmed.substring(newline + 1).trim()
+        return trimmed
+    }
+
+    internal fun expandDollarMarkers(
+        snapshot: StDirectorSnapshot,
+        characters: List<HostCharacter>,
+        outfits: List<HostOutfit>,
+        selections: List<HostCharacterSelection>
+    ): StDirectorSnapshot {
+        if (snapshot.images.isEmpty()) return snapshot
+        val characterMap = linkedMapOf<String, String>()
+        characters.forEach { character ->
+            val selectedAppearanceId = selections.firstOrNull { it.characterKey == character.key }?.appearanceId
+            val look = character.appearances.firstOrNull { it.id == selectedAppearanceId }
+                ?: character.appearances.firstOrNull()
+            val appearance = look?.let { it.natural.ifBlank { it.tags } }.orEmpty().trim()
+            if (appearance.isNotEmpty()) {
+                if (character.name.isNotBlank()) characterMap[character.name.trim()] = appearance
+                if (character.key.isNotBlank()) characterMap[character.key.trim()] = appearance
+            }
+        }
+        val outfitMap = linkedMapOf<String, String>()
+        outfits.forEach { outfit ->
+            val detail = outfit.detail.trim()
+            if (detail.isNotEmpty()) {
+                if (outfit.name.isNotBlank()) outfitMap[outfit.name.trim()] = detail
+                if (outfit.id.isNotBlank()) outfitMap[outfit.id.trim()] = detail
+            }
+        }
+        return snapshot.copy(
+            images = snapshot.images.map { image ->
+                image.copy(
+                    sceneComposition = StChatu8Compat.expandDollarPlaceholders(
+                        image.sceneComposition, characterMap, outfitMap
+                    ),
+                    characters = image.characters.map { character ->
+                        character.copy(prompt = StChatu8Compat.expandDollarPlaceholders(
+                            character.prompt, characterMap, outfitMap
+                        ))
+                    }
+                )
+            }
+        )
+    }
+}

@@ -73,4 +73,9 @@
     <string name="v132_book_settings_save_default">设为新书默认</string>
     <string name="v132_book_settings_analysis_book">本书单独设置</string>
     <string name="v132_book_settings_analysis_enabled">开启自动分析</string>
+    <string name="v132_st_preview_merged_stats">发送 %1$d 条消息（由 %2$d 条启用条目合并）· 约 %3$d 字（估算 ~%4$d tokens）</string>
+    <string name="v132_st_preview_heavy_hint">当前启用内容较重，可在编辑器中关闭长示例条目或改用轻量化预设以节省 Token。</string>
+    <string name="v132_st_editor_merge_system_user">合并 System 到 User</string>
+    <string name="v132_st_editor_merge_system_user_hint">发送前将 system 消息转为 user 并合并相邻同角色消息</string>
+    <string name="v132_st_editor_entries_estimate">合并前启用 %1$d 字（约 %2$d tokens）</string>
 </resources>

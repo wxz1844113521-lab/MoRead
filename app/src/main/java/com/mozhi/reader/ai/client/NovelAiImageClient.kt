@@ -69,6 +69,7 @@ class NovelAiImageClient(
         val v45 = model.startsWith("nai-diffusion-4-5")
         val v4 = model.startsWith("nai-diffusion-4")
         val v5 = isV5
+        val promptBudget = if (v5) NOVELAI_V5_PROMPT_PREFLIGHT_CHARS else NOVELAI_PROMPT_PREFLIGHT_CHARS
         // 中转不保证支持 Vibe / 角色参考，官方端点才声明参考图能力。
         return ImageCapabilities(maxReferences = if (isOfficial && (v4 || v5)) 3 else 0,
             maxCharacterReferences = if (isOfficial && (v45 || v5)) 1 else 0,
@@ -76,9 +77,9 @@ class NovelAiImageClient(
             perCharacterPrompt = isOfficial && (v4 || v5), seed = true, vibe = isOfficial && (v4 || v5),
             exclusiveCharacterAndStyle = true, characterReferenceCost = 5, tags = true, multilingual = v5,
             imageToImage = isOfficial, supportsRedrawStrength = isOfficial,
-            maxPromptChars = NOVELAI_PROMPT_PREFLIGHT_CHARS,
-            maxNegativePromptChars = NOVELAI_PROMPT_PREFLIGHT_CHARS,
-            maxCharacterPromptChars = NOVELAI_PROMPT_PREFLIGHT_CHARS,
+            maxPromptChars = promptBudget,
+            maxNegativePromptChars = promptBudget,
+            maxCharacterPromptChars = promptBudget,
             promptCharLimitsAreEstimates = true,
             modelFamily = if (v4 || v5) ModelFamily.NOVELAI_V4 else ModelFamily.NOVELAI_LEGACY)
     }
@@ -438,7 +439,7 @@ class NovelAiImageClient(
     }
 
     private fun requirePromptBudget(label: String, value: String) {
-        val maxChars = NOVELAI_PROMPT_PREFLIGHT_CHARS
+        val maxChars = capabilities.maxPromptChars ?: NOVELAI_PROMPT_PREFLIGHT_CHARS
         require(value.length <= maxChars) {
             "$label ${value.length} 字符，超过 NovelAI 单字段约 $maxChars 字符的预检预算。提示词未被裁短，也未发送请求；请手动压缩后重试。该预算是 token 限制的保守字符估算，不等同于服务端精确上限。"
         }
@@ -465,6 +466,8 @@ class NovelAiImageClient(
     companion object {
         /** Conservative adapter preflight estimate; NovelAI's actual limit is token based. */
         const val NOVELAI_PROMPT_PREFLIGHT_CHARS = 1_000
+        /** V5 支持自然语言长提示词，单独放行更宽预算；V4.5 仍保持 1_000。 */
+        const val NOVELAI_V5_PROMPT_PREFLIGHT_CHARS = 4_000
         const val DEFAULT_BASE_URL = "https://image.novelai.net"
         const val DEFAULT_SAMPLER = "k_euler_ancestral"
         internal const val MAX_IMAGE_ATTEMPTS = 5

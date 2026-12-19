@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -156,6 +157,36 @@ internal fun ActionRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun MergeSystemUserSection(
+    doc: StPresetDocument,
+    onWorkingChange: (StPresetDocument) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.v132_st_editor_merge_system_user),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                stringResource(R.string.v132_st_editor_merge_system_user_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = doc.mergeSystemUser,
+            onCheckedChange = { onWorkingChange(doc.copy(mergeSystemUser = it)) },
+            modifier = Modifier.testTag("st-editor-merge-system-user")
+        )
     }
 }
 

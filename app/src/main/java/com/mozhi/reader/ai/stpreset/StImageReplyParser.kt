@@ -11,12 +11,16 @@ import kotlin.text.MatchResult
  */
 object StImageReplyParser {
 
-    const val MAX_IMAGES = 16
+    const val MAX_IMAGES = 32
 
     private const val MAX_FIELD_LENGTH = 20_000
     private const val MAX_IMAGE_BODY_LENGTH = 60_000
 
     private val OPTIONS = setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+    private val THINKING_BLOCK = Regex(
+        """<(think|thinking|reasoning)\b[^>]*>[\s\S]*?</\1\s*>""", RegexOption.IGNORE_CASE
+    )
+    private val COMPLETE_IMAGES_BLOCK = Regex("""<images\b[^>]*>([\s\S]*?)</images\s*>""", RegexOption.IGNORE_CASE)
 
     data class StParsedCharacter(
         val index: Int,
@@ -44,11 +48,17 @@ object StImageReplyParser {
     )
 
     fun parse(raw: String, maxImages: Int = MAX_IMAGES): StReplyParseResult {
-        val imagesOpen = Regex("<images\\b[^>]*>", OPTIONS).find(raw)
-            ?: throw IllegalArgumentException("未在模型回复中找到 <images> 标签")
-        val imagesClose = Regex("</images\\s*>", OPTIONS).find(raw, imagesOpen.range.last + 1)
-            ?: throw IllegalArgumentException("<images> 标签未闭合")
-        val imagesInner = raw.substring(imagesOpen.range.last + 1, imagesClose.range.first)
+        val cleaned = THINKING_BLOCK.replace(raw, "")
+        val complete = COMPLETE_IMAGES_BLOCK.findAll(cleaned).lastOrNull()
+        val imagesInner = if (complete != null) {
+            complete.groupValues[1]
+        } else {
+            val imagesOpen = Regex("<images\\b[^>]*>", OPTIONS).find(cleaned)
+                ?: throw IllegalArgumentException("未在模型回复中找到 <images> 标签")
+            val imagesClose = Regex("</images\\s*>", OPTIONS).find(cleaned, imagesOpen.range.last + 1)
+                ?: throw IllegalArgumentException("<images> 标签未闭合")
+            cleaned.substring(imagesOpen.range.last + 1, imagesClose.range.first)
+        }
 
         val imageBlocks = Regex("<image\\b[^>]*>(.*?)</image\\s*>", OPTIONS).findAll(imagesInner).toList()
         if (imageBlocks.isEmpty()) {
@@ -62,7 +72,7 @@ object StImageReplyParser {
         val images = imageBlocks.mapIndexed { index, match ->
             parseImage(index, match.groupValues[1], warnings)
         }
-        return StReplyParseResult(images, warnings, extractLedger(raw))
+        return StReplyParseResult(images, warnings, extractLedger(cleaned))
     }
 
     /** 提取回复中可选的 `<ledger>...</ledger>`；未闭合或缺失时返回空串，不影响 `<images>` 解析。 */
