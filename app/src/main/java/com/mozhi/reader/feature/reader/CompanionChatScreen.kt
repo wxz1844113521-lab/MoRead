@@ -106,6 +106,8 @@ fun CompanionChatPane(
 ) {
     val onBack = onClose
     var activeTab by rememberSaveable(bookId) { mutableStateOf(companionAssistantTab(initialTab)) }
+    var localIncomingIllustration by remember(bookId) { mutableStateOf(incomingIllustration) }
+    LaunchedEffect(incomingIllustration) { if (incomingIllustration != null) localIncomingIllustration = incomingIllustration }
     val state by companionViewModel.uiState.collectAsStateWithLifecycle()
     val chatContext by companionViewModel.chatContext.collectAsStateWithLifecycle()
     LaunchedEffect(bookId) { companionViewModel.bind(bookId) }
@@ -181,10 +183,9 @@ fun CompanionChatPane(
             title = { Text(androidx.compose.ui.res.stringResource(R.string.genui_open_url_title)) },
             text = { Text(androidx.compose.ui.res.stringResource(R.string.genui_open_url_body, command.host, command.url)) },
             confirmButton = {
-                TextButton(onClick = {
-                    pendingGenUiUrl = null
-                    runCatching { uriHandler.openUri(command.url) }
-                }) { Text(androidx.compose.ui.res.stringResource(R.string.genui_open_url_confirm)) }
+                TextButton(onClick = { pendingGenUiUrl = null; runCatching { uriHandler.openUri(command.url) } }) {
+                    Text(androidx.compose.ui.res.stringResource(R.string.genui_open_url_confirm))
+                }
             },
             dismissButton = {
                 TextButton(onClick = { pendingGenUiUrl = null }) {
@@ -195,19 +196,14 @@ fun CompanionChatPane(
     }
     val genUiController = remember(companionViewModel, genUiSettings) {
         CompanionGenUiController(
-            session = companionViewModel.genUi,
-            settings = genUiSettings,
-            verifyQuote = companionViewModel::verifyGenUiQuote,
-            onLocate = companionViewModel::locate
+            session = companionViewModel.genUi, settings = genUiSettings,
+            verifyQuote = companionViewModel::verifyGenUiQuote, onLocate = companionViewModel::locate
         )
     }
-
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4)
     ) { uris ->
-        pendingAttachments = pendingAttachments + uris.map { uri ->
-            PendingAttachment(uri = uri, isImage = true, name = "图片")
-        }
+        pendingAttachments = pendingAttachments + uris.map { uri -> PendingAttachment(uri = uri, isImage = true, name = "图片") }
     }
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -236,22 +232,9 @@ fun CompanionChatPane(
         state.executionSteps.filterNot { it.callId in historicalCallIds }
     }
     val entries = remember(
-        timeline,
-        liveExecutionSteps,
-        state.streamingText,
-        state.streamingReasoning,
-        state.isStreaming,
-        state.toolStatus,
-        state.error,
-        state.embeddingProgress,
-        state.conversationId,
-        state.isLoadingMessages,
-        state.multiBubbleEnabled,
-        state.liveEntryId,
-        lastAssistantMessageId,
-        persona?.name,
-        persona?.greeting,
-        sceneQuote
+        timeline, liveExecutionSteps, state.streamingText, state.streamingReasoning, state.isStreaming,
+        state.toolStatus, state.error, state.embeddingProgress, state.conversationId, state.isLoadingMessages,
+        state.multiBubbleEnabled, state.liveEntryId, lastAssistantMessageId, persona?.name, persona?.greeting, sceneQuote
     ) {
         if (state.isLoadingMessages) emptyList() else buildCompanionChatEntries(
             timeline = timeline,
@@ -328,7 +311,8 @@ fun CompanionChatPane(
             companionViewModel.generatePlotSummary(sceneQuote)
         },
         onGenerateIllustration = {
-            onOpenIllustrationCenter?.invoke() ?: run { activeTab = COMPANION_ASSISTANT_TAB_ILLUSTRATION }
+            activeTab = COMPANION_ASSISTANT_TAB_ILLUSTRATION
+            buildCompanionIllustrationRequest(bookId, chapterIndex, sceneQuote)?.let { localIncomingIllustration = it }
         },
         onToggleSpoilerProtection = {
             companionViewModel.setSpoilerProtectionEnabled(!state.spoilerProtectionEnabled)
@@ -383,8 +367,8 @@ fun CompanionChatPane(
             )
         }
         if (activeTab == COMPANION_ASSISTANT_TAB_ILLUSTRATION) {
-            CompanionIllustrationTab(bookId, chapterIndex, illustrationSection, incomingIllustration,
-                onIllustrationConsumed, onOpenGlobalImageSettings, onBack, palette, topBar)
+            CompanionIllustrationTab(bookId, chapterIndex, illustrationSection, localIncomingIllustration,
+                { localIncomingIllustration = null; onIllustrationConsumed(it) }, onOpenGlobalImageSettings, onBack, palette, topBar)
         } else {
         MoReadBoundedContent(maxWidth = if (LocalCompanionSidebarVisible.current) 880.dp else 720.dp) {
         // 没有顶栏：返回、角色、会话按钮是浮在对话上方的玻璃小件，消息从它们底下滚过，
@@ -465,7 +449,13 @@ fun CompanionChatPane(
                                     onRegenerateVoice = {
                                         companionViewModel.regenerateVoiceClip(entry.key, entry.part.text)
                                     },
-                                    onPlayVoice = mediaViewModel::playCachedSpeech
+                                    onPlayVoice = mediaViewModel::playCachedSpeech,
+                                    footer = {
+                                        CompanionBubbleIllustrateFooter(entry, bookId, chapterIndex, state.isStreaming, palette) {
+                                            localIncomingIllustration = it
+                                            activeTab = COMPANION_ASSISTANT_TAB_ILLUSTRATION
+                                        }
+                                    }
                                 )
                                 is ChatEntry.Chart -> CompanionChartCard(entry.spec, palette)
                                 is ChatEntry.Document -> CompanionDocumentCard(entry.spec, palette)

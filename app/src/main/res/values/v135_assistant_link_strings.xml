@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.35 并行线 3：阅读助手伴读 → 生图联动 -->
+    <string name="v135_companion_illustrate_action">画这一幕</string>
+</resources>
