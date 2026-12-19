@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
@@ -38,6 +39,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.lorebook.LoreEntry
+import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.vision.StylePresetState
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
@@ -71,7 +74,9 @@ internal fun BookIllustrationSettingsSheet(
     onDismiss: () -> Unit,
     onOpenGlobalSettings: () -> Unit,
     onReconfigure: () -> Unit,
-    onSaveAsDefault: () -> Unit
+    onSaveAsDefault: () -> Unit,
+    bookLoreEntries: List<LoreEntry> = emptyList(),
+    onOpenBookLore: (() -> Unit)? = null
 ) {
     MoReadBottomSheet(onDismissRequest = onDismiss) {
         BookIllustrationSettingsContent(
@@ -83,7 +88,9 @@ internal fun BookIllustrationSettingsSheet(
             onDismiss = onDismiss,
             onOpenGlobalSettings = onOpenGlobalSettings,
             onReconfigure = onReconfigure,
-            onSaveAsDefault = onSaveAsDefault
+            onSaveAsDefault = onSaveAsDefault,
+            bookLoreEntries = bookLoreEntries,
+            onOpenBookLore = onOpenBookLore
         )
     }
 }
@@ -100,7 +107,9 @@ internal fun BookIllustrationSettingsContent(
     onReconfigure: () -> Unit,
     onSaveAsDefault: () -> Unit,
     styleStore: StylePresetStore? = null,
-    onStyleChanged: () -> Unit = {}
+    onStyleChanged: () -> Unit = {},
+    bookLoreEntries: List<LoreEntry> = emptyList(),
+    onOpenBookLore: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -127,6 +136,27 @@ internal fun BookIllustrationSettingsContent(
                 onClick = onOpenGlobalSettings,
                 modifier = Modifier.testTag("book-settings-open-global")
             )
+        }
+        if (onOpenBookLore != null) {
+            val bookLoreTotal = bookLoreEntries.count {
+                it.scope == LoreScope.BOOK && it.bookId == center.bookId
+            }
+            val bookLoreEnabled = bookLoreEntries.count {
+                it.scope == LoreScope.BOOK && it.bookId == center.bookId && it.enabled
+            }
+            MoReadSection(tone = SemanticSlot.KNOWLEDGE) {
+                MoReadRow(
+                    icon = Icons.Outlined.MenuBook,
+                    title = stringResource(R.string.v135_book_lore_title),
+                    subtitle = stringResource(
+                        R.string.v135_book_lore_settings_subtitle,
+                        bookLoreEnabled,
+                        bookLoreTotal
+                    ),
+                    onClick = onOpenBookLore,
+                    modifier = Modifier.testTag("book-settings-open-book-lore")
+                )
+            }
         }
         SchemeQuickSwitchSection(settings, onApplyPreset)
         BookAutomationSection(

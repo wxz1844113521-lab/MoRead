@@ -11,6 +11,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.lorebook.LoreEntry
+import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationDensity
@@ -84,7 +86,9 @@ class BookIllustrationSettingsSheetTest {
         onOpenGlobalSettings: () -> Unit = {},
         onReconfigure: () -> Unit = {},
         onSaveAsDefault: () -> Unit = {},
-        styleStore: StylePresetStore? = null
+        styleStore: StylePresetStore? = null,
+        bookLoreEntries: List<LoreEntry> = emptyList(),
+        onOpenBookLore: (() -> Unit)? = null
     ) {
         compose.setContent {
             MaterialTheme {
@@ -99,7 +103,9 @@ class BookIllustrationSettingsSheetTest {
                         onOpenGlobalSettings = onOpenGlobalSettings,
                         onReconfigure = onReconfigure,
                         onSaveAsDefault = onSaveAsDefault,
-                        styleStore = styleStore
+                        styleStore = styleStore,
+                        bookLoreEntries = bookLoreEntries,
+                        onOpenBookLore = onOpenBookLore
                     )
                 }
             }
@@ -173,6 +179,31 @@ class BookIllustrationSettingsSheetTest {
         compose.waitUntil(5_000) {
             compose.onAllNodesWithTextCount("雨夜水墨 · 跟随全局") > 0
         }
+    }
+
+    @Test fun bookLoreRowIsHiddenWithoutCallback() {
+        setSheet()
+        compose.onNodeWithTag("book-settings-open-book-lore").assertDoesNotExist()
+    }
+
+    @Test fun bookLoreRowOnlyCountsCurrentBookEntriesAndOpensSheet() {
+        var opened = 0
+        val entries = listOf(
+            LoreEntry(id = "b1", title = "雨夜斗笠", scope = LoreScope.BOOK, bookId = 7L,
+                content = "黑色斗笠", enabled = true),
+            LoreEntry(id = "b2", title = "门派徽记", scope = LoreScope.BOOK, bookId = 7L,
+                content = "青云徽记", enabled = false),
+            LoreEntry(id = "g1", title = "全局设定", scope = LoreScope.GLOBAL, bookId = null,
+                content = "全局", enabled = true),
+            LoreEntry(id = "o1", title = "别的书", scope = LoreScope.BOOK, bookId = 9L,
+                content = "其他书", enabled = true)
+        )
+        setSheet(bookLoreEntries = entries, onOpenBookLore = { opened++ })
+
+        compose.onNodeWithText("本书视觉设定").assertIsDisplayed()
+        compose.onNodeWithText("启用 1 / 共 2 条 · 仅本书生效").assertIsDisplayed()
+        compose.onNodeWithTag("book-settings-open-book-lore").performClick()
+        assertEquals(1, opened)
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTextCount(text: String): Int =

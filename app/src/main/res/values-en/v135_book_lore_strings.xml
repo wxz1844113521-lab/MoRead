@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Book visual lore sheet -->
+    <string name="v135_book_lore_title">Book visual lore</string>
+    <string name="v135_book_lore_summary">%1$d enabled / %2$d total</string>
+    <string name="v135_book_lore_settings_subtitle">%1$d enabled / %2$d total · This book only</string>
+    <string name="v135_book_lore_filter_all">All</string>
+    <string name="v135_book_lore_filter_enabled">Enabled</string>
+    <string name="v135_book_lore_filter_disabled">Disabled</string>
+    <string name="v135_book_lore_search_hint">Search title, keys or content</string>
+    <string name="v135_book_lore_add">Add book entry</string>
+    <string name="v135_book_lore_import">Import worldbook</string>
+    <string name="v135_book_lore_empty">No book-specific visual lore yet. Tap “Add book entry” above to create one, or import a worldbook.</string>
+    <string name="v135_book_lore_no_results">No entries match the current filter</string>
+    <string name="v135_book_lore_unnamed">Untitled entry</string>
+    <string name="v135_book_lore_constant_badge">Constant</string>
+    <string name="v135_book_lore_trigger_badge">%1$d trigger words</string>
+    <string name="v135_book_lore_duplicate">Duplicate</string>
+    <string name="v135_book_lore_delete">Delete</string>
+</resources>

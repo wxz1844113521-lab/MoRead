@@ -47,6 +47,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
 import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
@@ -90,6 +91,7 @@ fun IllustrationCenterScreen(
         mutableStateOf(if (legacyRedirect) IllustrationCenterSection.CREATE else initialSectionParsed)
     }
     var bookSettingsOpen by rememberSaveable(bookId) { mutableStateOf(legacySettingsEntry) }
+    var bookLoreOpen by rememberSaveable(bookId) { mutableStateOf(false) }
     LaunchedEffect(bookId, legacyLoreEntry) {
         if (legacyLoreEntry) onOpenGlobalSettings()
     }
@@ -109,12 +111,15 @@ fun IllustrationCenterScreen(
         createViewModel.open(center.bookId, center.chapterIndex)
         characterViewModel.open(center.bookId, center.chapterIndex)
         incomingSelection?.let { request ->
-            if (request.bookId != center.bookId || request.chapterIndex != center.chapterIndex) return@let
-            if (request.chapterMode || request.passages.isNotEmpty() || !request.editHint.isNullOrBlank()) {
+            val normalized = normalizeIllustrationRequest(request, center.bookId, center.chapterIndex)
+                ?: return@let
+            val unknownChapter = request.chapterIndex < 0
+            if (unknownChapter || normalized.chapterMode || normalized.passages.isNotEmpty() ||
+                !normalized.editHint.isNullOrBlank()) {
                 section = IllustrationCenterSection.CREATE
             }
-            if (!request.editHint.isNullOrBlank()) focusSelectionKey = request.editHint
-            if (request.chapterMode) chapterDialog = true else createViewModel.accept(request)
+            if (!normalized.editHint.isNullOrBlank()) focusSelectionKey = normalized.editHint
+            if (normalized.chapterMode) chapterDialog = true else createViewModel.accept(normalized)
             onSelectionConsumed(request)
         }
     }
@@ -220,10 +225,45 @@ fun IllustrationCenterScreen(
                     wizardDismissed = false
                     centerViewModel.reopenVisionSetup()
                 },
-                onSaveAsDefault = centerViewModel::saveCurrentPolicyAsDefault
+                onSaveAsDefault = centerViewModel::saveCurrentPolicyAsDefault,
+                bookLoreEntries = create.lore.entries.filter {
+                    it.scope == LoreScope.BOOK && it.bookId == center.bookId
+                },
+                onOpenBookLore = {
+                    bookSettingsOpen = false
+                    bookLoreOpen = true
+                }
+            )
+        }
+        if (center.hasBook && bookLoreOpen) {
+            BookLoreSettingsSheet(
+                bookId = center.bookId,
+                entries = create.lore.entries,
+                busy = create.busy,
+                error = create.error,
+                onSave = createViewModel::saveLore,
+                onDelete = createViewModel::deleteLore,
+                onToggle = createViewModel::setLoreEnabled,
+                onDuplicate = { entry -> createViewModel.duplicateLore(entry, entry.order + 1) },
+                onImport = createViewModel::importLore,
+                onDismiss = { bookLoreOpen = false }
             )
         }
     }
+}
+
+/**
+ * 跨章/未知章（chapterIndex < 0）的选段请求在进入中心时按已解析章节补齐；
+ * 其他书或明确落在别的章节的请求保持原有丢弃语义（返回 null）。
+ */
+internal fun normalizeIllustrationRequest(
+    request: ReaderIllustrationRequest,
+    bookId: Long,
+    chapterIndex: Int
+): ReaderIllustrationRequest? {
+    if (request.bookId != bookId) return null
+    if (request.chapterIndex < 0) return request.copy(chapterIndex = chapterIndex)
+    return request.takeIf { it.chapterIndex == chapterIndex }
 }
 
 @Composable
