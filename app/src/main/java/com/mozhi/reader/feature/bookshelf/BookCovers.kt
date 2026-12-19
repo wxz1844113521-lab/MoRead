@@ -5,9 +5,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,8 +33,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mozhi.reader.core.database.entity.BookEntity
 import com.mozhi.reader.core.database.entity.BookReadState
@@ -39,6 +43,8 @@ import com.mozhi.reader.core.database.entity.label
 import com.mozhi.reader.core.database.entity.isPinned
 import com.mozhi.reader.core.database.entity.readState
 import com.mozhi.reader.core.library.BookReadSpan
+import com.mozhi.reader.core.library.cleanedAuthorName
+import com.mozhi.reader.core.library.coverDisplayTitle
 import com.mozhi.reader.core.library.readFraction
 import com.mozhi.reader.core.library.readPercent
 import com.mozhi.reader.ui.MoReadWindowWidth
@@ -147,7 +153,7 @@ internal fun CompactBookArtwork(book: BookEntity, modifier: Modifier) {
     }
 }
 
-/** 封面缺图 fallback（§1）：左侧书脊线 + 竖排书名 + 底部竖排作者。 */
+/** 封面缺图 fallback：左侧书脊线 + 横排主标题与作者，底部留给进度徽章，避免裁切与半字。 */
 @Composable
 private fun FallbackCover(
     book: BookEntity,
@@ -155,7 +161,9 @@ private fun FallbackCover(
     compact: Boolean = false
 ) {
     val base = coverColor(book.title)
-    Box(
+    val title = remember(book.title) { coverDisplayTitle(book.title) }
+    val author = remember(book.author) { cleanedAuthorName(book.author).orEmpty() }
+    BoxWithConstraints(
         modifier = modifier.background(
             Brush.linearGradient(
                 listOf(
@@ -173,66 +181,43 @@ private fun FallbackCover(
                 .padding(start = if (compact) 1.dp else 2.dp)
                 .background(Color.White.copy(alpha = 0.30f))
         )
-        VerticalBookTitle(
-            text = book.title,
-            compact = compact,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(
-                    top = if (compact) 8.dp else 14.dp,
-                    end = if (compact) 8.dp else 14.dp
-                )
-        )
-        if (book.author.isNotBlank()) {
-            VerticalBookTitle(
-                text = book.author,
-                compact = true,
-                small = true,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = if (compact) 8.dp else 12.dp, bottom = 8.dp)
-            )
+        val narrow = compact || maxWidth < 100.dp || maxHeight < 140.dp
+        val titleLines = when {
+            maxHeight < 84.dp -> 2
+            narrow -> 3
+            else -> 4
         }
-    }
-}
-
-/** 竖排文字：逐字换行模拟直排；超出单列时按传统直排从右往左折成多列。 */
-@Composable
-private fun VerticalBookTitle(
-    text: String,
-    compact: Boolean,
-    modifier: Modifier = Modifier,
-    small: Boolean = false
-) {
-    val perColumn = if (compact) 6 else 8
-    val maxColumns = if (small) 1 else if (compact) 2 else 3
-    val capacity = perColumn * maxColumns
-    val display = if (text.length > capacity) text.take(capacity - 1) + "…" else text
-    val columns = display.chunked(perColumn)
-    val style = when {
-        small -> MaterialTheme.typography.labelSmall
-        compact -> MaterialTheme.typography.titleSmall
-        else -> MaterialTheme.typography.titleMedium
-    }
-    val lineHeight = when {
-        small -> MaterialTheme.typography.labelSmall.fontSize * 1.25f
-        compact -> MaterialTheme.typography.titleSmall.fontSize * 1.3f
-        else -> MaterialTheme.typography.titleMedium.fontSize * 1.3f
-    }
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp)
-    ) {
-        // 直排阅读顺序是从右往左：第一列排在最右边。
-        columns.asReversed().forEach { column ->
+        val titleStyle = if (narrow) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleMedium
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = if (narrow) 9.dp else 13.dp,
+                    top = if (narrow) 8.dp else 14.dp,
+                    end = if (narrow) 6.dp else 10.dp,
+                    bottom = if (narrow) 8.dp else 12.dp
+                ),
+            verticalArrangement = Arrangement.Top
+        ) {
             Text(
-                text = column.toCharArray().joinToString("\n"),
-                style = style,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = if (small) 0.72f else 0.95f),
-                textAlign = TextAlign.Center,
-                lineHeight = lineHeight
+                text = title,
+                style = titleStyle,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.96f),
+                maxLines = titleLines,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = if (narrow) 15.sp else 20.sp
             )
+            if (author.isNotBlank()) {
+                Spacer(Modifier.height(if (narrow) 4.dp else 8.dp))
+                Text(
+                    text = author,
+                    style = if (narrow) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.74f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

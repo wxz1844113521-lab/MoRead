@@ -242,7 +242,7 @@ internal fun buildStatsState(
             StatsCloudItem(label, values.sumOf { it.durationMs }, values.map { it.book.id }.distinct().size)
         }.sortedWith(compareByDescending<StatsCloudItem> { it.durationMs }.thenBy { it.label }).take(40)
     val cloudTags = cloud { book -> refs[book.id]?.mapNotNull { tagNames[it.tagId] }?.takeIf { it.isNotEmpty() } ?: book.tagList() }
-    val authors = cloud { listOf(it.author).filter { author -> author.isNotBlank() && author != "未知作者" } }
+    val authors = cloud { listOfNotNull(com.mozhi.reader.core.library.cleanedAuthorName(it.author)).filter { author -> author != "未知作者" } }
     val trend = when (selection.period) {
         StatsPeriod.TOTAL -> periodDays.entries.groupBy { LocalDate.ofEpochDay(it.key).year }.toSortedMap()
             .map { (year, entries) -> StatsBar(year.toString(), entries.sumOf { it.value }) }

@@ -161,6 +161,26 @@ class StatsViewModelTest {
         assertTrue(oldMonth.canGoNext)
     }
 
+    @Test fun authorCloudCleansFilenameStyleAuthorsAndMergesThem() {
+        val date = LocalDate.of(2026, 9, 13)
+        val dirty = com.mozhi.reader.core.database.entity.BookEntity(id = 1, title = "第一本",
+            author = "01_58排版_连载_作品作者：六位帝皇玩_1", coverPath = null, epubPath = "",
+            sourceType = com.mozhi.reader.core.database.entity.BookSourceType.TXT, importedAt = 1, totalChapters = 1)
+        val clean = dirty.copy(id = 2, title = "第二本", author = "六位帝皇玩")
+        val unknown = dirty.copy(id = 3, title = "第三本", author = "未知作者")
+        val days = listOf(
+            ReadingDailyEntity(1, date.toEpochDay(), 60_000, 1),
+            ReadingDailyEntity(2, date.toEpochDay(), 120_000, 1),
+            ReadingDailyEntity(3, date.toEpochDay(), 30_000, 1)
+        )
+        val state = buildStatsState(days, listOf(dirty, clean, unknown), 0, 0,
+            StatsSelection(StatsPeriod.DAY, date), date)
+        val author = state.authors.single()
+        assertEquals("六位帝皇玩", author.label)
+        assertEquals(2, author.bookCount)
+        assertEquals(180_000L, author.durationMs)
+    }
+
     private fun readingDay(date: LocalDate, durationMs: Long) = ReadingDailyEntity(
         bookId = 1,
         epochDay = date.toEpochDay(),

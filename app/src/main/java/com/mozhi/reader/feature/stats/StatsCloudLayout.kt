@@ -22,25 +22,28 @@ internal object StatsCloudLayout {
         cancelled: () -> Unit = {}): CloudLayout {
         if (width <= 0 || height <= 0) return CloudLayout(emptyList(), width.coerceAtLeast(1), height.coerceAtLeast(1), input)
         val values = input.filter { it.label.isNotBlank() }.sortedWith(compareByDescending<StatsCloudItem> { it.durationMs }.thenBy { it.label })
-        val gridWidth = (width + 1) / 2
-        val gridHeight = (height + 1) / 2
+        val cell = 2
+        val gridWidth = (width + cell - 1) / cell
+        val gridHeight = (height + cell - 1) / cell
         val occupied = BooleanArray(gridWidth * gridHeight)
         val placed = mutableListOf<CloudWord>()
         val omitted = mutableListOf<StatsCloudItem>()
         val max = values.maxOfOrNull { it.durationMs }?.coerceAtLeast(1) ?: 1
         val min = values.minOfOrNull { it.durationMs } ?: 0
+        val fallbackAngles = floatArrayOf(0f, -18f, 18f, -30f, 30f, -10f, 10f)
         values.forEachIndexed { index, item ->
             cancelled()
             val prominence = if (max == min) .5f else ((item.durationMs - min).toDouble() / (max - min)).coerceIn(0.0, 1.0).pow(.8).toFloat()
             val originalSize = if (values.size == 1) 48f else 12f + 40f * prominence
             val bold = prominence >= .58f
-            val angle = if (index == 0) 0f else floatArrayOf(0f, -18f, 0f, 22f, -32f, 0f, 14f)[Math.floorMod(item.label.hashCode(), 7)]
+            val seedAngle = if (index == 0) 0f else floatArrayOf(0f, -18f, 0f, 22f, -32f, 0f, 14f)[Math.floorMod(item.label.hashCode(), 7)]
             var result: CloudWord? = null
-            for (attempt in 0..5) {
+            for (attempt in 0..8) {
                 cancelled()
                 val size = (originalSize * .87f.pow(attempt)).coerceAtLeast(10f)
+                val angle = if (attempt == 0) seedAngle else fallbackAngles[(attempt + index) % fallbackAngles.size]
                 val sprite = sprite(item.label, size, angle, bold)
-                if (sprite.width > width - 4 || sprite.height > height - 4) continue
+                if (sprite.width > width - 4 || sprite.height > height - 4 || sprite.points.isEmpty()) continue
                 val phase = Math.floorMod(item.label.hashCode(), 628) / 100.0
                 for (step in 0..4500) {
                     if (step % 256 == 0) cancelled()
@@ -55,9 +58,21 @@ internal object StatsCloudLayout {
                     val dx = (abs(cx - width / 2f) + sprite.width * .35f) / (width * .51f)
                     val dy = (abs(cy - height / 2f) + sprite.height * .35f) / (height * .51f)
                     if (dx * dx + dy * dy > 1f) continue
-                    val gx = left / 2; val gy = top / 2
-                    if (sprite.points.any { occupied[(gy + it.second) * gridWidth + gx + it.first] }) continue
-                    sprite.points.forEach { occupied[(gy + it.second) * gridWidth + gx + it.first] = true }
+                    val gx = left / cell
+                    val gy = top / cell
+                    var collision = false
+                    for (packed in sprite.points) {
+                        val px = packed ushr 16
+                        val py = packed and 0xFFFF
+                        if (occupied[(gy + py) * gridWidth + gx + px]) {
+                            collision = true
+                            break
+                        }
+                    }
+                    if (collision) continue
+                    for (packed in sprite.points) {
+                        occupied[(gy + (packed and 0xFFFF)) * gridWidth + gx + (packed ushr 16)] = true
+                    }
                     result = CloudWord(item, left.toFloat(), top.toFloat(), sprite.width, sprite.height, size, angle, bold)
                     break
                 }
@@ -76,10 +91,11 @@ internal object StatsCloudLayout {
     fun paint(size: Float, bold: Boolean) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = size
         color = Color.WHITE
+        isSubpixelText = true
         typeface = Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
 
-    private data class Sprite(val width: Int, val height: Int, val points: List<Pair<Int, Int>>)
+    private data class Sprite(val width: Int, val height: Int, val points: IntArray)
     private fun sprite(label: String, size: Float, angle: Float, bold: Boolean): Sprite {
         val paint = paint(size, bold)
         val textWidth = paint.measureText(label)
@@ -88,7 +104,7 @@ internal object StatsCloudLayout {
         val width = ceil(abs(cos(radians)) * textWidth + abs(sin(radians)) * textHeight + 8).toInt().coerceAtLeast(2)
         val height = ceil(abs(sin(radians)) * textWidth + abs(cos(radians)) * textHeight + 8).toInt().coerceAtLeast(2)
         // Long labels should be resized before allocating an oversized raster.
-        if (width > 2048 || height > 1024) return Sprite(width, height, emptyList())
+        if (width > 2048 || height > 1024) return Sprite(width, height, IntArray(0))
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.translate(width / 2f, height / 2f)
@@ -97,13 +113,21 @@ internal object StatsCloudLayout {
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
         bitmap.recycle()
-        val points = mutableSetOf<Pair<Int, Int>>()
-        for (y in 0 until height) for (x in 0 until width) if (pixels[y * width + x] ushr 24 > 20) {
-            // One pixel halo gives close packing without touching strokes.
-            for (dy in -1..1) for (dx in -1..1) {
-                points += ((x + dx).coerceIn(0, width - 1) / 2 to (y + dy).coerceIn(0, height - 1) / 2)
+        val halo = max(2, ceil(size * .055f).toInt())
+        val localWidth = (width + 1) / 2
+        val local = BooleanArray(localWidth * ((height + 1) / 2))
+        for (y in 0 until height) for (x in 0 until width) if (pixels[y * width + x] ushr 24 > 8) {
+            // Conservative halo absorbs Skia hinting differences when the cloud is scaled on screen.
+            for (dy in -halo..halo) for (dx in -halo..halo) {
+                val px = (x + dx).coerceIn(0, width - 1) / 2
+                val py = (y + dy).coerceIn(0, height - 1) / 2
+                local[py * localWidth + px] = true
             }
         }
-        return Sprite(width, height, points.toList())
+        val points = ArrayList<Int>()
+        for (py in 0 until (height + 1) / 2) for (px in 0 until localWidth) {
+            if (local[py * localWidth + px]) points += (px shl 16) or py
+        }
+        return Sprite(width, height, points.toIntArray())
     }
 }

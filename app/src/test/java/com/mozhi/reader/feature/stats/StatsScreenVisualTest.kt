@@ -230,6 +230,22 @@ class StatsScreenVisualTest {
         capture("tablet-stats-charts.png")
     }
 
+    @Test fun twoAuthorCloudUsesCompactLayoutWithoutHugeBlankSpace() {
+        show(input = {
+            fixture.copy(authors = listOf(
+                StatsCloudItem("六位帝皇玩", 3_600_000L, 2),
+                StatsCloudItem("fark2026", 1_800_000L, 1)
+            ))
+        })
+        scrollTo("作者云")
+        val authorCard = hasAnyAncestor(hasTestTag("stats-card-作者云"))
+        compose.onAllNodes(hasTestTag("compact-stats-cloud") and authorCard).assertCountEquals(1)
+        compose.onAllNodes(hasTestTag("packed-stats-cloud") and authorCard).assertCountEquals(0)
+        compose.onNodeWithText("六位帝皇玩").assertIsDisplayed()
+        compose.onNodeWithText("fark2026").assertIsDisplayed()
+        capture("stats-authors-compact.png")
+    }
+
     private fun scrollTo(title: String) = compose.onNodeWithTag("stats-list").performScrollToNode(hasTestTag("stats-card-$title"))
     private fun capture(name: String, tag: String? = null) {
         compose.waitForIdle()

@@ -108,9 +108,8 @@ internal fun StatsHours(state: StatsUiState) {
 internal fun StatsCloud(title: String, subtitle: String, values: List<StatsCloudItem>, empty: String) {
     StatsCard(title, subtitle) {
         if (values.isEmpty()) StatsEmpty(empty)
-        else {
-            PackedStatsCloud(values)
-        }
+        else if (values.size <= 2) CompactStatsCloud(values)
+        else PackedStatsCloud(values)
     }
 }
 

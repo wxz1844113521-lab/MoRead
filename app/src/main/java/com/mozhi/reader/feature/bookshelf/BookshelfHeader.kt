@@ -73,6 +73,7 @@ import com.mozhi.reader.core.datastore.ShelfLayout
 import com.mozhi.reader.core.library.BookReadSpan
 import com.mozhi.reader.core.library.readFraction
 import com.mozhi.reader.core.library.readPercent
+import com.mozhi.reader.core.library.recentChapterLine
 import com.mozhi.reader.ui.components.FrostedSurface
 import com.mozhi.reader.ui.components.MoReadMenuDivider
 import com.mozhi.reader.ui.components.MoReadMenuExpandableItem
@@ -251,14 +252,11 @@ private fun ReadingNowCard(
                             modifier = Modifier.padding(top = 7.dp)
                         )
                         Text(
-                            text = buildString {
-                                append(recentBook.author.ifBlank { "未知作者" })
-                                append(" · 第 ${recentBook.lastReadChapterIndex + 1} 章")
-                                if (recentChapterTitle.isNotBlank()) {
-                                    append(" ")
-                                    append(recentChapterTitle)
-                                }
-                            },
+                            text = recentChapterLine(
+                                recentBook.author,
+                                recentBook.lastReadChapterIndex,
+                                recentChapterTitle
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
