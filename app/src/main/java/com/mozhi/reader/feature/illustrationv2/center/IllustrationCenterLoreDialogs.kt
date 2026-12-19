@@ -5,16 +5,27 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
@@ -33,6 +45,7 @@ import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.ai.lorebook.SelectiveLogic
+import com.mozhi.reader.ui.components.MoReadBottomSheet
 
 @Composable
 internal fun LoreEntryDialog(
@@ -246,192 +259,6 @@ internal fun LoreEntryDialog(
                 enabled = canSave,
                 onClick = { onSave(draft) },
                 modifier = Modifier.testTag("lore-save")
-            ) {
-                Text(stringResource(R.string.common_save))
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !busy, onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel))
-            }
-        }
-    )
-}
-
-@Composable
-internal fun DirectorPresetDialog(
-    preset: DirectorPreset,
-    busy: Boolean,
-    error: String?,
-    notice: String? = null,
-    onDismiss: () -> Unit,
-    onSave: (DirectorPreset) -> Unit
-) {
-    var name by remember(preset.id) { mutableStateOf(preset.name) }
-    var targetType by remember(preset.id) { mutableStateOf(preset.targetModelType) }
-    var systemPrompt by remember(preset.id) { mutableStateOf(preset.systemPrompt) }
-    var prefill by remember(preset.id) { mutableStateOf(preset.prefill) }
-    var temperatureText by remember(preset.id) { mutableStateOf(preset.temperature?.toString().orEmpty()) }
-    var topPText by remember(preset.id) { mutableStateOf(preset.topP?.toString().orEmpty()) }
-    var maxTokensText by remember(preset.id) { mutableStateOf(preset.maxTokens?.toString().orEmpty()) }
-    var qualityPrefix by remember(preset.id) { mutableStateOf(preset.qualityPrefix) }
-    var negativePrompt by remember(preset.id) { mutableStateOf(preset.negativePrompt) }
-
-    val temperature = if (temperatureText.isBlank()) null else temperatureText.trim().toFloatOrNull()
-    val topP = if (topPText.isBlank()) null else topPText.trim().toFloatOrNull()
-    val maxTokens = if (maxTokensText.isBlank()) null else maxTokensText.trim().toIntOrNull()
-    val temperatureInvalid = temperatureText.isNotBlank() && (temperature == null || temperature !in 0f..2f)
-    val topPInvalid = topPText.isNotBlank() && (topP == null || topP !in 0f..1f)
-    val maxTokensInvalid = maxTokensText.isNotBlank() && (maxTokens == null || maxTokens <= 0)
-    val canSave = !busy && name.isNotBlank() && systemPrompt.isNotBlank() &&
-        !temperatureInvalid && !topPInvalid && !maxTokensInvalid
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.director_preset_edit_title)) },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                error?.takeIf(String::isNotBlank)?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-                notice?.takeIf(String::isNotBlank)?.let {
-                    Text(it, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
-                }
-                Text(
-                    stringResource(
-                        if (preset.builtIn) R.string.director_preset_builtin_badge
-                        else R.string.director_preset_custom_badge
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.tertiary
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    enabled = !busy,
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.director_preset_field_name)) },
-                    modifier = Modifier.fillMaxWidth().testTag("director-field-name")
-                )
-                Text(
-                    stringResource(R.string.director_preset_field_type),
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DirectorModelType.entries.forEach { option ->
-                        FilterChip(
-                            selected = targetType == option,
-                            enabled = !busy,
-                            onClick = { targetType = option },
-                            label = { Text(directorTypeLabel(option)) },
-                            modifier = Modifier.testTag("director-type-${option.name}")
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = systemPrompt,
-                    onValueChange = { systemPrompt = it },
-                    enabled = !busy,
-                    minLines = 5,
-                    label = { Text(stringResource(R.string.director_preset_field_system)) },
-                    modifier = Modifier.fillMaxWidth().testTag("director-field-system")
-                )
-                OutlinedTextField(
-                    value = prefill,
-                    onValueChange = { prefill = it },
-                    enabled = !busy,
-                    label = { Text(stringResource(R.string.director_preset_field_prefill)) },
-                    supportingText = { Text(stringResource(R.string.director_preset_prefill_hint)) },
-                    modifier = Modifier.fillMaxWidth().testTag("director-field-prefill")
-                )
-                OutlinedTextField(
-                    value = temperatureText,
-                    onValueChange = { temperatureText = it },
-                    enabled = !busy,
-                    singleLine = true,
-                    isError = temperatureInvalid,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    label = { Text(stringResource(R.string.director_preset_field_temperature)) },
-                    supportingText = if (temperatureInvalid) {
-                        { Text(stringResource(R.string.director_preset_temperature_range)) }
-                    } else null,
-                    modifier = Modifier.fillMaxWidth().testTag("director-field-temperature")
-                )
-                OutlinedTextField(
-                    value = topPText,
-                    onValueChange = { topPText = it },
-                    enabled = !busy,
-                    singleLine = true,
-                    isError = topPInvalid,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    label = { Text(stringResource(R.string.director_preset_field_top_p)) },
-                    supportingText = if (topPInvalid) {
-                        { Text(stringResource(R.string.director_preset_top_p_range)) }
-                    } else null,
-                    modifier = Modifier.fillMaxWidth().testTag("director-field-top-p")
-                )
-                OutlinedTextField(
-                    value = maxTokensText,
-                    onValueChange = { maxTokensText = it },
-                    enabled = !busy,
-                    singleLine = true,
-                    isError = maxTokensInvalid,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text(stringResource(R.string.director_preset_field_max_tokens)) },
-                    supportingText = if (maxTokensInvalid) {
-                        { Text(stringResource(R.string.director_preset_max_tokens_range)) }
-                    } else null,
-                    modifier = Modifier.fillMaxWidth().testTag("director-field-max-tokens")
-                )
-                OutlinedTextField(
-                    value = qualityPrefix,
-                    onValueChange = { qualityPrefix = it },
-                    enabled = !busy,
-                    minLines = 2,
-                    label = { Text(stringResource(R.string.director_preset_field_quality)) },
-                    supportingText = { Text(stringResource(R.string.director_preset_quality_hint)) },
-                    modifier = Modifier.fillMaxWidth().testTag("director-field-quality")
-                )
-                OutlinedTextField(
-                    value = negativePrompt,
-                    onValueChange = { negativePrompt = it },
-                    enabled = !busy,
-                    minLines = 3,
-                    label = { Text(stringResource(R.string.director_preset_field_negative)) },
-                    supportingText = { Text(stringResource(R.string.director_preset_negative_hint)) },
-                    modifier = Modifier.fillMaxWidth().testTag("director-field-negative")
-                )
-                if (name.isBlank() || systemPrompt.isBlank()) {
-                    Text(
-                        stringResource(R.string.director_preset_required),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = canSave,
-                onClick = {
-                    onSave(
-                        preset.copy(
-                            name = name.trim(),
-                            targetModelType = targetType,
-                            systemPrompt = systemPrompt.trim(),
-                            prefill = prefill.trim(),
-                            temperature = temperature,
-                            topP = topP,
-                            maxTokens = maxTokens,
-                            qualityPrefix = qualityPrefix.trim(),
-                            negativePrompt = negativePrompt.trim()
-                        )
-                    )
-                },
-                modifier = Modifier.testTag("director-preset-save")
             ) {
                 Text(stringResource(R.string.common_save))
             }

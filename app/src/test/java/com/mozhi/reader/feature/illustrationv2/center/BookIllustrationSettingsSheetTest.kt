@@ -8,21 +8,27 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.mozhi.reader.R
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationDensity
+import com.mozhi.reader.core.illustration.vision.StylePreset
+import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.core.media.ImageApiPreset
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageProviderProfile
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryState
 import com.mozhi.reader.feature.settings.ImageGenSettingsUiState
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -31,6 +37,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN-w412dp-h1600dp-mdpi")
 class BookIllustrationSettingsSheetTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val temporary = TemporaryFolder()
 
     private val context: Application = ApplicationProvider.getApplicationContext()
 
@@ -76,7 +83,8 @@ class BookIllustrationSettingsSheetTest {
         onDismiss: () -> Unit = {},
         onOpenGlobalSettings: () -> Unit = {},
         onReconfigure: () -> Unit = {},
-        onSaveAsDefault: () -> Unit = {}
+        onSaveAsDefault: () -> Unit = {},
+        styleStore: StylePresetStore? = null
     ) {
         compose.setContent {
             MaterialTheme {
@@ -90,22 +98,26 @@ class BookIllustrationSettingsSheetTest {
                         onDismiss = onDismiss,
                         onOpenGlobalSettings = onOpenGlobalSettings,
                         onReconfigure = onReconfigure,
-                        onSaveAsDefault = onSaveAsDefault
+                        onSaveAsDefault = onSaveAsDefault,
+                        styleStore = styleStore
                     )
                 }
             }
         }
     }
 
-    @Test fun sheetKeepsOnlyThreeLightCardsAndNoCredentialForm() {
+    @Test fun sheetKeepsBookOverridesAndNoCredentialForm() {
         setSheet()
 
         compose.onNodeWithTag("book-illustration-settings").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.v132_book_settings_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.v134_book_settings_global_title)).assertIsDisplayed()
         compose.onNodeWithTag("book-settings-open-global").assertIsDisplayed()
-        compose.onNodeWithTag("book-settings-reconfigure").assertIsDisplayed()
-        compose.onNodeWithTag("book-settings-save-default").assertIsDisplayed()
-        compose.onNodeWithTag("settings-advanced-fold").assertIsDisplayed()
+        compose.onNodeWithTag("book-settings-reconfigure").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("book-settings-save-default").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("settings-advanced-fold").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("book-settings-auto-summary").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("智能辅助 · 标准 · 提前 2 章").performScrollTo().assertIsDisplayed()
         // URL / 模型 / Key 表单与诊断导出都已迁到外部独立设置页。
         compose.onNodeWithTag("center-settings-base-url").assertDoesNotExist()
         compose.onNodeWithTag("center-settings-model").assertDoesNotExist()
@@ -135,8 +147,34 @@ class BookIllustrationSettingsSheetTest {
         setSheet(onSetOverride = { use, enabled -> last = use to enabled })
 
         compose.onNodeWithTag("nai-analysis-book-enabled").assertDoesNotExist()
-        compose.onNodeWithTag("nai-analysis-book-override").performClick()
+        compose.onNodeWithTag("nai-analysis-book-override").performScrollTo().performClick()
         assertEquals(true to true, last)
         compose.onNodeWithTag("nai-analysis-book-enabled").assertIsDisplayed()
     }
+
+    @Test fun bookStyleSwitchesBetweenFollowGlobalAndBookSpecific() {
+        val store = StylePresetStore(File(temporary.root, "style-presets-v1.json"))
+        store.savePreset(StylePreset(id = "custom-rain", name = "雨夜水墨", artistTags = "ink wash"))
+        store.setGlobalStyle("custom-rain")
+        setSheet(styleStore = store)
+
+        compose.onNodeWithTag("book-settings-style-summary").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("雨夜水墨 · 跟随全局").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("book-settings-style-book").performScrollTo().performClick()
+        compose.waitUntil(5_000) { store.bookStyleId(7L) == "custom-rain" }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTextCount("雨夜水墨 · 本书专用") > 0
+        }
+        compose.onNodeWithTag("book-settings-style-custom-rain").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithTag("book-settings-style-follow").performScrollTo().performClick()
+        compose.waitUntil(5_000) { store.bookStyleId(7L) == null }
+        assertNull(store.bookStyleId(7L))
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTextCount("雨夜水墨 · 跟随全局") > 0
+        }
+    }
+
+    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTextCount(text: String): Int =
+        onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().size
 }

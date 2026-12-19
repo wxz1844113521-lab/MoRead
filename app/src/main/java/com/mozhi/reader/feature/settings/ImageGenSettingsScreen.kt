@@ -1,23 +1,33 @@
 package com.mozhi.reader.feature.settings
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,32 +37,47 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
+import com.mozhi.reader.core.director.DirectorPresetFile
+import com.mozhi.reader.core.director.StDirectorPresetFile
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationDensity
-import com.mozhi.reader.feature.illustrationv2.FoldSection
+import com.mozhi.reader.core.illustration.vision.effectivePixelSize
 import com.mozhi.reader.feature.illustrationv2.center.ApiSettingsCard
 import com.mozhi.reader.feature.illustrationv2.center.IllustrationDiagnosticCard
-import com.mozhi.reader.feature.illustrationv2.center.IllustrationSettingsCard
-import com.mozhi.reader.feature.illustrationv2.center.SettingSwitchRow
 import com.mozhi.reader.feature.illustrationv2.center.densityLabel
 import com.mozhi.reader.feature.illustrationv2.center.modeLabel
-import com.mozhi.reader.ui.components.MoReadBackdrop
+import com.mozhi.reader.feature.illustrationv2.center.stylePixelSizeDisplay
+import com.mozhi.reader.feature.illustrationv2.center.stylePresetName
+import com.mozhi.reader.ui.components.MoReadBlock
+import com.mozhi.reader.ui.components.MoReadBottomSheet
+import com.mozhi.reader.ui.components.MoReadRow
+import com.mozhi.reader.ui.components.MoReadRowDivider
+import com.mozhi.reader.ui.components.MoReadSecondaryPage
+import com.mozhi.reader.ui.components.MoReadSection
+import com.mozhi.reader.ui.components.MoReadSwitchRow
+import com.mozhi.reader.ui.theme.SemanticSlot
+
+/** 生图设置内部导航页：一级主页与四个纸墨二级视图。 */
+internal enum class ImageGenSettingsPage { HOME, SCHEME, STYLE, DIRECTOR, LORE }
 
 /**
- * 独立「生图设置」页：接口方案与密钥、新书默认配图策略、角色自动分析总开关、诊断导出。
- * 与具体书籍无关，从设置入口、阅读页与演出页直达，不再借壳打开智绘中心。
+ * 独立「生图设置」页：一级主页只保留三组纸墨入口（接口与默认策略、创作预设与设定集、排障与日志），
+ * 其余配置全部收进二级纸墨视图，避免在主页堆叠胶囊与表单。
  */
 @Composable
 fun ImageGenSettingsScreen(
@@ -64,13 +89,66 @@ fun ImageGenSettingsScreen(
     val global by globalViewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { globalViewModel.load() }
 
+    val activePreset = state.presets.firstOrNull { it.id == state.settings.activePresetId }
+    val schemeSummary = listOfNotNull(
+        activePreset?.name?.takeIf(String::isNotBlank),
+        state.settings.model.takeIf(String::isNotBlank),
+        state.settings.effectiveSize.takeIf(String::isNotBlank)
+    ).joinToString(" · ").ifBlank { stringResource(R.string.v134_settings_scheme_empty) }
+
     ImageGenSettingsContent(
         global = global,
         loaded = state.isLoaded,
         onBack = onBack,
         apiSection = { ApiSettingsCard(state, settingsViewModel) },
         onSaveDefault = globalViewModel::saveDefaultPolicy,
-        onAnalysisEnabled = globalViewModel::setAnalysisEnabled
+        onAnalysisEnabled = globalViewModel::setAnalysisEnabled,
+        schemeSummary = schemeSummary,
+        stylePage = {
+            GlobalStylePresetPageContent(
+                styles = global.styles,
+                busy = global.libraryBusy,
+                notice = global.libraryNotice,
+                noticeIsError = global.libraryNoticeIsError,
+                onSelectGlobal = globalViewModel::selectGlobalStyle,
+                onSavePreset = globalViewModel::saveStylePreset,
+                onDuplicatePreset = globalViewModel::duplicateStylePreset,
+                onDeletePreset = globalViewModel::deleteStylePreset,
+                onRestoreDefaults = globalViewModel::restoreDefaultStyles
+            )
+        },
+        directorPage = {
+            GlobalDirectorPresetPageContent(
+                directorFile = global.directorFile,
+                stFile = global.stFile,
+                busy = global.libraryBusy,
+                notice = global.libraryNotice,
+                noticeIsError = global.libraryNoticeIsError,
+                onFollowModel = globalViewModel::setDirectorFollowModel,
+                onSelectDirector = globalViewModel::selectDirectorPreset,
+                onSaveDirector = globalViewModel::saveDirectorPreset,
+                onImportDirector = globalViewModel::importDirectorPreset,
+                onDuplicateDirector = globalViewModel::duplicateDirectorPreset,
+                onDeleteDirector = globalViewModel::deleteDirectorPreset,
+                onSelectSt = globalViewModel::selectStDirectorPreset,
+                onSaveSt = globalViewModel::saveStDirectorPreset,
+                onImportSt = globalViewModel::importStDirectorPreset,
+                onDeleteSt = globalViewModel::deleteStDirectorPreset,
+                onRenameSt = globalViewModel::renameStDirectorPreset
+            )
+        },
+        lorePage = {
+            GlobalLoreSettingsPageContent(
+                entries = global.globalLore,
+                busy = global.libraryBusy,
+                notice = global.libraryNotice,
+                noticeIsError = global.libraryNoticeIsError,
+                onSave = globalViewModel::saveGlobalLore,
+                onDelete = globalViewModel::deleteGlobalLore,
+                onToggle = globalViewModel::setGlobalLoreEnabled,
+                onImport = globalViewModel::importGlobalLore
+            )
+        }
     )
 }
 
@@ -81,178 +159,219 @@ internal fun ImageGenSettingsContent(
     onBack: () -> Unit,
     apiSection: @Composable () -> Unit,
     onSaveDefault: (IllustrationAutomationPolicy) -> Unit,
-    onAnalysisEnabled: (Boolean) -> Unit
+    onAnalysisEnabled: (Boolean) -> Unit,
+    schemeSummary: String = "",
+    stylePage: @Composable () -> Unit = {},
+    directorPage: @Composable () -> Unit = {},
+    lorePage: @Composable () -> Unit = {}
 ) {
-    MoReadBackdrop {
-        Column(Modifier.fillMaxSize()) {
-            ImageGenSettingsTopBar(onBack)
+    var pageName by rememberSaveable { mutableStateOf(ImageGenSettingsPage.HOME.name) }
+    var showPolicySheet by rememberSaveable { mutableStateOf(false) }
+    var showDiagSheet by rememberSaveable { mutableStateOf(false) }
+    val page = ImageGenSettingsPage.valueOf(pageName)
+    val go: (ImageGenSettingsPage) -> Unit = { pageName = it.name }
+    val backToHome: () -> Unit = { pageName = ImageGenSettingsPage.HOME.name }
+
+    BackHandler(enabled = page != ImageGenSettingsPage.HOME) { backToHome() }
+
+    when (page) {
+        ImageGenSettingsPage.HOME -> MoReadSecondaryPage(
+            title = stringResource(R.string.v132_image_gen_settings_title),
+            onBack = onBack,
+            subtitle = stringResource(R.string.v134_settings_subtitle)
+        ) {
             if (!loaded) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            } else {
-                LazyColumn(
-                    Modifier.fillMaxSize().testTag("image-gen-settings-screen"),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    item { apiSection() }
-                    item { NewBookDefaultPolicyCard(global, onSaveDefault) }
-                    item { GlobalAnalysisCard(global, onAnalysisEnabled) }
-                    item {
-                        FoldSection(
-                            title = stringResource(R.string.v132_settings_diag_group_title),
-                            summary = stringResource(R.string.v132_settings_diag_group_summary),
-                            initiallyExpanded = false,
-                            bordered = true,
-                            testTag = "settings-diag-fold"
-                        ) { IllustrationDiagnosticCard() }
+                item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
                     }
+                }
+            } else {
+                item {
+                    ImageGenSettingsHome(
+                        global = global,
+                        schemeSummary = schemeSummary,
+                        onOpenPage = go,
+                        onOpenPolicy = { showPolicySheet = true },
+                        onOpenDiagnostics = { showDiagSheet = true },
+                        onAnalysisEnabled = onAnalysisEnabled
+                    )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ImageGenSettingsTopBar(onBack: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag("image-gen-settings-back")) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = stringResource(R.string.iv2_center_close))
-        }
-        Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(R.string.v132_image_gen_settings_title),
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.v132_image_gen_settings_subtitle),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-private val defaultModeChoices = listOf(
-    IllustrationAutomationMode.MANUAL,
-    IllustrationAutomationMode.SMART_ASSISTED,
-    IllustrationAutomationMode.AUTO_ILLUSTRATION,
-    IllustrationAutomationMode.IMMERSIVE
-)
-
-private val defaultDensityChoices = listOf(
-    IllustrationDensity.MINIMAL,
-    IllustrationDensity.STANDARD,
-    IllustrationDensity.RICH,
-    IllustrationDensity.COMIC,
-    IllustrationDensity.ADAPTIVE,
-    IllustrationDensity.CUSTOM
-)
-
-private val defaultPregenChoices = listOf(0, 1, 3, 5, 10)
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun NewBookDefaultPolicyCard(
-    global: ImageGenGlobalState,
-    onSaveDefault: (IllustrationAutomationPolicy) -> Unit
-) {
-    val saved = global.configuredPolicy
-    var mode by remember(saved) { mutableStateOf((saved ?: IllustrationAutomationPolicy()).mode) }
-    var density by remember(saved) { mutableStateOf((saved ?: IllustrationAutomationPolicy()).density) }
-    var pregen by remember(saved) { mutableStateOf((saved ?: IllustrationAutomationPolicy()).preGenerateChapters) }
-    var immersiveAuthorized by remember(saved) {
-        mutableStateOf((saved ?: IllustrationAutomationPolicy()).immersiveAuthorized)
-    }
-    IllustrationSettingsCard(
-        title = stringResource(R.string.v132_image_gen_defaults_title),
-        subtitle = saved?.let {
-            stringResource(R.string.v132_image_gen_defaults_current,
-                modeLabel(it.mode), densityLabel(it.density), it.preGenerateChapters)
-        } ?: stringResource(R.string.v132_image_gen_defaults_unset)
-    ) {
-        Text(stringResource(R.string.v132_image_gen_defaults_mode),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            defaultModeChoices.forEach { option ->
-                FilterChip(selected = mode == option, onClick = { mode = option },
-                    label = { Text(modeLabel(option), maxLines = 1) },
-                    modifier = Modifier.testTag("image-gen-defaults-mode-${option.name.lowercase()}"))
+        ImageGenSettingsPage.SCHEME -> MoReadSecondaryPage(
+            title = stringResource(R.string.v134_settings_scheme_page_title),
+            onBack = backToHome
+        ) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().testTag("image-gen-scheme-page"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) { apiSection() }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-        Text(stringResource(R.string.v132_image_gen_defaults_density),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            defaultDensityChoices.forEach { option ->
-                FilterChip(selected = density == option, onClick = { density = option },
-                    label = { Text(densityLabel(option), maxLines = 1) },
-                    modifier = Modifier.testTag("image-gen-defaults-density-${option.name.lowercase()}"))
+        ImageGenSettingsPage.STYLE -> MoReadSecondaryPage(
+            title = stringResource(R.string.v134_style_page_title),
+            onBack = backToHome
+        ) {
+            item {
+                Column(Modifier.fillMaxWidth().testTag("image-gen-style-page")) { stylePage() }
             }
         }
-        Text(stringResource(R.string.illustration_automation_prefetch_title),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            defaultPregenChoices.forEach { option ->
-                FilterChip(selected = pregen == option, onClick = { pregen = option },
-                    label = { Text(stringResource(R.string.i18n_cleanup_chapters_value_suffix, option), maxLines = 1) },
-                    modifier = Modifier.testTag("image-gen-defaults-pregen-$option"))
+        ImageGenSettingsPage.DIRECTOR -> MoReadSecondaryPage(
+            title = stringResource(R.string.v134_director_page_title),
+            onBack = backToHome
+        ) {
+            item {
+                Column(Modifier.fillMaxWidth().testTag("image-gen-director-page")) { directorPage() }
             }
         }
-        if (mode == IllustrationAutomationMode.IMMERSIVE) {
-            SettingSwitchRow(
-                title = stringResource(R.string.vision_wizard_immersive_authorize),
-                checked = immersiveAuthorized,
-                enabled = !global.saving,
-                tag = "image-gen-defaults-immersive-auth",
-                onCheckedChange = { immersiveAuthorized = it }
-            )
-        }
-        Button(
-            onClick = {
-                onSaveDefault(
-                    IllustrationAutomationPolicy(
-                        mode = mode,
-                        density = density,
-                        // 本页不暴露自定义张数：沿用已保存值，避免改模式时把它悄悄重置成默认 4。
-                        customImageCount = saved?.customImageCount ?: 4,
-                        preGenerateChapters = pregen,
-                        immersiveAuthorized = mode == IllustrationAutomationMode.IMMERSIVE && immersiveAuthorized
-                    )
-                )
-            },
-            enabled = !global.saving && (mode != IllustrationAutomationMode.IMMERSIVE || immersiveAuthorized),
-            modifier = Modifier.fillMaxWidth().testTag("image-gen-defaults-save")
-        ) { Text(stringResource(R.string.v132_image_gen_defaults_save)) }
-        global.notice?.let { notice ->
-            Text(notice, style = MaterialTheme.typography.bodySmall,
-                color = if (global.noticeIsError) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.primary)
+        ImageGenSettingsPage.LORE -> MoReadSecondaryPage(
+            title = stringResource(R.string.v134_lore_page_title),
+            onBack = backToHome
+        ) {
+            item {
+                Column(Modifier.fillMaxWidth().testTag("image-gen-lore-page")) { lorePage() }
+            }
         }
     }
-}
 
-@Composable
-internal fun GlobalAnalysisCard(global: ImageGenGlobalState, onAnalysisEnabled: (Boolean) -> Unit) {
-    IllustrationSettingsCard(
-        title = stringResource(R.string.v132_image_gen_analysis_title),
-        subtitle = stringResource(R.string.v132_image_gen_analysis_note)
-    ) {
-        SettingSwitchRow(
-            title = stringResource(R.string.iv2_center_settings_analysis_enabled),
-            checked = global.analysis.enabled,
-            enabled = !global.analysisBusy,
-            tag = "image-gen-analysis-enabled",
-            onCheckedChange = onAnalysisEnabled
+    if (page == ImageGenSettingsPage.HOME && showPolicySheet) {
+        NewBookDefaultPolicySheet(
+            global = global,
+            onSaveDefault = onSaveDefault,
+            onDismiss = { showPolicySheet = false }
         )
     }
+    if (page == ImageGenSettingsPage.HOME && showDiagSheet) {
+        DiagnosticsSheet(onDismiss = { showDiagSheet = false })
+    }
+}
+
+@Composable
+private fun ImageGenSettingsHome(
+    global: ImageGenGlobalState,
+    schemeSummary: String,
+    onOpenPage: (ImageGenSettingsPage) -> Unit,
+    onOpenPolicy: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onAnalysisEnabled: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("image-gen-settings-screen"),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        MoReadSection(
+            title = stringResource(R.string.v134_settings_section_api_defaults),
+            icon = Icons.Outlined.Hub,
+            tone = SemanticSlot.AI
+        ) {
+            MoReadRow(
+                icon = Icons.Outlined.Hub,
+                title = stringResource(R.string.v134_settings_scheme_title),
+                subtitle = schemeSummary.ifBlank { stringResource(R.string.v134_settings_scheme_empty) },
+                onClick = { onOpenPage(ImageGenSettingsPage.SCHEME) },
+                modifier = Modifier.testTag("image-gen-settings-scheme")
+            )
+            MoReadRowDivider()
+            MoReadRow(
+                icon = Icons.Outlined.Tune,
+                title = stringResource(R.string.v134_settings_policy_title),
+                subtitle = defaultPolicySummary(global.configuredPolicy),
+                onClick = onOpenPolicy,
+                modifier = Modifier.testTag("image-gen-settings-policy")
+            )
+            MoReadRowDivider()
+            MoReadSwitchRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = stringResource(R.string.v134_settings_analysis_title),
+                subtitle = stringResource(R.string.v134_settings_analysis_subtitle),
+                checked = global.analysis.enabled,
+                enabled = !global.analysisBusy,
+                onCheckedChange = onAnalysisEnabled,
+                modifier = Modifier.testTag("image-gen-analysis-enabled")
+            )
+        }
+
+        MoReadSection(
+            title = stringResource(R.string.v134_settings_section_creation_presets),
+            icon = Icons.Outlined.Brush,
+            tone = SemanticSlot.KNOWLEDGE
+        ) {
+            MoReadRow(
+                icon = Icons.Outlined.Palette,
+                title = stringResource(R.string.v134_settings_style_title),
+                subtitle = globalStyleSummary(global),
+                onClick = { onOpenPage(ImageGenSettingsPage.STYLE) },
+                modifier = Modifier.testTag("image-gen-settings-style")
+            )
+            MoReadRowDivider()
+            MoReadRow(
+                icon = Icons.Outlined.AutoAwesome,
+                title = stringResource(R.string.v134_settings_director_title),
+                subtitle = directorPresetSummary(global.directorFile, global.stFile),
+                onClick = { onOpenPage(ImageGenSettingsPage.DIRECTOR) },
+                modifier = Modifier.testTag("image-gen-settings-director")
+            )
+            MoReadRowDivider()
+            MoReadRow(
+                icon = Icons.Outlined.Brush,
+                title = stringResource(R.string.v134_settings_lore_title),
+                subtitle = stringResource(
+                    R.string.v134_settings_lore_summary,
+                    global.globalLore.count { it.enabled },
+                    global.globalLore.size
+                ),
+                onClick = { onOpenPage(ImageGenSettingsPage.LORE) },
+                modifier = Modifier.testTag("image-gen-settings-lore")
+            )
+        }
+
+        MoReadSection(
+            title = stringResource(R.string.v134_settings_section_diagnostics),
+            icon = Icons.Outlined.BugReport
+        ) {
+            MoReadRow(
+                icon = Icons.Outlined.BugReport,
+                title = stringResource(R.string.v134_settings_diag_title),
+                subtitle = stringResource(R.string.v134_settings_diag_subtitle),
+                onClick = onOpenDiagnostics,
+                modifier = Modifier.testTag("image-gen-settings-diag")
+            )
+        }
+    }
+}
+
+@Composable
+private fun defaultPolicySummary(policy: IllustrationAutomationPolicy?): String {
+    if (policy == null) return stringResource(R.string.v134_settings_policy_summary_unset)
+    return stringResource(
+        R.string.v134_settings_policy_summary,
+        modeLabel(policy.mode),
+        densityLabel(policy.density),
+        policy.preGenerateChapters
+    )
+}
+
+@Composable
+private fun globalStyleSummary(global: ImageGenGlobalState): String {
+    val active = global.styles.globalStyleId?.let { id -> global.styles.presets.firstOrNull { it.id == id } }
+        ?: return stringResource(R.string.v134_settings_style_summary_unset)
+    val name = stylePresetName(active)
+    val size = stylePixelSizeDisplay(active.effectivePixelSize())
+        ?: stringResource(R.string.style_preset_size_follow)
+    return stringResource(R.string.v134_settings_style_summary, name, size)
+}
+
+@Composable
+private fun directorPresetSummary(file: DirectorPresetFile, st: StDirectorPresetFile): String {
+    val single = if (file.followModelType) {
+        stringResource(R.string.dual_director_follow_model)
+    } else {
+        file.presets.firstOrNull { it.id == file.activePresetId }?.name
+            ?: stringResource(R.string.director_preset_none)
+    }
+    val chapter = st.presets.firstOrNull { it.id == st.activePresetId }?.name
+        ?: stringResource(R.string.dual_director_st_none)
+    return stringResource(R.string.v134_settings_director_summary, single, chapter)
 }
