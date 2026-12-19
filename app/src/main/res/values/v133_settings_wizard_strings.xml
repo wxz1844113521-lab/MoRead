@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.33 C 线：全局生图设置视觉分层与破坏性操作确认 -->
+    <string name="v133_image_gen_section_scheme">方案</string>
+    <string name="v133_image_gen_section_provider">服务商</string>
+    <string name="v133_image_gen_selected">已选中</string>
+    <string name="v133_image_gen_summary_host">主机地址</string>
+    <string name="v133_image_gen_summary_model_size">模型 · 尺寸</string>
+    <string name="v133_image_gen_summary_empty">未配置</string>
+    <string name="v133_image_gen_delete_key_title">删除 API Key？</string>
+    <string name="v133_image_gen_delete_key_message">删除后将无法使用需要鉴权的生图服务，需要重新填写 Key 才能恢复。</string>
+    <string name="v133_image_gen_delete_key_confirm">确认删除</string>
+    <string name="v133_image_gen_delete_key_cancel">取消</string>
+
+    <!-- v1.33 C 线：智绘阅读向导重构 -->
+    <string name="v133_wizard_step1_title">第 1 步 · 画风与预设</string>
+    <string name="v133_wizard_step2_title">第 2 步 · 密度与一致性</string>
+    <string name="v133_wizard_step3_title">第 3 步 · 自动化与预生成</string>
+    <string name="v133_wizard_recommended">推荐</string>
+    <string name="v133_wizard_preset_follow_desc">推荐 · 自动跟随当前模型匹配内置预设，无需手动挑选</string>
+    <string name="v133_wizard_preset_option_desc">使用该预设的提示词风格与镜头规则</string>
+    <string name="v133_wizard_style_active_label">当前生效</string>
+    <string name="v133_wizard_style_active_summary">沿用全局生图设置中的方案与画风</string>
+    <string name="v133_wizard_style_adjust_action">调整画风与方案 ›</string>
+
+    <!-- v1.33 C 线：阅读页正文配图快捷浮层一致性 -->
+    <string name="v133_reader_selected_badge">已选中</string>
+</resources>

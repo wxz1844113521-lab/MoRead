@@ -4,10 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -22,7 +25,6 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,12 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
@@ -54,7 +54,6 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.isResumable
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationPolicyCard
-import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.feature.illustrationv2.center.stylePresetName
 import com.mozhi.reader.ui.components.MoReadBottomSheet
 
@@ -96,7 +95,6 @@ internal fun ReaderIllustrationQuickPanel(
     val muted = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
     val accent = palette?.accent ?: MaterialTheme.colorScheme.primary
     val onAccent = palette?.onAccent ?: MaterialTheme.colorScheme.onPrimary
-    val accentContainer = palette?.accentContainer ?: MaterialTheme.colorScheme.secondaryContainer
     val groupColor = if (palette != null) palette.onBackground.copy(alpha = 0.05f)
     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
     val pillIdle = if (palette != null) palette.onBackground.copy(alpha = 0.08f)
@@ -112,7 +110,8 @@ internal fun ReaderIllustrationQuickPanel(
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)
+                .navigationBarsPadding().padding(horizontal = 20.dp)
+                .padding(top = 4.dp, bottom = 24.dp)
                 .testTag("reader-illustration-quick-panel"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -173,6 +172,7 @@ internal fun ReaderIllustrationQuickPanel(
                         )
                     }
                     Row(
+                        Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -181,30 +181,36 @@ internal fun ReaderIllustrationQuickPanel(
                             label = stringResource(R.string.reader_illustration_batch_count_1),
                             tag = "reader-illustration-batch-count-1",
                             accent = accent,
-                            accentContainer = accentContainer,
+                            onAccent = onAccent,
                             idle = pillIdle,
                             muted = muted,
-                            onClick = { batchCount = 1 }
+                            hairline = hairline,
+                            onClick = { batchCount = 1 },
+                            modifier = Modifier.weight(1f)
                         )
                         BatchCountPill(
                             selected = batchCount == 3,
                             label = stringResource(R.string.reader_illustration_batch_count_n, 3),
                             tag = "reader-illustration-batch-count-3",
                             accent = accent,
-                            accentContainer = accentContainer,
+                            onAccent = onAccent,
                             idle = pillIdle,
                             muted = muted,
-                            onClick = { batchCount = 3 }
+                            hairline = hairline,
+                            onClick = { batchCount = 3 },
+                            modifier = Modifier.weight(1f)
                         )
                         BatchCountPill(
                             selected = batchCount == 5,
                             label = stringResource(R.string.reader_illustration_batch_count_n, 5),
                             tag = "reader-illustration-batch-count-5",
                             accent = accent,
-                            accentContainer = accentContainer,
+                            onAccent = onAccent,
                             idle = pillIdle,
                             muted = muted,
-                            onClick = { batchCount = 5 }
+                            hairline = hairline,
+                            onClick = { batchCount = 5 },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                     Button(
@@ -224,33 +230,49 @@ internal fun ReaderIllustrationQuickPanel(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = accent),
                             modifier = Modifier.fillMaxWidth().testTag("reader-illustration-retry-unfinished")
                         ) {
-                            Text(stringResource(R.string.reader_illustration_retry_unfinished), maxLines = 2)
+                            Text(stringResource(R.string.reader_illustration_retry_unfinished),
+                                maxLines = 2, textAlign = TextAlign.Center)
                         }
                     }
                 }
             }
 
-            // Layer 2: secondary polish entry points and style presets.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Layer 2: equal-width secondary entry points and style presets.
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedButton(
                     onClick = onSelectPassage,
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, hairline),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = ink),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f).testTag("reader-illustration-select-passage")
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                        .testTag("reader-illustration-select-passage")
                 ) {
-                    Text(stringResource(R.string.reader_illustration_select_passage), maxLines = 1)
+                    Text(
+                        stringResource(R.string.reader_illustration_select_passage),
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
                 OutlinedButton(
                     onClick = onIllustrateChapter,
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, hairline),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = ink),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f).testTag("reader-illustration-whole-chapter")
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                        .testTag("reader-illustration-whole-chapter")
                 ) {
-                    Text(stringResource(R.string.reader_illustration_whole_chapter), maxLines = 1)
+                    Text(
+                        stringResource(R.string.reader_illustration_whole_chapter),
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
             if (stylePresets.isNotEmpty()) {
@@ -272,18 +294,18 @@ internal fun ReaderIllustrationQuickPanel(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
+                        ReaderSelectableChip(
+                            label = stringResource(R.string.reader_illustration_style_preset_none),
                             selected = activeStyleId == null,
-                            onClick = { onSelectStylePreset(null) },
-                            label = { Text(stringResource(R.string.reader_illustration_style_preset_none)) },
-                            modifier = Modifier.testTag("reader-illustration-style-preset-none")
+                            tag = "reader-illustration-style-preset-none",
+                            onClick = { onSelectStylePreset(null) }
                         )
                         stylePresets.forEach { preset ->
-                            FilterChip(
+                            ReaderSelectableChip(
+                                label = stylePresetName(preset),
                                 selected = activeStyleId == preset.id,
-                                onClick = { onSelectStylePreset(preset.id) },
-                                label = { Text(stylePresetName(preset), maxLines = 1) },
-                                modifier = Modifier.testTag("reader-illustration-style-preset-${preset.id}")
+                                tag = "reader-illustration-style-preset-${preset.id}",
+                                onClick = { onSelectStylePreset(preset.id) }
                             )
                         }
                     }
@@ -309,12 +331,13 @@ internal fun ReaderIllustrationQuickPanel(
                 ))
                 if (tasks.isNotEmpty()) add(stringResource(R.string.ui_r3_task_count, tasks.size))
             }.joinToString(" · ")
-            FoldSection(
+            QuickPanelFoldSection(
                 title = stringResource(R.string.reader_illustration_fold_title),
                 summary = foldSummary,
-                initiallyExpanded = false,
-                bordered = true,
-                testTag = "reader-illustration-policy-section"
+                testTag = "reader-illustration-policy-section",
+                ink = ink,
+                muted = muted,
+                hairline = hairline
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
@@ -436,34 +459,6 @@ internal fun ReaderIllustrationQuickPanel(
                     Text(stringResource(R.string.action_cancel))
                 }
             }
-        )
-    }
-}
-
-@Composable
-private fun BatchCountPill(
-    selected: Boolean,
-    label: String,
-    tag: String,
-    accent: Color,
-    accentContainer: Color,
-    idle: Color,
-    muted: Color,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        color = if (selected) accentContainer else idle,
-        contentColor = if (selected) accent else muted,
-        border = if (selected) BorderStroke(1.dp, accent.copy(alpha = 0.35f)) else null,
-        modifier = Modifier.testTag(tag).semantics { this.selected = selected }
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }

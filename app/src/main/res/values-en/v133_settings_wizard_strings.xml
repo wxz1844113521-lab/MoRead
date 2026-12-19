@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.33 C 线：全局生图设置视觉分层与破坏性操作确认 -->
+    <string name="v133_image_gen_section_scheme">Scheme</string>
+    <string name="v133_image_gen_section_provider">Provider</string>
+    <string name="v133_image_gen_selected">Selected</string>
+    <string name="v133_image_gen_summary_host">Host</string>
+    <string name="v133_image_gen_summary_model_size">Model · Size</string>
+    <string name="v133_image_gen_summary_empty">Not set</string>
+    <string name="v133_image_gen_delete_key_title">Delete API key?</string>
+    <string name="v133_image_gen_delete_key_message">Providers that require authentication will stop working until you enter a new key.</string>
+    <string name="v133_image_gen_delete_key_confirm">Delete</string>
+    <string name="v133_image_gen_delete_key_cancel">Cancel</string>
+
+    <!-- v1.33 C 线：智绘阅读向导重构 -->
+    <string name="v133_wizard_step1_title">Step 1 · Style and preset</string>
+    <string name="v133_wizard_step2_title">Step 2 · Density and consistency</string>
+    <string name="v133_wizard_step3_title">Step 3 · Automation and pre-generation</string>
+    <string name="v133_wizard_recommended">Recommended</string>
+    <string name="v133_wizard_preset_follow_desc">Recommended · matches a built-in preset to the current model automatically</string>
+    <string name="v133_wizard_preset_option_desc">Use this preset\'s prompt style and shot rules</string>
+    <string name="v133_wizard_style_active_label">Currently active</string>
+    <string name="v133_wizard_style_active_summary">Uses the scheme and style from global image settings</string>
+    <string name="v133_wizard_style_adjust_action">Adjust style and scheme ›</string>
+
+    <!-- v1.33 C 线：阅读页正文配图快捷浮层一致性 -->
+    <string name="v133_reader_selected_badge">Selected</string>
+</resources>
