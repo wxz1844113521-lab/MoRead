@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.33 track B: illustration center characters & lore information architecture -->
+    <string name="v133_character_lock_state_locked">Locked</string>
+    <string name="v133_character_more_actions">Character actions</string>
+    <string name="v133_character_look_actions">Look actions</string>
+    <string name="v133_suggestion_source_single">Source: chapter %1$d</string>
+    <string name="v133_suggestion_duplicate_count">%1$d duplicates merged</string>
+    <string name="v133_accept_all_confirm_title">Accept all suggestions?</string>
+    <string name="v133_accept_all_confirm_message">This will accept and lock %1$d suggestions, including %2$d characters that already have a fixed appearance.</string>
+    <string name="v133_accept_all_confirm_action">Accept all</string>
+</resources>

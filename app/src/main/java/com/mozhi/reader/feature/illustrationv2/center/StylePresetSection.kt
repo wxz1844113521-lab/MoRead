@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -19,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +45,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.illustration.vision.StylePresetState
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
+import com.mozhi.reader.core.illustration.vision.composeStylePrompt
 import com.mozhi.reader.core.illustration.vision.effectivePixelSize
 import com.mozhi.reader.feature.illustrationv2.FoldSection
 import java.util.UUID
@@ -146,16 +151,20 @@ internal fun StylePresetSection(
                     modifier = Modifier.testTag("style-preset-mode-book")
                 )
                 Box(Modifier.weight(1f))
-                TextButton(
+                OutlinedButton(
                     enabled = canEdit,
                     onClick = {
                         failed = false
                         editingIsNew = true
                         editing = StylePreset(id = "custom-${UUID.randomUUID()}", name = "", builtIn = false)
                     },
-                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier.testTag("style-preset-new")
-                ) { Text(stringResource(R.string.style_preset_new), style = MaterialTheme.typography.labelMedium) }
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.style_preset_new), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
             state.presets.forEach { preset ->
@@ -163,9 +172,7 @@ internal fun StylePresetSection(
                     val displayName = stylePresetName(preset)
                     var menu by remember(preset.id) { mutableStateOf(false) }
                     val selected = active?.id == preset.id
-                    val primarySubtitle = preset.note.trim().takeIf { it.isNotEmpty() }
-                        ?: listOf(preset.artistTags, preset.styleTags)
-                            .filter(String::isNotBlank).joinToString(", ")
+                    val promptPreview = stylePresetPromptPreview(preset)
                     val bindingSummary = stylePresetRowMeta(preset)
                     Row(
                         Modifier.fillMaxWidth().testTag("style-preset-row-${preset.id}")
@@ -187,13 +194,14 @@ internal fun StylePresetSection(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (primarySubtitle.isNotBlank()) {
+                            if (promptPreview.isNotBlank()) {
                                 Text(
-                                    primarySubtitle,
+                                    promptPreview,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("style-preset-prompt-${preset.id}")
                                 )
                             }
                             if (bindingSummary.isNotBlank()) {
@@ -318,6 +326,10 @@ internal fun StylePresetSection(
         )
     }
 }
+
+/** Row subtitle: a user note wins over the English prompt preview. */
+internal fun stylePresetPromptPreview(preset: StylePreset): String =
+    preset.note.trim().ifEmpty { composeStylePrompt(preset).trim() }
 
 @Composable
 private fun stylePresetRowMeta(preset: StylePreset): String {

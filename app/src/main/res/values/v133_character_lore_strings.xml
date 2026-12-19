@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.33 线 B：智绘中心角色页与设定集信息架构重构 -->
+    <string name="v133_character_lock_state_locked">已锁定</string>
+    <string name="v133_character_more_actions">角色操作</string>
+    <string name="v133_character_look_actions">造型操作</string>
+    <string name="v133_suggestion_source_single">来源：第 %1$d 章</string>
+    <string name="v133_suggestion_duplicate_count">已合并 %1$d 条重复</string>
+    <string name="v133_accept_all_confirm_title">确认全部通过？</string>
+    <string name="v133_accept_all_confirm_message">将接受并锁定 %1$d 条建议，其中 %2$d 位角色已存在固定外貌。</string>
+    <string name="v133_accept_all_confirm_action">确认通过</string>
+</resources>
