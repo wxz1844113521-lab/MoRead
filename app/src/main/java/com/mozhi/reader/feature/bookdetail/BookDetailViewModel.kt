@@ -36,6 +36,8 @@ import com.mozhi.reader.core.library.NoteExporter
 import com.mozhi.reader.core.library.NoteRepository
 import com.mozhi.reader.core.library.ShelfOrganizationRepository
 import com.mozhi.reader.feature.illustrationexport.BookExportCoordinator
+import com.mozhi.reader.feature.illustrationexport.EpubExportEstimateSource
+import com.mozhi.reader.feature.illustrationexport.EpubExportOptions
 import com.mozhi.reader.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -350,16 +352,22 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
-    fun exportIllustratedEpub(destination: Uri, chapterRange: IntRange? = null) = exportArtifact(R.string.book_export_epub_success) {
-        bookExportCoordinator.exportEpub(bookId, destination, chapterRange)
+    fun exportIllustratedEpub(destination: Uri, chapterRange: IntRange? = null,
+        options: EpubExportOptions = EpubExportOptions()) = exportArtifact(R.string.book_export_epub_success) {
+        bookExportCoordinator.exportEpub(bookId, destination, chapterRange, options)
     }
 
-    fun exportIllustrationAlbum(destination: Uri) = exportArtifact(R.string.book_export_album_success) {
-        bookExportCoordinator.exportAlbum(bookId, destination)
-    }
+    fun exportIllustrationAlbum(destination: Uri) = exportArtifact(R.string.book_export_album_success) { bookExportCoordinator.exportAlbum(bookId, destination) }
 
-    fun exportPortableBook(destination: Uri) = exportArtifact(R.string.book_export_portable_success) {
-        bookExportCoordinator.exportPortableBook(bookId, destination)
+    fun exportPortableBook(destination: Uri) = exportArtifact(R.string.book_export_portable_success) { bookExportCoordinator.exportPortableBook(bookId, destination) }
+
+    private val mutableEpubEstimateSource = MutableStateFlow<EpubExportEstimateSource?>(null)
+    val epubEstimateSource = mutableEpubEstimateSource.asStateFlow()
+
+    fun prepareEpubEstimate() = viewModelScope.launch {
+        mutableEpubEstimateSource.value = runCatching {
+            collectEpubExportEstimateSource(bookId, libraryRepository, illustrationRepository, uiState.value.book?.coverPath)
+        }.getOrNull()
     }
 
     fun previewPortableBook(source: Uri) {

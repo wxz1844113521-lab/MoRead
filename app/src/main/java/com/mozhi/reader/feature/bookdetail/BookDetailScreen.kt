@@ -186,7 +186,6 @@ fun BookDetailScreen(
     var showAnnotations by remember { mutableStateOf(false) }
     var showMoreInfo by remember { mutableStateOf(false) }
     var showBookExport by remember { mutableStateOf(false) }
-    var exportChapterRange by remember { mutableStateOf<IntRange?>(null) }
     var showNoteEditor by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<NoteEntity?>(null) }
     var selectedIllustration by remember { mutableStateOf<IllustrationEntity?>(null) }
@@ -212,9 +211,6 @@ fun BookDetailScreen(
     val coverPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> uri?.let(viewModel::prepareCover) }
-    val epubExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/epub+zip")
-    ) { uri -> uri?.let { viewModel.exportIllustratedEpub(it, exportChapterRange) } }
     val albumExport = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri -> uri?.let(viewModel::exportIllustrationAlbum) }
@@ -397,6 +393,7 @@ fun BookDetailScreen(
         }
         }
         }
+        BookDetailStatusScrim(color = baseScheme.surface, modifier = Modifier.align(Alignment.TopCenter))
 
         if (showMoreInfo) {
             BookDetailMoreInfoSheet(
@@ -409,30 +406,8 @@ fun BookDetailScreen(
             )
         }
 
-        if (showBookExport) {
-            BookExportDialog(
-                onDismiss = { showBookExport = false },
-                onEpub = {
-                    showBookExport = false
-                    epubExport.launch("${book.title.safeExportName()}.epub")
-                },
-                chapterCount = state.chapters.size,
-                range = exportChapterRange,
-                onRangeChange = { exportChapterRange = it },
-                onAlbum = {
-                    showBookExport = false
-                    albumExport.launch("${book.title.safeExportName()}-illustration-album.zip")
-                },
-                onPortable = {
-                    showBookExport = false
-                    portableExport.launch("${book.title.safeExportName()}-portable-book.zip")
-                },
-                onImportPreview = {
-                    showBookExport = false
-                    portableImport.launch(arrayOf("application/zip", "application/octet-stream"))
-                }
-            )
-        }
+        BookExportHost(show = showBookExport, bookTitle = book.title, chapterCount = state.chapters.size,
+            viewModel = viewModel, onDismiss = { showBookExport = false })
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier

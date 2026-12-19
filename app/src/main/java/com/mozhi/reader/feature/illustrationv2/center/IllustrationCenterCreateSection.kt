@@ -171,7 +171,7 @@ internal fun IllustrationCenterCreateSection(
     val canAnalyze = !state.busy && state.drafts.isNotEmpty() && scheme != null && state.splitProposals.isEmpty()
     val castSummary = state.selections.mapNotNull { selected ->
         chapter?.characters?.firstOrNull { it.key == selected.characterKey }?.name
-    }.joinToString(" · ").ifBlank { stringResource(R.string.iv2_host_no_cast) }
+    }.joinToString(" · ") // 空白表示尚无锁定角色，由选段页展示带直达动作的自然提示。
     val splitUi = state.splitProposals.mapIndexed { index, proposal ->
         SplitProposalUi(
             id = "split-$index-${proposal.passageIds.joinToString("-")}",

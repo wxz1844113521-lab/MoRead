@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -18,7 +16,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.feature.illustrationexport.EpubExportOptions
@@ -85,44 +85,32 @@ internal fun EpubExportOptionsSection(
     }
 }
 
-/** Live size estimate bar shown before starting an EPUB export. */
+/** Live size estimate summary shown before starting an EPUB export; hidden until real data exists. */
 @Composable
 internal fun EpubExportEstimateBar(
     estimate: EpubExportSizeEstimate?,
     modifier: Modifier = Modifier
 ) {
+    if (estimate == null) return
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().testTag("book-export-estimate"),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHighest
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(stringResource(R.string.book_export_estimate_title), style = MaterialTheme.typography.labelMedium)
             Text(
-                if (estimate == null) {
-                    stringResource(R.string.book_export_estimate_unavailable)
-                } else {
-                    stringResource(
-                        R.string.book_export_estimate_summary,
-                        estimate.formattedSize,
-                        estimate.illustrationCount
-                    )
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (estimate == null) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.primary
-                }
-            )
-            LinearProgressIndicator(
-                progress = { estimate?.sizeFraction ?: 0f },
-                modifier = Modifier.fillMaxWidth().height(4.dp),
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                drawStopIndicator = {}
+                stringResource(
+                    R.string.book_export_estimate_summary,
+                    estimate.formattedSize,
+                    estimate.illustrationCount
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary
             )
         }
     }

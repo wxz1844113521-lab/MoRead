@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Book detail · illustrated novel export sheet -->
+    <string name="v133_book_export_description_short">Only adopted in-body illustrations are included. You can limit the export to a chapter range.</string>
+    <string name="v133_book_export_album_desc">Adopted illustrations only</string>
+    <string name="v133_book_export_portable_desc">Includes book metadata and cover</string>
+    <string name="v133_book_export_preview_desc">Validates the file and previews its contents without changing your shelf</string>
+
+    <!-- Illustration center · Create tab -->
+    <string name="v133_center_create_primary_split">Split into shots with AI</string>
+    <string name="v133_center_create_primary_split_cost">Uses a text model and may incur a small fee.</string>
+    <string name="v133_center_create_skip_split">Skip shots · Single image</string>
+    <string name="v133_center_create_skip_split_hint">Draws this passage as one illustration without splitting shots</string>
+    <string name="v133_center_create_empty_title">No passage selected yet</string>
+    <string name="v133_center_create_empty_body">Long-press a passage in the reader and choose Illustrate to bring it here, or tap Smart picks for this chapter to choose scenes automatically.</string>
+    <string name="v133_center_create_empty_action">Smart picks for this chapter</string>
+    <string name="v133_center_cast_unlocked">No locked character look yet — scenes only this time · Lock now</string>
+
+    <!-- Illustration center · Gallery empty state -->
+    <string name="v133_center_gallery_empty_title">No illustrations yet</string>
+    <string name="v133_center_gallery_empty_desc">Select a passage or use smart picks in Create, then adopt a candidate to see it here.</string>
+    <string name="v133_center_gallery_empty_action">Go to Create</string>
+</resources>

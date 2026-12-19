@@ -60,7 +60,8 @@ private fun castLabels(item: IllustrationEntity): List<String> =
 @Composable
 internal fun IllustrationCenterGallerySection(
     center: IllustrationCenterState,
-    viewModel: IllustrationCenterViewModel
+    viewModel: IllustrationCenterViewModel,
+    onGoCreate: () -> Unit = {}
 ) {
     if (!center.hasBook) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -184,9 +185,14 @@ internal fun IllustrationCenterGallerySection(
         }
         if (viewTab == GalleryViewTab.QUEUE) {
             IllustrationCenterQueueTab(center, viewModel, Modifier.fillMaxWidth().weight(1f))
+        } else if (filtered.isEmpty() && center.gallery.isEmpty()) {
+            GalleryEmptyState(
+                onGoCreate = onGoCreate,
+                modifier = Modifier.fillMaxWidth().weight(1f).testTag("gallery-empty-state")
+            )
         } else if (filtered.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (center.gallery.isEmpty()) stringResource(R.string.iv2_center_gallery_empty) else stringResource(R.string.i18n_cleanup_gallery_empty_filtered),
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.i18n_cleanup_gallery_empty_filtered),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
             }
