@@ -12,10 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -38,7 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.characteranalysis.CharacterRole
-import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.database.entity.StudioMaterialEntity
 import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryState
@@ -85,14 +80,14 @@ internal fun IllustrationCenterCharacterSection(
             Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(stringResource(R.string.i18n_cleanup_tab_characters) to state.characters.size, stringResource(R.string.i18n_cleanup_tab_outfits) to state.outfits.size)
-                    .forEachIndexed { index, (label, count) ->
-                        FilterChip(selected = subTab == index, onClick = { subTab = index },
-                            label = { Text("$label $count") },
-                            modifier = Modifier.weight(1f).testTag("center-char-tab-$index"))
-                    }
-            }
+            CharacterSectionTabs(
+                tabs = listOf(
+                    stringResource(R.string.i18n_cleanup_tab_characters) to state.characters.size,
+                    stringResource(R.string.i18n_cleanup_tab_outfits) to state.outfits.size
+                ),
+                selectedIndex = subTab,
+                onSelect = { subTab = it }
+            )
         }
         if (subTab == 0) {
         item {
@@ -106,30 +101,20 @@ internal fun IllustrationCenterCharacterSection(
         item {
             val protagonistCount = state.characters.count { state.roles[it.name.trim()] == CharacterRole.PROTAGONIST }
             val supportingCount = state.characters.count { state.roles[it.name.trim()] == CharacterRole.SUPPORTING }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
+            CharacterRoleFilterTabs(
+                filters = listOf(
                     stringResource(R.string.iv2_center_character_role_all, state.characters.size) to 0,
                     stringResource(R.string.iv2_center_character_role_protagonist, protagonistCount) to 1,
                     stringResource(R.string.iv2_center_character_role_supporting, supportingCount) to 2
-                ).forEach { (label, index) ->
-                    FilterChip(selected = roleFilter == index, onClick = { roleFilter = index },
-                        label = { Text(label, maxLines = 1) },
-                        modifier = Modifier.weight(1f).testTag("character-role-filter-$index"))
-                }
-                TextButton(enabled = state.ready && !state.busy && !state.classifyingRoles,
-                    onClick = viewModel::classifyRoles,
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                    modifier = Modifier.height(32.dp).testTag("character-role-classify")) {
-                    Text(stringResource(if (state.classifyingRoles) R.string.iv2_center_character_role_classifying
-                        else R.string.iv2_center_character_role_classify),
-                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                }
-            }
+                ),
+                selectedIndex = roleFilter,
+                onSelect = { roleFilter = it },
+                classifyEnabled = state.ready && !state.busy && !state.classifyingRoles,
+                classifying = state.classifyingRoles,
+                onClassify = viewModel::classifyRoles
+            )
         }
         item {
-            var confirmAcceptAll by remember { mutableStateOf(false) }
-            var lockAcceptedAppearance by remember { mutableStateOf(true) }
             val pendingReview = state.suggestions.size
             val analysisSummary = buildString {
                 append(if (state.analysis.analyzedThroughChapter >= 0) stringResource(R.string.i18n_cleanup_character_analyzed_through, state.analysis.analyzedThroughChapter + 1) else stringResource(R.string.i18n_cleanup_character_not_analyzed))
@@ -184,68 +169,17 @@ internal fun IllustrationCenterCharacterSection(
                             Text(stringResource(R.string.nai_analysis_check), style = MaterialTheme.typography.labelMedium)
                         }
                     }
-                    if (state.suggestions.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.iv2_center_characters_inbox, state.suggestions.size),
-                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f))
-                            TextButton(enabled = !state.busy, onClick = { viewModel.reviewAllSuggestions(false) },
-                                contentPadding = PaddingValues(horizontal = 6.dp),
-                                modifier = Modifier.testTag("nai-suggestions-reject-all")) {
-                                Text(stringResource(R.string.i18n_cleanup_ignore_all), style = MaterialTheme.typography.labelMedium)
-                            }
-                            FilledTonalButton(enabled = !state.busy,
-                                onClick = {
-                                    lockAcceptedAppearance = true
-                                    if (state.suggestions.size > 1) confirmAcceptAll = true
-                                    else viewModel.reviewAllSuggestions(true)
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp),
-                                modifier = Modifier.height(32.dp).testTag("nai-suggestions-accept-all")) {
-                                Text(stringResource(R.string.char_lock_accept_all_confirm),
-                                    style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                        state.suggestions.forEach { suggestion ->
-                            SuggestionCard(suggestion, state.busy,
-                                onReject = { viewModel.reviewSuggestion(suggestion.id, false) },
-                                onAccept = { viewModel.reviewSuggestion(suggestion.id, true) })
-                        }
-                    }
+                    CharacterSuggestionInbox(
+                        suggestions = state.suggestions,
+                        characters = state.characters,
+                        busy = state.busy,
+                        onRejectAll = { viewModel.reviewAllSuggestions(false) },
+                        onAcceptAll = { viewModel.reviewAllSuggestions(true, lockAppearance = true) },
+                        onReject = { viewModel.reviewSuggestion(it.id, false) },
+                        onAccept = { viewModel.reviewSuggestion(it.id, true) }
+                    )
                 }
             }
-            if (confirmAcceptAll) AlertDialog(
-                onDismissRequest = { confirmAcceptAll = false },
-                title = { Text(stringResource(R.string.char_lock_accept_all_title)) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.char_lock_accept_all_message, state.suggestions.size))
-                        if (state.suggestions.any { it.field == SuggestionFields.APPEARANCE }) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = lockAcceptedAppearance,
-                                    onCheckedChange = { lockAcceptedAppearance = it },
-                                    enabled = !state.busy,
-                                    modifier = Modifier.testTag("nai-suggestions-accept-all-lock"))
-                                Text(stringResource(R.string.char_lock_accept_all_lock_option),
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmAcceptAll = false
-                        viewModel.reviewAllSuggestions(true, lockAcceptedAppearance)
-                    }, modifier = Modifier.testTag("nai-suggestions-accept-all-confirm")) {
-                        Text(stringResource(R.string.char_lock_accept_all_confirm))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmAcceptAll = false }) {
-                        Text(stringResource(R.string.char_lock_cancel))
-                    }
-                })
         }
         item {
             val lockableCount = state.characters.count { appearanceNeedsLock(it) }

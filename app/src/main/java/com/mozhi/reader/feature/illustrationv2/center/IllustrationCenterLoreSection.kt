@@ -224,7 +224,7 @@ internal fun IllustrationCenterLoreSection(
             )
         }
         item {
-            FoldSection(
+            DirectorPresetFoldSection(
                 title = stringResource(R.string.dual_director_section_title),
                 summary = presetSummary,
                 initiallyExpanded = false,
