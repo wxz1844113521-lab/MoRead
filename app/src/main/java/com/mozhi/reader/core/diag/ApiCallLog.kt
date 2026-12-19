@@ -24,7 +24,9 @@ data class ApiCallLogEntry(
     val requestPreview: String? = null,
     val responseType: String? = null,
     val responsePreview: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    /** Optional purpose label (e.g. 生图 / 整章规划 / 对话/分析); empty for legacy logs. */
+    val purpose: String = ""
 ) {
     val succeeded: Boolean get() = error == null && status in 200..299
 }

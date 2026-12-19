@@ -465,8 +465,8 @@ class NovelAiImageClient(
 
     companion object {
         /** Conservative adapter preflight estimate; NovelAI's actual limit is token based. */
-        const val NOVELAI_PROMPT_PREFLIGHT_CHARS = 1_000
-        /** V5 支持自然语言长提示词，单独放行更宽预算；V4.5 仍保持 1_000。 */
+        const val NOVELAI_PROMPT_PREFLIGHT_CHARS = 2_400
+        /** V5 支持自然语言长提示词，单独放行更宽预算；V4.5 对应 T5-XXL 512 tokens 约 2_400 字符。 */
         const val NOVELAI_V5_PROMPT_PREFLIGHT_CHARS = 4_000
         const val DEFAULT_BASE_URL = "https://image.novelai.net"
         const val DEFAULT_SAMPLER = "k_euler_ancestral"
