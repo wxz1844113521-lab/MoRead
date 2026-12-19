@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 生图设置一级主页 -->
+    <string name="v134_settings_subtitle">生图接口、创作预设、设定集与排障</string>
+    <string name="v134_settings_section_api_defaults">接口与默认策略</string>
+    <string name="v134_settings_section_creation_presets">创作预设与设定集</string>
+    <string name="v134_settings_section_diagnostics">排障与日志</string>
+    <string name="v134_settings_scheme_title">生图接口方案</string>
+    <string name="v134_settings_scheme_empty">尚未配置方案</string>
+    <string name="v134_settings_policy_title">新书默认配图策略</string>
+    <string name="v134_settings_policy_summary_unset">未设置 · 手动 · 自适应 · 提前 1 章</string>
+    <string name="v134_settings_policy_summary">%1$s · %2$s · 提前 %3$d 章</string>
+    <string name="v134_settings_analysis_title">全书库自动分析角色</string>
+    <string name="v134_settings_analysis_subtitle">关闭后不再自动分析新角色，单本书可单独覆盖</string>
+    <string name="v134_settings_diag_title">脱敏诊断与日志</string>
+    <string name="v134_settings_diag_subtitle">导出脱敏诊断包，或清空本地审计日志</string>
+
+    <string name="v134_settings_style_title">画风预设</string>
+    <string name="v134_settings_style_summary_unset">未选择全局画风</string>
+    <string name="v134_settings_style_summary">%1$s · %2$s</string>
+    <string name="v134_settings_director_title">导演预设与 ST 模板</string>
+    <string name="v134_settings_director_summary">单图：%1$s · 整章：%2$s</string>
+    <string name="v134_settings_lore_title">全局视觉设定集</string>
+    <string name="v134_settings_lore_summary">已启用 %1$d 条 · 共 %2$d 条</string>
+
+    <!-- 新书默认策略底部抽屉 -->
+    <string name="v134_settings_policy_sheet_title">新书默认配图策略</string>
+    <string name="v134_settings_policy_pregen_title">提前预画章节</string>
+    <string name="v134_settings_policy_pregen_option">提前 %1$d 章</string>
+    <string name="v134_settings_policy_close">关闭</string>
+
+    <!-- 接口方案子页 -->
+    <string name="v134_settings_scheme_page_title">生图接口方案</string>
+    <string name="v134_settings_new_scheme">新建方案</string>
+
+    <!-- 画风子页 -->
+    <string name="v134_style_page_title">画风预设</string>
+    <string name="v134_style_section_title">全局默认画风</string>
+    <string name="v134_style_page_desc">选择全局默认画风；每本书可在本书设置中单独覆盖。</string>
+    <string name="v134_style_selected_badge">当前全局</string>
+    <string name="v134_style_new">新建画风</string>
+    <string name="v134_style_none_hint">未选择全局画风，生成时将回退到本书标签。</string>
+
+    <!-- 导演与 ST 子页 -->
+    <string name="v134_director_page_title">导演预设与 ST 模板</string>
+    <string name="v134_director_import_title">导入预设文件</string>
+    <string name="v134_director_import_desc">自动识别单图导演或整章多图 ST 模板</string>
+    <string name="v134_director_import_action">导入</string>
+    <string name="v134_director_duplicate_name">%1$s 副本</string>
+    <string name="v134_director_delete_title">删除导演预设</string>
+    <string name="v134_director_delete_message">确定删除「%1$s」？</string>
+    <string name="v134_director_delete_confirm">删除</string>
+    <string name="v134_director_field_temperature_label">Temperature</string>
+    <string name="v134_director_field_top_p_label">Top P</string>
+    <string name="v134_director_field_max_tokens_label">最大输出 Token</string>
+    <string name="v134_director_field_temperature_hint">0–2，留空跟随连接参数</string>
+    <string name="v134_director_field_top_p_hint">0–1，留空跟随连接参数</string>
+    <string name="v134_director_field_max_tokens_hint">留空跟随连接参数</string>
+    <string name="v134_st_director_disable">停用</string>
+    <string name="v134_st_director_disabled_notice">已停用整章多图模板，回退到内置轻量单次规划</string>
+
+    <!-- 全局视觉设定集子页 -->
+    <string name="v134_lore_page_title">全局视觉设定集</string>
+    <string name="v134_lore_page_desc">作用于所有书籍的常驻与触发视觉设定。</string>
+    <string name="v134_lore_section_title">跨书设定</string>
+    <string name="v134_lore_add">新增全局设定</string>
+    <string name="v134_lore_import">导入世界书</string>
+    <string name="v134_lore_empty">暂无全局设定，点击上方新增或导入世界书。</string>
+    <string name="v134_lore_unnamed">未命名设定</string>
+    <string name="v134_lore_constant_badge">常驻</string>
+    <string name="v134_lore_trigger_badge">触发 %1$d 词</string>
+
+    <!-- 设置操作提示 -->
+    <string name="v134_style_selected">已切换全局画风</string>
+    <string name="v134_style_saved">已保存画风预设</string>
+    <string name="v134_style_deleted">已删除画风预设</string>
+    <string name="v134_style_default_restored">已恢复默认画风</string>
+    <string name="v134_director_selected">已切换导演预设</string>
+    <string name="v134_director_saved">已保存导演预设</string>
+    <string name="v134_director_deleted">已删除导演预设</string>
+    <string name="v134_st_selected">已启用 ST 模板</string>
+    <string name="v134_st_disabled">已停用 ST 模板</string>
+    <string name="v134_st_saved">已保存 ST 模板</string>
+    <string name="v134_st_deleted">已删除 ST 模板</string>
+    <string name="v134_st_renamed">已重命名 ST 模板</string>
+    <string name="v134_st_imported">已导入并启用 ST 模板</string>
+    <string name="v134_lore_saved">已保存设定</string>
+    <string name="v134_lore_deleted">已删除设定</string>
+    <string name="v134_lore_imported">已导入 %1$d 条设定</string>
+    <string name="v134_lore_op_failed">操作失败：%1$s</string>
+
+    <!-- 本书设置抽屉 -->
+    <string name="v134_book_settings_global_title">管理全局预设与设定集</string>
+    <string name="v134_book_settings_global_summary">画风、导演与 ST 模板、全局视觉设定</string>
+    <string name="v134_book_settings_style_title">本书画风</string>
+    <string name="v134_book_settings_style_follow">跟随全局</string>
+    <string name="v134_book_settings_style_book">本书专用</string>
+    <string name="v134_book_settings_style_none">未选择画风</string>
+    <string name="v134_book_settings_style_summary">%1$s · %2$s</string>
+    <string name="v134_book_settings_auto_summary">%1$s · %2$s · 提前 %3$d 章</string>
+</resources>

@@ -4,13 +4,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -34,15 +34,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * 整章多图模板（ST）分组：展示当前 ST 预设与启用条数，提供「管理预设」与「规划整章多图」。
+ * 整章多图模板（ST）分组：展示当前 ST 预设与启用条数，提供「管理预设」、
+ * 「规划整章多图」与激活态下的一键「停用」。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StDirectorPresetCard(
     presets: List<StPresetDocument>,
     activeId: String?,
     busy: Boolean,
     onRun: () -> Unit,
-    onManage: () -> Unit
+    onManage: () -> Unit,
+    onDisable: () -> Unit = {},
+    showRun: Boolean = true
 ) {
     val active = presets.firstOrNull { it.id == activeId }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -57,22 +61,35 @@ internal fun StDirectorPresetCard(
             else "${active.name} · ${stringResource(R.string.st_director_entries, active.enabledEntries.size, active.entries.size)}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("st-director-active-name")
         )
         if (presets.isEmpty()) {
             Text(stringResource(R.string.st_manager_empty), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             TextButton(onClick = onManage, enabled = !busy,
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 modifier = Modifier.testTag("st-director-manage")) {
                 Text(stringResource(R.string.st_manager_manage), style = MaterialTheme.typography.labelMedium)
             }
-            FilledTonalButton(onClick = onRun, enabled = !busy && active != null,
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                modifier = Modifier.height(38.dp).testTag("st-director-run")) {
-                Text(stringResource(R.string.st_director_run), style = MaterialTheme.typography.labelMedium)
+            if (showRun) {
+                FilledTonalButton(onClick = onRun, enabled = !busy && active != null,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    modifier = Modifier.height(38.dp).testTag("st-director-run")) {
+                    Text(stringResource(R.string.st_director_run), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            if (active != null) {
+                OutlinedButton(onClick = onDisable, enabled = !busy,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    modifier = Modifier.height(38.dp).testTag("st-director-disable")) {
+                    Text(stringResource(R.string.v134_st_director_disable), style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }
@@ -92,7 +109,9 @@ internal fun StDirectorPresetSection(
     onRun: () -> Unit,
     onSavePreset: (StPresetDocument) -> Unit,
     onDeletePreset: (String) -> Unit,
-    onRenamePreset: (String, String) -> Unit
+    onRenamePreset: (String, String) -> Unit,
+    onDisable: () -> Unit = {},
+    showRun: Boolean = true
 ) {
     var editorOpen by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<StPresetDocument?>(null) }
@@ -126,7 +145,9 @@ internal fun StDirectorPresetSection(
             activeId = activeId,
             busy = busy,
             onRun = onRun,
-            onManage = { editorOpen = true }
+            onManage = { editorOpen = true },
+            onDisable = onDisable,
+            showRun = showRun
         )
         exportStatus?.let { status ->
             Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)

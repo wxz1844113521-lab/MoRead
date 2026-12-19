@@ -289,7 +289,8 @@ internal fun IllustrationCenterLoreSection(
                         onRun = { viewModel.runStDirectorChapter() },
                         onSavePreset = viewModel::saveStDirectorPreset,
                         onDeletePreset = viewModel::deleteStDirectorPreset,
-                        onRenamePreset = viewModel::renameStDirectorPreset
+                        onRenamePreset = viewModel::renameStDirectorPreset,
+                        onDisable = { viewModel.selectStDirectorPreset(null) }
                     )
                 }
             }

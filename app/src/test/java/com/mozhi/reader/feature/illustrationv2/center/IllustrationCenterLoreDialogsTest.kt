@@ -3,11 +3,15 @@ package com.mozhi.reader.feature.illustrationv2.center
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -16,7 +20,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
-import org.junit.Assert.assertEquals
+import com.mozhi.reader.ui.theme.MoReadTheme
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.director.DirectorModelType
 import com.mozhi.reader.ai.director.DirectorPreset
@@ -101,7 +105,7 @@ class IllustrationCenterLoreDialogsTest {
             maxTokens = 1024
         )
         compose.setContent {
-            MaterialTheme {
+            MoReadTheme {
                 Surface {
                     DirectorPresetDialog(
                         preset = preset,
@@ -113,6 +117,25 @@ class IllustrationCenterLoreDialogsTest {
                 }
             }
         }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("director-preset-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("director-preset-sheet").assertIsDisplayed()
+        compose.onNodeWithTag("director-field-temperature").performScrollTo()
+        compose.onNodeWithText(context.getString(R.string.v134_director_field_temperature_label))
+            .assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.director_preset_field_temperature))
+            .assertDoesNotExist()
+        compose.onNodeWithTag("director-field-top-p").performScrollTo()
+        compose.onNodeWithText(context.getString(R.string.v134_director_field_top_p_label))
+            .assertIsDisplayed()
+        compose.onNodeWithTag("director-field-max-tokens").performScrollTo()
+        compose.onNodeWithText(context.getString(R.string.v134_director_field_max_tokens_label))
+            .assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.director_preset_field_top_p))
+            .assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.director_preset_field_max_tokens))
+            .assertDoesNotExist()
 
         compose.onNodeWithTag("director-field-temperature").performScrollTo()
             .performTextReplacement("3")
@@ -122,7 +145,7 @@ class IllustrationCenterLoreDialogsTest {
 
         compose.onNodeWithTag("director-field-name").performScrollTo()
             .performTextReplacement("  Cinematic tag director  ")
-        compose.onNodeWithTag("director-type-NATURAL_LANGUAGE").performClick()
+        compose.onNodeWithTag("director-type-NATURAL_LANGUAGE").performScrollTo().performClick()
         compose.onNodeWithTag("director-field-system").performScrollTo()
             .performTextReplacement("  direct the current excerpt  ")
         compose.onNodeWithTag("director-field-prefill").performScrollTo()
@@ -137,7 +160,7 @@ class IllustrationCenterLoreDialogsTest {
             .performTextReplacement("  best quality  ")
         compose.onNodeWithTag("director-field-negative").performScrollTo()
             .performTextReplacement("  blurry  ")
-        compose.onNodeWithTag("director-preset-save").assertIsEnabled().performClick()
+        compose.onNodeWithTag("director-preset-save").performScrollTo().assertIsEnabled().performClick()
 
         val actual = checkNotNull(saved)
         assertEquals("Cinematic tag director", actual.name)
@@ -257,6 +280,39 @@ class IllustrationCenterLoreDialogsTest {
         compose.onNodeWithText(
             context.getString(R.string.st_trigger_preview_skipped_trigger_words, "雨夜、不存在词")
         ).assertIsDisplayed()
+    }
+
+    @Test fun stDirectorCardOffersOneTapDisableOnlyWhilePresetIsActive() {
+        var disabled = false
+        val document = StPresetDocument(
+            id = "st-long",
+            name = "超长名称的整章多图模板用于验证两行不截断",
+            entries = listOf(StPresetEntry("sys", "系统", "system", true, "输出图片", 0))
+        )
+        var activeId by mutableStateOf<String?>("st-long")
+        compose.setContent {
+            MoReadTheme {
+                Surface {
+                    StDirectorPresetCard(
+                        presets = listOf(document),
+                        activeId = activeId,
+                        busy = false,
+                        onRun = {},
+                        onManage = {},
+                        onDisable = {
+                            disabled = true
+                            activeId = null
+                        }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("st-director-active-name").assertIsDisplayed()
+        compose.onNodeWithTag("st-director-run").assertIsDisplayed()
+        compose.onNodeWithTag("st-director-disable").assertIsDisplayed().performClick()
+        assertTrue(disabled)
+        compose.onNodeWithTag("st-director-disable").assertDoesNotExist()
+        compose.onNodeWithTag("st-director-run").assertIsNotEnabled()
     }
 
     @Test fun cleanPreviewStripsCommentMarkersAndSeparatorLines() {

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Image generation settings home -->
+    <string name="v134_settings_subtitle">Image API, presets, lore and diagnostics</string>
+    <string name="v134_settings_section_api_defaults">API &amp; default policy</string>
+    <string name="v134_settings_section_creation_presets">Creation presets &amp; lore</string>
+    <string name="v134_settings_section_diagnostics">Diagnostics &amp; logs</string>
+    <string name="v134_settings_scheme_title">Image API scheme</string>
+    <string name="v134_settings_scheme_empty">No scheme configured yet</string>
+    <string name="v134_settings_policy_title">Default illustration policy for new books</string>
+    <string name="v134_settings_policy_summary_unset">Not set · Manual · Adaptive · 1 chapter ahead</string>
+    <string name="v134_settings_policy_summary">%1$s · %2$s · %3$d chapters ahead</string>
+    <string name="v134_settings_analysis_title">Auto-analyze characters library-wide</string>
+    <string name="v134_settings_analysis_subtitle">When off, new characters are not analyzed automatically; each book can override</string>
+    <string name="v134_settings_diag_title">Redacted diagnostics &amp; logs</string>
+    <string name="v134_settings_diag_subtitle">Export a redacted diagnostics bundle or clear local audit logs</string>
+
+    <string name="v134_settings_style_title">Style presets</string>
+    <string name="v134_settings_style_summary_unset">No global style selected</string>
+    <string name="v134_settings_style_summary">%1$s · %2$s</string>
+    <string name="v134_settings_director_title">Director presets &amp; ST templates</string>
+    <string name="v134_settings_director_summary">Single: %1$s · Chapter: %2$s</string>
+    <string name="v134_settings_lore_title">Global visual lorebook</string>
+    <string name="v134_settings_lore_summary">%1$d enabled · %2$d total</string>
+
+    <!-- Default policy bottom sheet -->
+    <string name="v134_settings_policy_sheet_title">Default illustration policy for new books</string>
+    <string name="v134_settings_policy_pregen_title">Prefetch chapters</string>
+    <string name="v134_settings_policy_pregen_option">%1$d chapters ahead</string>
+    <string name="v134_settings_policy_close">Close</string>
+
+    <!-- API scheme subpage -->
+    <string name="v134_settings_scheme_page_title">Image API scheme</string>
+    <string name="v134_settings_new_scheme">New scheme</string>
+
+    <!-- Style subpage -->
+    <string name="v134_style_page_title">Style presets</string>
+    <string name="v134_style_section_title">Global default style</string>
+    <string name="v134_style_page_desc">Choose the global default style. Each book can override it in Book settings.</string>
+    <string name="v134_style_selected_badge">Global default</string>
+    <string name="v134_style_new">New style</string>
+    <string name="v134_style_none_hint">No global style selected; book tags are used as fallback.</string>
+
+    <!-- Director and ST subpage -->
+    <string name="v134_director_page_title">Director presets &amp; ST templates</string>
+    <string name="v134_director_import_title">Import preset file</string>
+    <string name="v134_director_import_desc">Detects single-image director or ST multi-image templates automatically</string>
+    <string name="v134_director_import_action">Import</string>
+    <string name="v134_director_duplicate_name">%1$s copy</string>
+    <string name="v134_director_delete_title">Delete director preset</string>
+    <string name="v134_director_delete_message">Delete %1$s?</string>
+    <string name="v134_director_delete_confirm">Delete</string>
+    <string name="v134_director_field_temperature_label">Temperature</string>
+    <string name="v134_director_field_top_p_label">Top P</string>
+    <string name="v134_director_field_max_tokens_label">Max output tokens</string>
+    <string name="v134_director_field_temperature_hint">0–2, blank follows connection settings</string>
+    <string name="v134_director_field_top_p_hint">0–1, blank follows connection settings</string>
+    <string name="v134_director_field_max_tokens_hint">Blank follows connection settings</string>
+    <string name="v134_st_director_disable">Disable</string>
+    <string name="v134_st_director_disabled_notice">Chapter template disabled; using the built-in lightweight single planning pass</string>
+
+    <!-- Global visual lorebook subpage -->
+    <string name="v134_lore_page_title">Global visual lorebook</string>
+    <string name="v134_lore_page_desc">Constant and triggered visual lore applied to every book.</string>
+    <string name="v134_lore_section_title">Cross-book entries</string>
+    <string name="v134_lore_add">Add global entry</string>
+    <string name="v134_lore_import">Import worldbook</string>
+    <string name="v134_lore_empty">No global entries yet. Add one or import a worldbook above.</string>
+    <string name="v134_lore_unnamed">Untitled entry</string>
+    <string name="v134_lore_constant_badge">Constant</string>
+    <string name="v134_lore_trigger_badge">%1$d trigger words</string>
+
+    <!-- Operation notices -->
+    <string name="v134_style_selected">Global style updated</string>
+    <string name="v134_style_saved">Style preset saved</string>
+    <string name="v134_style_deleted">Style preset deleted</string>
+    <string name="v134_style_default_restored">Default styles restored</string>
+    <string name="v134_director_selected">Director preset updated</string>
+    <string name="v134_director_saved">Director preset saved</string>
+    <string name="v134_director_deleted">Director preset deleted</string>
+    <string name="v134_st_selected">ST template enabled</string>
+    <string name="v134_st_disabled">ST template disabled</string>
+    <string name="v134_st_saved">ST template saved</string>
+    <string name="v134_st_deleted">ST template deleted</string>
+    <string name="v134_st_renamed">ST template renamed</string>
+    <string name="v134_st_imported">ST template imported and enabled</string>
+    <string name="v134_lore_saved">Entry saved</string>
+    <string name="v134_lore_deleted">Entry deleted</string>
+    <string name="v134_lore_imported">Imported %1$d entries</string>
+    <string name="v134_lore_op_failed">Operation failed: %1$s</string>
+
+    <!-- Book settings sheet -->
+    <string name="v134_book_settings_global_title">Manage global presets &amp; lorebook</string>
+    <string name="v134_book_settings_global_summary">Style, director &amp; ST templates, global visual lore</string>
+    <string name="v134_book_settings_style_title">Book style</string>
+    <string name="v134_book_settings_style_follow">Follow global</string>
+    <string name="v134_book_settings_style_book">Book-specific</string>
+    <string name="v134_book_settings_style_none">No style selected</string>
+    <string name="v134_book_settings_style_summary">%1$s · %2$s</string>
+    <string name="v134_book_settings_auto_summary">%1$s · %2$s · %3$d chapters ahead</string>
+</resources>
