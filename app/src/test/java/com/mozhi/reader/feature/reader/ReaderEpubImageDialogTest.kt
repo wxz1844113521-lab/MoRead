@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.mozhi.reader.R
 import com.mozhi.reader.feature.reader.engine.ReaderPageImage
 import com.mozhi.reader.ui.theme.MoReadTheme
 import com.mozhi.reader.ui.theme.*
@@ -123,8 +124,16 @@ class ReaderEpubImageDialogTest {
         compose.onAllNodesWithText("PNG 副本", substring = true).assertCountEquals(0)
         compose.onNodeWithTag("epub-image-toolbar").assertIsDisplayed()
         compose.onNodeWithText("保存").performClick()
-        compose.onNodeWithText("保存到相册").assertIsDisplayed()
-        compose.onNodeWithText("导出文件").assertIsDisplayed()
+        val context = RuntimeEnvironment.getApplication()
+        val gallery = context.getString(R.string.i18n_cleanup_save_to_gallery)
+        val export = context.getString(R.string.i18n_cleanup_export_file)
+        val share = context.getString(R.string.i18n_cleanup_share)
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(gallery).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(gallery).assertIsDisplayed()
+        compose.onNodeWithText(export).assertIsDisplayed()
+        compose.onNodeWithText(share).assertIsDisplayed()
     }
     @Test fun optionalLocalEpubImagePreview() {
         val book = System.getenv("MOREAD_EPUB_FIXTURE").orEmpty()

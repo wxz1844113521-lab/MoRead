@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -185,12 +186,13 @@ class IllustrationCenterLoreDialogsTest {
     }
 
     @Test fun stPresetPreviewDialogShowsRenderedMessagesAndWarnings() {
+        val unknownDirective = "{@custom::abc@}"
         val document = StPresetDocument(
             id = "st-preview-fixture",
             name = "合成预览预设",
             entries = listOf(
                 StPresetEntry("s", "设定", "system", true, "设定：{{世界书触发}}", 0),
-                StPresetEntry("u", "正文", "user", true, "{{正文}} {{unknownMacro}}", 1)
+                StPresetEntry("u", "正文", "user", true, "{{正文}} $unknownDirective", 1)
             )
         )
         compose.setContent {
@@ -203,16 +205,23 @@ class IllustrationCenterLoreDialogsTest {
         compose.onNodeWithText(context.getString(R.string.st_editor_preview_title)).assertIsDisplayed()
         val worldbook = context.getString(R.string.st_editor_preview_worldbook)
         val bodyPreview = context.getString(R.string.st_editor_preview_body)
-        val sentChars = "设定：$worldbook".length + "$bodyPreview {{unknownMacro}}".length
-        compose.onNodeWithText(context.getString(R.string.st_trigger_preview_sent_stats, 2, sentChars))
-            .assertIsDisplayed()
+        val sentChars = "设定：$worldbook".length + "$bodyPreview $unknownDirective".length
+        val skipSummary = context.getString(R.string.st_trigger_preview_skip_summary, 0, 0)
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(skipSummary).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(
+            context.getString(R.string.v132_st_preview_merged_stats, 2, 2, sentChars, (sentChars + 1) / 2)
+        ).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.st_trigger_preview_skip_summary, 0, 0))
             .assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.st_editor_preview_warnings)).assertIsDisplayed()
-        compose.onNodeWithText("未识别的占位符「unknownMacro」已保留原文").assertIsDisplayed()
+        val warningTitle = context.getString(R.string.st_editor_preview_warnings)
+        compose.onNodeWithText(warningTitle).assertIsDisplayed()
+        compose.onNodeWithText("未知指令「$unknownDirective」已保留原文").assertIsDisplayed()
     }
 
-    @Test fun stPresetPreviewShowsThreeStatesMatchedBadgeAndCollapsibleSkipped() {
+    @Test @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN")
+    fun stPresetPreviewShowsThreeStatesMatchedBadgeAndCollapsibleSkipped() {
         val document = StPresetDocument(
             id = "st-preview-trigger", name = "条件触发预览",
             entries = listOf(
@@ -227,8 +236,14 @@ class IllustrationCenterLoreDialogsTest {
             MaterialTheme { Surface { StPresetPreviewDialog(document = document, onDismiss = {}) } }
         }
         val worldbook = context.getString(R.string.st_editor_preview_worldbook)
-        compose.onNodeWithText(context.getString(R.string.st_trigger_preview_sent_stats, 1, worldbook.length))
-            .assertIsDisplayed()
+        val statsText = context.getString(
+            R.string.v132_st_preview_merged_stats,
+            1, 1, worldbook.length, (worldbook.length + 1) / 2
+        )
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(statsText).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(statsText).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.st_trigger_preview_skip_summary, 1, 1))
             .assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.st_trigger_preview_matched_label, "预览"))

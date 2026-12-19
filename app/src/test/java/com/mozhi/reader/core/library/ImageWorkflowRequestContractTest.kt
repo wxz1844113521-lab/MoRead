@@ -63,7 +63,9 @@ class ImageWorkflowRequestContractTest {
         val repository = ImageConsistencyRepository(database, library, people, reader, factory, settings, composer, mockk())
         val watercolor = StyleSpec(natural = "watercolor", tags = "watercolor", negative = "", fixedPositive = "artist:sample")
         sources.forEach { source ->
-            val recipe = repository.plan(7, 0, source, styleOverride = watercolor)
+            val recipe = repository.plan(
+                7, 0, source, styleOverride = watercolor, useAdvancedRules = true
+            )
             val request = repository.request(recipe, image)
             image.generateImages(request)
             assertTrue(request.evidence.any { it.kind == ImageEvidenceKind.ModelShot && it.reason == "model-output" })

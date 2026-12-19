@@ -187,10 +187,13 @@ class NovelAiIllustrationHostVisualTest {
 
         render(fixture, incoming) { consumed++ }
 
-        compose.onNodeWithText("雨停了").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("她回头").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("雨停了\n她回头").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("iv2-analyze").performScrollTo().assertIsDisplayed()
-        assertEquals(listOf(10 to 13, 30 to 33), fixture.viewModel.state.value.drafts.map {
+        val drafts = fixture.viewModel.state.value.drafts
+        assertEquals(1, drafts.size)
+        assertEquals(10 to 33, drafts.single().startOffset to drafts.single().endOffset)
+        assertEquals("雨停了\n她回头", drafts.single().text)
+        assertEquals(listOf(10 to 13, 30 to 33), fixture.viewModel.unmergedDrafts.map {
             it.startOffset to it.endOffset
         })
         assertEquals(1, consumed)

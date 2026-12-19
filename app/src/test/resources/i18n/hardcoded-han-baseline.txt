@@ -9,7 +9,7 @@ feature/bookdetail/BookDetailScreen.kt	29
 feature/bookdetail/BookDetailViewModel.kt	40
 feature/bookshelf/BookCollectionComponents.kt	18
 feature/bookshelf/BookCovers.kt	1
-feature/bookshelf/BookshelfHeader.kt	31
+feature/bookshelf/BookshelfHeader.kt	28
 feature/bookshelf/BookshelfLayouts.kt	21
 feature/bookshelf/BookshelfScreen.kt	15
 feature/bookshelf/BookshelfViewModel.kt	31

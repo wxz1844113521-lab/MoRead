@@ -26,7 +26,10 @@ class ImageRecipeTest {
             assertEquals(first.tags, tags.characterPrompts.first())
             assertFalse(tags.base.contains(first.tags))
             assertTrue(tags.base.contains(style.tags))
-            assertEquals("watermark", tags.negative)
+            assertEquals(
+                ImagePromptQuality.mergeUniqueTags("watermark", ImagePromptQuality.NEGATIVE_GENERIC_TAGS),
+                tags.negative
+            )
         }
     }
     @Test fun novelAiReferencePlanningDoesNotBlendPeopleOrCombinePreciseAndVibe() {
