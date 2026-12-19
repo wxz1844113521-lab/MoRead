@@ -101,7 +101,8 @@ class StPresetDirectorTest {
         assertEquals(2, outcome.passages.size)
         assertEquals(2, outcome.proposals.size)
         assertEquals(body.indexOf("她推开门"), outcome.passages[0].startOffset)
-        assertEquals(body.indexOf("她推开门") + "她推开门".length, outcome.passages[0].endOffset)
+        // 少于 6 字的短锚点自动扩展到所在完整句子。
+        assertEquals("她推开门，月光洒进来。", outcome.passages[0].text)
         assertEquals(body.substring(outcome.passages[1].startOffset, outcome.passages[1].endOffset), "窗边的少年回头")
         outcome.passages.forEach { assertEquals(it.text, body.substring(it.startOffset, it.endOffset)) }
         assertEquals(listOf("st-img-0"), outcome.proposals[0].passageIds)

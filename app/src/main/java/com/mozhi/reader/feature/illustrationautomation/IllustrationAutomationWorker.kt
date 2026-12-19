@@ -94,6 +94,7 @@ class IllustrationAutomationWorker(
             throw cancelled
         } catch (failure: Exception) {
             reporter.markUnknownIfRequestMayBeInFlight()
+            reporter.recordFailure(automationFailureReason(applicationContext, failure))
             Result.retry()
         }
     }
@@ -339,9 +340,21 @@ class IllustrationAutomationWorker(
             ) {
                 throw IllegalStateException("Only explicitly authorized immersive mode may auto-adopt")
             }
-            latest = latest.copy(status = finalStatus, updatedAt = System.currentTimeMillis())
+            val fallbackError = if (finalStatus == IllustrationAutomationTask.Status.FAILED &&
+                latest.error.isBlank()
+            ) context.getString(R.string.v134_engine_error_generation_failed) else latest.error
+            latest = latest.copy(status = finalStatus, error = fallbackError, updatedAt = System.currentTimeMillis())
             repository.saveProgress(latest)
             requestMayBeInFlight = finalStatus in ACTIVE_STATUSES
+        }
+
+        /** Persists a readable failure reason without changing the task's status. */
+        suspend fun recordFailure(reason: String) {
+            if (reason.isBlank()) return
+            val stored = repository.task(latest.id) ?: return
+            val updated = stored.copy(error = reason.take(240), updatedAt = System.currentTimeMillis())
+            repository.saveProgress(updated)
+            latest = updated
         }
 
         suspend fun markUnknownIfRequestMayBeInFlight(): Boolean {

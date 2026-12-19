@@ -43,7 +43,10 @@ object StPresetFrozenPrompt {
         val negative = ImagePromptQuality.mergeUniqueTags(
             presetNegative, ucParts.joinToString(", "), ImagePromptQuality.defaultNegativeFor(capabilities.modelFamily)
         )
-        validateStFields(positive, negative, characters, capabilities)
+        // Length overruns alone keep an editable draft (instead of throwing away the paid planning result);
+        // XML residue, broken weights, non-English tags and blanks still fail fast above.
+        validateStFields(positive, negative, characters, capabilities, enforceBudget = false)
+        val overBudget = stPromptBudgetError(positive, negative, characters, capabilities) != null
         val centers = if (characters.isEmpty()) emptyList()
         else parseCenters(image.characters.sortedBy { it.index }.map { it.centers })
         val sizeMatch = Regex("""(\d{2,5})\s*[xX×]\s*(\d{2,5})""").find(image.size.trim())
@@ -91,7 +94,7 @@ object StPresetFrozenPrompt {
             approvedInputFingerprint = sessionFingerprint(input),
             baseRecipe = recipe,
             promptSources = sources,
-            draft = false,
+            draft = overBudget,
             directorPresetId = "st:" + snapshot.presetId,
             directorPresetName = snapshot.presetName.ifBlank { preset.name },
             targetModelType = preset.targetModelType,
@@ -112,19 +115,15 @@ object StPresetFrozenPrompt {
         validateStFields(positive, negative, characters, capabilities)
     }
 
-    fun validateStFields(positive: String, negative: String, characters: List<String>, caps: ImageCapabilities) {
+    fun validateStFields(positive: String, negative: String, characters: List<String>, caps: ImageCapabilities,
+        enforceBudget: Boolean = true) {
         com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard.requireNotStatusReply(positive, "场景提示词")
         require(positive.isNotBlank()) { "ST 导演场景提示词不能为空。" }
         require(characters.all { it.isNotBlank() }) { "ST 角色槽位提示词不能为空。" }
         require(characters.size <= caps.maxCharacters && (characters.isEmpty() || caps.perCharacterPrompt)) {
             "当前 NovelAI 模型不支持 ${characters.size} 个角色槽位，请减少人数或切换支持多角色提示词（V4.5）的模型。"
         }
-        val checks: List<Triple<String, String, Int?>> = buildList {
-            add(Triple("场景提示词", positive, caps.maxPromptChars))
-            add(Triple("负面提示词", negative, caps.maxNegativePromptChars))
-            characters.forEachIndexed { index, text -> add(Triple("角色槽位 ${index + 1}", text, caps.maxCharacterPromptChars)) }
-        }
-        checks.forEach { (label, text, limit) ->
+        stPromptChecks(positive, negative, characters, caps).forEach { (label, text, limit) ->
             require(text.none { it == '<' || it == '>' }) { "${label}包含 XML 标签字符，疑似多图输出残留；已停止审核。" }
             require(balancedWeights(text)) {
                 "${label}的 NovelAI 权重语法（1.3::…::）不完整，请修正后重新审核。"
@@ -135,11 +134,30 @@ object StPresetFrozenPrompt {
                     "${label}包含英文 tags 之外的控制或非 ASCII 字符，请整理后重新审核。"
                 }
             }
-            require(limit == null || text.length <= limit) {
-                "${label}超出模型预算（${text.length}/${limit ?: 0} 字符），不会静默截断，请精简后重新审核。"
+            require(!enforceBudget || limit == null || text.length <= limit) {
+                stBudgetMessage(label, text.length, limit ?: 0)
             }
         }
     }
+
+    /** Returns the first length-budget overrun for ST prompt fields, or null when all fields fit. */
+    fun stPromptBudgetError(positive: String, negative: String, characters: List<String>,
+        caps: ImageCapabilities): String? = stPromptChecks(positive, negative, characters, caps)
+        .firstNotNullOfOrNull { (label, text, limit) ->
+            if (limit != null && text.length > limit) stBudgetMessage(label, text.length, limit) else null
+        }
+
+    private fun stPromptChecks(positive: String, negative: String, characters: List<String>,
+        caps: ImageCapabilities): List<Triple<String, String, Int?>> = buildList {
+        add(Triple("场景提示词", positive, caps.maxPromptChars))
+        add(Triple("负面提示词", negative, caps.maxNegativePromptChars))
+        characters.forEachIndexed { index, text ->
+            add(Triple("角色槽位 ${index + 1}", text, caps.maxCharacterPromptChars))
+        }
+    }
+
+    private fun stBudgetMessage(label: String, current: Int, limit: Int): String =
+        "${label}超出模型预算（当前 $current / 上限 $limit 字符），不会静默截断，请点击编辑缩短后重新审核。"
 
     /** True when every `weight::…::` group is closed and non-overlapping. */
     internal fun balancedWeights(text: String): Boolean {

@@ -207,6 +207,21 @@ private fun ApiLogEntryCard(entry: ApiCallLogEntry) {
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(start = 8.dp)
                 )
+                if (entry.purpose.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.padding(start = 6.dp)
+                    ) {
+                        Text(
+                            text = entry.purpose,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                }
                 Text(
                     text = entry.displayPath(),
                     style = MaterialTheme.typography.labelMedium,
@@ -339,7 +354,12 @@ private fun ApiCallLogEntry.statusLabel(): String = when {
 
 private fun ApiCallLogEntry.dump(): String = buildString {
     appendLine("${timeFormat.format(Date(timestamp))} $method $url")
-    appendLine(statusLabel() + " · ${durationMs}ms" + if (streaming) " · 流式" else "")
+    val summary = buildString {
+        append(statusLabel()).append(" · ${durationMs}ms")
+        if (streaming) append(" · 流式")
+        if (purpose.isNotBlank()) append(" · ").append(purpose)
+    }
+    appendLine(summary)
     error?.let { appendLine("错误：$it") }
     requestPreview?.let {
         appendLine("--- 请求 ---")

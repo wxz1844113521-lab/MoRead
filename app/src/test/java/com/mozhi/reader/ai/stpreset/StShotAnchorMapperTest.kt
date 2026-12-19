@@ -45,8 +45,8 @@ class StShotAnchorMapperTest {
         assertEquals(2, mapped.size)
         assertEquals(0, mapped[0].passage.startOffset)
         assertTrue(mapped[1].passage.startOffset > mapped[0].passage.startOffset)
-        assertEquals("她", mapped[0].passage.text)
-        assertEquals("她", mapped[1].passage.text)
+        assertEquals("她回头看了一眼。", mapped[0].passage.text)
+        assertEquals("她转身走入夜色。", mapped[1].passage.text)
     }
 
     @Test
@@ -56,7 +56,7 @@ class StShotAnchorMapperTest {
             images = listOf(image(0, "夜.巷")))
 
         assertEquals(1, mapped.size)
-        assertEquals("夜小巷", mapped[0].passage.text)
+        assertEquals("夜小巷深处亮着一盏灯。", mapped[0].passage.text)
         assertEquals(body.substring(mapped[0].passage.startOffset, mapped[0].passage.endOffset),
             mapped[0].passage.text)
     }
@@ -149,6 +149,41 @@ class StShotAnchorMapperTest {
             images = listOf(image(0, "江面泛着金光", longTitle)))
         val shots = StShotAnchorMapper.proposedShots(mapped)
         assertEquals(120, shots[0].summary.length)
+        assertTrue(shots[0].summary.endsWith("…"))
+    }
+
+    @Test
+    fun `summary 截断优先回退到最近标点或空白并补省略号`() {
+        val title = "灯".repeat(80) + "，" + "灯".repeat(60) + "，远处传来钟声。"
+        val body = "江面泛着金光。"
+        val mapped = StShotAnchorMapper.map(body, 0, body.length,
+            images = listOf(image(0, "江面泛着金光", title)))
+        val summary = StShotAnchorMapper.proposedShots(mapped)[0].summary
+        assertTrue(summary.length <= 120)
+        assertTrue(summary.endsWith("…"))
+        assertTrue(summary.dropLast(1).endsWith("，"))
+    }
+
+    @Test
+    fun `单字锚点扩展到完整句子且不越出已读边界`() {
+        val body = "前半句内容。后半句里她站在桥头看落日。尾巴内容。"
+        val readableEnd = body.indexOf("。", body.indexOf("。") + 1) + 1
+        val mapped = StShotAnchorMapper.map(body, 0, readableEnd,
+            images = listOf(image(0, "她")))
+        val passage = mapped.single().passage
+        assertEquals("后半句里她站在桥头看落日。", passage.text)
+        assertTrue(passage.endOffset <= readableEnd)
+    }
+
+    @Test
+    fun `超长段落单字锚点扩展最多约八十字符并包含锚点`() {
+        val body = "甲".repeat(200) + "她" + "乙".repeat(200) + "。"
+        val mapped = StShotAnchorMapper.map(body, 0, body.length,
+            images = listOf(image(0, "她")))
+        val passage = mapped.single().passage
+        assertTrue(passage.text.length in 6..80)
+        assertTrue(passage.text.contains("她"))
+        assertEquals(body.substring(passage.startOffset, passage.endOffset), passage.text)
     }
 
     @Test

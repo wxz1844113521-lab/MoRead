@@ -166,6 +166,7 @@ class NovelAiSessionGateway(
             input.recipe.references.any { it == selected } &&
                 input.recipe.referenceVersions[selected.assetId] == prompt.recipe.referenceVersions[selected.assetId]
         }) { "审核中的参考图已不属于当前选择，请重新分析。" }
+        require(!prompt.draft) { "当前提示词仍是草稿，请点击编辑修正后重新审核。" }
         require(prompt.recipe.exactRequest && prompt.recipe.promptOverride == prompt.positive &&
             prompt.recipe.style.negative == prompt.negative && prompt.recipe.frozenCharacterPrompts == prompt.character)
     }

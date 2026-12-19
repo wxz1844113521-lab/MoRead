@@ -15,7 +15,8 @@ import javax.inject.Singleton
 
 @Singleton
 class NovelAiIllustrationAutomationProcessor @Inject constructor(
-    private val runtime: NovelAiIllustrationRuntime
+    private val runtime: NovelAiIllustrationRuntime,
+    private val throttle: IllustrationPlanningThrottle
 ) : IllustrationAutomationProcessor {
     override suspend fun process(
         task: IllustrationAutomationTask,
@@ -45,13 +46,16 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
                 shot.adoptionPendingVersionId == null
         }
         for (shot in unknownShots) {
-            runtime.service.retryUnknownAsNewVersion(
-                session.id,
-                shot.id,
-                current.input,
-                beforeAnalysis = { progress.beforeTextAnalysis(session.id) },
-                onAnalysisPrepared = progress::analysisPrepared
-            )
+            val usesLlmPlanning = current.input.stDirector == null
+            throttled(usesLlmPlanning) {
+                runtime.service.retryUnknownAsNewVersion(
+                    session.id,
+                    shot.id,
+                    current.input,
+                    beforeAnalysis = { progress.beforeTextAnalysis(session.id) },
+                    onAnalysisPrepared = progress::analysisPrepared
+                )
+            }
             current = runtime.sessions.get(session.id)
         }
         // 复用已有会话补画：上次失败的镜头生成一个新的重画版本（ST 预设本地冻结提示词，不重跑分镜 LLM）。
@@ -59,13 +63,16 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
             shot.status == ShotStatus.FAILED && shot.adoptionPendingVersionId == null
         }
         for (shot in failedShots) {
-            runtime.service.redraw(
-                session.id,
-                shot.id,
-                current.input,
-                beforeAnalysis = { progress.beforeTextAnalysis(session.id) },
-                onAnalysisPrepared = progress::analysisPrepared
-            )
+            val usesLlmPlanning = current.input.stDirector == null
+            throttled(usesLlmPlanning) {
+                runtime.service.redraw(
+                    session.id,
+                    shot.id,
+                    current.input,
+                    beforeAnalysis = { progress.beforeTextAnalysis(session.id) },
+                    onAnalysisPrepared = progress::analysisPrepared
+                )
+            }
             current = runtime.sessions.get(session.id)
         }
         val pendingAnalysis = current.shots.filter {
@@ -73,7 +80,8 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
         }
         for (shot in pendingAnalysis) {
             progress.beforeTextAnalysis(session.id)
-            runtime.service.analyze(session.id, shot.id)
+            val usesLlmPlanning = current.input.stDirector == null
+            throttled(usesLlmPlanning) { runtime.service.analyze(session.id, shot.id) }
             progress.analysisPrepared(session.id, current.shots.size)
             current = runtime.sessions.get(session.id)
         }
@@ -141,58 +149,80 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
         if (runtime.activeStDirectorPreset() != null) {
             // 单次 LLM 产出整章分镜与提示词；后续 analyze() 在本地冻结，不再二次调用模型。
             progress.beforeTextAnalysis()
-            val session = runtime.startStDirectorChapter(
-                task.bookId,
-                task.chapterIndex,
-                selectedCharacters,
-                schemeId,
-                fullChapterAuthorized = true,
-                flexibleAnchors = true
-            )
+            val session = throttle.plan {
+                runtime.startStDirectorChapter(
+                    task.bookId,
+                    task.chapterIndex,
+                    selectedCharacters,
+                    schemeId,
+                    fullChapterAuthorized = true,
+                    flexibleAnchors = true
+                )
+            }
             progress.analysisPrepared(session.id, session.shots.size)
             return session
         }
         // 未导入 ST 预设的默认用户：优先走内置单次（流式）多镜规划；失败或无结果时安全回退旧链路。
         val builtinLimit = illustrationDensityLimit(policy, chapter.body.length)
         progress.beforeTextAnalysis()
+        var builtinFailure: Exception? = null
         val builtinSession = try {
-            runtime.startBuiltinMultiShotChapter(
-                task.bookId,
-                task.chapterIndex,
-                selectedCharacters,
-                schemeId,
-                instruction = "",
-                fullChapterAuthorized = true,
-                imageLimit = builtinLimit
-            )
+            throttle.plan {
+                runtime.startBuiltinMultiShotChapter(
+                    task.bookId,
+                    task.chapterIndex,
+                    selectedCharacters,
+                    schemeId,
+                    instruction = "",
+                    fullChapterAuthorized = true,
+                    imageLimit = builtinLimit
+                )
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            builtinFailure = failure
             null
         }
         if (builtinSession != null && builtinSession.shots.isNotEmpty()) {
             progress.analysisPrepared(builtinSession.id, builtinSession.shots.size)
             return builtinSession
         }
-        val passages = runtime.pickChapter(
-            task.bookId,
-            task.chapterIndex,
-            builtinLimit,
-            fullChapterAuthorized = true,
-            beforeAnalysis = { progress.beforeTextAnalysis() },
-            afterAnalysis = { progress.analysisPrepared("", 0) }
-        )
-        require(passages.isNotEmpty()) { "NO_VISUAL_SCENES" }
+        val passages = try {
+            throttle.plan {
+                runtime.pickChapter(
+                    task.bookId,
+                    task.chapterIndex,
+                    builtinLimit,
+                    fullChapterAuthorized = true,
+                    beforeAnalysis = { progress.beforeTextAnalysis() },
+                    afterAnalysis = { progress.analysisPrepared("", 0) }
+                )
+            }
+        } catch (fallbackFailure: Exception) {
+            // 内置规划因 429/5xx 失败时，优先把真正的上游原因带回队列抽屉。
+            val primary = builtinFailure?.takeIf(::isTransientPlanningError)
+            throw primary ?: fallbackFailure
+        }
+        if (passages.isEmpty()) {
+            val primary = builtinFailure?.takeIf(::isTransientPlanningError)
+            if (primary != null) throw primary
+            require(passages.isNotEmpty()) { "NO_VISUAL_SCENES" }
+        }
         val input = runtime.snapshot(task.bookId, task.chapterIndex, passages, selectedCharacters,
             schemeId, fullChapterAuthorized = true)
         val groups = passages.map { listOf(it.id) }
         val proposals = passages.map { passage ->
-            ProposedShot(listOf(passage.id), summary = passage.text.take(160))
+            ProposedShot(listOf(passage.id),
+                summary = com.mozhi.reader.ai.stpreset.StShotAnchorMapper.truncateSummary(passage.text, 160))
         }
         val session = runtime.create(input, groups, selectedCharacters, proposals)
         progress.analysisPrepared(session.id, session.shots.size)
         return session
     }
+
+    private suspend fun <T> throttled(usesLlm: Boolean, block: suspend () -> T): T =
+        if (usesLlm) throttle.plan(block) else block()
 
     private fun PlannedShot.activeVersionOrNull() = versions.firstOrNull { it.id == activeVersionId }
 

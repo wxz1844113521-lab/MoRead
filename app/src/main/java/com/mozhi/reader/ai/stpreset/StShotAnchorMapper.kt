@@ -13,6 +13,10 @@ import kotlin.math.min
  */
 object StShotAnchorMapper {
 
+    private const val MIN_ANCHOR_EXPANSION_CHARS = 6
+    private const val MAX_EXPANDED_ANCHOR_CHARS = 80
+    private const val SUMMARY_BOUNDARY_CHARS = "。！？!?；;，,、.…：:—\n\r \t　\"”」』）)"
+
     data class StMappedShot(
         val image: StParsedImage,
         val passage: SelectedPassage
@@ -74,13 +78,17 @@ object StShotAnchorMapper {
                 "第 $n 张图的锚点范围无效"
             }
 
-            lastStart = start
-            val text = chapterBody.substring(start, end)
+            val matchedStart = start
+            // Degenerate matches (e.g. a single character) expand to the surrounding sentence/paragraph.
+            val floor = if (matchedStart > lastStart) lastStart + 1 else 0
+            val (expandedStart, expandedEnd) = expandShortAnchor(prefix, start, end, floor, readableEnd)
+            lastStart = matchedStart
+            val text = chapterBody.substring(expandedStart, expandedEnd)
             val passage = SelectedPassage(
                 id = "st-img-${image.order}",
                 chapterIndex = chapterIndex,
-                startOffset = start,
-                endOffset = end,
+                startOffset = expandedStart,
+                endOffset = expandedEnd,
                 text = text,
                 stableAnchor = stableAnchor
             )
@@ -234,6 +242,62 @@ object StShotAnchorMapper {
         return if (spans.isEmpty()) listOf(first to lastExclusive) else spans
     }
 
+    /**
+     * Expands an anchor shorter than [MIN_ANCHOR_EXPANSION_CHARS] to its containing sentence/paragraph,
+     * stopping at line breaks or sentence punctuation and capping around [MAX_EXPANDED_ANCHOR_CHARS].
+     */
+    internal fun expandShortAnchor(prefix: String, start: Int, end: Int, floor: Int = 0,
+        ceiling: Int = prefix.length): Pair<Int, Int> {
+        val length = end - start
+        if (length >= MIN_ANCHOR_EXPANSION_CHARS) return start to end
+        val lowerBound = floor.coerceIn(0, start)
+        val upperBound = ceiling.coerceIn(end, prefix.length)
+        var left = start
+        while (left > lowerBound && !isSentenceStop(prefix[left - 1])) left--
+        var right = end
+        while (right < upperBound) {
+            val current = prefix[right]
+            right++
+            if (isSentenceStop(current)) break
+        }
+        if (right - left > MAX_EXPANDED_ANCHOR_CHARS) {
+            val leftRoom = start - left
+            val leftExtra = min(leftRoom, (MAX_EXPANDED_ANCHOR_CHARS - length) / 2)
+            var newLeft = start - leftExtra
+            var newRight = min(right, newLeft + MAX_EXPANDED_ANCHOR_CHARS)
+            if (newRight < end) {
+                newRight = end
+                newLeft = max(left, newRight - MAX_EXPANDED_ANCHOR_CHARS)
+            }
+            left = newLeft
+            right = newRight
+        }
+        return validRange(prefix, left, right) ?: (start to end)
+    }
+
+    private fun isSentenceStop(c: Char): Boolean = c == '。' || c == '！' || c == '？' || c == '!' ||
+        c == '?' || c == '；' || c == ';' || c == '\n' || c == '\r'
+
+    /**
+     * Truncates a summary to at most [maxChars] UTF-16 chars, preferring the nearest punctuation or
+     * whitespace boundary and appending an ellipsis so words are not sliced in half.
+     */
+    fun truncateSummary(text: String, maxChars: Int): String {
+        if (maxChars <= 0) return ""
+        if (text.length <= maxChars) return text
+        if (maxChars == 1) return "…"
+        val contentLimit = maxChars - 1
+        var boundary = -1
+        for (index in (contentLimit - 1) downTo 0) {
+            if (text[index] in SUMMARY_BOUNDARY_CHARS) {
+                boundary = index
+                break
+            }
+        }
+        val end = if (boundary >= 0 && boundary + 1 >= contentLimit / 2) boundary + 1 else contentLimit
+        return text.substring(0, end).trimEnd() + "…"
+    }
+
     private fun validRange(prefix: String, start: Int, end: Int): Pair<Int, Int>? {
         if (start < 0 || end <= start || end > prefix.length) return null
         return start to end
@@ -345,8 +409,8 @@ object StShotAnchorMapper {
 
     /**
      * Converts mapped shots into proposal candidates. `summary` prefers `<title_styled>` and falls
-     * back to the anchor regex (truncated to 120 chars); framing and character keys are left empty
-     * rather than fabricated.
+     * back to the anchor regex (truncated to 120 chars at a punctuation/word boundary with an ellipsis);
+     * framing and character keys are left empty rather than fabricated.
      */
     fun proposedShots(
         mapped: List<StMappedShot>,
@@ -357,7 +421,7 @@ object StShotAnchorMapper {
             val summaryBase = image.titleStyled.ifBlank { image.regex }
             ProposedShot(
                 passageIds = listOf(mappedShot.passage.id),
-                summary = summaryBase.take(120),
+                summary = truncateSummary(summaryBase, 120),
                 suggestedFraming = "",
                 characterKeys = emptyList()
             )

@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.illustrationautomation
 
+import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.SessionFixture
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
@@ -69,7 +70,10 @@ class NovelAiIllustrationAutomationProcessorTest {
         val fixture = SessionFixture(directory)
         val runtime: NovelAiIllustrationRuntime = mockk(relaxed = true)
         val sessionGateway: NovelAiSessionGateway = mockk(relaxed = true)
-        val processor = NovelAiIllustrationAutomationProcessor(runtime)
+        val processor = NovelAiIllustrationAutomationProcessor(
+            runtime,
+            IllustrationPlanningThrottle.forTest(nowMillis = { 0L }, sleeper = { }, baseCooldownMillis = 0L)
+        )
         val body = "雨夜街道上，少女撑着伞慢慢走过。"
         val chapter = HostChapterContext(
             chapterTitle = "第一章",
@@ -241,5 +245,23 @@ class NovelAiIllustrationAutomationProcessorTest {
         coVerify(exactly = 1) {
             nullHarness.runtime.pickChapter(7L, 2, any(), true, any(), any())
         }
+    }
+
+    @Test
+    fun transientBuiltinFailureIsPreservedWhenLegacyFallbackAlsoFails() = runBlocking {
+        val harness = Harness(temporary.newFolder())
+        every { harness.runtime.activeStDirectorPreset() } returns null
+        coEvery {
+            harness.runtime.startBuiltinMultiShotChapter(7L, 2, any(), "scheme", any(), true, any(), any(), any())
+        } throws AiClientException.Http(503, "overloaded")
+        coEvery { harness.runtime.pickChapter(7L, 2, any(), true, any(), any()) } throws
+            IllegalStateException("NO_VISUAL_SCENES")
+
+        val error = runCatching {
+            harness.processor.process(harness.task(), harness.immersivePolicy(), RecordingProgress())
+        }.exceptionOrNull()
+
+        assertTrue(error is AiClientException.Http)
+        assertEquals(503, (error as AiClientException.Http).code)
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v134_engine_error_http_429">HTTP 429 Too Many Requests. Please try again later.</string>
+    <string name="v134_engine_error_http_502">HTTP 502 Gateway Timeout</string>
+    <string name="v134_engine_error_http_503">HTTP 503 Service Overloaded</string>
+    <string name="v134_engine_error_http_504">HTTP 504 Gateway Timeout</string>
+    <string name="v134_engine_error_unknown">Background task failed. Please try again later.</string>
+    <string name="v134_engine_error_generation_failed">Illustration generation failed. Open the session to inspect shot details.</string>
+</resources>

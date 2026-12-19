@@ -214,8 +214,12 @@ internal suspend fun freezeDirectedPrompt(
         val negative = DirectorPromptBuilder.composeNegative(preset, capabilities)
         if (novelAiProtocol) validateNovelAiReferences(plan.recipe, capabilities)
         else validateGeneralReferences(plan.recipe, capabilities)
-        validateDirectedFields(positive, negative, preset.targetModelType, capabilities, requireEnglish = !allowDraft)
-        return buildFrozen(input, plan, positive, negative, allowDraft)
+        // Non-budget failures (blank, non-English, sanitizer mismatch) still fail fast here.
+        validateDirectedFields(positive, negative, preset.targetModelType, capabilities,
+            requireEnglish = !allowDraft, enforceBudget = false)
+        // Length overrun alone keeps a draft so the freshly planned prompt stays visible and editable.
+        val overBudget = directedPromptBudgetMessage(positive, negative, capabilities) != null
+        return buildFrozen(input, plan, positive, negative, allowDraft || overBudget)
     }
     return try {
         attempt(plan.scene, false)
@@ -343,11 +347,24 @@ internal fun normalizeEditedTags(text: String): String =
         .filter { it.isNotEmpty() }
         .joinToString(", ")
 
+internal fun directedPromptBudgetMessage(positive: String, negative: String, caps: ImageCapabilities): String? {
+    val checks = listOf(
+        Triple("主提示词", positive, caps.maxPromptChars),
+        Triple("负面提示词", negative, caps.maxNegativePromptChars)
+    )
+    return checks.firstNotNullOfOrNull { (label, text, limit) ->
+        if (limit != null && text.length > limit) {
+            "${label}超出模型预算（当前 ${text.length} / 上限 $limit 字符），请点击编辑缩短后重新审核。"
+        } else null
+    }
+}
+
 internal fun validateDirectedFields(positive: String, negative: String, mode: DirectorModelType,
-    caps: ImageCapabilities, requireEnglish: Boolean = true) {
+    caps: ImageCapabilities, requireEnglish: Boolean = true, enforceBudget: Boolean = true) {
     require(positive.isNotBlank()) { "主提示词不能为空。" }
     val checkEnglish = requireEnglish && !caps.multilingual
-    listOf(positive to caps.maxPromptChars, negative to caps.maxNegativePromptChars).forEach { (text, limit) ->
+    listOf(Triple("主提示词", positive, caps.maxPromptChars),
+        Triple("负面提示词", negative, caps.maxNegativePromptChars)).forEach { (label, text, limit) ->
         if (checkEnglish) {
             ImageClientSupport.requireEnglishTags(text)
             if (mode == DirectorModelType.TAG && caps.tags) {
@@ -356,7 +373,9 @@ internal fun validateDirectedFields(positive: String, negative: String, mode: Di
                 }
             }
         }
-        require(limit == null || text.length <= limit) { "提示词超出模型预算，请缩短后重新审核。" }
+        require(!enforceBudget || limit == null || text.length <= limit) {
+            "${label}超出模型预算（当前 ${text.length} / 上限 ${limit ?: 0} 字符），请点击编辑缩短后重新审核。"
+        }
     }
 }
 

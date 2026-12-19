@@ -38,7 +38,8 @@ class IllustrationSessionService(
         require(shot.adoptionPendingVersionId == null)
         val frozen = gateway.analyze(session.input, shot)
         validate(session)
-        val version = ShotVersion(UUID.randomUUID().toString(), shot.activeVersionId, frozen, createdAt = System.currentTimeMillis())
+        val version = ShotVersion(UUID.randomUUID().toString(), shot.activeVersionId, frozen,
+            createdAt = System.currentTimeMillis(), error = draftPromptNotice(session.input, frozen))
         repository.update(sessionId) { current -> current.copy(shots = current.shots.map {
             if (it.id == shotId) it.copy(status = ShotStatus.REVIEW, versions = it.versions + version, activeVersionId = version.id) else it
         }) }
@@ -388,7 +389,8 @@ class IllustrationSessionService(
         beforeAnalysis()
         val frozen = gateway.analyze(newInput, shot)
         validate(repository.get(session.id))
-        val next = ShotVersion(UUID.randomUUID().toString(), previous.id, frozen, createdAt = System.currentTimeMillis())
+        val next = ShotVersion(UUID.randomUUID().toString(), previous.id, frozen,
+            createdAt = System.currentTimeMillis(), error = draftPromptNotice(newInput, frozen))
         repository.update(session.id) { current -> current.copy(shots = current.shots.map {
             if (it.id == shot.id) it.copy(status = ShotStatus.REVIEW, versions = it.versions + next, activeVersionId = next.id) else it
         }) }
@@ -431,8 +433,17 @@ class IllustrationSessionService(
             approvedInputFingerprint = sessionFingerprint(input),
             promptSources = userOverridePromptSources(cleanPositive, cleanNegative), draft = false)
         gateway.validateReview(input, frozen)
-        setVersion(sessionId, shotId, current.copy(frozenPrompt = frozen, status = ShotStatus.REVIEW, manualPromptEdited = true))
+        setVersion(sessionId, shotId, current.copy(frozenPrompt = frozen, status = ShotStatus.REVIEW,
+            manualPromptEdited = true, error = ""))
         preview(sessionId, shotId)
+    }
+
+    /** Survives as the visible version notice while a draft (over budget / non-English) awaits manual editing. */
+    private suspend fun draftPromptNotice(input: GenerationSessionInput, frozen: FrozenPrompt): String {
+        if (!frozen.draft) return ""
+        val detail = runCatching { gateway.validateReview(input, frozen) }
+            .exceptionOrNull()?.message?.trim().orEmpty()
+        return detail.ifBlank { "当前提示词仍是草稿，请点击编辑修正后重新审核。" }
     }
 
     suspend fun resolvePendingAdoption(sessionId: String, shotId: String, formalAsset: SessionAsset) = executionMutex.withLock {

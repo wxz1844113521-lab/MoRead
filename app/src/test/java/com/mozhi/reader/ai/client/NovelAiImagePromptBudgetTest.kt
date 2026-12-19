@@ -8,6 +8,18 @@ import org.junit.Test
 
 class NovelAiImagePromptBudgetTest {
     @Test
+    fun v45BudgetAllows2400Chars() {
+        assertEquals(2_400, NovelAiImageClient.NOVELAI_PROMPT_PREFLIGHT_CHARS)
+        assertEquals(4_000, NovelAiImageClient.NOVELAI_V5_PROMPT_PREFLIGHT_CHARS)
+        val client = client()
+        val source = "a".repeat(NovelAiImageClient.NOVELAI_PROMPT_PREFLIGHT_CHARS)
+
+        val payload = client.buildPayload(source, "832x1216")
+
+        assertTrue(payload.toString().isNotEmpty())
+    }
+
+    @Test
     fun providerBudgetRejectsLongPromptInsteadOfSilentlyTruncating() {
         val client = client()
         val source = "a".repeat(NovelAiImageClient.NOVELAI_PROMPT_PREFLIGHT_CHARS + 1)
@@ -15,7 +27,8 @@ class NovelAiImagePromptBudgetTest {
         val error = runCatching { client.buildPayload(source, "832x1216") }.exceptionOrNull()
 
         assertTrue(error is IllegalArgumentException)
-        assertTrue(error?.message.orEmpty().contains("1001 字符"))
+        assertTrue(error?.message.orEmpty().contains("2401 字符"))
+        assertTrue(error?.message.orEmpty().contains("约 2400 字符"))
         assertTrue(error?.message.orEmpty().contains("未发送请求"))
     }
 
@@ -30,12 +43,13 @@ class NovelAiImagePromptBudgetTest {
         assertFalse(client.capabilities.vibe)
         assertEquals(0, client.capabilities.maxReferences)
         assertEquals(Int.MAX_VALUE, client.capabilities.maxCharacters)
+        assertEquals(NovelAiImageClient.NOVELAI_PROMPT_PREFLIGHT_CHARS, client.capabilities.maxPromptChars)
     }
 
     @Test
     fun oversizedNovelAiPromptIsRejectedInsteadOfSilentlyClamped() {
         val client = client()
-        val longPrompt = (1..240).joinToString(", ") { "very_long_tag_$it" }
+        val longPrompt = (1..300).joinToString(", ") { "very_long_tag_$it" }
 
         val error = runCatching { client.buildPayload(longPrompt, "832x1216") }.exceptionOrNull()
 
