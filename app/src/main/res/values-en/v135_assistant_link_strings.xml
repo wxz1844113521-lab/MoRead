@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.35 track 3: reader assistant companion to illustration linkage -->
+    <string name="v135_companion_illustrate_action">Paint this scene</string>
+</resources>
