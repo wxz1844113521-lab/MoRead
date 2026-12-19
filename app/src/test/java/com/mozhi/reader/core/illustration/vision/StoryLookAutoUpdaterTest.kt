@@ -1,5 +1,6 @@
 package com.mozhi.reader.core.illustration.vision
 
+import com.mozhi.reader.ai.client.BackgroundLlmGate
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ class StoryLookAutoUpdaterTest {
 
     private fun storeFile() = File(temporary.root, "nai-vision/story-look-v1.json")
     private fun cursorFile() = File(temporary.root, "nai-vision/story-look-cursor-v1.json")
+    private fun noWaitGate() = BackgroundLlmGate.forTest(nowMillis = { 0L }, sleeper = { })
 
     private fun characters(vararg names: Pair<String, String>) = names.map { (key, name) ->
         StoryLookCharacterInput(characterKey = key, name = name, baseAppearance = "black_hair, ribbon, smile")
@@ -33,7 +35,7 @@ class StoryLookAutoUpdaterTest {
         val store = StoryLookStore(storeFile())
         val cursor = StoryLookCursorStore(cursorFile())
         var calls = 0
-        val updater = StoryLookAutoUpdater(store, cursor) { _, _ ->
+        val updater = StoryLookAutoUpdater(store, cursor, noWaitGate()) { _, _ ->
             calls++
             """{"characters":[]}"""
         }
@@ -56,7 +58,7 @@ class StoryLookAutoUpdaterTest {
         val store = StoryLookStore(storeFile())
         val cursor = StoryLookCursorStore(cursorFile())
         var calls = 0
-        val updater = StoryLookAutoUpdater(store, cursor) { _, _ ->
+        val updater = StoryLookAutoUpdater(store, cursor, noWaitGate()) { _, _ ->
             calls++
             """{"characters":[{"name":"林","add":[{"en":"wet hair","zh":"湿发","k":"look"}],"drop":["Ribbon"],"note":"淋雨后披散着湿发"}]}"""
         }
@@ -142,7 +144,7 @@ class StoryLookAutoUpdaterTest {
         val store = StoryLookStore(storeFile())
         val cursor = StoryLookCursorStore(cursorFile())
         var calls = 0
-        val updater = StoryLookAutoUpdater(store, cursor) { _, _ ->
+        val updater = StoryLookAutoUpdater(store, cursor, noWaitGate()) { _, _ ->
             calls++
             """{"characters":[{"name":"林","add":[{"en":"wet hair","zh":"湿发","k":"look"}],"drop":[],"note":"湿发"}]}"""
         }
@@ -173,7 +175,7 @@ class StoryLookAutoUpdaterTest {
         val gate = CompletableDeferred<String>()
         val started = CompletableDeferred<Unit>()
         var calls = 0
-        val updater = StoryLookAutoUpdater(store, cursor) { _, _ ->
+        val updater = StoryLookAutoUpdater(store, cursor, noWaitGate()) { _, _ ->
             calls++
             started.complete(Unit)
             gate.await()
@@ -191,7 +193,7 @@ class StoryLookAutoUpdaterTest {
     @Test fun llmFailureReturnsErrorWithoutAdvancingCursor() = runBlocking {
         val store = StoryLookStore(storeFile())
         val cursor = StoryLookCursorStore(cursorFile())
-        val updater = StoryLookAutoUpdater(store, cursor) { _, _ -> error("network down") }
+        val updater = StoryLookAutoUpdater(store, cursor, noWaitGate()) { _, _ -> error("network down") }
         updater.setAutoEnabled(7L, true)
         val result = updater.updateIfDue(7L, 0, chapters(2), characters("lin" to "林"))
         assertEquals("network down", result.error)
@@ -205,7 +207,7 @@ class StoryLookAutoUpdaterTest {
         val store = StoryLookStore(storeFile())
         val cursor = StoryLookCursorStore(cursorFile())
         var captured = ""
-        val updater = StoryLookAutoUpdater(store, cursor) { _, user ->
+        val updater = StoryLookAutoUpdater(store, cursor, noWaitGate()) { _, user ->
             captured = user
             """{"characters":[]}"""
         }
@@ -221,5 +223,39 @@ class StoryLookAutoUpdaterTest {
         // 4 chapters share 12,000 chars -> 3,000 chars each.
         assertTrue(captured.contains("a".repeat(2_900)))
         assertFalse(captured.contains("a".repeat(3_100)))
+    }
+
+    @Test fun llmCallRunsThroughInjectedBackgroundGateAndAppliesCooldown() = runBlocking {
+        var now = 0L
+        val gate = BackgroundLlmGate.forTest(
+            nowMillis = { now },
+            sleeper = { slept -> now += slept },
+            baseCooldownMillis = 400L
+        )
+        val updater = StoryLookAutoUpdater(
+            StoryLookStore(storeFile()),
+            StoryLookCursorStore(cursorFile()),
+            gate
+        ) { _, _ -> """{"characters":[]}""" }
+        val result = updater.updateNow(7L, 0, chapters(2), characters("lin" to "林"))
+        assertTrue(result.ran)
+        assertEquals(400L, gate.nextAllowedAt - now)
+    }
+
+    @Test fun transientLlmFailureEscalatesGateBackoffBeforeReturningError() = runBlocking {
+        var now = 0L
+        val gate = BackgroundLlmGate.forTest(
+            nowMillis = { now },
+            sleeper = { slept -> now += slept }
+        )
+        val updater = StoryLookAutoUpdater(
+            StoryLookStore(storeFile()),
+            StoryLookCursorStore(cursorFile()),
+            gate
+        ) { _, _ -> throw com.mozhi.reader.ai.client.AiClientException.Http(503, "busy") }
+        val result = updater.updateNow(7L, 0, chapters(2), characters("lin" to "林"))
+        assertFalse(result.ran)
+        assertEquals(1, gate.transientFailureCount)
+        assertEquals(5_000L, gate.nextAllowedAt - now)
     }
 }

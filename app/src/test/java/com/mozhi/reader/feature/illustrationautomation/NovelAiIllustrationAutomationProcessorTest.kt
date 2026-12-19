@@ -5,6 +5,7 @@ import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.SessionFixture
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import com.mozhi.reader.ai.illustrationv2.activeVersion
+import com.mozhi.reader.ai.illustrationv2.replaceVersion
 import com.mozhi.reader.ai.illustrationv2.NovelAiSessionGateway
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
@@ -33,6 +34,7 @@ class NovelAiIllustrationAutomationProcessorTest {
         val adoptedCounts = mutableListOf<Int>()
         var inFlight = false
         var adoptionAuthorized = false
+        var onAnalysisPrepared: suspend (sessionId: String) -> Unit = {}
 
         override suspend fun beforeTextAnalysis(sessionId: String) {
             events += "text:$sessionId"
@@ -40,6 +42,7 @@ class NovelAiIllustrationAutomationProcessorTest {
 
         override suspend fun analysisPrepared(sessionId: String, expectedImages: Int) {
             events += "prepared:$sessionId:$expectedImages"
+            onAnalysisPrepared(sessionId)
         }
 
         override suspend fun beforeImageRequest(requestKey: String, count: Int) {
@@ -70,10 +73,11 @@ class NovelAiIllustrationAutomationProcessorTest {
         val fixture = SessionFixture(directory)
         val runtime: NovelAiIllustrationRuntime = mockk(relaxed = true)
         val sessionGateway: NovelAiSessionGateway = mockk(relaxed = true)
+        val cooldownWaits = mutableListOf<Long>()
         val processor = NovelAiIllustrationAutomationProcessor(
             runtime,
             IllustrationPlanningThrottle.forTest(nowMillis = { 0L }, sleeper = { }, baseCooldownMillis = 0L)
-        )
+        ).apply { interShotCooldownSleeper = { millis -> cooldownWaits += millis } }
         val body = "雨夜街道上，少女撑着伞慢慢走过。"
         val chapter = HostChapterContext(
             chapterTitle = "第一章",
@@ -112,6 +116,21 @@ class NovelAiIllustrationAutomationProcessorTest {
             immersiveAuthorized = true
         )
 
+        fun autoPolicy() = IllustrationAutomationPolicy(
+            mode = IllustrationAutomationMode.AUTO_ILLUSTRATION
+        )
+
+        suspend fun markDraft(sessionId: String, shotId: String) {
+            fixture.repository.update(sessionId) { session ->
+                session.copy(shots = session.shots.map { shot ->
+                    if (shot.id != shotId) shot else {
+                        val active = shot.activeVersion()
+                        shot.replaceVersion(active.copy(frozenPrompt = active.frozenPrompt.copy(draft = true)))
+                    }
+                })
+            }
+        }
+
         private fun sha256(text: String): String = MessageDigest.getInstance("SHA-256")
             .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
@@ -145,6 +164,8 @@ class NovelAiIllustrationAutomationProcessorTest {
         val shots = harness.fixture.repository.get(createdId).shots
         assertTrue(shots.all { it.status == ShotStatus.ADOPTED })
         assertTrue(shots.all { File(it.activeVersion().asset!!.path).exists() })
+        // 两镜之间只冷却一次，最后一镜后不再等待。
+        assertEquals(listOf(DEFAULT_IMAGE_COOLDOWN_MILLIS), harness.cooldownWaits)
         // startStDirectorChapter received flexibleAnchors = true only; analysis used the single ST plan.
     }
 
@@ -263,5 +284,94 @@ class NovelAiIllustrationAutomationProcessorTest {
 
         assertTrue(error is AiClientException.Http)
         assertEquals(503, (error as AiClientException.Http).code)
+    }
+
+    @Test
+    fun autoIllustrationContinuesAfterSingleShotFailureAndKeepsSuccessfulCandidate() = runBlocking {
+        val harness = Harness(temporary.newFolder())
+        every { harness.runtime.activeStDirectorPreset() } returns mockk<StPresetDocument>(relaxed = true)
+        var createdId = ""
+        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true) } coAnswers {
+            harness.fixture.create().also { created ->
+                createdId = created.id
+                harness.fixture.gateway.failPreparingFor = setOf(created.shots[1].id)
+            }
+        }
+        val progress = RecordingProgress()
+
+        val outcome = harness.processor.process(harness.task(), harness.autoPolicy(), progress)
+
+        assertEquals(IllustrationAutomationOutcome.FAILED, outcome)
+        val session = harness.fixture.repository.get(createdId)
+        val succeeded = session.shots.first()
+        val failed = session.shots.last()
+        assertEquals(ShotStatus.CANDIDATE, succeeded.status)
+        assertEquals(ShotStatus.FAILED, failed.status)
+        assertEquals(listOf(succeeded.id), harness.fixture.gateway.sends)
+        assertEquals(listOf(DEFAULT_IMAGE_COOLDOWN_MILLIS), harness.cooldownWaits)
+        assertTrue(progress.adoptedCounts.isEmpty())
+    }
+
+    @Test
+    fun immersiveSkipsOverBudgetDraftKeepsGeneratedShotAndReturnsNeedsApproval() = runBlocking {
+        val harness = Harness(temporary.newFolder())
+        every { harness.runtime.activeStDirectorPreset() } returns mockk<StPresetDocument>(relaxed = true)
+        var createdId = ""
+        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true) } coAnswers {
+            harness.fixture.create().also { createdId = it.id }
+        }
+        val progress = RecordingProgress()
+        var draftMarked = false
+        progress.onAnalysisPrepared = { sessionId ->
+            val current = harness.fixture.repository.get(sessionId)
+            val reviewed = current.shots.filter { it.status == ShotStatus.REVIEW && it.activeVersionId != null }
+            if (!draftMarked && reviewed.size == 2) {
+                draftMarked = true
+                harness.markDraft(sessionId, reviewed.last().id)
+            }
+        }
+
+        val outcome = harness.processor.process(harness.task(), harness.immersivePolicy(), progress)
+
+        assertEquals(IllustrationAutomationOutcome.NEEDS_APPROVAL, outcome)
+        val session = harness.fixture.repository.get(createdId)
+        val generated = session.shots.first()
+        val draft = session.shots.last()
+        assertEquals(ShotStatus.ADOPTED, generated.status)
+        assertTrue(File(generated.activeVersion().asset!!.path).exists())
+        assertEquals(ShotStatus.REVIEW, draft.status)
+        assertTrue(draft.activeVersion().frozenPrompt.draft)
+        assertEquals(listOf(generated.id), harness.fixture.gateway.sends)
+        assertEquals(listOf(1), progress.adoptedCounts)
+        assertTrue(harness.cooldownWaits.isEmpty())
+    }
+
+    @Test
+    fun allDraftChapterReturnsNeedsApprovalWithoutThrowingOrSendingImages() = runBlocking {
+        val harness = Harness(temporary.newFolder())
+        every { harness.runtime.activeStDirectorPreset() } returns mockk<StPresetDocument>(relaxed = true)
+        var createdId = ""
+        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true) } coAnswers {
+            harness.fixture.create().also { createdId = it.id }
+        }
+        val progress = RecordingProgress()
+        var draftsMarked = false
+        progress.onAnalysisPrepared = { sessionId ->
+            val current = harness.fixture.repository.get(sessionId)
+            val reviewed = current.shots.filter { it.status == ShotStatus.REVIEW && it.activeVersionId != null }
+            if (!draftsMarked && reviewed.size == 2) {
+                draftsMarked = true
+                reviewed.forEach { harness.markDraft(sessionId, it.id) }
+            }
+        }
+
+        val outcome = harness.processor.process(harness.task(), harness.immersivePolicy(), progress)
+
+        assertEquals(IllustrationAutomationOutcome.NEEDS_APPROVAL, outcome)
+        val session = harness.fixture.repository.get(createdId)
+        assertTrue(session.shots.all { it.status == ShotStatus.REVIEW && it.activeVersion().frozenPrompt.draft })
+        assertTrue(harness.fixture.gateway.sends.isEmpty())
+        assertTrue(progress.adoptedCounts.isEmpty())
+        assertTrue(harness.cooldownWaits.isEmpty())
     }
 }

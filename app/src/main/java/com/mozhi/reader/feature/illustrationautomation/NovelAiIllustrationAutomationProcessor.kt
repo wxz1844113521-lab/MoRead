@@ -1,8 +1,10 @@
 package com.mozhi.reader.feature.illustrationautomation
 
+import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.PlannedShot
 import com.mozhi.reader.ai.illustrationv2.ProposedShot
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
+import com.mozhi.reader.ai.illustrationv2.reviewApprovalCandidates
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
@@ -10,6 +12,7 @@ import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationOutcome.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,6 +21,9 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
     private val runtime: NovelAiIllustrationRuntime,
     private val throttle: IllustrationPlanningThrottle
 ) : IllustrationAutomationProcessor {
+    /** Test seam for the inter-shot image cooldown; production waits with [delay]. */
+    internal var interShotCooldownSleeper: suspend (Long) -> Unit = { delay(it) }
+
     override suspend fun process(
         task: IllustrationAutomationTask,
         policy: IllustrationAutomationPolicy,
@@ -87,13 +93,19 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
         }
         current = runtime.sessions.get(session.id)
         if (policy.mode == IllustrationAutomationMode.SMART_ASSISTED) return NEEDS_APPROVAL
-        val reviewIds = current.shots.filter { it.status == ShotStatus.REVIEW }.map { it.id }
-        if (reviewIds.isNotEmpty()) runtime.service.approveAll(session.id)
+        val approval = current.reviewApprovalCandidates()
+        val skippedDrafts = approval.drafts.isNotEmpty()
+        if (approval.approvable.isNotEmpty()) runtime.service.approveAll(session.id)
         current = runtime.sessions.get(session.id)
         val sendableIds = current.shots.filter { shot ->
             shot.status in setOf(ShotStatus.APPROVED, ShotStatus.PAUSED)
         }.map { it.id }
+        if (sendableIds.isEmpty() && skippedDrafts) return NEEDS_APPROVAL
         val immersive = policy.mode == IllustrationAutomationMode.IMMERSIVE
+        val continueOnShotFailure = policy.mode in setOf(
+            IllustrationAutomationMode.AUTO_ILLUSTRATION,
+            IllustrationAutomationMode.IMMERSIVE
+        )
         if (sendableIds.isNotEmpty()) {
             runtime.service.generateApproved(
                 session.id,
@@ -103,7 +115,7 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
                 onImageGenerated = { expected, generated ->
                     progress.imageGenerated(session.id, expected, generated)
                 },
-                continueOnShotFailure = immersive,
+                continueOnShotFailure = continueOnShotFailure,
                 onShotCandidateReady = { shotId ->
                     if (immersive) {
                         progress.beforeAutomaticAdoption()
@@ -111,7 +123,9 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
                         val adopted = runtime.sessions.get(session.id).shots.count { it.status == ShotStatus.ADOPTED }
                         progress.imagesAdopted(session.id, adopted)
                     }
-                }
+                },
+                interShotCooldownMillis = DEFAULT_IMAGE_COOLDOWN_MILLIS,
+                interShotCooldown = { millis -> interShotCooldownSleeper(millis) }
             )
         }
         current = runtime.sessions.get(session.id)
@@ -119,7 +133,7 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
             return UNKNOWN_RESULT
         }
         if (current.shots.any { it.status !in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED) }) {
-            return if (current.shots.any { it.status == ShotStatus.PAUSED || it.activeVersionOrNull()?.status == ShotStatus.PAUSED }) PAUSED else FAILED
+            return incompleteOutcome(current)
         }
         if (policy.mode != IllustrationAutomationMode.IMMERSIVE) return NEEDS_ADOPTION
         // 阅读前预生成同样允许沉浸阅读直接采用：读到该章时插图已经就位。
@@ -224,6 +238,20 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
     private suspend fun <T> throttled(usesLlm: Boolean, block: suspend () -> T): T =
         if (usesLlm) throttle.plan(block) else block()
 
+    /** Keeps generated/adopted shots intact and reports the most actionable non-terminal outcome. */
+    private fun incompleteOutcome(session: GenerationSession): IllustrationAutomationOutcome {
+        if (session.shots.any { it.status == ShotStatus.PAUSED || it.activeVersionOrNull()?.status == ShotStatus.PAUSED }) {
+            return PAUSED
+        }
+        if (session.shots.any { it.status == ShotStatus.FAILED || it.activeVersionOrNull()?.status == ShotStatus.FAILED }) {
+            return FAILED
+        }
+        val pendingDraft = session.shots.any { shot ->
+            shot.status == ShotStatus.REVIEW && shot.activeVersionOrNull()?.frozenPrompt?.draft == true
+        }
+        return if (pendingDraft) NEEDS_APPROVAL else FAILED
+    }
+
     private fun PlannedShot.activeVersionOrNull() = versions.firstOrNull { it.id == activeVersionId }
 
     private companion object {
@@ -234,6 +262,8 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
             .joinToString("") { "%02x".format(it) }
     }
 }
+
+internal const val DEFAULT_IMAGE_COOLDOWN_MILLIS = 1_200L
 
 internal fun illustrationDensityLimit(policy: IllustrationAutomationPolicy, chapterLength: Int): Int = when (policy.density) {
     com.mozhi.reader.core.illustration.automation.IllustrationDensity.MINIMAL -> 2

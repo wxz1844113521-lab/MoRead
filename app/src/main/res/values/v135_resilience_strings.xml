@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v135_resilience_draft_only_review">当前镜头均为超预算草稿，请先编辑缩短提示词后再审核。</string>
+    <string name="v135_resilience_draft_skipped_notice">已跳过超预算草稿镜头并保留其余生成结果；请编辑缩短草稿提示词后再审核。</string>
+    <string name="v135_resilience_shot_failed_continue">部分镜头生成失败，其余镜头已继续处理；失败镜头会在下次任务重试。</string>
+    <string name="v135_resilience_background_gate_busy">后台模型通道繁忙，任务已自动延后重试以避免服务过载。</string>
+</resources>
