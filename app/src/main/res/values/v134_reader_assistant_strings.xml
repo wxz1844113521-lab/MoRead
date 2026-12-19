@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.34 并行线 2：阅读页顶部状态条精简与阅读助手分栏 -->
+    <string name="v134_reader_strip_incomplete_short">本章未完成</string>
+    <string name="v134_reader_strip_queue_compact">· 余%1$d章</string>
+    <string name="v134_assistant_tab_companion">伴读</string>
+    <string name="v134_assistant_tab_illustration">生图</string>
+</resources>

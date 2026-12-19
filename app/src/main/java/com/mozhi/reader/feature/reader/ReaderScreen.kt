@@ -748,7 +748,8 @@ fun ReaderScreen(
                 onClose = { viewModel.setCompanionSidePaneEnabled(false) },
                 companionViewModel = companionViewModel,
                 mediaViewModel = selectionMediaViewModel,
-                onOpenIllustrationCenter = { onOpenIllustrationSection(bookId, state.currentChapterIndex, "create") },
+                chapterIndex = state.currentChapterIndex,
+                onOpenGlobalImageSettings = onOpenImageGenSettings,
                 onLocateInBook = { chapter, start, end, anchor ->
                     coroutineScope.launch {
                         val range = viewModel.resolveSourceRange(chapter, start, end, anchor)

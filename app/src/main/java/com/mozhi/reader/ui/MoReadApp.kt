@@ -553,6 +553,7 @@ fun MoReadApp(
                     )
                 }
                 readerIllustrationNavigation(navController)
+                companionAssistantNavigation(navController)
                 pushComposable("reader/{bookId}") { entry ->
                     val locateRequest by remember(entry) { entry.savedStateHandle.readerLocateRequests() }
                         .collectAsStateWithLifecycle(initialValue = null)
@@ -562,7 +563,7 @@ fun MoReadApp(
                             bookId = readerBookId,
                             onBack = navController::popBackStack,
                             onOpenCompanionChat = { bookId ->
-                                navController.navigate("companion-chat/$bookId")
+                                navController.openCompanionAssistant(bookId)
                             },
                             onOpenListenPlayer = { bookId -> navController.navigate("listen/$bookId") }, onOpenAudiobookRoles = { bookId, focusName -> navController.navigate("audiobook-roles/$bookId?source=reader&focus=${Uri.encode(focusName)}") },
                             onOpenStage = { bookId, chapterIndex, offset ->
@@ -719,34 +720,6 @@ fun MoReadApp(
                             navController.navigate("listen/$bookId?source=produced")
                         }
                     )
-                }
-                pushComposable("companion-chat/{bookId}") { entry ->
-                    val bookId = entry.bookIdOrNull()
-                        ?: return@pushComposable
-                    // The same reader session survives side-pane -> full-screen navigation.
-                    // Standalone/deep-linked chat still owns a VM on its own entry.
-                    val readerEntry = remember(entry, bookId) {
-                        try {
-                            navController.getBackStackEntry("reader/$bookId")
-                        } catch (_: IllegalArgumentException) {
-                            null
-                        }
-                    }
-                    val companionViewModel: ReaderCompanionViewModel = hiltViewModel(readerEntry ?: entry)
-                    ReaderAppearanceScope {
-                        CompanionChatScreen(
-                            bookId = bookId,
-                            companionViewModel = companionViewModel,
-                            onBack = navController::popBackStack,
-                            onOpenIllustrationCenter = { navController.openIllustrationCenter(bookId, -1, "create") },
-                            onLocateInBook = { chapterIndex, start, end, sourceAnchorJson ->
-                                navController.previousBackStackEntry?.savedStateHandle?.let { handle ->
-                                    handle.requestReaderLocate(ReaderLocateRequest(chapterIndex, start, end, sourceAnchorJson))
-                                }
-                                navController.popBackStack()
-                            }
-                        )
-                    }
                 }
                 pushComposable("library-companion") {
                     com.mozhi.reader.feature.companion.LibraryCompanionScreen(

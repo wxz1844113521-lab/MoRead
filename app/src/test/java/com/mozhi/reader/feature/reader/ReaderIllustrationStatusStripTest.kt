@@ -9,11 +9,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.ui.theme.MoReadTheme
@@ -43,6 +50,13 @@ class ReaderIllustrationStatusStripTest {
 
     private fun render(content: @Composable () -> Unit) {
         compose.setContent { MoReadTheme { Box(Modifier.fillMaxSize()) { content() } } }
+    }
+
+    /** 点胶囊左侧非「补画」按钮区域，打开队列抽屉。 */
+    private fun clickStripBody() {
+        compose.onNodeWithTag("reader-illustration-status-strip").performTouchInput {
+            click(Offset(left + 6f, centerY))
+        }
     }
 
     @Test fun stripIsHiddenWhenThereAreNoActiveOrFailedTasks() {
@@ -98,17 +112,21 @@ class ReaderIllustrationStatusStripTest {
             )
         }
         compose.onNodeWithTag("reader-illustration-status-strip").assertIsDisplayed()
-        compose.onNodeWithText("本章配图失败 · 点击重试").assertIsDisplayed()
-        compose.onNodeWithText("后台预画 第5章 · 余1章").assertIsDisplayed()
+        compose.onNodeWithText("本章未完成").assertIsDisplayed()
+        compose.onNodeWithText("· 余1章").assertIsDisplayed()
+        compose.onNodeWithText("补画").assertIsDisplayed()
+        compose.onNodeWithText("本章配图失败 · 点击重试").assertDoesNotExist()
+        compose.onNodeWithText("本章配图未完成 · 点击补画").assertDoesNotExist()
+        compose.onNodeWithText("后台预画 第5章 · 余1章").assertDoesNotExist()
         compose.onNodeWithTag("reader-illustration-status-retry-inline").assertIsDisplayed()
 
-        compose.onNodeWithTag("reader-illustration-status-strip").performClick()
+        clickStripBody()
         compose.waitForIdle()
         compose.onNodeWithTag("reader-illustration-status-retry-0").performClick()
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(0, retried) }
 
-        compose.onNodeWithTag("reader-illustration-status-strip").performClick()
+        clickStripBody()
         compose.waitForIdle()
         compose.onNodeWithTag("reader-illustration-status-cancel-4").performClick()
         compose.waitForIdle()
@@ -164,6 +182,57 @@ class ReaderIllustrationStatusStripTest {
         compose.onNodeWithTag("reader-illustration-status-retry-inline").assertDoesNotExist()
     }
 
+    @Test fun stripAnchorsToTopEndBelowSafeInsetAndKeepsCompactCopyInsidePill() {
+        val tasks = listOf(
+            task("task-failed", chapter = 0, status = IllustrationAutomationTask.Status.FAILED, updatedAt = 5L),
+            task("task-next", chapter = 4, status = IllustrationAutomationTask.Status.QUEUED, updatedAt = 4L)
+        )
+        render {
+            ReaderIllustrationStatusStripHost(
+                tasks = tasks, currentChapterIndex = 0, visible = true, palette = palette,
+                inPlaceRedrawing = false, onRetryChapter = {}, onCancelTask = {}, onStopAll = {}
+            )
+        }
+        val density = ApplicationProvider.getApplicationContext<Application>()
+            .resources.displayMetrics.density
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val strip = compose.onNodeWithTag("reader-illustration-status-strip").fetchSemanticsNode().boundsInRoot
+        val current = compose.onNodeWithTag("reader-illustration-status-current", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val queue = compose.onNodeWithTag("reader-illustration-status-queue", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val endGap = root.right - strip.right
+        assertEquals("状态条应贴右对齐并保留 16dp 右边距", 16f * density, endGap, 1.5f)
+        assertTrue("状态条不应居中撞进挖孔", strip.left > root.left + 16f * density)
+        assertTrue("顶部应至少让出 4dp 安全留白", strip.top >= 4f * density - 1f)
+        assertTrue("当前章文案必须完整落在胶囊内", current.right <= strip.right + 0.5f)
+        assertTrue("队列文案必须完整落在胶囊内", queue.right <= strip.right + 0.5f)
+    }
+
+    @Test fun stripTopPaddingAddsSafeInsetAndFourDp() {
+        assertEquals(54.dp, readerArtStripTopPadding(topSafePx = 100f, density = Density(2f)))
+        assertEquals(4.dp, readerArtStripTopPadding(topSafePx = 0f, density = Density(2f)))
+    }
+
+    @Test fun queueSheetShowsTaskErrorMessageUnderStatusLine() {
+        render {
+            ReaderIllustrationStatusStripHost(
+                tasks = listOf(
+                    task(
+                        "task-failed", chapter = 0, status = IllustrationAutomationTask.Status.FAILED,
+                        error = "quota exhausted"
+                    )
+                ),
+                currentChapterIndex = 0, visible = true, palette = palette,
+                inPlaceRedrawing = false, onRetryChapter = {}, onCancelTask = {}, onStopAll = {}
+            )
+        }
+        clickStripBody()
+        compose.waitForIdle()
+        compose.onNodeWithTag("reader-illustration-status-error-0").assertIsDisplayed()
+        compose.onNodeWithText("quota exhausted").assertIsDisplayed()
+    }
+
     @Test fun inlineOverlayShowsSwitchBackHintWhenCompletionTickAdvances() {
         var tick by mutableStateOf(0L)
         render {
@@ -182,12 +251,13 @@ class ReaderIllustrationStatusStripTest {
         status: IllustrationAutomationTask.Status,
         generated: Int = 0,
         expected: Int = 0,
-        updatedAt: Long = 1L
+        updatedAt: Long = 1L,
+        error: String = ""
     ) = IllustrationAutomationTask(
         id = id, bookId = 1L, chapterIndex = chapter, sourceFingerprint = "fp",
         mode = IllustrationAutomationMode.IMMERSIVE,
         origin = IllustrationAutomationTask.Origin.CURRENT,
         status = status, generatedImages = generated, expectedImages = expected,
-        createdAt = 1L, updatedAt = updatedAt
+        createdAt = 1L, updatedAt = updatedAt, error = error
     )
 }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,10 +30,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
@@ -91,6 +93,10 @@ internal fun buildReaderArtStripModel(
     return if (current == null && queue == null) null else ReaderArtStripModel(current, queue)
 }
 
+/** 顶部状态条距屏幕顶端的安全留白（px -> dp 并额外让出 4dp）。 */
+internal fun readerArtStripTopPadding(topSafePx: Float, density: Density): Dp =
+    with(density) { topSafePx.toDp() } + 4.dp
+
 @Composable
 internal fun ReaderIllustrationStatusStripHost(
     tasks: List<IllustrationAutomationTask>,
@@ -105,9 +111,16 @@ internal fun ReaderIllustrationStatusStripHost(
     val model = buildReaderArtStripModel(tasks, currentChapterIndex, inPlaceRedrawing)
     if (!visible || model == null) return
     var showQueue by remember { mutableStateOf(false) }
+    // 沉浸阅读会隐藏状态栏，statusBarsPadding() 因此归零并撞进挖孔；固定取状态栏与切口的安全值。
+    val safeInsets = readerSafeInsets()
+    val topPadding = readerArtStripTopPadding(safeInsets.topPx, LocalDensity.current)
+    val compact = model.current?.kind == ReaderArtStripCurrentKind.FAILED ||
+        model.current?.kind == ReaderArtStripCurrentKind.INCOMPLETE
     Box(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
-        contentAlignment = Alignment.TopCenter
+        Modifier.fillMaxWidth()
+            .padding(top = topPadding, start = 16.dp, end = 16.dp, bottom = 4.dp)
+            .testTag("reader-illustration-status-strip-host"),
+        contentAlignment = Alignment.TopEnd
     ) {
         Surface(
             onClick = { showQueue = true },
@@ -141,11 +154,14 @@ internal fun ReaderIllustrationStatusStripHost(
                 }
                 model.current?.let { current ->
                     Text(
-                        currentStripLabel(current),
+                        if (compact) stringResource(R.string.v134_reader_strip_incomplete_short)
+                        else currentStripLabel(current),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("reader-illustration-status-current")
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .testTag("reader-illustration-status-current")
                     )
                     if (current.canRetry) {
                         Surface(
@@ -159,17 +175,19 @@ internal fun ReaderIllustrationStatusStripHost(
                                 stringResource(R.string.v132_reader_strip_retry_inline),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }
                 }
-                if (model.current != null && model.queue != null) {
+                if (model.current != null && model.queue != null && !compact) {
                     Text("·", style = MaterialTheme.typography.labelSmall, color = palette.muted)
                 }
                 model.queue?.let { queue ->
                     Text(
-                        stringResource(
+                        if (compact) stringResource(R.string.v134_reader_strip_queue_compact, queue.remainingChapters)
+                        else stringResource(
                             R.string.reader_illustration_strip_queue,
                             queue.nextChapterIndex + 1,
                             queue.remainingChapters
@@ -177,7 +195,10 @@ internal fun ReaderIllustrationStatusStripHost(
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.muted,
                         maxLines = 1,
-                        modifier = Modifier.testTag("reader-illustration-status-queue")
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .testTag("reader-illustration-status-queue")
                     )
                 }
             }
@@ -248,6 +269,16 @@ private fun ReaderIllustrationQueueSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.onBackground.copy(alpha = .65f)
                         )
+                        if (task.error.isNotBlank()) {
+                            Text(
+                                task.error,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("reader-illustration-status-error-${task.chapterIndex}")
+                            )
+                        }
                     }
                     TaskStatusCapsuleLabel(
                         capsule = capsule,

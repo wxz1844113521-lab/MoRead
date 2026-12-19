@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -197,14 +198,17 @@ fun DraggableCompanionOrb(
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         shape = CircleShape,
-                        color = palette.accent,
-                        contentColor = palette.onAccent
+                        color = companionOrbCollapsedColor(palette),
+                        contentColor = palette.onBackground,
+                        border = BorderStroke(1.dp, palette.glassBorder),
+                        shadowElevation = 2.dp
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Outlined.ChatBubbleOutline,
                                 contentDescription = stringResource(R.string.nav_companion),
-                                modifier = Modifier.size(16.dp)
+                                tint = companionOrbCollapsedTint(palette),
+                                modifier = Modifier.size(COMPANION_ORB_ICON_SIZE)
                             )
                         }
                     }
@@ -213,6 +217,14 @@ fun DraggableCompanionOrb(
         }
     }
 }
+
+internal fun companionOrbCollapsedColor(palette: ReaderPalette) =
+    palette.glassStrong.copy(alpha = 0.88f)
+
+internal fun companionOrbCollapsedTint(palette: ReaderPalette) =
+    palette.onBackground.copy(alpha = 0.72f)
+
+internal val COMPANION_ORB_ICON_SIZE = 15.dp
 
 internal fun companionOrbVisualSize(expanded: Boolean, dragging: Boolean): Dp =
     if (expanded || dragging) 42.dp else 30.dp

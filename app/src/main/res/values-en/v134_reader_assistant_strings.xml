@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.34 track 2: compact reader status strip and assistant tabs -->
+    <string name="v134_reader_strip_incomplete_short">Unfinished</string>
+    <string name="v134_reader_strip_queue_compact">· %1$d left</string>
+    <string name="v134_assistant_tab_companion">Companion</string>
+    <string name="v134_assistant_tab_illustration">Illustration</string>
+</resources>

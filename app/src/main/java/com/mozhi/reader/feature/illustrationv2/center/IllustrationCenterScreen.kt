@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -64,6 +63,7 @@ fun IllustrationCenterScreen(
     onSelectionConsumed: (ReaderIllustrationRequest) -> Unit = {},
     onBack: () -> Unit,
     onOpenGlobalSettings: () -> Unit = {},
+    embeddedInAssistant: Boolean = false,
     centerViewModel: IllustrationCenterViewModel = hiltViewModel(),
     createViewModel: NovelAiIllustrationViewModel = hiltViewModel(),
     characterViewModel: ReaderCharacterLibraryViewModel = hiltViewModel(),
@@ -78,17 +78,21 @@ fun IllustrationCenterScreen(
     val create by createViewModel.state.collectAsStateWithLifecycle()
     val characters by characterViewModel.state.collectAsStateWithLifecycle()
     val settings by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val legacySettingsEntry = remember(initialSection) {
-        IllustrationCenterSection.fromRoute(initialSection) == IllustrationCenterSection.SETTINGS
+    val initialSectionParsed = remember(initialSection) {
+        IllustrationCenterSection.fromRoute(initialSection)
     }
-    // 中心只剩 4 个内容 Tab：section=settings 落回创作页，并自动弹出右上角「本书设置」。
+    val legacySettingsEntry = initialSectionParsed == IllustrationCenterSection.SETTINGS
+    val legacyLoreEntry = initialSectionParsed == IllustrationCenterSection.LORE
+    val legacyRedirect = legacySettingsEntry || legacyLoreEntry
+    // 中心只剩 3 个内容 Tab：settings/worldbook/lore 等旧深链落回创作页，
+    // 本书设置自动弹出，设定集（已外移）直接跳转全局生图设置，避免留下空壳。
     var section by rememberSaveable(bookId) {
-        mutableStateOf(
-            if (legacySettingsEntry) IllustrationCenterSection.CREATE
-            else IllustrationCenterSection.fromRoute(initialSection)
-        )
+        mutableStateOf(if (legacyRedirect) IllustrationCenterSection.CREATE else initialSectionParsed)
     }
     var bookSettingsOpen by rememberSaveable(bookId) { mutableStateOf(legacySettingsEntry) }
+    LaunchedEffect(bookId, legacyLoreEntry) {
+        if (legacyLoreEntry) onOpenGlobalSettings()
+    }
     var detailOpen by remember { mutableStateOf(false) }
     var wizardDismissed by rememberSaveable(bookId) { mutableStateOf(false) }
     var chapterDialog by rememberSaveable(bookId, chapterIndex) { mutableStateOf(false) }
@@ -124,19 +128,33 @@ fun IllustrationCenterScreen(
     MoReadBackdrop {
         Column(Modifier.fillMaxSize()) {
             if (!(detailOpen && section == IllustrationCenterSection.CREATE)) {
-                CenterTopBar(center, onBack, onOpenBookSettings = { bookSettingsOpen = true })
-                CenterTabBar(section) {
-                    section = it
-                    detailOpen = false
-                    if (it == IllustrationCenterSection.CREATE) createViewModel.reload()
+                if (embeddedInAssistant) {
+                    CenterEmbeddedTabBar(
+                        selected = section,
+                        showBookSettings = center.hasBook,
+                        onSelect = {
+                            section = it
+                            detailOpen = false
+                            if (it == IllustrationCenterSection.CREATE) createViewModel.reload()
+                        },
+                        onOpenBookSettings = { bookSettingsOpen = true }
+                    )
+                } else {
+                    CenterTopBar(center, onBack, onOpenBookSettings = { bookSettingsOpen = true })
+                    CenterTabBar(section) {
+                        section = it
+                        detailOpen = false
+                        if (it == IllustrationCenterSection.CREATE) createViewModel.reload()
+                    }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (!center.ready) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 } else when (section) {
-                    // SETTINGS 已从 Tab 栏移除：旧状态一律按创作页渲染，避免留下空壳分支。
-                    IllustrationCenterSection.CREATE, IllustrationCenterSection.SETTINGS ->
+                    // SETTINGS/LORE 已从 Tab 栏移除：旧状态一律按创作页渲染，避免留下空壳分支。
+                    IllustrationCenterSection.CREATE, IllustrationCenterSection.SETTINGS,
+                    IllustrationCenterSection.LORE ->
                         IllustrationCenterCreateSection(
                             center = center, state = create, viewModel = createViewModel,
                             characterViewModel = characterViewModel, chapterDialog = chapterDialog,
@@ -147,8 +165,9 @@ fun IllustrationCenterScreen(
                             onChapterDialog = { chapterDialog = it },
                             onOpenSection = { target ->
                                 when (target) {
-                                    // 中心内所有「去配置生图方案」都直达外部独立设置页。
-                                    IllustrationCenterSection.SETTINGS -> onOpenGlobalSettings()
+                                    // 方案设置与视觉设定集都已外移到全局「生图设置」。
+                                    IllustrationCenterSection.SETTINGS,
+                                    IllustrationCenterSection.LORE -> onOpenGlobalSettings()
                                     IllustrationCenterSection.CHARACTERS -> {
                                         characterAnalysisRequest++
                                         section = target
@@ -166,7 +185,6 @@ fun IllustrationCenterScreen(
                     IllustrationCenterSection.CHARACTERS -> IllustrationCenterCharacterSection(
                         center, characters, characterViewModel,
                         analysisExpandSignal = characterAnalysisRequest)
-                    IllustrationCenterSection.LORE -> IllustrationCenterLoreSection(center, create, createViewModel)
                 }
             }
         }
@@ -178,7 +196,11 @@ fun IllustrationCenterScreen(
                 },
                 onDismiss = { wizardDismissed = true; centerViewModel.dismissVisionSetup() },
                 onOpenSection = { target ->
-                    if (target == IllustrationCenterSection.SETTINGS) onOpenGlobalSettings() else section = target
+                    if (target == IllustrationCenterSection.SETTINGS || target == IllustrationCenterSection.LORE) {
+                        onOpenGlobalSettings()
+                    } else {
+                        section = target
+                    }
                 }
             )
         }
@@ -244,13 +266,41 @@ internal fun CenterTopBar(
     }
 }
 
+/** 嵌入阅读助手时的紧凑顶栏：3 个内容 Tab + 右上齿轮，不再重复大返回顶栏。 */
+@Composable
+internal fun CenterEmbeddedTabBar(
+    selected: IllustrationCenterSection,
+    showBookSettings: Boolean,
+    onSelect: (IllustrationCenterSection) -> Unit,
+    onOpenBookSettings: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f)) { CenterTabBar(selected, onSelect) }
+        if (showBookSettings) {
+            IconButton(
+                onClick = onOpenBookSettings,
+                modifier = Modifier.testTag("center-open-book-settings")
+            ) {
+                Icon(
+                    Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.v132_center_book_settings_open),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun CenterTabBar(selected: IllustrationCenterSection, onSelect: (IllustrationCenterSection) -> Unit) {
     val tabs = listOf(
         Triple(IllustrationCenterSection.CREATE, R.string.iv2_center_tab_create, Icons.Outlined.AutoAwesome),
         Triple(IllustrationCenterSection.GALLERY, R.string.iv2_center_tab_gallery, Icons.Outlined.PhotoLibrary),
-        Triple(IllustrationCenterSection.CHARACTERS, R.string.iv2_center_tab_characters, Icons.Outlined.Person),
-        Triple(IllustrationCenterSection.LORE, R.string.iv2_center_tab_lore, Icons.AutoMirrored.Outlined.MenuBook)
+        Triple(IllustrationCenterSection.CHARACTERS, R.string.iv2_center_tab_characters, Icons.Outlined.Person)
     )
     Column(Modifier.fillMaxWidth()) {
         Row(
