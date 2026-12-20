@@ -30,11 +30,16 @@ object StPresetFrozenPrompt {
         require(capabilities.tags || allowNonTag) { "ST 多图导演仅支持 NovelAI tags 方案。" }
         val preset = input.director
         val image = stImageForShot(input, shot)
-        val scene = image.sceneComposition.trim()
-        var characters = image.characters.sortedBy { it.index }.map { it.prompt.trim() }
+        val scene = normalizeStPromptText(image.sceneComposition, capabilities.multilingual)
+        var characters = image.characters.sortedBy { it.index }
+            .map { normalizeStPromptText(it.prompt, capabilities.multilingual) }
         var positive = DirectorPromptBuilder.composePositive(preset, scene)
         if (!capabilities.perCharacterPrompt && characters.isNotEmpty()) {
-            positive = NovelAiPromptGuard.mergeCharacterPrompts(positive, characters).trim()
+            // Relay/non-slot models merge character captions into the base prompt; weight-aware dedupe
+            // removes repeated quality/general tags without breaking `weight::...::` blocks.
+            positive = ImagePromptQuality.mergeUniqueTags(
+                NovelAiPromptGuard.mergeCharacterPrompts(positive, characters).trim()
+            )
             characters = emptyList()
         }
         val ucParts = image.characters.sortedBy { it.index }.map { sanitizeUc(it.uc, capabilities) }
@@ -43,10 +48,11 @@ object StPresetFrozenPrompt {
         val negative = ImagePromptQuality.mergeUniqueTags(
             presetNegative, ucParts.joinToString(", "), ImagePromptQuality.defaultNegativeFor(capabilities.modelFamily)
         )
-        // Length overruns alone keep an editable draft (instead of throwing away the paid planning result);
-        // XML residue, broken weights, non-English tags and blanks still fail fast above.
-        validateStFields(positive, negative, characters, capabilities, enforceBudget = false)
-        val overBudget = stPromptBudgetError(positive, negative, characters, capabilities) != null
+        // Blank prompts, XML residue, status replies and unsupported slot counts still fail fast.
+        // Occasional Chinese/non-ASCII tags, unbalanced weights and over-budget fields keep the paid
+        // chapter plan as an editable draft; review-time validate() enforces every rule again.
+        requireStStructure(positive, negative, characters, capabilities)
+        val needsEdit = stDraftDefects(positive, negative, characters, capabilities).isNotEmpty()
         val centers = if (characters.isEmpty()) emptyList()
         else parseCenters(image.characters.sortedBy { it.index }.map { it.centers })
         val sizeMatch = Regex("""(\d{2,5})\s*[xX×]\s*(\d{2,5})""").find(image.size.trim())
@@ -94,13 +100,64 @@ object StPresetFrozenPrompt {
             approvedInputFingerprint = sessionFingerprint(input),
             baseRecipe = recipe,
             promptSources = sources,
-            draft = overBudget,
+            draft = needsEdit,
             directorPresetId = "st:" + snapshot.presetId,
             directorPresetName = snapshot.presetName.ifBlank { preset.name },
             targetModelType = preset.targetModelType,
             loreHits = snapshot.loreHits,
             qualityPrefix = preset.qualityPrefix
         )
+    }
+
+    /** Structural checks that must always fail fast: blank fields, XML residue, status replies, slot overflow. */
+    private fun requireStStructure(positive: String, negative: String, characters: List<String>,
+        caps: ImageCapabilities) {
+        com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard.requireNotStatusReply(positive, "场景提示词")
+        require(positive.isNotBlank()) { "ST 导演场景提示词不能为空。" }
+        require(characters.all { it.isNotBlank() }) { "ST 角色槽位提示词不能为空。" }
+        require(characters.size <= caps.maxCharacters && (characters.isEmpty() || caps.perCharacterPrompt)) {
+            "当前 NovelAI 模型不支持 ${characters.size} 个角色槽位，请减少人数或切换支持多角色提示词（V4.5）的模型。"
+        }
+        stPromptChecks(positive, negative, characters, caps).forEach { (label, text, _) ->
+            require(text.none { it == '<' || it == '>' }) { "${label}包含 XML 标签字符，疑似多图输出残留；已停止审核。" }
+        }
+    }
+
+    /** Draft-worthy defects (Chinese/non-ASCII tags, unbalanced weights, budget overrun) collected for freeze(). */
+    private fun stDraftDefects(positive: String, negative: String, characters: List<String>,
+        caps: ImageCapabilities): List<String> = buildList {
+        stPromptChecks(positive, negative, characters, caps).forEach { (label, text, limit) ->
+            if (!balancedWeights(text)) add("${label}的 NovelAI 权重语法（1.3::…::）不完整")
+            if (!caps.multilingual) {
+                if (text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }) {
+                    add("当前生图模型要求英文${label}；文本中仍有中文")
+                } else if (text.any { it != '\n' && it != '\r' && it != '\t' && it !in ' '..'~' }) {
+                    add("${label}包含英文 tags 之外的控制或非 ASCII 字符")
+                }
+            }
+            if (limit != null && text.length > limit) add(stBudgetMessage(label, text.length, limit))
+        }
+    }
+
+    /**
+     * Safe punctuation normalization before validation: full-width commas become `, `, smart quotes become
+     * ASCII quotes, full-width colons become ASCII colons (restoring weights like `1.2：：tag：：`),
+     * zero-width characters are removed and comma separators are re-spaced/collapsed.
+     * Multilingual models keep full-width commas verbatim so Chinese prose is never mangled.
+     */
+    internal fun normalizeStPromptText(raw: String, multilingual: Boolean = false): String {
+        val cleaned = raw
+            .replace("\u200B", "").replace("\uFEFF", "")
+            .replace('“', '"').replace('”', '"')
+            .replace('‘', '\'').replace('’', '\'')
+            .replace('：', ':')
+        val withCommas = if (multilingual) cleaned else cleaned.replace('，', ',').replace('、', ',')
+        return withCommas
+            .replace(Regex("\\s*,\\s*"), ", ")
+            .replace(Regex("(?:,\\s*){2,}"), ", ")
+            .trim()
+            .trim(',')
+            .trim()
     }
 
     /** Review-time validation for the ST path (also re-run after manual prompt edits). */
@@ -179,8 +236,9 @@ object StPresetFrozenPrompt {
 
     /** 非多语言模型下静默过滤模型抄进 `<uc>` 的中文占位词（如“路人屏蔽”），避免整张图失败。 */
     private fun sanitizeUc(uc: String, caps: ImageCapabilities): String {
-        val stripped = stripCharacterPrefix(uc)
-        if (caps.multilingual || stripped.isEmpty()) return stripped
+        if (caps.multilingual) return stripCharacterPrefix(uc)
+        val stripped = normalizeStPromptText(stripCharacterPrefix(uc), multilingual = false)
+        if (stripped.isEmpty()) return stripped
         return stripped.split(',', '，', '\n')
             .map(String::trim)
             .filter { segment ->

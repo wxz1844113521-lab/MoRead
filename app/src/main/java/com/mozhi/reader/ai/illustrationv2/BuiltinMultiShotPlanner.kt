@@ -25,7 +25,9 @@ data class BuiltinPlanRequest(
     val chapterTitle: String = "",
     val characters: List<BuiltinCastMember> = emptyList(),
     val previousChapterSummary: String = "",
-    val instruction: String = ""
+    val instruction: String = "",
+    /** Constant + matched visual lorebook settings rendered as prompt context. */
+    val visualLore: String = ""
 )
 
 data class BuiltinCharacterPosition(
@@ -115,10 +117,16 @@ object BuiltinMultiShotPlanner {
         appendLine("- Choose \"size\" by scene composition: \"832x1216\" portrait, \"1216x832\" landscape, or \"1024x1024\" square.")
         appendLine("- For a character from the candidate cast list, set registered=true and keep the exact candidate name; reuse the supplied appearance and fixed outfit unless the scene explicitly changes them.")
         appendLine("- For any other person set registered=false and describe their appearance directly. For scenery without people use an empty characters array.")
+        appendLine("- Keep character appearances, outfits, props and world details consistent with the supplied visual settings; never contradict them.")
         appendLine("- Use at most 3 characters per image. Return no markdown fences and no text outside the JSON object.")
     }
 
     private fun buildUserPrompt(request: BuiltinPlanRequest, limit: Int): String = buildString {
+        if (request.visualLore.isNotBlank()) {
+            appendLine("【视觉设定（常驻与本章命中，画面必须保持）】")
+            appendLine(request.visualLore.trim())
+            appendLine()
+        }
         if (request.previousChapterSummary.isNotBlank()) {
             appendLine("【上一章镜头摘要】")
             appendLine(request.previousChapterSummary.trim())

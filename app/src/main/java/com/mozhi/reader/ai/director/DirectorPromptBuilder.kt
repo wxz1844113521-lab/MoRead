@@ -5,6 +5,7 @@ import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.lorebook.ActiveLore
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImagePromptQuality
+import com.mozhi.reader.ai.media.promptWords
 
 /** Builds the strict five-slot director request: System(preset) → System(constant) → System(triggered) → User(context+excerpt) → Assistant(prefill). */
 object DirectorPromptBuilder {
@@ -47,9 +48,17 @@ object DirectorPromptBuilder {
     private fun loreBlock(lore: ActiveLore): String =
         (if (lore.title.isNotBlank()) "${lore.title}: " else "") + lore.content.trim()
 
-    /** Cleans a director reply: strips fences/labels/echoed prefill and normalizes separators for the target model syntax. */
+    private val THINK_BLOCK = Regex("(?is)<(think|thinking|reasoning)\\b[^>]*>[\\s\\S]*?</\\1\\s*>")
+    private val OPEN_THINK_TAIL = Regex("(?is)<(think|thinking|reasoning)\\b[^>]*>[\\s\\S]*$")
+    private val THINK_TAG = Regex("(?i)</?(?:think|thinking|reasoning)\\b[^>]*>")
+
+    /** Cleans a director reply: strips reasoning blocks/fences/labels/echoed prefill and normalizes separators. */
     fun cleanOutput(preset: DirectorPresetSnapshot, raw: String): String {
-        var text = raw.trim()
+        // Relay reasoning models may leak <think> blocks into the prompt; strip closed blocks first,
+        // then drop an unclosed trailing block (an all-think reply becomes blank and is rejected upstream).
+        var text = THINK_BLOCK.replace(raw, "")
+        text = OPEN_THINK_TAIL.replace(text, "")
+        text = THINK_TAG.replace(text, "").trim()
         text = text.removePrefix("```json").removePrefix("```markdown").removePrefix("```").removeSuffix("```").trim()
         val prefill = preset.prefill.trim()
         while (true) {
@@ -62,11 +71,7 @@ object DirectorPromptBuilder {
             if (text == before) break
         }
         return when (preset.targetModelType) {
-            DirectorModelType.TAG -> text.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                .joinToString(", ")
-                .replace(Regex("\\s*,\\s*"), ", ")
-                .replace(Regex("(?:,\\s*){2,}"), ", ")
-                .trim(' ', ',', '，')
+            DirectorModelType.TAG -> normalizeTagOutput(text)
             DirectorModelType.NATURAL_LANGUAGE -> text.lines().map { it.trim() }.filter { it.isNotEmpty() }
                 .joinToString(" ")
                 .replace(Regex("\\s+"), " ")
@@ -74,14 +79,39 @@ object DirectorPromptBuilder {
         }
     }
 
+    /**
+     * Normalizes a TAG reply into the exact `, `-separated ASCII form the NovelAI sanitizer expects:
+     * full-width/ideographic commas become `, `, isolated trailing periods are dropped, duplicates are
+     * removed case-insensitively while preserving `weight::...::` blocks and original order.
+     */
+    private fun normalizeTagOutput(text: String): String {
+        val joined = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            .joinToString(", ")
+            .replace('，', ',').replace('、', ',')
+            .replace(Regex("\\s*,\\s*"), ", ")
+            .replace(Regex("(?:,\\s*){2,}"), ", ")
+            .trim(' ', ',')
+        val withoutTrailingPeriods = promptWords(joined)
+            .map { word -> word.value.trimEnd('.').trim() }
+            .filter(String::isNotEmpty)
+            .joinToString(", ")
+        return ImagePromptQuality.mergeUniqueTags(withoutTrailingPeriods)
+    }
+
     /** Final positive prompt = qualityPrefix + LLM scene (locally concatenated, never sent through the LLM). */
     fun composePositive(preset: DirectorPresetSnapshot, scene: String): String {
         val prefix = preset.qualityPrefix.trim().trimEnd(',').trim()
         val body = scene.trim()
-        if (prefix.isEmpty()) return body
+        val tagMode = preset.targetModelType == DirectorModelType.TAG
+        if (prefix.isEmpty() && body.isEmpty()) return ""
+        if (prefix.isEmpty()) return if (tagMode) ImagePromptQuality.mergeUniqueTags(body) else body
         if (body.isEmpty()) return prefix
-        if (body.startsWith(prefix, ignoreCase = true)) return body
-        return "$prefix, $body"
+        if (body.startsWith(prefix, ignoreCase = true)) {
+            return if (tagMode) ImagePromptQuality.mergeUniqueTags(body) else body
+        }
+        // TAG prompts are merged with weight-aware dedupe so a repeated `masterpiece` from the LLM never
+        // trips the strict sanitizer check; natural-language prompts keep prefix + sentence verbatim.
+        return if (tagMode) ImagePromptQuality.mergeUniqueTags(prefix, body) else "$prefix, $body"
     }
 
     /** Final negative prompt = preset negativePrompt merged with the model family default negatives. */

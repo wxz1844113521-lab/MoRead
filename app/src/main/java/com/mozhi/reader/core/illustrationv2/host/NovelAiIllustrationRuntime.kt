@@ -124,7 +124,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
                 preset.profile.steps, preset.profile.sampler, preset.profile.scale)
         }
         val loreSnapshot = augmentedLore(bookId, lore.snapshot(bookId))
-        val director = directorPresets.resolveCurrent(true)
+        val director = directorPresets.resolveCurrent(activeSchemeSupportsTags())
         HostChapterContext(chapter.title, body, scope.readableEnd(chapterIndex, body), characters, outfits, schemes,
             loreSnapshot.entries, loreSnapshot.warnings, director.name, buildList {
                 if (characters.isEmpty()) add("当前没有已审核、已锁定且来源可核对的角色外貌，可先生成无人物场景。")
@@ -157,7 +157,6 @@ class NovelAiIllustrationRuntime @Inject constructor(
         withContext(Dispatchers.IO) {
             val current = contextForSelections(bookId, chapterIndex, fullChapterAuthorized, selections)
             val loreSnapshot = augmentedLore(bookId, lore.snapshot(bookId))
-            val director = directorPresets.resolveCurrent(true)
             val verified = validateHostPassages(current.body, current.readableEnd, chapterIndex, passages)
             require(selections.map { it.characterKey }.distinct().size == selections.size) { "角色选择重复。" }
             require(current.schemes.any { it.id == schemeId }) {
@@ -189,6 +188,8 @@ class NovelAiIllustrationRuntime @Inject constructor(
             }
             val resolved = clients.imageGeneration(schemeId)
             val settings = requireNotNull(resolved.settings) { "生图方案缺少有效配置。" }
+            // 跟随生图模型能力解析导演类型：自然语言模型不再误用 Tag 导演。
+            val director = directorPresets.resolveCurrent(resolved.client.capabilities.tags)
             val activeStyle = stylePresets.activeStyleForBook(bookId)
             val generation = stylePresetGenerationParameters(activeStyle, settings)
             val presetSize = stylePresetTargetSize(activeStyle, settings)
@@ -201,8 +202,38 @@ class NovelAiIllustrationRuntime @Inject constructor(
             GenerationSessionInput(bookId, chapterIndex, verified.first().stableAnchor, verified,
                 hostHash(current.body), authorized.keys.toSet(), authorized, cast,
                 loreSnapshot, recipe, schemeId, gateway.configurationFingerprint(schemeId),
-                fullChapterAuthorized, DirectorPresetSnapshot.from(director))
+                fullChapterAuthorized, styleAwareDirectorSnapshot(director, activeStyle))
         }
+
+    /** 当前活跃生图方案是否吃 Danbooru tags；无方案或读取异常时回退 true（保持旧行为）。 */
+    private suspend fun activeSchemeSupportsTags(): Boolean = try {
+        val activeId = apiSettings.activePresetId.first()
+        if (activeId == null) true else clients.imageGeneration(activeId).client.capabilities.tags
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        true
+    }
+
+    /**
+     * 画风预设的画师串与风格负面词由本地确定性并入导演快照的 qualityPrefix / negativePrompt，
+     * 单图导演、ST 多图与内置单次多镜三条链路都会直接带上，不再依赖文本模型转抄权重语法。
+     */
+    private fun styleAwareDirectorSnapshot(
+        director: com.mozhi.reader.ai.director.DirectorPreset,
+        activeStyle: ArtStylePreset?
+    ): DirectorPresetSnapshot {
+        val snapshot = DirectorPresetSnapshot.from(director)
+        if (activeStyle == null) return snapshot
+        val stylePositive = composeStylePrompt(activeStyle)
+        val styleNegative = composeStyleNegative(activeStyle)
+        return snapshot.copy(
+            qualityPrefix = if (stylePositive.isBlank()) snapshot.qualityPrefix
+            else ImagePromptQuality.mergeUniqueTags(snapshot.qualityPrefix, stylePositive),
+            negativePrompt = if (styleNegative.isBlank()) snapshot.negativePrompt
+            else ImagePromptQuality.mergeUniqueTags(snapshot.negativePrompt, styleNegative)
+        )
+    }
 
     /** 解析并保存一份 ST 对话预设为「多图导演预设」（不调用任何模型，不执行 JS）。 */
     suspend fun importStDirectorPreset(source: String): com.mozhi.reader.ai.stpreset.StPresetDocument =
