@@ -209,17 +209,31 @@ internal suspend fun freezeDirectedPrompt(
 ): FrozenPrompt {
     val preset = input.director
     AsyncStatusReplyGuard.requireNotStatusReply(plan.scene, "画面描述")
+    fun build(positive: String, negative: String, draft: Boolean): FrozenPrompt {
+        // Length overrun keeps a draft so the freshly planned prompt stays visible and editable.
+        val overBudget = directedPromptBudgetMessage(positive, negative, capabilities) != null
+        return buildFrozen(input, plan, positive, negative, draft || overBudget)
+    }
     fun attempt(scene: String, allowDraft: Boolean): FrozenPrompt {
         val positive = DirectorPromptBuilder.composePositive(preset, scene)
         val negative = DirectorPromptBuilder.composeNegative(preset, capabilities)
         if (novelAiProtocol) validateNovelAiReferences(plan.recipe, capabilities)
         else validateGeneralReferences(plan.recipe, capabilities)
-        // Non-budget failures (blank, non-English, sanitizer mismatch) still fail fast here.
-        validateDirectedFields(positive, negative, preset.targetModelType, capabilities,
-            requireEnglish = !allowDraft, enforceBudget = false)
-        // Length overrun alone keeps a draft so the freshly planned prompt stays visible and editable.
-        val overBudget = directedPromptBudgetMessage(positive, negative, capabilities) != null
-        return buildFrozen(input, plan, positive, negative, allowDraft || overBudget)
+        return try {
+            validateDirectedFields(positive, negative, preset.targetModelType, capabilities,
+                requireEnglish = !allowDraft, enforceBudget = false)
+            build(positive, negative, allowDraft)
+        } catch (invalid: IllegalArgumentException) {
+            if (allowDraft) throw invalid
+            // Residual sanitizer mismatches are repaired locally once instead of throwing away the paid
+            // planning result; blanks still fail strictly and status replies were rejected above.
+            val sanitized = sanitizeDirectedFields(preset, positive, negative, capabilities)
+            when {
+                sanitized != null -> build(sanitized.first, sanitized.second, false)
+                positive.isNotBlank() -> build(positive, negative, true)
+                else -> throw invalid
+            }
+        }
     }
     return try {
         attempt(plan.scene, false)
@@ -231,6 +245,27 @@ internal suspend fun freezeDirectedPrompt(
         val fixed = rewritten?.let { candidate -> runCatching { attempt(candidate, false) }.getOrNull() }
         fixed ?: attempt(plan.scene, true)
     }
+}
+
+/** Local sanitizer repair for TAG prompts; returns null when repair is impossible or still invalid. */
+private fun sanitizeDirectedFields(
+    preset: DirectorPresetSnapshot,
+    positive: String,
+    negative: String,
+    capabilities: ImageCapabilities
+): Pair<String, String>? {
+    if (preset.targetModelType != DirectorModelType.TAG || capabilities.multilingual || !capabilities.tags) return null
+    if (positive.isBlank()) return null
+    val fixedPositive = runCatching { ImageClientSupport.sanitizeEnglishTags(positive, "主提示词") }
+        .getOrNull()?.takeIf(String::isNotBlank) ?: return null
+    val fixedNegative = if (negative.isBlank()) negative else runCatching {
+        ImageClientSupport.sanitizeEnglishTags(negative, "负面提示词")
+    }.getOrNull() ?: return null
+    return runCatching {
+        validateDirectedFields(fixedPositive, fixedNegative, preset.targetModelType, capabilities,
+            requireEnglish = true, enforceBudget = false)
+        fixedPositive to fixedNegative
+    }.getOrNull()
 }
 
 private fun buildFrozen(input: GenerationSessionInput, plan: DirectorPlan, positive: String, negative: String,

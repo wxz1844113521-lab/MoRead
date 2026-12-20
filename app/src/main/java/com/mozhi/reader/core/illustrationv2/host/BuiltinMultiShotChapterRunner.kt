@@ -12,12 +12,15 @@ import com.mozhi.reader.ai.illustrationv2.BuiltinShotCompiler
 import com.mozhi.reader.ai.illustrationv2.ChapterFloor
 import com.mozhi.reader.ai.illustrationv2.ChapterFloorSplitter
 import com.mozhi.reader.ai.illustrationv2.CompiledBuiltinShot
+import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.ProposedShot
 import com.mozhi.reader.ai.illustrationv2.StreamIdleTimeoutException
 import com.mozhi.reader.ai.illustrationv2.StreamingMultiShotParser
 import com.mozhi.reader.ai.illustrationv2.collectStreamWithIdleTimeout
+import com.mozhi.reader.ai.lorebook.ActiveLore
 import com.mozhi.reader.ai.lorebook.LoreMatcher
+import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.ai.stpreset.StDirectorCharacter
 import com.mozhi.reader.ai.stpreset.StDirectorImage
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
@@ -49,6 +52,16 @@ internal object BuiltinMultiShotChapterRunner {
         val current = runtime.context(bookId, chapterIndex, fullChapterAuthorized, includeSoftCharacters = true)
         val readableEnd = current.readableEnd
         if (readableEnd <= 0 || readableEnd > current.body.length) return null
+        // 画风元数据已本地确定性并入导演快照的 qualityPrefix/negativePrompt，这里只把常驻与命中世界书
+        // 传给分镜规划模型，并把命中的条目写入 StDirectorSnapshot.loreHits 供镜头详情审计展示。
+        val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
+        val matchedLore = LoreMatcher.match(loreSnapshot.entries, current.body.substring(0, readableEnd), "")
+        val visualEntries = (matchedLore.constant + matchedLore.triggered)
+            .filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
+        val visualLore = formatVisualLore(visualEntries)
+        val loreHits = visualEntries.map { entry ->
+            FrozenLoreHit(entry.id, entry.title, entry.constant, entry.matchedKeys, entry.content.take(200))
+        }
         val cast = buildCast(current, selections)
         val floors = ChapterFloorSplitter.split(
             body = current.body,
@@ -67,7 +80,8 @@ internal object BuiltinMultiShotChapterRunner {
                 chapterTitle = current.chapterTitle,
                 characters = cast,
                 previousChapterSummary = rollingSummary,
-                instruction = instruction
+                instruction = instruction,
+                visualLore = visualLore
             )
             val messages = BuiltinMultiShotPlanner.buildMessages(request)
             val options = chat.options.copy(reasoning = null)
@@ -97,7 +111,7 @@ internal object BuiltinMultiShotChapterRunner {
         val base = runtime.snapshot(
             bookId, chapterIndex, passages, selections, schemeId, instruction, fullChapterAuthorized
         )
-        val input = base.copy(stDirector = buildSnapshot(compiled))
+        val input = base.copy(stDirector = buildSnapshot(compiled, loreHits))
         val proposals = compiled.map { shot ->
             ProposedShot(
                 passageIds = listOf(shot.passage.id),
@@ -148,9 +162,16 @@ internal object BuiltinMultiShotChapterRunner {
         return BuiltinMultiShotPlanner.parse(blocking)
     }
 
-    private fun buildSnapshot(compiled: List<CompiledBuiltinShot>): StDirectorSnapshot = StDirectorSnapshot(
+    private fun formatVisualLore(entries: List<ActiveLore>): String =
+        entries.joinToString("\n") { entry ->
+            val title = entry.title.ifBlank { entry.id }
+            "- $title: ${entry.content.trim()}"
+        }
+
+    private fun buildSnapshot(compiled: List<CompiledBuiltinShot>, loreHits: List<FrozenLoreHit>): StDirectorSnapshot = StDirectorSnapshot(
         presetId = BUILTIN_PRESET_ID,
         presetName = BUILTIN_PRESET_NAME,
+        loreHits = loreHits,
         images = compiled.map { shot ->
             StDirectorImage(
                 order = shot.order,
