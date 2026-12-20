@@ -5,9 +5,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,15 +24,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -76,7 +81,23 @@ fun DraggableCompanionOrb(
         var dragging by remember { mutableStateOf(false) }
         var expanded by remember { mutableStateOf(false) }
         var expandToken by remember { mutableStateOf(0) }
+        val orbState = remember { CompanionOrbInteractionState() }
+        val currentOnClick by rememberUpdatedState(onClick)
         val scope = rememberCoroutineScope()
+
+        fun syncOrbState() {
+            dragging = orbState.dragging
+            expanded = orbState.expanded
+            expandToken = orbState.expandToken
+        }
+
+        fun handleOrbTap() {
+            if (orbState.onTap() == CompanionOrbTapResult.OPEN_ASSISTANT) {
+                currentOnClick()
+            } else {
+                syncOrbState()
+            }
+        }
 
         LaunchedEffect(maxXPx, maxYPx) {
             offsetX.snapTo(offsetX.value.coerceIn(0f, maxXPx))
@@ -85,14 +106,18 @@ fun DraggableCompanionOrb(
 
         // 翻页等外部交互 → 立即缩回。
         LaunchedEffect(interactionSignal) {
-            if (interactionSignal > 0) expanded = false
+            if (interactionSignal > 0) {
+                orbState.collapse()
+                syncOrbState()
+            }
         }
 
         // 弹出后一段时间无交互自动缩回。
         LaunchedEffect(expanded, expandToken) {
             if (expanded) {
                 delay(AUTO_COLLAPSE_MS)
-                expanded = false
+                orbState.collapse()
+                syncOrbState()
             }
         }
 
@@ -115,7 +140,7 @@ fun DraggableCompanionOrb(
         val startPadding = if (!dragging && onLeftEdge) edgeGap else 0.dp
         val endPadding = if (!dragging && !onLeftEdge) edgeGap else 0.dp
 
-        val interactionSource = remember { MutableInteractionSource() }
+        val currentHandleTap by rememberUpdatedState(::handleOrbTap)
         Box(
             modifier = Modifier
                 .offset {
@@ -126,50 +151,54 @@ fun DraggableCompanionOrb(
                 }
                 .size(COMPANION_ORB_SIZE)
                 .testTag("companion-orb")
+                .semantics {
+                    role = Role.Button
+                    onClick {
+                        currentHandleTap()
+                        true
+                    }
+                }
                 .pointerInput(maxXPx, maxYPx) {
-                    detectDragGestures(
-                        onDragStart = { dragging = true },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            scope.launch {
-                                offsetX.snapTo((offsetX.value + dragAmount.x).coerceIn(0f, maxXPx))
-                                offsetY.snapTo(
-                                    (offsetY.value + dragAmount.y)
-                                        .coerceIn(topLimitPx, maxYPx)
-                                )
+                    val slop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startPos = down.position
+                        var movedPastSlop = false
+                        var activePointer = down.id
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == activePointer } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
                             }
-                        },
-                        onDragEnd = {
-                            scope.launch {
-                                val targetX = if (offsetX.value + orbSizePx / 2 <
-                                    constraints.maxWidth / 2f
-                                ) {
-                                    0f
-                                } else {
-                                    maxXPx
+                            val delta = change.position - startPos
+                            if (!movedPastSlop && delta.getDistance() > slop) {
+                                movedPastSlop = true
+                                orbState.onDragStart()
+                                syncOrbState()
+                            }
+                            if (movedPastSlop) {
+                                val step = change.positionChange()
+                                change.consume()
+                                scope.launch {
+                                    offsetX.snapTo((offsetX.value + step.x).coerceIn(0f, maxXPx))
+                                    offsetY.snapTo((offsetY.value + step.y).coerceIn(topLimitPx, maxYPx))
                                 }
+                            }
+                        }
+                        if (movedPastSlop) {
+                            scope.launch {
+                                val targetX = if (offsetX.value + orbSizePx / 2 < constraints.maxWidth / 2f) 0f else maxXPx
                                 offsetX.animateTo(targetX, spring(dampingRatio = 0.78f))
                                 savedX = offsetX.value
                                 savedY = offsetY.value
-                                dragging = false
-                                expanded = false
+                                orbState.onDragEnd()
+                                syncOrbState()
                             }
-                        },
-                        onDragCancel = {
-                            dragging = false
-                            expanded = false
+                        } else {
+                            currentHandleTap()
                         }
-                    )
-                }
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null
-                ) {
-                    if (expanded) {
-                        onClick()
-                    } else {
-                        expanded = true
-                        expandToken++
                     }
                 },
             contentAlignment = visualAlignment

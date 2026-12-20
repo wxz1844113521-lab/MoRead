@@ -304,14 +304,14 @@ fun AboutSettingsScreen(
         item {
             MoReadSection(title = stringResource(R.string.settings_section_app), icon = Icons.Outlined.Info) {
                 AppUpdateCard()
-                MoReadRowDivider()
+                MoReadRowDivider(inset = 0.dp)
                 MoReadRow(
                     icon = Icons.Outlined.BugReport,
                     title = stringResource(R.string.settings_api_log),
                     subtitle = stringResource(R.string.settings_api_log_summary),
                     onClick = onOpenApiLog
                 )
-                MoReadRowDivider()
+                MoReadRowDivider(inset = 0.dp)
                 AboutCard()
             }
         }

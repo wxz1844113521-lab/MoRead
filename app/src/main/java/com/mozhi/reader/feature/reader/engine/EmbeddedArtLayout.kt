@@ -18,7 +18,10 @@ data class EmbeddedArt(
     /** Reader illustration display mode: fraction of the content width the image may occupy. */
     val widthFraction: Float = 1f,
     /** Reader illustration display mode: max page-height fraction, null = engine defaults. */
-    val heightFraction: Float? = null
+    val heightFraction: Float? = null,
+    val placeholderKind: String? = null,
+    val placeholderSessionId: String? = null,
+    val placeholderShotId: String? = null
 )
 
 /** 这一段（显示正文区间 [[start], [end])）后面该排哪些图；按锚点先后。 */
@@ -41,6 +44,22 @@ internal fun embeddedArtLines(
     art: EmbeddedArt, left: Float, width: Float, spec: TypesetSpec, measure: TextMeasure, paragraphEnd: Int,
     heightLimitPx: Float? = null
 ): List<TextLine> {
+    if (art.placeholderKind != null) {
+        val cardHeight = embeddedArtPlaceholderHeight(spec)
+        return listOf(
+            TextLine(
+                text = "", columns = emptyList(), lineTop = 0f, lineBase = cardHeight,
+                lineBottom = cardHeight + embeddedArtGap(spec),
+                startX = left, isTitle = false, isParagraphEnd = true,
+                chapterPosition = paragraphEnd, charLength = 0,
+                inlineImage = InlineImagePlacement(
+                    imagePath = "", width = width, height = cardHeight, altText = art.caption,
+                    sourceOffset = art.sourceOffset, placeholderKind = art.placeholderKind,
+                    placeholderSessionId = art.placeholderSessionId, placeholderShotId = art.placeholderShotId
+                )
+            )
+        )
+    }
     val aspect = if (art.pixelWidth > 0 && art.pixelHeight > 0) {
         (art.pixelWidth.toFloat() / art.pixelHeight).coerceIn(EMBEDDED_ART_MIN_ASPECT, EMBEDDED_ART_MAX_ASPECT)
     } else 1f

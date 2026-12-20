@@ -18,9 +18,17 @@ data class GenerationSessionDocument(val schemaVersion: Int = 1, val sessions: L
 
 data class SessionStoreLoad(val sessions: List<GenerationSession>, val warnings: List<String> = emptyList())
 
-class GenerationSessionStore(private val file: File) {
+class GenerationSessionStore(
+    private val file: File,
+    private val maxSessions: Int = GenerationSessionPruner.DEFAULT_MAX_SESSIONS,
+    private val completedMaxAgeMs: Long = GenerationSessionPruner.DEFAULT_COMPLETED_MAX_AGE_MS
+) {
     /** Exposed internally so repositories can co-locate their audit log beside the session file. */
     internal val storageFile: File get() = file
+    private var verifiedLength: Long = -1L
+    private var verifiedModified: Long = -1L
+    internal var backupDecodeCountForTest: Int = 0
+        private set
 
     suspend fun load(): SessionStoreLoad = withContext(Dispatchers.IO) { processMutex.withLock { read() } }
 
@@ -28,7 +36,11 @@ class GenerationSessionStore(private val file: File) {
         withContext(Dispatchers.IO) {
             processMutex.withLock {
                 val loaded = read()
-                val sessions = transform(loaded.sessions)
+                val sessions = GenerationSessionPruner.prune(
+                    sessions = transform(loaded.sessions),
+                    maxSessions = maxSessions,
+                    completedMaxAgeMs = completedMaxAgeMs
+                )
                 write(sessions, loaded.warnings)
                 loaded.copy(sessions = sessions)
             }
@@ -46,10 +58,13 @@ class GenerationSessionStore(private val file: File) {
         if (!file.exists()) return SessionStoreLoad(emptyList())
         try {
             val document = decode(file)
+            recordVerified(file)
             return SessionStoreLoad(document.sessions, document.warnings)
         } catch (unsupported: IllegalStateException) {
             throw unsupported
         } catch (damaged: Exception) {
+            verifiedLength = -1L
+            verifiedModified = -1L
             val backup = File(file.parentFile, "${file.name}.bak")
             val recovered = if (backup.exists()) runCatching { decode(backup) }.getOrNull() else null
             val quarantine = File(file.parentFile, "${file.name}.corrupt-${System.nanoTime()}")
@@ -78,8 +93,26 @@ class GenerationSessionStore(private val file: File) {
             target = file,
             bytes = bytes,
             backupFile = File(file.parentFile, "${file.name}.bak"),
-            shouldBackup = { existing -> runCatching { decode(existing) }.isSuccess }
+            shouldBackup = { existing ->
+                if (existing.length() == verifiedLength && existing.lastModified() == verifiedModified && verifiedLength >= 0L) {
+                    true
+                } else {
+                    backupDecodeCountForTest++
+                    runCatching { decode(existing) }.isSuccess
+                }
+            }
         )
+        recordVerified(file)
+    }
+
+    private fun recordVerified(target: File) {
+        if (target.exists()) {
+            verifiedLength = target.length()
+            verifiedModified = target.lastModified()
+        } else {
+            verifiedLength = -1L
+            verifiedModified = -1L
+        }
     }
 
     private companion object {

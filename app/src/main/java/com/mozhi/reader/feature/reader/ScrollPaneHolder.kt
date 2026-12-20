@@ -125,6 +125,7 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
             style = nextStyle
             renderer?.release()
             renderer = PageBitmapRenderer(nextStyle).also { next ->
+                next.onInlineImageDecoded = { backgroundReadyCallback?.invoke() }
                 next.prepareBackground { backgroundReadyCallback?.invoke() }
             }
         }
@@ -259,53 +260,45 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
         controller.scrollWithinWindow(controller.chapterIndex, offset)
     }
 
-    /**
-     * contentHook(0)：当前章重排/加载完成，或外部跳转（目录/书签/搜索/换排版）。
-     *
-     * 连续滚动会先把视口顶部字符同步给 controller，随后相邻章节异步排版也会发同一个
-     * 回调。此时 charOffset 只能定位到文字行，丢失行内像素偏移；若再次重锚，页面就会
-     * 向上弹。仅当 controller 的位置不是本面最近一次同步的位置时，才视为外部跳转。
-     */
+    /** contentHook(0)：当前章重排/加载完成，或外部跳转（目录/书签/搜索/换排版）。 */
     fun onContentRefreshed() {
-        val positionWasSyncedHere = controller.chapterIndex == lastSyncedChapter &&
-            controller.charOffset == lastSyncedOffset
-        if (dragging || flinging || autoScrolling || positionWasSyncedHere) {
-            clampAnchor()
-        } else {
-            reanchorToPosition()
+        val synced = controller.chapterIndex == lastSyncedChapter && controller.charOffset == lastSyncedOffset
+        val oldStrip = strips[controller.chapterIndex]
+        val rebuilt = oldStrip != null && controller.laidChapter(0)?.let { it !== oldStrip.chapter } == true
+        when {
+            dragging || flinging || autoScrolling -> clampAnchor()
+            synced && rebuilt -> {
+                val topAnchor = captureScrollTopAnchor(controller.chapterIndex, oldStrip, anchorY)
+                val newStrip = stripFor(controller.chapterIndex) ?: return
+                val candidateY = reanchorAnchorY(topAnchor, newStrip, maxAnchorFor(newStrip))
+                if (shouldPreserveScrollAnchor(oldStrip.totalHeight, newStrip.totalHeight, anchorY, candidateY)) {
+                    anchorY = candidateY
+                } else clampAnchor()
+            }
+            synced -> clampAnchor()
+            else -> reanchorToPosition()
         }
     }
 
     /** 排版环境变化会改变字符到像素的映射，下一次刷新必须重新按阅读位置落点。 */
-    fun requirePositionReanchor() {
-        lastSyncedChapter = -1
-        lastSyncedOffset = -1
-    }
+    fun requirePositionReanchor() { lastSyncedChapter = -1; lastSyncedOffset = -1 }
 
     private fun reanchorToPosition() {
         interruptScroll()
         val strip = stripFor(controller.chapterIndex) ?: return
         anchorY = strip.stripYOf(controller.charOffset).coerceIn(0f, maxAnchorFor(strip))
-        lastSyncedChapter = controller.chapterIndex
-        lastSyncedOffset = controller.charOffset
+        lastSyncedChapter = controller.chapterIndex; lastSyncedOffset = controller.charOffset
     }
 
     private fun clampAnchor() {
         val strip = stripFor(controller.chapterIndex) ?: return
-        val limit = if (controller.chapterIndex >= controller.chapterCount - 1) {
-            strip.maxAnchor(viewportHeight)
-        } else {
-            max(0f, strip.totalHeight - 1f)
-        }
+        val limit = maxAnchorFor(strip)
         if (anchorY > limit) anchorY = limit
     }
 
     private fun maxAnchorFor(strip: ChapterStrip): Float =
-        if (controller.chapterIndex >= controller.chapterCount - 1) {
-            strip.maxAnchor(viewportHeight)
-        } else {
-            max(0f, strip.totalHeight - 1f)
-        }
+        if (controller.chapterIndex >= controller.chapterCount - 1) strip.maxAnchor(viewportHeight)
+        else max(0f, strip.totalHeight - 1f)
 
     // ---- 听书跟读 ----
 

@@ -235,7 +235,8 @@ class ReaderViewModel @Inject constructor(
     private val scrollPaneHolderDelegate = lazy { ScrollPaneHolder(contentController) }
     internal val scrollPaneHolder: ScrollPaneHolder by scrollPaneHolderDelegate
     private var chapterEntities: List<ChapterEntity> = emptyList()
-    private var lastAutomationChapter = -1
+    internal val illustrationSessionStore get() = novelAiRuntime.sessions.store
+    private val automationTracker = IllustrationAutomationMidChapterTracker()
     private var conversionMode = ChineseConversionMode.OFF
     private var titleConversionJob: Job? = null
     private val presentationResolver = ReaderPresentationResolver(::currentPresentation)
@@ -328,7 +329,7 @@ class ReaderViewModel @Inject constructor(
             runCatching {
                 illustrationAutomationRepository.savePolicy(bookId, policy, System.currentTimeMillis())
                 mutableState.update { it.copy(illustrationAutomationPolicy = policy) }
-                lastAutomationChapter = -1
+                automationTracker.reset()
                 if (policy.mode != IllustrationAutomationMode.MANUAL) {
                     illustrationAutomationScheduler.scheduleBook(bookId)
                     queueAutomationFor(contentController.chapterIndex, contentController.chapterProgress())
@@ -432,25 +433,21 @@ class ReaderViewModel @Inject constructor(
         }.onFailure { eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.reader_art_version_switch_failed))) }
     }
 
-    private fun queueAutomationFor(chapterIndex: Int, chapterProgress: Float = 0f) {
-        if (chapterIndex < 0 || chapterIndex == lastAutomationChapter) return
-        lastAutomationChapter = chapterIndex
+    private fun queueAutomationFor(chapterIndex: Int, chapterProgress: Float = 0f, preferNextChapter: Boolean = false) {
+        val nextPriority = preferNextChapter || chapterProgress >= IllustrationAutomationMidChapterTracker.MID_CHAPTER_PREGENERATE_THRESHOLD
+        if (!preferNextChapter && !automationTracker.shouldQueueOnEnter(chapterIndex)) return
+        if (preferNextChapter && !automationTracker.shouldPreGenerateNext(chapterIndex, chapterProgress)) return
+        automationTracker.markQueued(chapterIndex, nextPriority)
         viewModelScope.launch {
             val policy = illustrationAutomationRepository.policy(bookId)
             if (policy.mode == IllustrationAutomationMode.MANUAL ||
                 (policy.mode == IllustrationAutomationMode.IMMERSIVE && !policy.immersiveAuthorized)
             ) return@launch
             try {
-                val missingConfiguration = illustrationAutomationScheduler.enqueueForPosition(
-                    bookId = bookId,
-                    chapterIndex = chapterIndex,
-                    chapterProgress = chapterProgress
-                )
-                if (missingConfiguration != null) {
-                    lastAutomationChapter = -1
-                    eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(
-                        missingConfiguration.messageResource()
-                    )))
+                val missing = illustrationAutomationScheduler.enqueueForPosition(bookId, chapterIndex, chapterProgress, nextPriority)
+                if (missing != null) {
+                    automationTracker.resetChapter(chapterIndex)
+                    eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(missing.messageResource())))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1016,19 +1013,16 @@ class ReaderViewModel @Inject constructor(
             annotationScheduler.onChapterCompleted(bookId, previous.chapterIndex)
         }
         enqueueReadyChapter()
+        val chapterProgress = contentController.chapterProgress()
         mutableState.update {
-            it.copy(
-                currentChapterIndex = chapterIndex,
-                currentCharOffset = charOffset,
-                pageIndex = pageIndex,
-                pageCount = pageCount,
-                readingProgress = if (reachedEnd) 1f else bookProgress,
-                chapterProgress = contentController.chapterProgress()
-            )
+            it.copy(currentChapterIndex = chapterIndex, currentCharOffset = charOffset, pageIndex = pageIndex,
+                pageCount = pageCount, readingProgress = if (reachedEnd) 1f else bookProgress, chapterProgress = chapterProgress)
         }
         if (chapterIndex != previous?.chapterIndex) {
-            queueAutomationFor(chapterIndex, contentController.chapterProgress())
+            queueAutomationFor(chapterIndex, chapterProgress)
             com.mozhi.reader.core.illustrationv2.host.triggerStoryLookAutoUpdateAsync(novelAiRuntime, viewModelScope, bookId, previous?.chapterIndex ?: chapterIndex)
+        } else if (automationTracker.shouldPreGenerateNext(chapterIndex, chapterProgress)) {
+            queueAutomationFor(chapterIndex, chapterProgress, preferNextChapter = true)
         }
         progressSaveJob?.cancel()
         val progressEvent = libraryRepository.readingProgress.event(progressSession)

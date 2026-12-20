@@ -199,11 +199,8 @@ internal class ReaderPaneHolder(private val controller: ReaderContentController)
             backgroundColor = nextStyle.backgroundColor
             renderer?.release()
             renderer = PageBitmapRenderer(nextStyle).also { next ->
-                // This closure owns only the holder. A disposed Compose scope is never retained.
-                next.prepareBackground {
-                    invalidatePages()
-                    backgroundReadyCallback?.invoke()
-                }
+                next.onInlineImageDecoded = { invalidatePages(); backgroundReadyCallback?.invoke() }
+                next.prepareBackground { invalidatePages(); backgroundReadyCallback?.invoke() }
             }
             invalidatePages()
         } else {

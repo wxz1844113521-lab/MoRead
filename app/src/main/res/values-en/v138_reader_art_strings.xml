@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v138_art_placeholder_planning">Planning scene…</string>
+    <string name="v138_art_placeholder_generating">Generating illustration…</string>
+    <string name="v138_art_placeholder_failed">Generation failed · Tap to retry</string>
+    <string name="v138_art_placeholder_unknown">Needs check · Tap for progress</string>
+</resources>

@@ -112,7 +112,8 @@ internal fun ReaderPane(
     /** 页眉页脚可选显示书名。 */
     bookTitle: String = "",
     /** 双击正文空白处：快速打开配图面板。 */
-    onBlankDoubleTap: (() -> Unit)? = null
+    onBlankDoubleTap: (() -> Unit)? = null,
+    onArtPlaceholderClick: (ReaderPageImage) -> Unit = {}
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -132,7 +133,7 @@ internal fun ReaderPane(
     val windowWidthDp = com.mozhi.reader.ui.LocalMoReadWindowWidthDp.current?.value
         ?: LocalConfiguration.current.screenWidthDp.toFloat()
     val latestBlankDoubleTap by androidx.compose.runtime.rememberUpdatedState(onBlankDoubleTap)
-    var lastBlankTapAt by remember { mutableLongStateOf(0L) }
+    val blankTapHandler = rememberReaderBlankTapHandler()
 
     var frameTick by remember { mutableIntStateOf(0) }
     var backgroundTick by remember { mutableIntStateOf(0) }
@@ -445,10 +446,9 @@ internal fun ReaderPane(
                         onIllustrationClick(illustrationIds)
                         return@readerPageTouch
                     }
-                    holder.imageAt(position)?.takeIf { it.illustrationId != null }?.let { inlineArt ->
-                        selection.clear()
-                        onIllustrationClick(listOf(inlineArt.illustrationId!!))
-                        return@readerPageTouch
+                    holder.imageAt(position)?.let { img ->
+                        if (img.placeholderKind != null) { selection.clear(); onArtPlaceholderClick(img); return@readerPageTouch }
+                        if (img.illustrationId != null) { selection.clear(); onIllustrationClick(listOf(img.illustrationId)); return@readerPageTouch }
                     }
                     val annotationIds = holder.annotationIdsAt(position)
                     if (annotationIds.isNotEmpty()) {
@@ -474,13 +474,13 @@ internal fun ReaderPane(
                             com.mozhi.reader.core.datastore.ReaderTapAction.NEXT_PAGE -> driver.turnByTap(PageTurnDirection.NEXT)
                             com.mozhi.reader.core.datastore.ReaderTapAction.NONE -> Unit
                             else -> if (!fromAbort) {
-                                // 「呼出菜单」那一格仍要点句：文字上先读，空白处才开工具栏。
-                                val speakHandled = customAction == com.mozhi.reader.core.datastore.ReaderTapAction.MENU &&
-                                    latestSettings.tapSentenceReadingEnabled &&
-                                    holder.textOffsetAt(position)?.let { (chapter, offset) ->
-                                        onSentenceTap(chapter, offset)
-                                    } == true
-                                if (!speakHandled) onTapAction(customAction)
+                                val isMenu = customAction == com.mozhi.reader.core.datastore.ReaderTapAction.MENU
+                                val speakHandled = isMenu && latestSettings.tapSentenceReadingEnabled &&
+                                    holder.textOffsetAt(position)?.let { (chapter, offset) -> onSentenceTap(chapter, offset) } == true
+                                if (!speakHandled) {
+                                    if (isMenu) blankTapHandler.onTap(latestBlankDoubleTap) { onTapAction(customAction) }
+                                    else onTapAction(customAction)
+                                }
                             }
                         }
                         return@readerPageTouch
@@ -503,17 +503,7 @@ internal fun ReaderPane(
                     if (speakHandled) return@readerPageTouch
                     if (tapDirection != null) driver.turnByTap(tapDirection)
                     // Legado suppresses only the chrome action after an aborted settle.
-                    else if (!fromAbort) {
-                        val now = android.os.SystemClock.uptimeMillis()
-                        val doubleTap = latestBlankDoubleTap
-                        if (doubleTap != null && now - lastBlankTapAt in 0..350) {
-                            lastBlankTapAt = 0L
-                            doubleTap()
-                        } else {
-                            lastBlankTapAt = now
-                            onCenterTap()
-                        }
-                    }
+                    else if (!fromAbort) blankTapHandler.onTap(latestBlankDoubleTap, onCenterTap)
                 }
                 .drawBehind {
                     frameTick // draw-phase read: content/style changes invalidate this scope

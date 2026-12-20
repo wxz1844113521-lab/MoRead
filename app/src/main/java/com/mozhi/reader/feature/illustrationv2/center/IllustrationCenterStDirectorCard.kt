@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -70,11 +71,12 @@ internal fun StDirectorPresetCard(
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(onClick = onManage, enabled = !busy,
                 contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.testTag("st-director-manage")) {
+                modifier = Modifier.height(38.dp).testTag("st-director-manage")) {
                 Text(stringResource(R.string.st_manager_manage), style = MaterialTheme.typography.labelMedium)
             }
             if (showRun) {

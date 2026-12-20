@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -207,11 +211,17 @@ private fun SchemeQuickSwitchSection(
                 modifier = Modifier.testTag("book-settings-scheme-summary")
             )
             if (settings.presets.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                val listState = rememberLazyListState()
+                val selectedIndex = settings.presets.indexOfFirst { it.id == active.activePresetId }
+                LaunchedEffect(selectedIndex, settings.presets.size) {
+                    if (selectedIndex >= 0) listState.animateScrollToItem(selectedIndex)
+                }
+                LazyRow(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    settings.presets.forEach { preset ->
+                    items(settings.presets, key = { it.id }) { preset ->
                         FilterChip(
                             selected = preset.id == active.activePresetId,
                             onClick = { onApplyPreset(preset.id) },

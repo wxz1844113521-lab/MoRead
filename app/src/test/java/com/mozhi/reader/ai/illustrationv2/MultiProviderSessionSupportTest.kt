@@ -134,11 +134,19 @@ class MultiProviderSessionSupportTest {
             assertEquals(5f, frozen.recipe.generation?.scale)
             gateway.validateReview(input, frozen)
 
-            val sentencePlan = DirectorPlan(input.recipe, "1girl. solo.", LoreHits())
             assertTrue(runCatching {
+                validateDirectedFields("1girl. solo.", "", input.director.targetModelType, capsFor(provider))
+            }.isFailure)
+            val sentencePlan = DirectorPlan(input.recipe, "1girl. solo.", LoreHits())
+            val sentenceResult = runCatching {
                 freezeDirectedPrompt(input, sentencePlan, capsFor(provider),
                     novelAiProtocol = provider == ImageApiProvider.NOVELAI) { error("不应调用英文整理") }
-            }.isFailure)
+            }
+            assertTrue(
+                sentenceResult.isFailure ||
+                    sentenceResult.getOrThrow().draft ||
+                    !sentenceResult.getOrThrow().positive.trimEnd().endsWith('.')
+            )
         }
     }
 

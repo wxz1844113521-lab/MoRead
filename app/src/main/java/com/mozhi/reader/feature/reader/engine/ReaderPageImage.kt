@@ -6,7 +6,10 @@ data class ReaderPageImage(
     val chapterIndex: Int,
     val charOffset: Int,
     val altText: String = "",
-    val illustrationId: Long? = null, val sourceOffset: Int? = null
+    val illustrationId: Long? = null, val sourceOffset: Int? = null,
+    val placeholderKind: String? = null,
+    val placeholderSessionId: String? = null,
+    val placeholderShotId: String? = null
 )
 
 /** Hit the painted rectangle, not the entire line containing an inline image. */
@@ -21,7 +24,11 @@ fun TextPage.imageAt(x: Float, y: Float, chapterIndex: Int): ReaderPageImage? {
         }
         line.inlineImage?.let { image ->
             if (contains(line.startX, line.lineTop, image.width, image.height)) {
-                return ReaderPageImage(image.imagePath, chapterIndex, line.chapterPosition, image.altText, image.illustrationId, image.sourceOffset)
+                return ReaderPageImage(
+                    image.imagePath, chapterIndex, line.chapterPosition, image.altText,
+                    image.illustrationId, image.sourceOffset,
+                    image.placeholderKind, image.placeholderSessionId, image.placeholderShotId
+                )
             }
         }
     }

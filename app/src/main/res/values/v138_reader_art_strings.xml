@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v138_art_placeholder_planning">正在规划此幕…</string>
+    <string name="v138_art_placeholder_generating">正在绘制此幕…</string>
+    <string name="v138_art_placeholder_failed">此幕生成失败 · 点击重试</string>
+    <string name="v138_art_placeholder_unknown">结果待核对 · 点击查看进度</string>
+</resources>

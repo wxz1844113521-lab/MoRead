@@ -511,27 +511,20 @@ fun ReaderScreen(
     val buttonMarks = remember(illustrationMarks, embeddedArtIds) { illustrationMarks.filter { it.id !in embeddedArtIds } }
     val artCaption = stringResource(R.string.reader_embedded_art_caption)
     val artCaptionBy = stringResource(R.string.reader_embedded_art_caption_persona)
-    // 段评只改变划线上的小点，不参与分页；异步返回时正文和翻页快照保持原位。
-    LaunchedEffect(buttonMarks, embeddedArtIds, visibleIllustrations, companionState.personas, illustrationDisplayMode) {
-        val reservations = buttonMarks.map {
-            it.chapterIndex to InlineMarkerReservation(it.endCharOffset, InlineMarkerKind.ILLUSTRATION)
-        }.distinct().groupBy({ it.first }, { it.second })
-        viewModel.contentController.setInlineMarkers(reservations)
-        val art = if (illustrationDisplayMode == IllustrationDisplayMode.TEXT_ONLY) emptyMap() else illustrationMarks.filter { it.id in embeddedArtIds }.mapNotNull { mark ->
-            val image = visibleIllustrations.firstOrNull { it.id == mark.id && it.chapterIndex == mark.chapterIndex && viewModel.resolveIllustrationRange(it)?.start == mark.startCharOffset } ?: return@mapNotNull null
-            val by = image.createdByPersonaId?.let { id -> companionState.personas.firstOrNull { it.id == id }?.name }
-            val caption = image.displayName?.trim()?.takeIf { it.isNotEmpty() }
-                ?: image.sourceText?.trim()?.take(18)?.takeIf { it.isNotEmpty() }?.let { if (it.length >= 18) "$it…" else it }
-                ?: by?.let { String.format(artCaptionBy, it) } ?: artCaption
-            mark.chapterIndex to com.mozhi.reader.feature.reader.engine.EmbeddedArt(
-                anchor = mark.startCharOffset, imagePath = image.imagePath, illustrationId = image.id, sourceOffset = image.charOffset,
-                pixelWidth = image.pixelWidth, pixelHeight = image.pixelHeight,
-                caption = caption,
-                widthFraction = illustrationDisplayMode.widthFraction,
-                heightFraction = illustrationDisplayMode.heightFraction
-            )
-        }.groupBy({ it.first }, { it.second })
-        viewModel.contentController.setEmbeddedArt(art)
+    val adoptedChapterOffsets = remember(visibleIllustrations, state.currentChapterIndex) {
+        visibleIllustrations.filter { it.chapterIndex == state.currentChapterIndex }.mapNotNull { it.charOffset }.toSet()
+    }
+    val artPlaceholders = rememberChapterArtPlaceholders(
+        viewModel.illustrationSessionStore, bookId, state.currentChapterIndex,
+        state.illustrationAutomationTasks, adoptedChapterOffsets,
+        artEmbedded && illustrationDisplayMode != IllustrationDisplayMode.TEXT_ONLY
+    )
+    val onArtPlaceholderClick: (com.mozhi.reader.feature.reader.engine.ReaderPageImage) -> Unit = { img ->
+        handleArtPlaceholderTap(img, bookId, viewModel::retryIllustrationForChapter) { id, ch -> onOpenIllustrationSection(id, ch, "gallery") }
+    }
+    LaunchedEffect(buttonMarks, embeddedArtIds, visibleIllustrations, companionState.personas, illustrationDisplayMode, artPlaceholders) {
+        viewModel.contentController.setInlineMarkers(buttonMarks.map { it.chapterIndex to InlineMarkerReservation(it.endCharOffset, InlineMarkerKind.ILLUSTRATION) }.distinct().groupBy({ it.first }, { it.second }))
+        viewModel.contentController.setEmbeddedArt(buildMergedEmbeddedArt(state.currentChapterIndex, illustrationDisplayMode, illustrationMarks, embeddedArtIds, visibleIllustrations, companionState.personas, artCaption, artCaptionBy, artPlaceholders) { viewModel.resolveIllustrationRange(it)?.start })
     }
     val threadAnnotations = screenState.annotationThread?.let { key ->
         visibleAnnotations.filter { it.id in key.annotationIds }
@@ -997,6 +990,7 @@ fun ReaderScreen(
                             if (contentVisible && readerResumed) viewModel.markVisibleScrollRead(snapshot)
                         },
                         onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
+                        onArtPlaceholderClick = onArtPlaceholderClick,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -1042,6 +1036,7 @@ fun ReaderScreen(
                         onDictionaryLookup = { screenState.dictionaryHit = it; screenState.activeSheet = ReaderSheet.DICTIONARY },
                         onBoundary = viewModel::onBoundaryHit,
                         onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
+                        onArtPlaceholderClick = onArtPlaceholderClick,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

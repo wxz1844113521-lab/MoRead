@@ -128,15 +128,13 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         color = pageStyle.mutedColor
         alpha = 24
     }
+    var onInlineImageDecoded: (() -> Unit)? = null
     private val archiveImages = EpubArchivePool()
-    private val imageCache = object : LruCache<String, Bitmap>(IMAGE_CACHE_PIXELS) {
-        override fun sizeOf(key: String, value: Bitmap): Int =
-            (value.width.toLong() * value.height).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-
-        override fun entryRemoved(evicted: Boolean, key: String, oldValue: Bitmap, newValue: Bitmap?) {
-            if (oldValue !== newValue && !oldValue.isRecycled) oldValue.recycle()
-        }
-    }
+    private val inlineImageCache = InlineImageDecodeCache(
+        maxPixels = IMAGE_CACHE_PIXELS,
+        archiveImages = archiveImages,
+        onDecoded = { onInlineImageDecoded?.invoke() }
+    )
 
     fun obtainBitmap(recycled: Bitmap?): Bitmap {
         val existing = recycled
@@ -511,7 +509,8 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
                         line.startX + inlineImage.width,
                         line.lineTop + inlineImage.height
                     ),
-                    upright = vertical
+                    upright = vertical,
+                    placeholderKind = inlineImage.placeholderKind
                 )
                 continue
             }
@@ -1218,7 +1217,7 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
             drawCoverImage(canvas, path, destination, decoration.opacity, clipPath)
             return
         }
-        val bitmap = loadImage(path, destination.width().toInt(), destination.height().toInt()) ?: return
+        val bitmap = inlineImageCache.getOrDecodeSync(path, destination.width().toInt(), destination.height().toInt()) ?: return
         val intrinsicW = bitmap.width.toFloat().coerceAtLeast(1f)
         val intrinsicH = bitmap.height.toFloat().coerceAtLeast(1f)
         val (drawW, drawH) = when (decoration.backgroundSizeMode) {
@@ -1276,7 +1275,7 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         opacity: Float,
         clipPath: Path? = null
     ) {
-        val bitmap = loadImage(path, destination.width().toInt(), destination.height().toInt()) ?: return
+        val bitmap = inlineImageCache.getOrDecodeSync(path, destination.width().toInt(), destination.height().toInt()) ?: return
         val sourceAspect = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
         val destinationAspect = destination.width() / destination.height().coerceAtLeast(1f)
         val source = if (sourceAspect > destinationAspect) {
@@ -1302,16 +1301,25 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
         altText: String,
         destination: RectF,
         roundCorners: Boolean = true,
-        upright: Boolean = false
+        upright: Boolean = false,
+        placeholderKind: String? = null
     ) {
         if (upright) {
             val saved = canvas.save()
             canvas.rotate(-90f, destination.centerX(), destination.centerY())
-            drawInlineImage(canvas, path, altText, uprightRect(destination), roundCorners)
+            drawInlineImage(canvas, path, altText, uprightRect(destination), roundCorners, placeholderKind = placeholderKind)
             canvas.restoreToCount(saved)
             return
         }
-        val bitmap = loadImage(path, destination.width().toInt(), destination.height().toInt())
+        if (placeholderKind != null) {
+            InlineArtPlaceholderPainter.draw(canvas, destination, altText, placeholderKind, pageStyle, ::ellipsize)
+            return
+        }
+        val bitmap = if (onInlineImageDecoded != null) {
+            inlineImageCache.getOrSchedule(path, destination.width().toInt(), destination.height().toInt())
+        } else {
+            inlineImageCache.getOrDecodeSync(path, destination.width().toInt(), destination.height().toInt())
+        }
         if (bitmap != null) {
             canvas.save()
             if (roundCorners) {
@@ -1337,89 +1345,6 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
             destination.centerY() - (placeholderPaint.ascent() + placeholderPaint.descent()) / 2f,
             placeholderPaint
         )
-    }
-
-    private fun loadImage(path: String, targetWidth: Int, targetHeight: Int): Bitmap? {
-        val cacheKey = "$path|${(targetWidth.coerceAtLeast(1) + 127) / 128}x${(targetHeight.coerceAtLeast(1) + 127) / 128}"
-        imageCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return it }
-        val bitmap = decodeImage(path, targetWidth, targetHeight) ?: return null
-        imageCache.put(cacheKey, bitmap)
-        return bitmap
-    }
-
-    /** 普通正文插图按目标尺寸采样，缓存由 renderer 生命周期托管。 */
-    private fun decodeImage(path: String, targetWidth: Int, targetHeight: Int): Bitmap? {
-        val source = EpubArchiveAsset.parse(path)
-        val bytes = source?.let { archiveImages.read(it) ?: return null }
-        if (path.endsWith(".svg", true)) return decodeSvg(path, targetWidth, targetHeight, bytes)
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        val readBounds = runCatching {
-            if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            else BitmapFactory.decodeFile(path, bounds)
-            true
-        }.getOrDefault(false)
-        if (!readBounds || bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            return decodeSvg(path, targetWidth, targetHeight, bytes)
-        }
-        var sample = 1
-        val safeWidth = targetWidth.coerceAtLeast(1)
-        val safeHeight = targetHeight.coerceAtLeast(1)
-        while (bounds.outWidth / (sample * 2) >= safeWidth &&
-            bounds.outHeight / (sample * 2) >= safeHeight
-        ) {
-            sample *= 2
-        }
-        while ((bounds.outWidth / sample).toLong() * (bounds.outHeight / sample) > MAX_IMAGE_PIXELS) sample *= 2
-        val bitmap = runCatching {
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            else BitmapFactory.decodeFile(path, options)
-        }.getOrNull() ?: return null
-        return bitmap
-    }
-
-    private fun decodeSvg(path: String, targetWidth: Int, targetHeight: Int, bytes: ByteArray? = null): Bitmap? {
-        val svg = runCatching {
-            (bytes?.inputStream() ?: File(path).inputStream()).buffered().use { input -> SVG.getFromInputStream(input) }
-        }.getOrNull() ?: return null
-        // AndroidSVG can return an empty document for a zero-byte/corrupt image, whose
-        // dimension getters throw. A broken custom background must leave its fallback visible.
-        val dimensions = runCatching { Triple(svg.documentViewBox, svg.documentWidth, svg.documentHeight) }
-            .getOrNull() ?: return null
-        val viewBox = dimensions.first
-        val intrinsicWidth = dimensions.second.takeIf { it.isFinite() && it > 0f }
-            ?: viewBox?.width()?.takeIf { it.isFinite() && it > 0f }
-            ?: targetWidth.coerceAtLeast(1).toFloat()
-        val intrinsicHeight = dimensions.third.takeIf { it.isFinite() && it > 0f }
-            ?: viewBox?.height()?.takeIf { it.isFinite() && it > 0f }
-            ?: targetHeight.coerceAtLeast(1).toFloat()
-        val requestedScale = kotlin.math.max(
-            targetWidth.coerceAtLeast(1) / intrinsicWidth,
-            targetHeight.coerceAtLeast(1) / intrinsicHeight
-        )
-        val dimensionScale = kotlin.math.min(
-            MAX_SVG_DIMENSION / intrinsicWidth,
-            MAX_SVG_DIMENSION / intrinsicHeight
-        )
-        val pixelScale = kotlin.math.sqrt(MAX_IMAGE_PIXELS.toDouble() / (intrinsicWidth.toDouble() * intrinsicHeight)).toFloat()
-        val scale = minOf(requestedScale, dimensionScale, pixelScale).coerceAtLeast(0f)
-        val pixelWidth = (intrinsicWidth * scale).toInt().coerceIn(1, MAX_SVG_DIMENSION)
-        val pixelHeight = (intrinsicHeight * scale).toInt().coerceIn(1, MAX_SVG_DIMENSION)
-        val bitmap = runCatching {
-            Bitmap.createBitmap(pixelWidth, pixelHeight, Bitmap.Config.ARGB_8888)
-        }.getOrNull() ?: return null
-        return runCatching {
-            svg.setDocumentWidth(pixelWidth.toFloat())
-            svg.setDocumentHeight(pixelHeight.toFloat())
-            svg.renderToCanvas(Canvas(bitmap))
-            bitmap
-        }.getOrElse {
-            bitmap.recycle()
-            null
-        }
     }
 
     /** Draws [draw] once per CSS text-shadow layer (bottom first), then once plainly on top. */
@@ -1688,7 +1613,8 @@ class PageBitmapRenderer(private val pageStyle: ReaderPageStyle) {
     }
 
     fun release() {
-        imageCache.evictAll()
+        onInlineImageDecoded = null
+        inlineImageCache.release()
         archiveImages.close()
         backgroundProvider.release()
     }

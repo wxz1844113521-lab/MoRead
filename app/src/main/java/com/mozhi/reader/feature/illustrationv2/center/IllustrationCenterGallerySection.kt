@@ -294,9 +294,9 @@ internal fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () ->
     chapterTitles: Map<Int, String> = emptyMap(),
     selectable: Boolean = false, selected: Boolean = false, onSelectChange: () -> Unit = {},
     onToggleFavorite: () -> Unit = {}) {
-    val summary = item.displayName.trim().takeIf { it.isNotEmpty() }
-        ?: item.sourceText.trim().take(24).takeIf { it.isNotEmpty() }
-        ?: item.prompt.trim().take(24).takeIf { it.isNotEmpty() }
+    val summary = item.displayName.replace(Regex("\\s+"), " ").trim().takeIf { it.isNotEmpty() }
+        ?: item.sourceText.replace(Regex("\\s+"), " ").trim().take(24).takeIf { it.isNotEmpty() }
+        ?: item.prompt.replace(Regex("\\s+"), " ").trim().take(24).takeIf { it.isNotEmpty() }
         ?: stringResource(R.string.i18n_cleanup_label_illustration)
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(if (selected) 2.dp else 1.dp,
@@ -338,7 +338,7 @@ internal fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () ->
                 Text(chapter, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Text(summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

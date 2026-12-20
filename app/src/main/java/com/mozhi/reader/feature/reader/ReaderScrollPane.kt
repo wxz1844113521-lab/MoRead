@@ -115,7 +115,8 @@ internal fun ReaderScrollPane(
     /** 页眉页脚可选显示书名。 */
     bookTitle: String = "",
     /** 双击正文空白处：快速打开配图面板。 */
-    onBlankDoubleTap: (() -> Unit)? = null
+    onBlankDoubleTap: (() -> Unit)? = null,
+    onArtPlaceholderClick: (ReaderPageImage) -> Unit = {}
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -134,7 +135,7 @@ internal fun ReaderScrollPane(
     // Gesture handlers outlive recomposition; read the latest interaction switches at tap time.
     val latestSettings by androidx.compose.runtime.rememberUpdatedState(settings)
     val latestBlankDoubleTap by androidx.compose.runtime.rememberUpdatedState(onBlankDoubleTap)
-    var lastBlankTapAt by remember { mutableLongStateOf(0L) }
+    val blankTapHandler = rememberReaderBlankTapHandler()
     var frameTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(readTrackingEnabled) {
@@ -464,10 +465,9 @@ internal fun ReaderScrollPane(
                             onIllustrationClick(illustrationIds)
                             return@awaitEachGesture
                         }
-                        holder.imageAt(upPosition)?.takeIf { it.illustrationId != null }?.let { inlineArt ->
-                            selection.clear()
-                            onIllustrationClick(listOf(inlineArt.illustrationId!!))
-                            return@awaitEachGesture
+                        holder.imageAt(upPosition)?.let { img ->
+                            if (img.placeholderKind != null) { selection.clear(); onArtPlaceholderClick(img); return@awaitEachGesture }
+                            if (img.illustrationId != null) { selection.clear(); onIllustrationClick(listOf(img.illustrationId)); return@awaitEachGesture }
                         }
                         val annotationIds = holder.annotationIdsAt(upPosition)
                         if (annotationIds.isNotEmpty()) {
@@ -494,13 +494,13 @@ internal fun ReaderScrollPane(
                                 com.mozhi.reader.core.datastore.ReaderTapAction.NEXT_PAGE -> animateScrollBy(pageStep)
                                 com.mozhi.reader.core.datastore.ReaderTapAction.NONE -> Unit
                                 else -> if (!interruptedFling) {
-                                    // 「呼出菜单」那一格仍要点句：文字上先读，空白处才开工具栏。
-                                    val speakHandled = customAction == com.mozhi.reader.core.datastore.ReaderTapAction.MENU &&
-                                        latestSettings.tapSentenceReadingEnabled &&
-                                        holder.textOffsetAt(upPosition)?.let { (chapter, offset) ->
-                                            onSentenceTap(chapter, offset)
-                                        } == true
-                                    if (!speakHandled) onTapAction(customAction)
+                                    val isMenu = customAction == com.mozhi.reader.core.datastore.ReaderTapAction.MENU
+                                    val speakHandled = isMenu && latestSettings.tapSentenceReadingEnabled &&
+                                        holder.textOffsetAt(upPosition)?.let { (chapter, offset) -> onSentenceTap(chapter, offset) } == true
+                                    if (!speakHandled) {
+                                        if (isMenu) blankTapHandler.onTap(latestBlankDoubleTap) { onTapAction(customAction) }
+                                        else onTapAction(customAction)
+                                    }
                                 }
                             }
                             return@awaitEachGesture
@@ -514,17 +514,7 @@ internal fun ReaderScrollPane(
                                     holder.textOffsetAt(upPosition)?.let { (chapter, offset) ->
                                         onSentenceTap(chapter, offset)
                                     } == true
-                                if (!handled) {
-                                    val now = android.os.SystemClock.uptimeMillis()
-                                    val doubleTap = latestBlankDoubleTap
-                                    if (doubleTap != null && now - lastBlankTapAt in 0..350) {
-                                        lastBlankTapAt = 0L
-                                        doubleTap()
-                                    } else {
-                                        lastBlankTapAt = now
-                                        onCenterTap()
-                                    }
-                                }
+                                if (!handled) blankTapHandler.onTap(latestBlankDoubleTap, onCenterTap)
                             }
                             else -> Unit
                         }
