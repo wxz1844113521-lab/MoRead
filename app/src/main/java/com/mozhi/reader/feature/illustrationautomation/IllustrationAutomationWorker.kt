@@ -84,7 +84,16 @@ class IllustrationAutomationWorker(
         return try {
             val outcome = dependencies.automationProcessor().process(task, policy, reporter)
             reporter.finish(outcome)
-            if (outcome == IllustrationAutomationOutcome.UNKNOWN_RESULT) Result.retry() else Result.success()
+            when {
+                outcome != IllustrationAutomationOutcome.UNKNOWN_RESULT -> Result.success()
+                runAttemptCount < AUTOMATION_MAX_RETRY_ATTEMPTS -> Result.retry()
+                else -> {
+                    reporter.markFailed(reporter.lastError().ifBlank {
+                        applicationContext.getString(R.string.v134_engine_error_unknown)
+                    })
+                    Result.success()
+                }
+            }
         } catch (stopped: AutomationStoppedException) {
             Result.success()
         } catch (deferred: AutomationDeferredException) {
@@ -93,9 +102,15 @@ class IllustrationAutomationWorker(
             withContext(NonCancellable) { reporter.markUnknownIfRequestMayBeInFlight() }
             throw cancelled
         } catch (failure: Exception) {
-            reporter.markUnknownIfRequestMayBeInFlight()
-            reporter.recordFailure(automationFailureReason(applicationContext, failure))
-            Result.retry()
+            val reason = automationFailureReason(applicationContext, failure)
+            if (shouldRetryAutomationFailure(failure, runAttemptCount)) {
+                reporter.markUnknownIfRequestMayBeInFlight()
+                reporter.recordFailure(reason)
+                Result.retry()
+            } else {
+                reporter.markFailed(reason)
+                Result.success()
+            }
         }
     }
 
@@ -355,6 +370,24 @@ class IllustrationAutomationWorker(
             val updated = stored.copy(error = reason.take(240), updatedAt = System.currentTimeMillis())
             repository.saveProgress(updated)
             latest = updated
+        }
+
+        fun lastError(): String = latest.error
+
+        /** Terminal failure: stops automatic retries and leaves the task recoverable via manual redraw. */
+        suspend fun markFailed(reason: String) {
+            val stored = repository.task(latest.id) ?: return
+            val message = reason.take(240).ifBlank {
+                context.getString(R.string.v134_engine_error_generation_failed)
+            }
+            val updated = stored.copy(
+                status = IllustrationAutomationTask.Status.FAILED,
+                error = message,
+                updatedAt = System.currentTimeMillis()
+            )
+            repository.saveProgress(updated)
+            latest = updated
+            requestMayBeInFlight = false
         }
 
         suspend fun markUnknownIfRequestMayBeInFlight(): Boolean {
