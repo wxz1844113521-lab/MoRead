@@ -39,6 +39,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
     private var bookId = -1L
     private var chapterIndex = -1
     private var pendingEditHint: String? = null
+    private var pendingHintDraft: String? = null
     internal var unmergedDrafts: List<SelectedPassage> = emptyList()
     private val codec = Json { ignoreUnknownKeys = true }
     private val confirmPreferences = GenerateConfirmPreferences(context)
@@ -56,7 +57,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
         if (bookId == book && chapterIndex == chapter) return
         bookId = book
         chapterIndex = chapter
-        pendingEditHint = null
+        pendingEditHint = null; pendingHintDraft = null
         val drafts = runCatching { codec.decodeFromString<List<SelectedPassage>>(saved.get<String>("nai-drafts").orEmpty()) }.getOrDefault(emptyList())
         unmergedDrafts = emptyList()
         mutable.value = mutable.value.copy(drafts = drafts, instruction = saved["nai-instruction"] ?: "")
@@ -72,13 +73,14 @@ class NovelAiIllustrationViewModel @Inject constructor(
     fun accept(request: ReaderIllustrationRequest) {
         if (request.bookId != bookId || request.chapterIndex != chapterIndex) return
         val incoming = request.passages.map { SelectedPassage(it.id, chapterIndex, it.startOffset, it.endOffset, it.text, it.stableAnchorJson) }
-        val next = DraftPassageMerger.acceptIncoming(DraftMergeState(mutable.value.drafts, unmergedDrafts), incoming)
+        val plan = planCompanionAccept(mutable.value.drafts, mutable.value.chapter?.body, chapterIndex, request.editHint, incoming)
+        if (plan.pendingHint != null) pendingHintDraft = plan.pendingHint
+        val next = DraftPassageMerger.acceptIncoming(DraftMergeState(mutable.value.drafts, unmergedDrafts), plan.drafts)
         unmergedDrafts = next.unmergedDrafts
         saved["nai-drafts"] = codec.encodeToString(next.drafts)
-        val hint = request.editHint?.trim()?.takeIf { it.isNotEmpty() }
-        if (hint != null) { pendingEditHint = hint; saved["nai-instruction"] = hint }
+        if (plan.hint != null) { pendingEditHint = plan.hint; saved["nai-instruction"] = plan.hint }
         mutable.value = mutable.value.copy(drafts = next.drafts, splitProposals = emptyList(), splitInput = null,
-            instruction = hint ?: mutable.value.instruction)
+            instruction = plan.hint ?: mutable.value.instruction)
     }
 
     fun removeDraft(id: String) = setDrafts(mutable.value.drafts.filterNot { it.id == id })
@@ -88,10 +90,8 @@ class NovelAiIllustrationViewModel @Inject constructor(
     }
     /** Number of remembered original segments when the current single draft is a merge; otherwise 0. */
     val splitMergedCount: Int get() = if (mutable.value.drafts.size == 1 && unmergedDrafts.size > 1) unmergedDrafts.size else 0
-    fun mergeDraftsToSingle() = DraftPassageMerger.mergeToSingle(mutable.value.drafts, unmergedDrafts)
-        .let { applyDrafts(it.drafts, it.unmergedDrafts) }
-    fun splitDraftsToParagraphs() = DraftPassageMerger.splitToParagraphs(mutable.value.drafts, unmergedDrafts)
-        .let { applyDrafts(it.drafts, it.unmergedDrafts) }
+    fun mergeDraftsToSingle() = DraftPassageMerger.mergeToSingle(mutable.value.drafts, unmergedDrafts).let { applyDrafts(it.drafts, it.unmergedDrafts) }
+    fun splitDraftsToParagraphs() = DraftPassageMerger.splitToParagraphs(mutable.value.drafts, unmergedDrafts).let { applyDrafts(it.drafts, it.unmergedDrafts) }
     fun clearDrafts() = applyDrafts(emptyList(), emptyList())
     private fun setDrafts(drafts: List<SelectedPassage>) = applyDrafts(drafts, emptyList())
     private fun applyDrafts(drafts: List<SelectedPassage>, unmerged: List<SelectedPassage>) {
@@ -153,6 +153,8 @@ class NovelAiIllustrationViewModel @Inject constructor(
         val scheme = sessionScheme ?: activeScheme ?: currentScheme ?: chapter.schemes.firstOrNull()?.id.orEmpty()
         mutable.value = mutable.value.copy(chapter = chapter, sessions = sessions, session = session,
             schemeId = scheme, warnings = (mutable.value.warnings + all.warnings).distinct())
+        pendingHintDraft?.let { hint -> resolveFallbackDraftFromChapter(chapterIndex, chapter.body, hint)?.takeIf { mutable.value.drafts.isEmpty() }?.let { draft ->
+            saved["nai-drafts"] = codec.encodeToString(listOf(draft)); mutable.value = mutable.value.copy(drafts = listOf(draft)) }; pendingHintDraft = null }
         val live = session?.let { runCatching { runtime.currentInput(it) }.onFailure { error ->
             mutable.value = mutable.value.copy(error = error.message ?: error.javaClass.simpleName)
         }.getOrNull() }

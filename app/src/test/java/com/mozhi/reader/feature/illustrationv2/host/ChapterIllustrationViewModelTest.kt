@@ -16,6 +16,7 @@ import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -154,6 +156,59 @@ class ChapterIllustrationViewModelTest {
         assertEquals(persisted, saved.get<String>("nai-drafts"))
         assertTrue(fixture.repository.store.load().sessions.isEmpty())
         assertEquals(0, fixture.gateway.analyses)
+    }
+
+    @Test fun companionHintWithoutPassagesCreatesFallbackDraftImmediately() = runBlocking {
+        val before = idle()
+        assertTrue(before.drafts.isEmpty())
+        val body = "雨停了。她回头。"
+
+        viewModel.accept(ReaderIllustrationRequest(7, 2, emptyList(), editHint = " 她回头 "))
+
+        val state = viewModel.state.value
+        val draft = state.drafts.single()
+        assertEquals(2, draft.chapterIndex)
+        assertEquals("她回头", state.instruction)
+        assertEquals(body, draft.text)
+        assertEquals(body.substring(draft.startOffset, draft.endOffset), draft.text)
+        assertTrue(draft.startOffset >= 0 && draft.endOffset <= body.length && draft.endOffset > draft.startOffset)
+        assertEquals("companion-hint-2-${draft.startOffset}", draft.id)
+        assertTrue(draft.stableAnchor.isEmpty())
+        assertNotNull(saved.get<String>("nai-drafts"))
+        assertTrue(saved.get<String>("nai-drafts").orEmpty().contains("companion-hint-2-"))
+        assertEquals("她回头", saved.get<String>("nai-instruction"))
+    }
+
+    @Test fun companionHintBeforeChapterLoadsIsAppliedAfterRefresh() = runBlocking {
+        val gate = CompletableDeferred<HostChapterContext>()
+        val chapter = HostChapterContext(
+            chapterTitle = "雨夜", body = "雨停了。她回头。", readableEnd = 40,
+            characters = emptyList(), outfits = emptyList(),
+            schemes = listOf(HostScheme("scheme", "方案", "nai-diffusion-4-5-full", "832x1216", 23, "k_euler", 5f)),
+            lore = emptyList(), loreWarnings = emptyList(), directorName = "Tag 词组风格", notices = emptyList()
+        )
+        coEvery { runtime.context(7, 2) } coAnswers { gate.await() }
+        val freshSaved = SavedStateHandle()
+        val fresh = NovelAiIllustrationViewModel(runtime, freshSaved, ApplicationProvider.getApplicationContext())
+        try {
+            fresh.open(7, 2)
+            fresh.accept(ReaderIllustrationRequest(7, 2, emptyList(), editHint = "雨夜"))
+            assertNull(fresh.state.value.chapter)
+            assertTrue(fresh.state.value.drafts.isEmpty())
+            assertEquals("雨夜", fresh.state.value.instruction)
+
+            gate.complete(chapter)
+            val final = withTimeout(10_000) {
+                fresh.state.first { !it.busy && it.chapter != null && it.drafts.isNotEmpty() }
+            }
+            val draft = final.drafts.single()
+            assertEquals("雨停了。她回头。", draft.text)
+            assertEquals("雨夜", final.instruction)
+            assertEquals("companion-hint-2-${draft.startOffset}", draft.id)
+            assertTrue(freshSaved.get<String>("nai-drafts").orEmpty().contains("companion-hint-2-"))
+        } finally {
+            fresh.viewModelScope.cancel()
+        }
     }
 
     @Test fun emptyAnswerKeepsExistingStoryboardAndReportsFailure() = runBlocking {

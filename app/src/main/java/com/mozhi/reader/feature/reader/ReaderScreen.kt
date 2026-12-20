@@ -110,7 +110,7 @@ internal data class TextEditDraft(
 fun ReaderScreen(
     bookId: Long,
     onBack: () -> Unit,
-    onOpenCompanionChat: (Long) -> Unit = {},
+    onOpenCompanionChat: (Long, Int) -> Unit = { _, _ -> },
     onOpenListenPlayer: (Long) -> Unit = {},
     /** 人物资料里「绑定音色」直接打开本书角色编辑，focus 是人物名。 */
     onOpenAudiobookRoles: (bookId: Long, focusName: String) -> Unit = { _, _ -> },
@@ -150,7 +150,7 @@ fun ReaderScreen(
     val companionPaneVisible = wideWindow && state.settings.companionSidePaneEnabled
     val openCompanion: () -> Unit = {
         if (wideWindow) viewModel.setCompanionSidePaneEnabled(!companionPaneVisible)
-        else onOpenCompanionChat(bookId)
+        else onOpenCompanionChat(bookId, state.currentChapterIndex)
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val screenState = rememberReaderScreenState(bookId)

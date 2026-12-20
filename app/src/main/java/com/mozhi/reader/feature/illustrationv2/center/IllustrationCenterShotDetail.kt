@@ -68,9 +68,9 @@ internal fun IllustrationCenterShotDetail(
     onGenerate: () -> Unit,
     onAdopt: (String, Int?) -> Unit,
     onRetryUnknown: () -> Unit,
-    onResolvePending: () -> Unit
+    onResolvePending: () -> Unit, embedded: Boolean = false
 ) {
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(if (embedded) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("center-shot-back")) {

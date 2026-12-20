@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
@@ -35,16 +36,18 @@ internal fun StWorldbookImportDialog(
     bookId: Long,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onImport: (List<LoreEntry>) -> Unit
+    onImport: (List<LoreEntry>) -> Unit,
+    lockedScope: LoreScope? = null
 ) {
-    var scope by remember(source) { mutableStateOf(LoreScope.BOOK) }
+    var scope by remember(source, lockedScope) { mutableStateOf(lockedScope ?: LoreScope.BOOK) }
+    val effectiveScope = lockedScope ?: scope
     var removeMacros by remember(source) { mutableStateOf(false) }
-    val preview = remember(source, scope, removeMacros) {
+    val preview = remember(source, effectiveScope, removeMacros) {
         runCatching {
             StWorldbookImporter.parse(
                 source,
-                scope = scope,
-                bookId = if (scope == LoreScope.BOOK) bookId else null,
+                scope = effectiveScope,
+                bookId = if (effectiveScope == LoreScope.BOOK) bookId else null,
                 macroHandling = if (removeMacros) StMacroHandling.REMOVE else StMacroHandling.KEEP_WITH_WARNING
             )
         }
@@ -59,10 +62,16 @@ internal fun StWorldbookImportDialog(
         title = { Text(stringResource(R.string.st_import_worldbook_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.st_import_worldbook_scope), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(scope == LoreScope.BOOK, { scope = LoreScope.BOOK }, label = { Text(stringResource(R.string.visual_lore_scope_book)) })
-                    FilterChip(scope == LoreScope.GLOBAL, { scope = LoreScope.GLOBAL }, label = { Text(stringResource(R.string.visual_lore_scope_global)) })
+                if (lockedScope == null) {
+                    Text(stringResource(R.string.st_import_worldbook_scope), style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(scope == LoreScope.BOOK, { scope = LoreScope.BOOK },
+                            label = { Text(stringResource(R.string.visual_lore_scope_book)) },
+                            modifier = Modifier.testTag("st-import-scope-book"))
+                        FilterChip(scope == LoreScope.GLOBAL, { scope = LoreScope.GLOBAL },
+                            label = { Text(stringResource(R.string.visual_lore_scope_global)) },
+                            modifier = Modifier.testTag("st-import-scope-global"))
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(removeMacros, { removeMacros = it }, enabled = !busy)
@@ -94,7 +103,10 @@ internal fun StWorldbookImportDialog(
         confirmButton = {
             TextButton(
                 enabled = !busy && selectedIds.isNotEmpty() && preview.isSuccess,
-                onClick = { onImport(entries.filter { it.id in selectedIds }) }
+                modifier = Modifier.testTag("st-import-confirm"),
+                onClick = { onImport(entries.filter { it.id in selectedIds }.map {
+                    it.copy(scope = effectiveScope, bookId = if (effectiveScope == LoreScope.BOOK) bookId else null)
+                }) }
             ) { Text(stringResource(R.string.st_import_confirm)) }
         },
         dismissButton = {

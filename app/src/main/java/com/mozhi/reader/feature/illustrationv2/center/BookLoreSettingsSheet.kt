@@ -307,14 +307,19 @@ internal fun BookLoreSettingsContent(
             source = source,
             bookId = bookId,
             busy = busy,
+            lockedScope = LoreScope.BOOK,
             onDismiss = { if (!busy) worldbookSource = null },
             onImport = { selected ->
                 worldbookSource = null
-                onImport(selected)
+                onImport(bookLoreImportEntries(selected, bookId))
             }
         )
     }
 }
+
+/** Book-lore imports always land in the current book's scope so they stay visible in this sheet. */
+internal fun bookLoreImportEntries(entries: List<LoreEntry>, bookId: Long): List<LoreEntry> =
+    entries.map { it.copy(scope = LoreScope.BOOK, bookId = bookId) }
 
 @Composable
 private fun BookLoreEntryRow(

@@ -102,12 +102,13 @@ fun CompanionChatPane(
     incomingIllustration: ReaderIllustrationRequest? = null,
     onIllustrationConsumed: (ReaderIllustrationRequest) -> Unit = {},
     onOpenGlobalImageSettings: () -> Unit = {},
-    embedded: Boolean = true
+    embedded: Boolean = true, illustrationContent: (@Composable () -> Unit)? = null
 ) {
     val onBack = onClose
     var activeTab by rememberSaveable(bookId) { mutableStateOf(companionAssistantTab(initialTab)) }
     var localIncomingIllustration by remember(bookId) { mutableStateOf(incomingIllustration) }
-    LaunchedEffect(incomingIllustration) { if (incomingIllustration != null) localIncomingIllustration = incomingIllustration }
+    LaunchedEffect(initialTab) { activeTab = companionAssistantTab(initialTab) }
+    LaunchedEffect(incomingIllustration) { if (incomingIllustration != null) { localIncomingIllustration = incomingIllustration; activeTab = COMPANION_ASSISTANT_TAB_ILLUSTRATION } }
     val state by companionViewModel.uiState.collectAsStateWithLifecycle()
     val chatContext by companionViewModel.chatContext.collectAsStateWithLifecycle()
     LaunchedEffect(bookId) { companionViewModel.bind(bookId) }
@@ -367,7 +368,8 @@ fun CompanionChatPane(
             )
         }
         if (activeTab == COMPANION_ASSISTANT_TAB_ILLUSTRATION) {
-            CompanionIllustrationTab(bookId, chapterIndex, illustrationSection, localIncomingIllustration,
+            if (illustrationContent != null) illustrationContent()
+            else CompanionIllustrationTab(bookId, chapterIndex, illustrationSection, localIncomingIllustration,
                 { localIncomingIllustration = null; onIllustrationConsumed(it) }, onOpenGlobalImageSettings, onBack, palette, topBar)
         } else {
         MoReadBoundedContent(maxWidth = if (LocalCompanionSidebarVisible.current) 880.dp else 720.dp) {
