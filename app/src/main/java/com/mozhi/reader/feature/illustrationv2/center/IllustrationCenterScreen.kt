@@ -182,7 +182,7 @@ fun IllustrationCenterScreen(
                             },
                             focusSelectionKey = focusSelectionKey,
                             onFocusSelectionConsumed = { focusSelectionKey = null },
-                            onDetailOpenChange = { detailOpen = it })
+                            onDetailOpenChange = { detailOpen = it }, embedded = embeddedInAssistant)
                     IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(
                         center, centerViewModel,
                         onGoCreate = { section = IllustrationCenterSection.CREATE; createViewModel.reload() }

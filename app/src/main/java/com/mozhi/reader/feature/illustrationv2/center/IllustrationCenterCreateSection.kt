@@ -84,7 +84,7 @@ internal fun IllustrationCenterCreateSection(
     onOpenSection: (IllustrationCenterSection) -> Unit,
     focusSelectionKey: String? = null,
     onFocusSelectionConsumed: () -> Unit = {},
-    onDetailOpenChange: (Boolean) -> Unit = {}
+    onDetailOpenChange: (Boolean) -> Unit = {}, embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val session = state.session
@@ -217,7 +217,7 @@ internal fun IllustrationCenterCreateSection(
         } else {
             BackHandler { activeShotId = null }
             IllustrationCenterShotDetail(
-                shot = shot, busy = state.busy,
+                shot = shot, busy = state.busy, embedded = embedded,
                 onBack = { activeShotId = null },
                 onSelectVersion = { versionId -> selectedVersions = selectedVersions + (id to versionId) },
                 onCandidateSelected = { versionId, index -> viewModel.selectCandidate(id, versionId, index) },

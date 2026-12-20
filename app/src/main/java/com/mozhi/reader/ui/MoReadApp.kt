@@ -562,9 +562,7 @@ fun MoReadApp(
                         ReaderScreen(
                             bookId = readerBookId,
                             onBack = navController::popBackStack,
-                            onOpenCompanionChat = { bookId ->
-                                navController.openCompanionAssistant(bookId)
-                            },
+                            onOpenCompanionChat = { bookId, chapterIndex -> navController.openCompanionAssistant(bookId, chapter = chapterIndex) },
                             onOpenListenPlayer = { bookId -> navController.navigate("listen/$bookId") }, onOpenAudiobookRoles = { bookId, focusName -> navController.navigate("audiobook-roles/$bookId?source=reader&focus=${Uri.encode(focusName)}") },
                             onOpenStage = { bookId, chapterIndex, offset ->
                                 navController.navigate("stage/$bookId?chapter=$chapterIndex&offset=$offset")

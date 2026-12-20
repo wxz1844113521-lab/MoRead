@@ -261,4 +261,18 @@ class BookLoreSettingsSheetNormalizationTest {
         assertEquals(5, normalized!!.chapterIndex)
         assertTrue(normalized.chapterMode)
     }
+
+    @Test fun bookLoreImportEntriesForceBookScopeAndBookId() {
+        val imported = bookLoreImportEntries(
+            listOf(
+                LoreEntry(id = "g1", title = "全局条目", scope = LoreScope.GLOBAL, bookId = null, content = "内容"),
+                LoreEntry(id = "o1", title = "别的书条目", scope = LoreScope.BOOK, bookId = 9L, content = "内容")
+            ),
+            bookId = 7L
+        )
+
+        assertEquals(2, imported.size)
+        assertTrue(imported.all { it.scope == LoreScope.BOOK })
+        assertTrue(imported.all { it.bookId == 7L })
+    }
 }

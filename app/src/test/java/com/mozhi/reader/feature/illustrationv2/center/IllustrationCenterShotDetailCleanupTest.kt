@@ -30,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 class IllustrationCenterShotDetailCleanupTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun setDetail(shot: IllustrationShotUi, onEditPrompt: () -> Unit = {}) {
+    private fun setDetail(shot: IllustrationShotUi, onEditPrompt: () -> Unit = {}, embedded: Boolean = false) {
         compose.setContent {
             MoReadTheme {
                 Box(Modifier.fillMaxSize()) {
@@ -38,7 +38,7 @@ class IllustrationCenterShotDetailCleanupTest {
                         shot = shot, busy = false, onBack = {}, onSelectVersion = {},
                         onCandidateSelected = { _, _ -> }, onAnalyze = {}, onRedraw = {}, onApprove = {},
                         onEditPrompt = onEditPrompt, onGenerate = {}, onAdopt = { _, _ -> },
-                        onRetryUnknown = {}, onResolvePending = {}
+                        onRetryUnknown = {}, onResolvePending = {}, embedded = embedded
                     )
                 }
             }
@@ -81,5 +81,20 @@ class IllustrationCenterShotDetailCleanupTest {
         compose.onNodeWithTag("center-shot-edit-prompt").assertIsDisplayed().performClick()
         compose.waitForIdle()
         assertEquals(1, edited)
+    }
+
+    @Test fun embeddedDetailRendersNormallyWithoutExtraStatusBarInset() {
+        setDetail(
+            IllustrationShotUi(
+                id = "shot-1", title = "镜头 1", anchorLabel = "原文位置 0–10",
+                status = ShotStatus.NEEDS_REVIEW, review = ReviewStatus.MISSING
+            ),
+            embedded = true
+        )
+
+        compose.onNodeWithTag("center-shot-detail-list").assertExists()
+        compose.onNodeWithTag("center-shot-back").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("镜头 1").assertIsDisplayed()
     }
 }
