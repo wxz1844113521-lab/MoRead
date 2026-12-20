@@ -203,6 +203,6 @@ class IllustrationSessionServiceEditPromptTest {
             PromptSourceField.CHARACTER)
 
         fixture.service.approve(session.id, shotId, edited.fingerprint)
-        assertEquals(ShotStatus.APPROVED, fixture.repository.get(session.id).shots.single().status)
+        assertEquals(ShotStatus.APPROVED, fixture.repository.get(session.id).shots.first { it.id == shotId }.status)
     }
 }

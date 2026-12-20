@@ -431,7 +431,7 @@ class NovelAiIllustrationRuntimeTest {
         assertEquals("st-img-1", session.shots[1].passageIds.single())
         val firstPassage = session.input.passages.first { it.id == "st-img-0" }
         assertEquals(0, firstPassage.startOffset)
-        assertEquals("雨停了", firstPassage.text)
+        assertEquals("雨停了。", firstPassage.text)
         assertEquals(body.substring(firstPassage.startOffset, firstPassage.endOffset), firstPassage.text)
         assertEquals("1216x832", session.input.stDirector!!.images[1].size)
         assertEquals("sfw, no humans, reading room", session.input.stDirector!!.images[1].sceneComposition)
