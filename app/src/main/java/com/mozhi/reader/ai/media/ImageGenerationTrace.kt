@@ -35,7 +35,8 @@ data class ImageRequestAudit(
     val wireAttempts: List<ImageWireAudit> = emptyList(),
     /** Pre-send diagnostics; unlike [wireFields], these are not provider payload previews. */
     val preparation: PromptPreparationReport? = null,
-    val evidence: List<ImageGenerationEvidence> = emptyList()
+    val evidence: List<ImageGenerationEvidence> = emptyList(),
+    val characterNegativePrompts: List<String> = emptyList()
 )
 
 /** A compact, non-sensitive account of how the source became the submitted prompt. */

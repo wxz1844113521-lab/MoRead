@@ -1,11 +1,15 @@
 package com.mozhi.reader.ai.director
 
+import com.mozhi.reader.ai.client.ImageClientSupport
 import com.mozhi.reader.ai.media.ImagePromptQuality
 import com.mozhi.reader.ai.stpreset.StShotAnchorMapper
+import kotlinx.serialization.Serializable
 
+@Serializable
 enum class PromptTriggerScope { POSITIVE, ALL }
 
 /** Deterministic post-processing rule that reacts to a keyword or a safe regex in the prompt. */
+@Serializable
 data class PromptTriggerRule(
     val id: String,
     val keywords: List<String> = emptyList(),
@@ -122,7 +126,7 @@ object PromptTriggerEngine {
     }
 
     private fun cleanupTags(text: String): String =
-        text.split(',', '\n', '，')
+        ImageClientSupport.splitWeightAwareTags(text.replace('\n', ',').replace('，', ','))
             .map { it.replace(Regex("\\s+"), " ").trim() }
             .filter(String::isNotEmpty)
             .joinToString(", ")

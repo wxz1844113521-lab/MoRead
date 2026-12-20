@@ -88,8 +88,12 @@ class ReaderInlineArtController @Inject constructor(
                     throw cancelled
                 } catch (_: BlankInlinePromptException) {
                     _messages.tryEmit(UiText.of(R.string.reader_art_inline_blank_prompt))
-                } catch (_: Exception) {
-                    _messages.tryEmit(UiText.of(R.string.reader_art_inline_failed))
+                } catch (error: Exception) {
+                    val detail = error.message?.trim()?.take(120).orEmpty()
+                    _messages.tryEmit(
+                        if (detail.isNotEmpty()) UiText.of(R.string.reader_art_inline_failed_detail, detail)
+                        else UiText.of(R.string.reader_art_inline_failed)
+                    )
                 } finally {
                     _inPlaceRedrawingIds.update { it - id }
                     synchronized(jobs) { jobs.remove(id) }

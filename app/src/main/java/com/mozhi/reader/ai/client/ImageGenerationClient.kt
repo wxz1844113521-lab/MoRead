@@ -63,12 +63,15 @@ data class ImageRequest(
     /** Optional inpainting mask (white = repaint); requires [imageToImage] with exactly one reference image. */
     val mask: ByteArray? = null,
     /** Optional Vibe Transfer inputs; empty leaves the legacy reference payload completely untouched. */
-    val vibeTransfers: List<VibeTransferInput> = emptyList()
+    val vibeTransfers: List<VibeTransferInput> = emptyList(),
+    /** Optional per-character negative prompts aligned 1:1 with [characterPrompts] for NovelAI v4/v5. */
+    val characterNegativePrompts: List<String> = emptyList()
 )
 
 // Accept known generation fields only. Arbitrary provider overrides can contain private account data.
-private val auditFieldNames = """model input prompt negative_prompt action parameters params_version width height scale sampler
-    steps n_samples ucPreset qualityToggle seed strength noise extra_noise_seed v4_negative_prompt v4_prompt caption base_caption
+private val auditFieldNames = """model input prompt negative_prompt action parameters params_version tag_hint_qt width height scale sampler
+    steps n_samples ucPreset qualityToggle dynamic_thresholding legacy_uc cfg_rescale noise_schedule prefer_brownian
+    deliberate_euler_ancestral_bug seed strength noise extra_noise_seed v4_negative_prompt v4_prompt caption base_caption
     char_captions char_caption centers x y use_coords use_order director_reference_descriptions director_reference_images
     director_reference_information_extracted director_reference_secondary_strength_values director_reference_strength_values
     information_extracted reference_image_multiple reference_information_extracted_multiple reference_strength_multiple

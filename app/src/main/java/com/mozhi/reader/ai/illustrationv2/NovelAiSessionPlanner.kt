@@ -129,7 +129,10 @@ class VisualDirectorPlanner(private val clients: AiClientFactory) : SessionPlann
         require(selected.isNotEmpty() && selected.size == shot.passageIds.size) { "分镜选段已失效，请重新选择。" }
         val selection = selected.joinToString("\n\n") { it.text.trim() }
         val window = shot.loreWindow.trim()
-        val hits = LoreMatcher.match(input.lore.entries, selection, window)
+        val visibleLore = input.lore.entries.filterNot {
+            com.mozhi.reader.core.illustration.vision.StylePresetStore.isStyleLoreEntry(it.id)
+        }
+        val hits = LoreMatcher.match(visibleLore, selection, window)
         val characterNotes = input.characterSnapshot.map { snapshot ->
             snapshot.name.ifBlank { snapshot.key } to listOf(snapshot.appearance, snapshot.wardrobe)
                 .filter(String::isNotBlank).joinToString(", ")
@@ -148,9 +151,21 @@ class VisualDirectorPlanner(private val clients: AiClientFactory) : SessionPlann
         AsyncStatusReplyGuard.requireNotStatusReply(scene, "画面描述")
         require(scene.isNotBlank()) { "导演层未返回可用的画面描述，请重试或调整导演预设。" }
         val allowedKeys = input.characterSnapshot.map { it.key }.toSet()
+        val activeCharacterKeys: Set<String> = when {
+            shot.characterKeys.isNotEmpty() -> shot.characterKeys.filter { it in allowedKeys }.toSet()
+            scene.contains("no humans", ignoreCase = true) -> emptySet()
+            input.characterSnapshot.size > 1 -> {
+                val mentioned = input.characterSnapshot.filter { snapshot ->
+                    snapshot.name.isNotBlank() && selection.contains(snapshot.name, ignoreCase = true) ||
+                        selection.contains(snapshot.key, ignoreCase = true)
+                }.map { it.key }.toSet()
+                if (mentioned.isNotEmpty()) mentioned else allowedKeys
+            }
+            else -> allowedKeys
+        }
         val references = input.recipe.references.filter { reference ->
             reference.kind == com.mozhi.reader.ai.media.ReferenceKind.STYLE ||
-                reference.characterKey in allowedKeys
+                reference.characterKey in activeCharacterKeys
         }
         val referenceVersions = input.recipe.referenceVersions.filterKeys { id -> references.any { it.assetId == id } }
         val recipe = input.recipe.copy(
@@ -220,8 +235,18 @@ internal suspend fun freezeDirectedPrompt(
         return buildFrozen(input, plan, positive, negative, draft || overBudget)
     }
     fun attempt(scene: String, allowDraft: Boolean): FrozenPrompt {
-        val positive = DirectorPromptBuilder.composePositive(preset, scene)
-        val negative = DirectorPromptBuilder.composeNegative(preset, capabilities)
+        var positive = DirectorPromptBuilder.composePositive(preset, scene)
+        var negative = DirectorPromptBuilder.composeNegative(preset, capabilities)
+        if (preset.ambientTriggersEnabled || preset.promptTriggerRules.isNotEmpty()) {
+            val triggered = com.mozhi.reader.ai.director.PromptTriggerEngine.apply(
+                positive = positive,
+                negative = negative,
+                rules = preset.promptTriggerRules,
+                includeDefaultRules = preset.ambientTriggersEnabled && capabilities.tags
+            )
+            positive = triggered.positive
+            negative = triggered.negative
+        }
         if (novelAiProtocol) validateNovelAiReferences(plan.recipe, capabilities)
         else validateGeneralReferences(plan.recipe, capabilities)
         return try {

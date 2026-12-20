@@ -175,10 +175,16 @@ internal fun FrozenPrompt.withEditedFields(
     input: GenerationSessionInput,
     edited: EditedPromptFields
 ): FrozenPrompt {
+    val keepNegatives = if (edited.characters.size == recipe.characterNegativePrompts.size) {
+        recipe.characterNegativePrompts
+    } else {
+        emptyList()
+    }
     val updatedRecipe = recipe.copy(
         promptOverride = edited.positive,
         style = recipe.style.copy(negative = edited.negative),
         frozenCharacterPrompts = edited.characters,
+        characterNegativePrompts = keepNegatives,
         exactRequest = true,
         savedAudit = null
     )
@@ -187,6 +193,7 @@ internal fun FrozenPrompt.withEditedFields(
         positive = edited.positive,
         negative = edited.negative,
         character = edited.characters,
+        characterNegativePrompts = keepNegatives,
         fingerprint = fingerprint(sessionFingerprint(input) + updatedRecipe.encode()),
         approvedInputFingerprint = sessionFingerprint(input),
         promptSources = edited.promptSources,

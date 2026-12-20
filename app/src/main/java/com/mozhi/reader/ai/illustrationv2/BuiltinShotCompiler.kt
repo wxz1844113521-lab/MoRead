@@ -1,5 +1,6 @@
 package com.mozhi.reader.ai.illustrationv2
 
+import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.stpreset.StImageReplyParser
 import com.mozhi.reader.ai.stpreset.StShotAnchorMapper
 import kotlin.math.abs
@@ -141,23 +142,33 @@ object BuiltinShotCompiler {
         shot: BuiltinPlannedShot,
         cast: List<BuiltinCastMember> = emptyList(),
         defaultRating: String = DEFAULT_RATING,
-        defaultSize: String = DEFAULT_SIZE
+        defaultSize: String? = null,
+        useTags: Boolean = true,
+        requireEnglish: Boolean = true
     ): CompiledBuiltinPrompt {
         val rating = normalizeRating(shot.rating, defaultRating)
         val nude = isNudeShot(shot)
-        val characters = shot.characters.mapNotNull { compileCharacter(it, cast, nude) }
-        val positive = splitTags(
-            buildList {
+        val characters = shot.characters.mapNotNull {
+            compileCharacter(it, cast, nude, useTags = useTags, requireEnglish = requireEnglish)
+        }
+        val positiveParts = buildList {
+            if (useTags) {
                 add(rating)
                 addAll(subjectCountTags(characters.map { it.gender }))
-                add(shot.scene)
-                add(shot.composition.shot)
-                add(shot.composition.camera)
-                add(shot.composition.layout)
-                add(shot.composition.lighting)
-                add(shot.interaction)
             }
-        ).joinToString(", ")
+            add(shot.scene)
+            add(shot.composition.shot)
+            add(shot.composition.camera)
+            add(shot.composition.layout)
+            add(shot.composition.lighting)
+            add(shot.interaction)
+        }
+        val positive = if (useTags) {
+            splitTags(positiveParts).joinToString(", ")
+        } else {
+            positiveParts.map { SIZE_REGEX.replace(it, " ").trim() }.filter(String::isNotBlank).joinToString(", ")
+        }
+        val effectiveDefaultSize = defaultSize ?: if (useTags) DEFAULT_SIZE else ""
         val anchor = shot.source.trim().ifBlank { shot.moment.trim() }.ifBlank { shot.title.trim() }
         val normalizedAnchor = WHITESPACE_REGEX.replace(anchor, " ").trim()
         return CompiledBuiltinPrompt(
@@ -165,7 +176,7 @@ object BuiltinShotCompiler {
             characterPrompts = characters.map { it.prompt },
             characterCenters = characters.map { it.center },
             characterKeys = characters.map { it.key }.filter(String::isNotBlank).distinct(),
-            size = extractSize(shot, defaultSize),
+            size = extractSize(shot, effectiveDefaultSize),
             rating = rating,
             anchorText = normalizedAnchor
         )
@@ -180,10 +191,21 @@ object BuiltinShotCompiler {
         stableAnchor: String = "builtin-multi",
         startOrder: Int = 0,
         defaultRating: String = DEFAULT_RATING,
-        defaultSize: String = DEFAULT_SIZE
+        defaultSize: String? = null,
+        useTags: Boolean = true,
+        requireEnglish: Boolean = true
     ): List<CompiledBuiltinShot> {
         if (shots.isEmpty()) return emptyList()
-        val prompts = shots.map { compilePrompt(it, cast, defaultRating, defaultSize) }
+        val prompts = shots.map {
+            compilePrompt(
+                shot = it,
+                cast = cast,
+                defaultRating = defaultRating,
+                defaultSize = defaultSize,
+                useTags = useTags,
+                requireEnglish = requireEnglish
+            )
+        }
         val images = prompts.mapIndexed { index, prompt ->
             val order = startOrder + index
             val planned = shots[index]
@@ -235,25 +257,29 @@ object BuiltinShotCompiler {
     private fun compileCharacter(
         plan: BuiltinCharacterPlan,
         cast: List<BuiltinCastMember>,
-        nude: Boolean
+        nude: Boolean,
+        useTags: Boolean,
+        requireEnglish: Boolean
     ): CompiledCharacter? {
         val normalizedName = normalizeCharacterName(plan.name)
         val match = cast.firstOrNull { member ->
             val castName = normalizeCharacterName(member.name)
             (normalizedName.isNotBlank() && castName.equals(normalizedName, ignoreCase = true)) ||
-                (normalizedName.isNotBlank() && member.key.isNotBlank() && member.key.equals(normalizedName, ignoreCase = true))
+                (normalizedName.isNotBlank() && member.key.isNotBlank() && member.key.equals(normalizedName, ignoreCase = true)) ||
+                (normalizedName.isNotBlank() && member.aliases.any { normalizeCharacterName(it).equals(normalizedName, ignoreCase = true) })
         }
         val hasContent = normalizedName.isNotBlank() || match != null || plan.appearance.isNotBlank() ||
             plan.outfit.isNotBlank() || plan.pose.isNotBlank() || plan.action.isNotBlank() ||
             plan.expression.isNotBlank() || plan.gaze.isNotBlank() || plan.tags.isNotEmpty()
         if (!hasContent) return null
+        fun usableBaseline(value: String): Boolean = value.isNotBlank() && (!requireEnglish || !value.containsHan())
         val appearanceParts = ArrayList<String>()
         val outfitParts = ArrayList<String>()
         if (match != null) {
-            if (match.appearance.isNotBlank()) appearanceParts += match.appearance
+            if (usableBaseline(match.appearance)) appearanceParts += match.appearance
             if (plan.appearance.isNotBlank()) appearanceParts += plan.appearance
             if (!nude) {
-                if (match.outfit.isNotBlank()) outfitParts += match.outfit
+                if (usableBaseline(match.outfit)) outfitParts += match.outfit
                 if (plan.outfit.isNotBlank()) outfitParts += plan.outfit
             } else if (plan.outfit.isNotBlank() && !sameTagSet(plan.outfit, match.outfit)) {
                 outfitParts += plan.outfit
@@ -264,19 +290,22 @@ object BuiltinShotCompiler {
         }
         val snappedX = snapCoordinate(plan.position.x)
         val snappedY = snapCoordinate(plan.position.y)
-        val prompt = splitTags(
-            buildList {
-                addAll(appearanceParts)
-                addAll(outfitParts)
-                add(plan.pose)
-                add(plan.action)
-                add(plan.expression)
-                add(plan.gaze)
-                addAll(plan.tags)
-                add(plan.position.depth)
-                add(positionWordFor(snappedX))
-            }
-        ).joinToString(", ")
+        val rawParts = buildList {
+            addAll(appearanceParts)
+            addAll(outfitParts)
+            add(plan.pose)
+            add(plan.action)
+            add(plan.expression)
+            add(plan.gaze)
+            addAll(plan.tags)
+            add(plan.position.depth)
+            if (useTags) add(positionWordFor(snappedX))
+        }
+        val prompt = if (useTags) {
+            splitTags(rawParts).joinToString(", ")
+        } else {
+            rawParts.map { SIZE_REGEX.replace(it, " ").trim() }.filter(String::isNotBlank).joinToString(", ")
+        }
         return CompiledCharacter(
             prompt = prompt,
             center = "${formatTenth(snappedX)},${formatTenth(snappedY)}",

@@ -23,7 +23,13 @@ internal fun hostHash(text: String): String = MessageDigest.getInstance("SHA-256
 @Serializable
 data class HostCharacterSelection(val characterKey: String, val appearanceId: String, val outfitId: String? = null)
 
-data class HostCharacter(val key: String, val name: String, val appearances: List<LookSpec>, val appearanceLocked: Boolean)
+data class HostCharacter(
+    val key: String,
+    val name: String,
+    val appearances: List<LookSpec>,
+    val appearanceLocked: Boolean,
+    val aliases: List<String> = emptyList()
+)
 
 data class HostOutfit(val id: String, val name: String, val detail: String)
 

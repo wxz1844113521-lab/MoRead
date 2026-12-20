@@ -345,6 +345,18 @@ class NovelAiImageClient(
                 requirePromptBudget("人物 ${index + 1} 提示词", it)
             }
         }
+        val preparedCharacterNegatives = if (isV4 && preparedCharacters.isNotEmpty() &&
+            request.characterNegativePrompts.any { it.isNotBlank() }
+        ) {
+            preparedCharacters.indices.map { index ->
+                val rawUc = request.characterNegativePrompts.getOrElse(index) { "" }
+                if (rawUc.isBlank()) "" else NovelAiPromptGuard.cleanCharacterCaption(prepare(rawUc, "人物负面提示词")).also {
+                    requirePromptBudget("人物 ${index + 1} 负面提示词", it)
+                }
+            }
+        } else {
+            emptyList()
+        }
         val requestedSteps = request.generation?.steps ?: steps
         val effectiveSteps = if (freeTierOnly) requestedSteps.coerceIn(1, NovelAiPromptGuard.FREE_TIER_MAX_STEPS)
             else requestedSteps.coerceIn(1, 50)
@@ -356,10 +368,16 @@ class NovelAiImageClient(
             "sampler" to JsonPrimitive(effectiveSampler),
             "steps" to JsonPrimitive(effectiveSteps),
             "n_samples" to JsonPrimitive(1),
-            "ucPreset" to JsonPrimitive(0),
-            "qualityToggle" to JsonPrimitive(true),
+            "ucPreset" to JsonPrimitive(3),
+            "qualityToggle" to JsonPrimitive(false),
+            "dynamic_thresholding" to JsonPrimitive(false),
+            "legacy_uc" to JsonPrimitive(false),
+            "cfg_rescale" to JsonPrimitive(0),
             "negative_prompt" to JsonPrimitive(negative)
         )
+        if (effectiveSampler != "ddim_v3") {
+            parameters["noise_schedule"] = JsonPrimitive("karras")
+        }
         request.seed?.let { parameters["seed"] = JsonPrimitive(it and 0xffffffffL) }
         request.mask?.let { mask ->
             require(request.imageToImage) { "局部重绘需要一张原图" }
@@ -394,48 +412,33 @@ class NovelAiImageClient(
             parameters["reference_information_extracted_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(1f) })
             parameters["reference_strength_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(it.spec.strength.coerceIn(0f, 1f)) })
         }
-        val vibeTransfers = if (freeTierOnly) request.vibeTransfers.take(NovelAiPromptGuard.FREE_TIER_MAX_VIBES)
-            else request.vibeTransfers
-        if (vibeTransfers.isNotEmpty()) {
-            require(capabilities.vibe) { "当前 NovelAI 模型或渠道不支持 Vibe Transfer" }
-            require(vibeTransfers.size <= MAX_VIBE_TRANSFERS) {
-                "Vibe Transfer 参考图最多 $MAX_VIBE_TRANSFERS 张"
-            }
-            require(vibeTransfers.all { it.bytes.isNotEmpty() }) { "Vibe Transfer 参考图不能为空" }
-            require(characterRefs.isEmpty()) { "角色参考不能与 Vibe 同时使用" }
-            require(styleRefs.isEmpty()) { "Vibe Transfer 不能与风格参考同时提交" }
-            parameters["reference_image_multiple"] = JsonArray(
-                vibeTransfers.map { JsonPrimitive(Base64.getEncoder().encodeToString(it.bytes)) }
+        parameters.putAll(
+            NovelAiPayloadSupport.vibeTransferFields(
+                request.vibeTransfers, capabilities, freeTierOnly,
+                hasCharRefs = characterRefs.isNotEmpty(), hasStyleRefs = styleRefs.isNotEmpty()
             )
-            parameters["reference_information_extracted_multiple"] = JsonArray(
-                vibeTransfers.map { JsonPrimitive(clampVibeWeight(it.informationExtracted, 1f)) }
-            )
-            parameters["reference_strength_multiple"] = JsonArray(
-                vibeTransfers.map { JsonPrimitive(clampVibeWeight(it.referenceStrength, 0.6f)) }
-            )
-        }
+        )
         if (isV4) {
             parameters.putAll(
                 NovelAiPayloadSupport.structuredPromptFields(
                     effectivePrompt, negative, preparedCharacters, request.characterCenters,
                     paramsVersion = if (multilingual) 4 else 3,
-                    tagHintQt = if (multilingual) 1 else null
+                    tagHintQt = if (multilingual) 1 else null,
+                    characterNegativePrompts = preparedCharacterNegatives
                 )
             )
         }
-        if (multilingual && effectiveSampler == DEFAULT_SAMPLER) {
+        val isV4OrV5 = model.startsWith("nai-diffusion-4") || isV5
+        if ((isV4 || isV4OrV5) && effectiveSampler == DEFAULT_SAMPLER) {
             parameters["prefer_brownian"] = JsonPrimitive(true)
             parameters["deliberate_euler_ancestral_bug"] = JsonPrimitive(false)
         }
-        return JsonObject(
-            mapOf(
-                "input" to JsonPrimitive(effectivePrompt),
-                "model" to JsonPrimitive(model),
-                "action" to JsonPrimitive(if (request.mask != null) "infill"
-                    else if (request.imageToImage) "img2img" else "generate"),
-                "parameters" to JsonObject(parameters)
-            )
-        )
+        return JsonObject(mapOf(
+            "input" to JsonPrimitive(effectivePrompt),
+            "model" to JsonPrimitive(model),
+            "action" to JsonPrimitive(if (request.mask != null) "infill" else if (request.imageToImage) "img2img" else "generate"),
+            "parameters" to JsonObject(parameters)
+        ))
     }
 
     private fun requirePromptBudget(label: String, value: String) {
@@ -444,9 +447,6 @@ class NovelAiImageClient(
             "$label ${value.length} 字符，超过 NovelAI 单字段约 $maxChars 字符的预检预算。提示词未被裁短，也未发送请求；请手动压缩后重试。该预算是 token 限制的保守字符估算，不等同于服务端精确上限。"
         }
     }
-
-    private fun clampVibeWeight(value: Float, fallback: Float): Float =
-        if (value.isFinite()) value.coerceIn(0f, 1f) else fallback
 
     /** Official /ai/encode-vibe returns binary. Caller caches by image hash + model + extraction. */
     suspend fun encodeVibe(bytes: ByteArray, information: Float): ByteArray = withContext(Dispatchers.IO) {

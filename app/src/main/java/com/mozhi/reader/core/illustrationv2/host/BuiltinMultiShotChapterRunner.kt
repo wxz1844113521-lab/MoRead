@@ -4,6 +4,7 @@ import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.ResolvedChatClient
+import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.illustrationv2.BuiltinCastMember
 import com.mozhi.reader.ai.illustrationv2.BuiltinMultiShotPlanner
 import com.mozhi.reader.ai.illustrationv2.BuiltinPlanRequest
@@ -18,6 +19,7 @@ import com.mozhi.reader.ai.illustrationv2.ProposedShot
 import com.mozhi.reader.ai.illustrationv2.StreamingMultiShotParser
 import com.mozhi.reader.ai.lorebook.ActiveLore
 import com.mozhi.reader.ai.lorebook.LoreMatcher
+import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.ai.stpreset.StDirectorCharacter
 import com.mozhi.reader.ai.stpreset.StDirectorImage
@@ -59,7 +61,9 @@ internal object BuiltinMultiShotChapterRunner {
         val loreHits = visualEntries.map { entry ->
             FrozenLoreHit(entry.id, entry.title, entry.constant, entry.matchedKeys, entry.content.take(200))
         }
-        val cast = buildCast(current, selections)
+        val capabilities = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities }
+            .getOrElse { ImageCapabilities(tags = true) }
+        val cast = buildCast(current, selections, capabilities)
         val floors = ChapterFloorSplitter.split(
             body = current.body,
             maxFloorChars = maxFloorChars,
@@ -78,7 +82,8 @@ internal object BuiltinMultiShotChapterRunner {
                 characters = cast,
                 previousChapterSummary = rollingSummary,
                 instruction = instruction,
-                visualLore = visualLore
+                visualLore = visualLore,
+                useTags = capabilities.tags
             )
             val messages = BuiltinMultiShotPlanner.buildMessages(request)
             val options = chat.options.copy(reasoning = null)
@@ -101,7 +106,9 @@ internal object BuiltinMultiShotChapterRunner {
             shots = capped,
             cast = cast,
             stableAnchor = "",
-            startOrder = 0
+            startOrder = 0,
+            useTags = capabilities.tags,
+            requireEnglish = !capabilities.multilingual
         )
         if (compiled.isEmpty()) return null
         val passages = compiled.map { it.passage }
@@ -185,14 +192,17 @@ internal object BuiltinMultiShotChapterRunner {
                         centers = shot.characterCenters.getOrElse(index) { "0.5,0.5" },
                         uc = ""
                     )
-                }
+                },
+                characterKeys = shot.characterKeys,
+                characterKeysResolved = true
             )
         }
     )
 
     private fun buildCast(
         current: HostChapterContext,
-        selections: List<HostCharacterSelection>
+        selections: List<HostCharacterSelection>,
+        capabilities: ImageCapabilities
     ): List<BuiltinCastMember> {
         val selectionByKey = selections.associateBy { it.characterKey }
         val selected = if (selections.isEmpty()) current.characters
@@ -201,7 +211,12 @@ internal object BuiltinMultiShotChapterRunner {
             val selection = selectionByKey[character.key]
             val look = selection?.let { sel -> character.appearances.firstOrNull { it.id == sel.appearanceId } }
                 ?: character.appearances.firstOrNull() ?: return@mapNotNull null
-            val appearance = look.natural.ifBlank { look.tags }.trim()
+            val appearance = if (!capabilities.multilingual) {
+                look.tags.trim().takeIf { it.isNotBlank() && !it.containsHan() }
+                    ?: look.natural.trim()
+            } else {
+                look.natural.ifBlank { look.tags }.trim()
+            }
             val outfit = selection?.outfitId
                 ?.let { id -> current.outfits.firstOrNull { it.id == id }?.detail }
                 .orEmpty().trim()
@@ -209,7 +224,8 @@ internal object BuiltinMultiShotChapterRunner {
                 key = character.key,
                 name = character.name,
                 appearance = appearance,
-                outfit = outfit
+                outfit = outfit,
+                aliases = character.aliases
             )
         }
     }

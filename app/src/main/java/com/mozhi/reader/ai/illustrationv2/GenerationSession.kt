@@ -78,7 +78,8 @@ data class FrozenPrompt(
     val directorPresetName: String = "",
     val targetModelType: DirectorModelType = DirectorModelType.TAG,
     val loreHits: List<FrozenLoreHit> = emptyList(),
-    val qualityPrefix: String = ""
+    val qualityPrefix: String = "",
+    val characterNegativePrompts: List<String> = emptyList()
 )
 
 @Serializable

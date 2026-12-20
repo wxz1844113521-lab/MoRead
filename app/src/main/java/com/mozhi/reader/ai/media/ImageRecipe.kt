@@ -154,6 +154,7 @@ data class ImageRecipe(
     val useAdvancedRules: Boolean = false,
     val frozenCharacterPrompts: List<String>? = null,
     val characterCenters: List<List<SlotCenter>> = emptyList(),
+    val characterNegativePrompts: List<String> = emptyList(),
     val savedAudit: ImageRequestAudit? = null,
     val editSourceVersion: String? = null,
     /** Set when both scene-planning routes fail; paid generation must not treat source text as a prepared prompt. */
@@ -250,7 +251,8 @@ data class AssembledPrompt(
     val base: String,
     val characterPrompts: List<String>,
     val negative: String,
-    val characterCenters: List<List<SlotCenter>> = emptyList()
+    val characterCenters: List<List<SlotCenter>> = emptyList(),
+    val characterNegativePrompts: List<String> = emptyList()
 )
 
 object RecipeAssembler {
@@ -259,6 +261,13 @@ object RecipeAssembler {
         val slotsByKey = recipe.shot.characterSlots.associateBy { it.characterKey }
         val characters = recipe.frozenCharacterPrompts ?: recipe.cast.map { look ->
             ImagePromptQuality.mergeCharacterDescription(look, slotsByKey[look.characterKey], capabilities.tags)
+        }
+        val characterNegatives = if (capabilities.perCharacterPrompt && characters.isNotEmpty() &&
+            recipe.characterNegativePrompts.any { it.isNotBlank() }
+        ) {
+            characters.indices.map { i -> recipe.characterNegativePrompts.getOrElse(i) { "" } }
+        } else {
+            emptyList()
         }
         val centers: List<List<SlotCenter>> = when {
             recipe.characterCenters.isNotEmpty() -> recipe.characterCenters
@@ -322,7 +331,14 @@ object RecipeAssembler {
             }
             ImagePromptQuality.mergeUniqueTags(recipe.style.negative, presetNegative)
         }
-        return AssembledPrompt(prompt, recipe.promptOverride.ifBlank { base }, characters, effectiveNegative, centers)
+        return AssembledPrompt(
+            prompt = prompt,
+            base = recipe.promptOverride.ifBlank { base },
+            characterPrompts = characters,
+            negative = effectiveNegative,
+            characterCenters = centers,
+            characterNegativePrompts = characterNegatives
+        )
     }
 }
 

@@ -119,7 +119,8 @@ class StPresetDirectorTest {
         val frozen = StPresetFrozenPrompt.freeze(sessionInput, first, caps)
         assertEquals("masterpiece, best quality, 1girl, standing, doorway, moonlight, indoors", frozen.positive)
         assertEquals(listOf("1.3::silver hair, blue eyes::, white dress, smiling"), frozen.character)
-        assertTrue(frozen.negative.contains("extra arms"))
+        assertEquals(listOf("extra arms, lowres"), frozen.characterNegativePrompts)
+        assertFalse(frozen.negative.contains("extra arms"))
         assertEquals(1, Regex("lowres").findAll(frozen.negative).count())
         assertEquals("st-multi-test", sessionInput.stDirector?.presetId)
         assertEquals(sessionInput.recipe.copy(promptOverride = frozen.positive, exactRequest = true).references,
@@ -130,8 +131,9 @@ class StPresetDirectorTest {
         val frozenSecond = StPresetFrozenPrompt.freeze(sessionInput, second, caps)
         assertEquals(2, frozenSecond.character.size)
         assertTrue(frozenSecond.character[1].startsWith("1.2::long red hair::"))
-        assertTrue(frozenSecond.negative.contains("bad hands"))
-        assertTrue(frozenSecond.negative.contains("blurry"))
+        assertEquals(listOf("bad hands", "blurry"), frozenSecond.characterNegativePrompts)
+        assertEquals(1, Regex("bad hands").findAll(frozenSecond.negative).count())
+        assertEquals(1, Regex("blurry").findAll(frozenSecond.negative).count())
         assertEquals(frozenSecond.approvedInputFingerprint, sessionFingerprint(sessionInput))
     }
 

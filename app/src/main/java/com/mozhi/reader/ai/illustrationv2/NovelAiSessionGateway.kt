@@ -172,7 +172,8 @@ class NovelAiSessionGateway(
         }) { "审核中的参考图已不属于当前选择，请重新分析。" }
         require(!prompt.draft) { "当前提示词仍是草稿，请点击编辑修正后重新审核。" }
         require(prompt.recipe.exactRequest && prompt.recipe.promptOverride == prompt.positive &&
-            prompt.recipe.style.negative == prompt.negative && prompt.recipe.frozenCharacterPrompts == prompt.character)
+            prompt.recipe.style.negative == prompt.negative && prompt.recipe.frozenCharacterPrompts == prompt.character &&
+            prompt.recipe.characterNegativePrompts == prompt.characterNegativePrompts)
     }
 
     override suspend fun generate(input: GenerationSessionInput, shot: PlannedShot, prompt: FrozenPrompt,
@@ -194,9 +195,12 @@ class NovelAiSessionGateway(
                 is ImageGenerationEvent.Request -> {
                     val actual = event.frozenRecipe ?: error("底层未返回冻结请求。")
                     require(event.audit.prompt == prompt.positive && event.audit.negative == prompt.negative &&
-                        event.audit.characterPrompts == prompt.character && event.audit.size == prompt.recipe.size &&
+                        event.audit.characterPrompts == prompt.character &&
+                        event.audit.characterNegativePrompts == prompt.characterNegativePrompts &&
+                        event.audit.size == prompt.recipe.size &&
                         event.audit.seed == prompt.recipe.seed && actual.generation == prompt.recipe.generation &&
                         actual.characterCenters == prompt.recipe.characterCenters &&
+                        actual.characterNegativePrompts == prompt.characterNegativePrompts &&
                         actual.references == prompt.recipe.references &&
                         actual.referenceVersions == prompt.recipe.referenceVersions &&
                         event.audit.references == prompt.recipe.references.map { reference ->

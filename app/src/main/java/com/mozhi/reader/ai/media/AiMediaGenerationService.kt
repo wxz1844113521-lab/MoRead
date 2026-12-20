@@ -225,7 +225,9 @@ class AiMediaGenerationService @Inject constructor(
             require(resolved.client.capabilities.imageToImage) { "当前生图模型不支持图生图" }
             actualRecipe.copy(cast = emptyList(), references = emptyList())
         }
-        var request = imageConsistency.request(requestRecipe, resolved.client, bookId, planSettings = api).copy(generation = actualRecipe.generation, redrawStrength = actualRecipe.editStrength ?: 0.6f)
+        var request = imageConsistency.request(
+            requestRecipe, resolved.client, bookId, planSettings = api, allowVibeTransfers = (inputImagePath == null)
+        ).copy(generation = actualRecipe.generation, redrawStrength = actualRecipe.editStrength ?: 0.6f)
         val maskBytes = if (inputImagePath != null && !maskPath.isNullOrBlank()) {
             withContext(Dispatchers.IO) {
                 File(maskPath).takeIf { it.isFile && it.length() in 1..10L * 1024 * 1024 }?.readBytes()
@@ -239,6 +241,7 @@ class AiMediaGenerationService @Inject constructor(
             prompt = request.prompt,
             negative = request.negative,
             characterPrompts = request.characterPrompts,
+            characterNegativePrompts = request.characterNegativePrompts,
             size = authorizedSize,
             seed = actualRecipe.seed,
             references = request.references.map { ref -> ImageReferenceAudit(
@@ -250,7 +253,9 @@ class AiMediaGenerationService @Inject constructor(
         val frozenRecipe = actualRecipe.copy(promptOverride = request.prompt, savedAudit = null,
             editSourceVersion = if (request.imageToImage) actualRecipe.editSourceVersion ?: editFingerprint(request.references.single().bytes) else null,
             style = actualRecipe.style.copy(negative = request.negative),
-            frozenCharacterPrompts = request.characterPrompts, exactRequest = true)
+            frozenCharacterPrompts = request.characterPrompts,
+            characterNegativePrompts = request.characterNegativePrompts,
+            exactRequest = true)
         observeImageGeneration(ImageGenerationEvent.Request(audit, frozenRecipe, resolved.copy(settings = api)))
         var sent = audit
         val generatedPrompt = request.prompt
@@ -446,29 +451,11 @@ class AiMediaGenerationService @Inject constructor(
 
     private fun speechCacheKey(
         resolved: com.mozhi.reader.ai.client.ResolvedMediaClient,
-        text: String,
-        voiceId: String?,
-        speed: Float?,
-        volume: Float?,
-        pitch: Int?,
-        format: String?,
-        emotion: String?,
-        instruction: String?
+        text: String, voiceId: String?, speed: Float?, volume: Float?, pitch: Int?, format: String?, emotion: String?, instruction: String?
     ): String = SpeechCacheKey.build(
-        providerId = resolved.provider.id,
-        providerBaseUrl = resolved.provider.baseUrl,
-        providerExtraJson = resolved.provider.extraJson,
-        modelId = resolved.model.id,
-        modelName = resolved.model.modelName,
-        modelExtraJson = resolved.model.extraJson,
-        text = text,
-        voiceId = voiceId,
-        speed = speed,
-        volume = volume,
-        pitch = pitch,
-        format = format,
-        emotion = emotion,
-        instruction = instruction
+        resolved.provider.id, resolved.provider.baseUrl, resolved.provider.extraJson,
+        resolved.model.id, resolved.model.modelName, resolved.model.extraJson,
+        text, voiceId, speed, volume, pitch, format, emotion, instruction
     )
 
     private fun audioExtension(mediaType: String?, requested: String?): String = when {

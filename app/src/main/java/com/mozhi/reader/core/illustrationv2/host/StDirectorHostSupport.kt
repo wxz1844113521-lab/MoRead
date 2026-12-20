@@ -1,6 +1,7 @@
 package com.mozhi.reader.core.illustrationv2.host
 
 import com.mozhi.reader.ai.client.ChatStreamSupport
+import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard
 import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
@@ -10,6 +11,7 @@ import com.mozhi.reader.ai.stpreset.StDirectorInput
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
 import com.mozhi.reader.ai.stpreset.StPresetDirector
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
@@ -37,16 +39,18 @@ internal object StDirectorHostSupport {
         val body = current.body
         val readableEnd = current.readableEnd
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
-        val hits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
+        val rawHits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
+        val constantHits = rawHits.constant.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
+        val triggeredHits = rawHits.triggered.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
         fun formatLore(entries: List<com.mozhi.reader.ai.lorebook.ActiveLore>, label: String): String =
             entries.joinToString("\n\n") { entry ->
                 "【$label】" + (if (entry.title.isNotBlank()) "${entry.title}: " else "") + entry.content.trim()
             }
-        val constantLoreText = formatLore(hits.constant, "常驻设定")
-        val triggeredLoreText = formatLore(hits.triggered, "本段命中")
+        val constantLoreText = formatLore(constantHits, "常驻设定")
+        val triggeredLoreText = formatLore(triggeredHits, "本段命中")
         val loreText = listOf(constantLoreText, triggeredLoreText)
             .filter { it.isNotBlank() }.joinToString("\n\n")
-        val frozenLoreHits = (hits.constant + hits.triggered).map {
+        val frozenLoreHits = (constantHits + triggeredHits).map {
             FrozenLoreHit(it.id, it.title, it.constant, it.matchedKeys, it.content.take(200))
         }
         val selectedKeys = selections.map { it.characterKey }.toSet()
@@ -83,7 +87,11 @@ internal object StDirectorHostSupport {
             document, raw, body, chapterIndex, readableEnd, frozenLoreHits, flexibleAnchors
         )
         runtime.chapterLedgers.save(bookId, chapterIndex, outcome.ledger)
-        val expanded = expandDollarMarkers(outcome.snapshot, current.characters, current.outfits, selections)
+        val multilingual = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities.multilingual }
+            .getOrDefault(false)
+        val expanded = expandDollarMarkers(
+            outcome.snapshot, current.characters, current.outfits, selections, multilingual = multilingual
+        )
         val base = runtime.snapshot(bookId, chapterIndex, outcome.passages, selections, schemeId, instruction, fullChapterAuthorized)
         val input = base.copy(stDirector = expanded)
         val windows = outcome.passages.map { passage -> LoreMatcher.windowBefore(body, passage.startOffset, readableEnd) }
@@ -118,7 +126,8 @@ internal object StDirectorHostSupport {
         snapshot: StDirectorSnapshot,
         characters: List<HostCharacter>,
         outfits: List<HostOutfit>,
-        selections: List<HostCharacterSelection>
+        selections: List<HostCharacterSelection>,
+        multilingual: Boolean = false
     ): StDirectorSnapshot {
         if (snapshot.images.isEmpty()) return snapshot
         val characterMap = linkedMapOf<String, String>()
@@ -126,15 +135,28 @@ internal object StDirectorHostSupport {
             val selectedAppearanceId = selections.firstOrNull { it.characterKey == character.key }?.appearanceId
             val look = character.appearances.firstOrNull { it.id == selectedAppearanceId }
                 ?: character.appearances.firstOrNull()
-            val appearance = look?.let { it.natural.ifBlank { it.tags } }.orEmpty().trim()
+            val appearance = look?.let {
+                if (multilingual) {
+                    it.natural.ifBlank { it.tags }
+                } else {
+                    it.tags.trim().takeIf { tags -> tags.isNotBlank() && !tags.containsHan() }
+                        ?: it.natural.trim().takeUnless { nat -> nat.containsHan() }
+                        ?: ""
+                }
+            }.orEmpty().trim()
             if (appearance.isNotEmpty()) {
                 if (character.name.isNotBlank()) characterMap[character.name.trim()] = appearance
                 if (character.key.isNotBlank()) characterMap[character.key.trim()] = appearance
+                character.aliases.forEach { alias ->
+                    val trimmed = alias.trim()
+                    if (trimmed.isNotEmpty()) characterMap.putIfAbsent(trimmed, appearance)
+                }
             }
         }
         val outfitMap = linkedMapOf<String, String>()
         outfits.forEach { outfit ->
-            val detail = outfit.detail.trim()
+            val detail = if (multilingual) outfit.detail.trim()
+            else outfit.detail.trim().takeUnless { it.containsHan() }.orEmpty()
             if (detail.isNotEmpty()) {
                 if (outfit.name.isNotBlank()) outfitMap[outfit.name.trim()] = detail
                 if (outfit.id.isNotBlank()) outfitMap[outfit.id.trim()] = detail
@@ -142,6 +164,17 @@ internal object StDirectorHostSupport {
         }
         return snapshot.copy(
             images = snapshot.images.map { image ->
+                val searchBlob = buildString {
+                    append(image.regex).append('\n')
+                    append(image.sceneComposition).append('\n')
+                    image.characters.forEach { append(it.prompt).append('\n') }
+                }
+                val matchedKeys = characters.filter { ch ->
+                    val tokens = (listOf(ch.name, ch.key) + ch.aliases)
+                        .map { it.trim() }.filter { it.isNotEmpty() }
+                    tokens.any { token -> searchBlob.contains(token, ignoreCase = true) }
+                }.map { it.key }.distinct()
+                val resolved = image.characters.isEmpty() || matchedKeys.isNotEmpty()
                 image.copy(
                     sceneComposition = StChatu8Compat.expandDollarPlaceholders(
                         image.sceneComposition, characterMap, outfitMap
@@ -150,7 +183,9 @@ internal object StDirectorHostSupport {
                         character.copy(prompt = StChatu8Compat.expandDollarPlaceholders(
                             character.prompt, characterMap, outfitMap
                         ))
-                    }
+                    },
+                    characterKeys = if (matchedKeys.isNotEmpty()) matchedKeys else image.characterKeys,
+                    characterKeysResolved = image.characterKeysResolved || resolved
                 )
             }
         )

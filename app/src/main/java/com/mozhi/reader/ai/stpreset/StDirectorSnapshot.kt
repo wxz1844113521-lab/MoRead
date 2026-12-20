@@ -24,7 +24,11 @@ data class StDirectorImage(
     val titleStyled: String = "",
     val size: String = "",
     val sceneComposition: String = "",
-    val characters: List<StDirectorCharacter> = emptyList()
+    val characters: List<StDirectorCharacter> = emptyList(),
+    /** Resolved character keys appearing in this specific shot (empty on scenery shots). */
+    val characterKeys: List<String> = emptyList(),
+    /** True when per-shot character identification ran (distinguishes intentional scenery from unannotated presets). */
+    val characterKeysResolved: Boolean = false
 )
 
 @Serializable

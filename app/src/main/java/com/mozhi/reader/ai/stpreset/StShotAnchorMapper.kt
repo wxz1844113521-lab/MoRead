@@ -106,7 +106,8 @@ object StShotAnchorMapper {
         if (literalStart >= 0) return literalStart to (literalStart + literal.length)
         if (literal.isBlank()) return null
         if (!allowAnyRegex && !isSafeRegex(literal)) return null
-        val match = try { Regex(literal).find(prefix) } catch (_: Throwable) { null } ?: return null
+        val startIndex = (lastStart + 1).coerceIn(0, prefix.length)
+        val match = try { Regex(literal).find(prefix, startIndex) } catch (_: Throwable) { null } ?: return null
         val start = match.range.first
         val end = match.range.last + 1
         return if (start < end) start to end else null

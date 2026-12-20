@@ -306,6 +306,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
     fun pickChapter(limit: Int, prepare: Boolean) = execute {
         val current = mutable.value
         mutable.value = current.copy(pickingChapter = true)
+        triggerStoryLookAutoUpdateAsync(runtime, viewModelScope, bookId, chapterIndex)
         try {
             when (val result = dispatchChapterPlan(
                 runtime, planningGate, bookId, chapterIndex,

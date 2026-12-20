@@ -4,6 +4,7 @@ import com.mozhi.reader.ai.client.ImageClientSupport
 import com.mozhi.reader.ai.client.NovelAiPromptGuard
 import com.mozhi.reader.ai.director.DirectorPresets
 import com.mozhi.reader.ai.director.DirectorPromptBuilder
+import com.mozhi.reader.ai.director.PromptTriggerEngine
 import com.mozhi.reader.ai.illustrationv2.FrozenPrompt
 import com.mozhi.reader.ai.illustrationv2.FrozenPromptSource
 import com.mozhi.reader.ai.illustrationv2.PromptSourceField
@@ -14,6 +15,7 @@ import com.mozhi.reader.ai.illustrationv2.fingerprint
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImagePromptQuality
+import com.mozhi.reader.ai.media.ReferenceKind
 import com.mozhi.reader.ai.media.SlotCenter
 
 /**
@@ -31,7 +33,8 @@ object StPresetFrozenPrompt {
         val preset = input.director
         val image = stImageForShot(input, shot)
         val scene = normalizeStPromptText(image.sceneComposition, capabilities.multilingual)
-        var characters = image.characters.sortedBy { it.index }
+        val sortedCharacters = image.characters.sortedBy { it.index }
+        var characters = sortedCharacters
             .map { normalizeStPromptText(it.prompt, capabilities.multilingual) }
         var positive = DirectorPromptBuilder.composePositive(preset, scene)
         if (!capabilities.perCharacterPrompt && characters.isNotEmpty()) {
@@ -42,21 +45,50 @@ object StPresetFrozenPrompt {
             )
             characters = emptyList()
         }
-        val ucParts = image.characters.sortedBy { it.index }.map { sanitizeUc(it.uc, capabilities) }
-            .filter(String::isNotBlank)
+        val rawUcSlots = sortedCharacters.map { sanitizeUc(it.uc, capabilities) }
+        val perCharacterNegatives = if (capabilities.perCharacterPrompt && characters.isNotEmpty() &&
+            rawUcSlots.any { it.isNotBlank() }
+        ) {
+            rawUcSlots
+        } else {
+            emptyList()
+        }
+        val globalUcExtra = if (capabilities.perCharacterPrompt && characters.isNotEmpty()) ""
+        else rawUcSlots.filter(String::isNotBlank).joinToString(", ")
         val presetNegative = preset.negativePrompt.trim().ifBlank { DirectorPresets.DEFAULT_NEGATIVE }
-        val negative = ImagePromptQuality.mergeUniqueTags(
-            presetNegative, ucParts.joinToString(", "), ImagePromptQuality.defaultNegativeFor(capabilities.modelFamily)
+        var negative = ImagePromptQuality.mergeUniqueTags(
+            presetNegative, globalUcExtra, ImagePromptQuality.defaultNegativeFor(capabilities.modelFamily)
         )
+        if (preset.ambientTriggersEnabled || preset.promptTriggerRules.isNotEmpty()) {
+            val triggered = PromptTriggerEngine.apply(
+                positive = positive,
+                negative = negative,
+                rules = preset.promptTriggerRules,
+                includeDefaultRules = preset.ambientTriggersEnabled && capabilities.tags
+            )
+            positive = triggered.positive
+            negative = triggered.negative
+        }
         // Blank prompts, XML residue, status replies and unsupported slot counts still fail fast.
         // Occasional Chinese/non-ASCII tags, unbalanced weights and over-budget fields keep the paid
         // chapter plan as an editable draft; review-time validate() enforces every rule again.
         requireStStructure(positive, negative, characters, capabilities)
-        val needsEdit = stDraftDefects(positive, negative, characters, capabilities).isNotEmpty()
+        val needsEdit = stDraftDefects(positive, negative, characters + perCharacterNegatives.filter(String::isNotBlank), capabilities).isNotEmpty()
         val centers = if (characters.isEmpty()) emptyList()
-        else parseCenters(image.characters.sortedBy { it.index }.map { it.centers })
+        else parseCenters(sortedCharacters.map { it.centers })
         val sizeMatch = Regex("""(\d{2,5})\s*[xX×]\s*(\d{2,5})""").find(image.size.trim())
         val shotSize = sizeMatch?.let { "${it.groupValues[1]}x${it.groupValues[2]}" }
+        val shotCharKeys = image.characterKeys.toSet()
+        val filteredReferences = when {
+            image.characters.isEmpty() -> input.recipe.references.filter { it.kind != ReferenceKind.CHARACTER }
+            image.characterKeysResolved -> input.recipe.references.filter { ref ->
+                ref.kind == ReferenceKind.STYLE || (ref.kind == ReferenceKind.CHARACTER && ref.characterKey in shotCharKeys)
+            }
+            else -> input.recipe.references
+        }
+        val filteredRefVersions = input.recipe.referenceVersions.filterKeys { id ->
+            filteredReferences.any { it.assetId == id }
+        }
         val recipe = input.recipe.copy(
             cast = emptyList(),
             style = input.recipe.style.copy(tags = "", natural = "", negative = negative),
@@ -64,6 +96,9 @@ object StPresetFrozenPrompt {
             promptOverride = positive,
             frozenCharacterPrompts = characters,
             characterCenters = centers,
+            characterNegativePrompts = perCharacterNegatives,
+            references = filteredReferences,
+            referenceVersions = filteredRefVersions,
             exactRequest = true,
             savedAudit = null
         )
@@ -105,7 +140,8 @@ object StPresetFrozenPrompt {
             directorPresetName = snapshot.presetName.ifBlank { preset.name },
             targetModelType = preset.targetModelType,
             loreHits = snapshot.loreHits,
-            qualityPrefix = preset.qualityPrefix
+            qualityPrefix = preset.qualityPrefix,
+            characterNegativePrompts = perCharacterNegatives
         )
     }
 
@@ -250,15 +286,26 @@ object StPresetFrozenPrompt {
     }
 
     private val CENTER = Regex("""(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)""")
+    private val GRID_CENTER = Regex("""(?<![0-9A-Za-z])([A-Ea-e])\s*([1-5])(?![0-9A-Za-z])""")
+    private val GRID_COORDS = floatArrayOf(0.1f, 0.3f, 0.5f, 0.7f, 0.9f)
 
-    /** Parses `x,y` or `x,y;x,y` center strings; any unparseable slot yields no explicit centers. */
+    /** Parses `x,y`, `x,y;x,y`, or `A1`..`E5` 5x5 grid center strings; any unparseable slot yields empty. */
     internal fun parseCenters(raw: List<String>): List<List<SlotCenter>> {
         if (raw.isEmpty() || raw.any { it.isBlank() }) return emptyList()
         val parsed = mutableListOf<List<SlotCenter>>()
         for (text in raw) {
-            val centers = CENTER.findAll(text).map { match ->
+            val numeric = CENTER.findAll(text).map { match ->
                 SlotCenter(match.groupValues[1].toFloat(), match.groupValues[2].toFloat())
             }.toList()
+            val centers = if (numeric.isNotEmpty()) {
+                numeric
+            } else {
+                GRID_CENTER.findAll(text).map { match ->
+                    val col = match.groupValues[1].uppercase()[0] - 'A'
+                    val row = match.groupValues[2][0] - '1'
+                    SlotCenter(GRID_COORDS[col], GRID_COORDS[row])
+                }.toList()
+            }
             if (centers.isEmpty() || centers.any { it.x !in 0f..1f || it.y !in 0f..1f }) return emptyList()
             parsed += centers
         }

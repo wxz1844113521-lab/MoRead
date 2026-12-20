@@ -16,7 +16,8 @@ data class BuiltinCastMember(
     val key: String = "",
     val name: String,
     val appearance: String = "",
-    val outfit: String = ""
+    val outfit: String = "",
+    val aliases: List<String> = emptyList()
 )
 
 data class BuiltinPlanRequest(
@@ -27,7 +28,9 @@ data class BuiltinPlanRequest(
     val previousChapterSummary: String = "",
     val instruction: String = "",
     /** Constant + matched visual lorebook settings rendered as prompt context. */
-    val visualLore: String = ""
+    val visualLore: String = "",
+    /** True for Danbooru-tag models (e.g. NovelAI); false for natural-language models (GPT-Image/Gemini/Flux). */
+    val useTags: Boolean = true
 )
 
 data class BuiltinCharacterPosition(
@@ -89,7 +92,7 @@ object BuiltinMultiShotPlanner {
     fun buildMessages(request: BuiltinPlanRequest): List<ChatMessage> {
         require(request.text.isNotBlank()) { "待规划正文不能为空" }
         val limit = request.imageLimit.coerceIn(1, MAX_IMAGES)
-        val system = buildSystemPrompt(limit)
+        val system = buildSystemPrompt(limit, request.useTags)
         val user = buildUserPrompt(request, limit)
         return listOf(
             ChatMessage(ChatRole.SYSTEM, system),
@@ -97,20 +100,32 @@ object BuiltinMultiShotPlanner {
         )
     }
 
-    private fun buildSystemPrompt(limit: Int): String = buildString {
+    private fun buildSystemPrompt(limit: Int, useTags: Boolean): String = buildString {
         appendLine("You are the storyboard planner of a novel illustration engine.")
         appendLine("Read the chapter excerpt and plan at most $limit illustrations, then return ONE JSON object only.")
         appendLine("Required schema:")
-        appendLine(
-            """{"images":[{"source":"verbatim quote from the excerpt","title":"short title","moment":"the depicted moment","rating":"sfw|nsfw","size":"832x1216|1216x832|1024x1024","scene":"English Danbooru tags for setting and mood","composition":{"shot":"framing","camera":"camera angle","layout":"layout","lighting":"lighting"},"interaction":"character interaction or empty","characters":[{"name":"name","registered":true,"gender":"girl|boy|other","appearance":"English appearance tags","pose":"pose tags","action":"action tags","expression":"expression tags","gaze":"gaze tags","outfit":"outfit tags","position":{"x":0.5,"y":0.5,"depth":"foreground|midground|background"},"tags":["extra English tags"]}]}]}"""
-        )
-        appendLine("Rules:")
-        appendLine("- Plan at most $limit images at distinct, visually rich story moments in reading order; fewer images are allowed for a short excerpt.")
-        appendLine("- \"source\" must be a short verbatim phrase or sentence copied from the excerpt so the shot can be anchored; never paraphrase it.")
-        appendLine("- \"scene\", \"composition\", \"interaction\" and every character visual field must use concise lowercase English Danbooru-style tags; never use Chinese in visual fields.")
-        appendLine("- Use \"nsfw\" only for explicit adult scenes; otherwise use \"sfw\".")
-        appendLine("- Choose \"size\" by scene composition: \"832x1216\" portrait, \"1216x832\" landscape, or \"1024x1024\" square.")
-        appendLine("- For a character from the candidate cast list, set registered=true and keep the exact candidate name; reuse the supplied appearance and fixed outfit unless the scene explicitly changes them.")
+        if (useTags) {
+            appendLine(
+                """{"images":[{"source":"verbatim quote from the excerpt","title":"short title","moment":"the depicted moment","rating":"sfw|nsfw","size":"832x1216|1216x832|1024x1024","scene":"English Danbooru tags for setting and mood","composition":{"shot":"framing","camera":"camera angle","layout":"layout","lighting":"lighting"},"interaction":"character interaction or empty","characters":[{"name":"name","registered":true,"gender":"girl|boy|other","appearance":"English appearance tags","pose":"pose tags","action":"action tags","expression":"expression tags","gaze":"gaze tags","outfit":"outfit tags","position":{"x":0.5,"y":0.5,"depth":"foreground|midground|background"},"tags":["extra English tags"]}]}]}"""
+            )
+            appendLine("Rules:")
+            appendLine("- Plan at most $limit images at distinct, visually rich story moments in reading order; fewer images are allowed for a short excerpt.")
+            appendLine("- \"source\" must be a short verbatim phrase or sentence copied from the excerpt so the shot can be anchored; never paraphrase it.")
+            appendLine("- \"scene\", \"composition\", \"interaction\" and every character visual field must use concise lowercase English Danbooru-style tags; never use Chinese in visual fields.")
+            appendLine("- Use \"nsfw\" only for explicit adult scenes; otherwise use \"sfw\".")
+            appendLine("- Choose \"size\" by scene composition: \"832x1216\" portrait, \"1216x832\" landscape, or \"1024x1024\" square.")
+            appendLine("- For a character from the candidate cast list, set registered=true and keep the exact candidate name; if candidate appearance/outfit is non-English, translate it accurately into concise lowercase English Danbooru tags in \"appearance\"/\"outfit\".")
+        } else {
+            appendLine(
+                """{"images":[{"source":"verbatim quote from the excerpt","title":"short title","moment":"the depicted moment","rating":"sfw|nsfw","size":"","scene":"fluent English natural-language description of setting, atmosphere, and composition","composition":{"shot":"natural framing cue","camera":"camera perspective","layout":"spatial composition","lighting":"lighting mood"},"interaction":"natural description of how subjects interact or empty","characters":[{"name":"name","registered":true,"gender":"girl|boy|other","appearance":"fluent English description of hair, eyes, physique, and features","pose":"pose phrase","action":"action phrase","expression":"expression phrase","gaze":"gaze direction","outfit":"clothing description","position":{"x":0.5,"y":0.5,"depth":"foreground|midground|background"},"tags":["concise visual details"]}]}]}"""
+            )
+            appendLine("Rules:")
+            appendLine("- Plan at most $limit images at distinct, visually rich story moments in reading order; fewer images are allowed for a short excerpt.")
+            appendLine("- \"source\" must be a short verbatim phrase or sentence copied from the excerpt so the shot can be anchored; never paraphrase it.")
+            appendLine("- Write \"scene\", \"composition\", \"interaction\" and character fields as fluent natural English phrases/descriptions for a natural-language image model; avoid fragmented Danbooru tag soup, ratings like sfw/1girl, or arbitrary pixel dimensions.")
+            appendLine("- Leave \"size\" empty unless the composition strictly requires portrait/landscape ratio.")
+            appendLine("- For a character from the candidate cast list, set registered=true and keep the exact candidate name; express any non-English candidate appearance/outfit in natural English.")
+        }
         appendLine("- For any other person set registered=false and describe their appearance directly. For scenery without people use an empty characters array.")
         appendLine("- Keep character appearances, outfits, props and world details consistent with the supplied visual settings; never contradict them.")
         appendLine("- Use at most 3 characters per image. Return no markdown fences and no text outside the JSON object.")
@@ -131,6 +146,7 @@ object BuiltinMultiShotPlanner {
             appendLine("【候选角色名单】")
             request.characters.forEach { member ->
                 val detail = buildList {
+                    if (member.aliases.isNotEmpty()) add("aliases=${member.aliases.joinToString("/")}")
                     if (member.appearance.isNotBlank()) add("appearance=${member.appearance.trim()}")
                     if (member.outfit.isNotBlank()) add("outfit=${member.outfit.trim()}")
                 }.joinToString("; ")

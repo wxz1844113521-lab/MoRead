@@ -32,7 +32,6 @@ internal fun preserveSilentCharacterDrift(
         val rawBase = rawLockedById[origLook.id]
         val isLockedStoryPatchDrift = !isSoft && hasStoryPatch && rawBase != null &&
             freshLook.id == origLook.id &&
-            freshLook.tags == origLook.tags &&
             freshLook.attributes == origLook.attributes &&
             freshLook.referenceIds == origLook.referenceIds &&
             freshLook.referenceStrength == origLook.referenceStrength &&

@@ -117,8 +117,9 @@ class NovelAiIllustrationRuntime @Inject constructor(
         val chapter = library.getChapter(bookId, chapterIndex) ?: error("章节不存在。")
         val body = library.readChapterTextStrict(bookId, chapter)
         val looks = consistency.looks(bookId).filter { lookWithinScope(it, scope) }
+        val appearanceTags = runCatching { analysisStore.load().appearanceTagsFor(bookId) }.getOrDefault(emptyMap())
         val characters = buildHostCharacters(bookId, chapterIndex, database.novelWorkbenchDao().characters(bookId),
-            looks, scope, includeSoftCharacters, storyLooks)
+            looks, scope, includeSoftCharacters, storyLooks, appearanceTags)
         val outfits = database.studioLibraryDao().observeMaterials(bookId).first().filter {
             it.enabled && it.kind == MaterialParts.KIND_OUTFIT
         }.map { outfit -> HostOutfit(outfit.id, outfit.name, listOf(outfit.description, outfit.positive,
@@ -209,7 +210,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
             GenerationSessionInput(bookId, chapterIndex, verified.first().stableAnchor, verified,
                 hostHash(current.body), authorized.keys.toSet(), authorized, cast,
                 loreSnapshot, recipe, schemeId, gateway.configurationFingerprint(schemeId),
-                fullChapterAuthorized, styleAwareDirectorSnapshot(director, activeStyle))
+                fullChapterAuthorized, applyAmbientTriggerVariable(styleAwareDirectorSnapshot(director, activeStyle), promptVariables.forBook(bookId)))
         }
 
     /** 当前活跃生图方案是否吃 Danbooru tags；无方案或读取异常时回退 true（保持旧行为）。 */

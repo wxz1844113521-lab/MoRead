@@ -67,6 +67,7 @@
     <string name="reader_art_inline_quick_action_instruction">调整角色动作与姿态，保持人物、服装与场景一致。</string>
     <string name="reader_art_inline_working">正在后台重画，完成后自动替换正文插图…</string>
     <string name="reader_art_inline_failed">原地重画失败，原图已保留</string>
+    <string name="reader_art_inline_failed_detail">原地重画失败（%1$s），原图已保留</string>
     <string name="reader_art_inline_blank_prompt">提示词不能为空</string>
     <string name="reader_art_inline_busy">这张图正在重画中，请稍候</string>
     <string name="reader_art_inline_done">已原地替换正文插图，旧版可在版本条切回</string>

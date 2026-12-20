@@ -33,7 +33,8 @@ data class CharacterSuggestion(
     val sourceChapterStart: Int,
     val sourceChapterEnd: Int,
     val status: SuggestionStatus = SuggestionStatus.PENDING,
-    val createdAt: Long = 0
+    val createdAt: Long = 0,
+    val newAppearanceTags: String = ""
 )
 
 @Serializable
@@ -72,7 +73,9 @@ data class CharacterAnalysisDocument(
     val books: Map<Long, BookAnalysisState> = emptyMap(),
     val suggestions: List<CharacterSuggestion> = emptyList(),
     /** bookId -> normalized character name -> [CharacterRole.wire], filled automatically by the analyzer. */
-    val characterRoles: Map<Long, Map<String, String>> = emptyMap()
+    val characterRoles: Map<Long, Map<String, String>> = emptyMap(),
+    /** bookId -> characterKey/name -> English Danbooru appearance tags preserved alongside Chinese UI appearance. */
+    val characterAppearanceTags: Map<Long, Map<String, String>> = emptyMap()
 ) {
     fun settingsFor(bookId: Long): AutoAnalysisSettings = bookOverrides[bookId]?.resolve(settings) ?: settings
     fun pendingFor(bookId: Long): List<CharacterSuggestion> =
@@ -81,6 +84,7 @@ data class CharacterAnalysisDocument(
     fun rolesFor(bookId: Long): Map<String, CharacterRole> = characterRoles[bookId].orEmpty()
         .mapNotNull { (name, raw) -> CharacterRole.fromWire(raw)?.let { name.trim() to it } }
         .toMap()
+    fun appearanceTagsFor(bookId: Long): Map<String, String> = characterAppearanceTags[bookId].orEmpty()
 }
 
 /** Durable JSON store for analysis cursor, backlog, settings and pending suggestions. */

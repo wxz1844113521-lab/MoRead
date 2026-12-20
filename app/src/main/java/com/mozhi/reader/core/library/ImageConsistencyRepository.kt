@@ -375,7 +375,7 @@ class ImageConsistencyRepository @Inject constructor(
         const val MAX_PLANNER_SOURCE_CHARS = 12_000
     }
     suspend fun request(recipe: ImageRecipe, client: ImageGenerationClient, bookId: Long? = null,
-        planSettings: ImageApiSettings? = null): ImageRequest {
+        planSettings: ImageApiSettings? = null, allowVibeTransfers: Boolean = true): ImageRequest {
         require(recipe.planStatus != ImagePlanStatus.DEGRADED_FALLBACK) {
             "场景整理失败，已阻止生图请求。请检查提示词模型配置后重新整理场景。"
         }
@@ -414,33 +414,30 @@ class ImageConsistencyRepository @Inject constructor(
         caps.maxCharacterPromptChars?.let { max -> characterPrompts.forEachIndexed { index, value ->
             requireImagePromptWithinBudget("人物 ${index + 1} 提示词", value, max, caps.promptCharLimitsAreEstimates)
         } }
+        val characterNegatives = if (caps.perCharacterPrompt && characterPrompts.isNotEmpty() &&
+            assembled.characterNegativePrompts.any { it.isNotBlank() }
+        ) {
+            assembled.characterNegativePrompts.map {
+                if (requiresEnglish) ImageClientSupport.sanitizeEnglishTags(it, "人物负面提示词") else it
+            }
+        } else {
+            emptyList()
+        }
         val assets = settings.settings.first().imageLibrary.associateBy { it.id }
         val refs = recipe.references.map { ref ->
             val asset = assets[ref.assetId] ?: error("参考图已移除，请重新选择参考图")
             val bytes = withContext(Dispatchers.IO) { normalizedReference(File(asset.filePath), caps.tags && ref.kind == ReferenceKind.CHARACTER) }
             if (client is NovelAiImageClient && ref.kind == ReferenceKind.STYLE) {
-                val cacheKey = MessageDigest.getInstance("SHA-256").digest(bytes + "${recipe.backend}:${ref.informationExtracted}".toByteArray()).joinToString("") { "%02x".format(it) }
-                val encoded = vibeMutex.withLock {
-                    withContext(Dispatchers.IO) {
-                        val cache = File(context.filesDir, "image-vibes/$cacheKey.bin")
-                        if (cache.isFile && cache.length() in 1..30L * 1024 * 1024) cache.readBytes() else {
-                            check(imageApiSettings.currentGenerationDispatchSettings().routing.permits(
-                                recipe.generationChannelPresetId, recipe.purpose, recipe.nsfw, recipe.automaticRouting
-                            )) { context.getString(com.mozhi.reader.R.string.image_routing_blocked) }
-                            val data = client.encodeVibe(bytes, ref.informationExtracted)
-                            cache.parentFile?.mkdirs()
-                            val temporary = File(cache.parentFile, "$cacheKey.tmp")
-                            temporary.writeBytes(data)
-                            check(temporary.renameTo(cache)) { "Vibe 缓存保存失败" }
-                            data
-                        }
-                    }
-                }
-                ImageReferenceInput(ref, encoded, encodedVibe = true)
+                encodeNovelAiStyleVibe(context, imageApiSettings, vibeMutex, recipe, ref, bytes, client)
             } else ImageReferenceInput(ref, bytes)
+        }
+        val vibeTransfers = withContext(Dispatchers.IO) {
+            loadBookVibeTransferInputs(context, bookId, recipe, caps, assets.mapValues { it.value.filePath }, allowVibeTransfers)
         }
         return ImageRequest(prompt, characterPrompts, negative, refs, recipe.seed, recipe.size, generation = recipe.generation,
             characterCenters = assembled.characterCenters,
+            vibeTransfers = vibeTransfers,
+            characterNegativePrompts = characterNegatives,
             evidence = requestEvidence(recipe, converted, assembled.prompt),
             preparation = PromptPreparationReport(
                 sourceLength = recipe.evidence.firstOrNull { it.kind == ImageEvidenceKind.Passage }?.value?.length ?: 0,

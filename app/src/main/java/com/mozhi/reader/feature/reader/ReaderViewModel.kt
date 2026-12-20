@@ -1028,6 +1028,7 @@ class ReaderViewModel @Inject constructor(
         }
         if (chapterIndex != previous?.chapterIndex) {
             queueAutomationFor(chapterIndex, contentController.chapterProgress())
+            com.mozhi.reader.core.illustrationv2.host.triggerStoryLookAutoUpdateAsync(novelAiRuntime, viewModelScope, bookId, previous?.chapterIndex ?: chapterIndex)
         }
         progressSaveJob?.cancel()
         val progressEvent = libraryRepository.readingProgress.event(progressSession)

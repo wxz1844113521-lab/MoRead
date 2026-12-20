@@ -324,7 +324,8 @@ class StFusionEndToEndRegressionTest {
         assertEquals(loreHits, frozen.loreHits)
         assertEquals("masterpiece, best quality, 1girl, standing, doorway, moonlight, indoors", frozen.positive)
         assertEquals(listOf("1.3::silver hair, blue eyes::, white dress, smiling"), frozen.character)
-        assertTrue(frozen.negative.contains("extra arms"))
+        assertEquals(listOf("extra arms, lowres"), frozen.characterNegativePrompts)
+        assertFalse(frozen.negative.contains("extra arms"))
         assertFalse(frozen.draft)
         val sceneSource = frozen.promptSources.single { it.id == "st:scene" }
         assertEquals(PromptSourceKind.DIRECTOR_PRESET, sceneSource.kind)

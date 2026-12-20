@@ -67,6 +67,7 @@
     <string name="reader_art_inline_quick_action_instruction">Adjust the character action and pose while keeping characters, outfits and scene consistent.</string>
     <string name="reader_art_inline_working">Redrawing in background; the in-text illustration updates automatically…</string>
     <string name="reader_art_inline_failed">In-place redraw failed; the original image is kept</string>
+    <string name="reader_art_inline_failed_detail">In-place redraw failed (%1$s); the original image is kept</string>
     <string name="reader_art_inline_blank_prompt">Prompt cannot be empty</string>
     <string name="reader_art_inline_busy">This image is already being redrawn</string>
     <string name="reader_art_inline_done">In-text image replaced; switch back from the version bar</string>

@@ -5,6 +5,7 @@ import com.mozhi.reader.ai.client.BackgroundLlmGate
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.LlmJsonResponseDiagnostics
+import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.core.characteranalysis.CharacterRole
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.database.entity.ModelRole
@@ -26,7 +27,8 @@ data class RawCharacterSuggestion(
     val name: String,
     val field: String,
     val oldValue: String,
-    val newValue: String
+    val newValue: String,
+    val appearanceTags: String = ""
 )
 
 data class CharacterRoleAssignment(
@@ -53,7 +55,8 @@ class NovelAiCharacterAnalyzer(
         require(chapters.isNotEmpty())
         val system = "You extract character profile updates and narrative roles from supplied novel chapters. " +
             "Return only JSON: {\"suggestions\":[{\"key\":\"existing key or empty string\",\"name\":\"character name\"," +
-            "\"field\":\"appearance|description\",\"value\":\"concise Chinese description\"}]," +
+            "\"field\":\"appearance|description\",\"value\":\"concise Chinese description\"," +
+            "\"appearanceTags\":\"only when field=appearance: concise lowercase English Danbooru tags for hair/eyes/build/outfit, empty string otherwise\"}]," +
             "\"roles\":[{\"key\":\"existing key or empty string\",\"name\":\"character name\",\"role\":\"protagonist|supporting\"}]}. " +
             "Only use facts explicitly present in the supplied chapters; never invent or infer from missing text. " +
             "Use an existing key when the character matches a supplied profile, otherwise an empty key for a new character. " +
@@ -94,7 +97,13 @@ private data class SuggestionResponse(
     val roles: List<RoleItem> = emptyList()
 )
 @Serializable
-private data class SuggestionItem(val key: String = "", val name: String = "", val field: String = "", val value: String = "")
+private data class SuggestionItem(
+    val key: String = "",
+    val name: String = "",
+    val field: String = "",
+    val value: String = "",
+    val appearanceTags: String = ""
+)
 @Serializable
 private data class RoleItem(val key: String = "", val name: String = "", val role: String = "")
 
@@ -129,7 +138,12 @@ internal fun parseCharacterAnalysis(existing: List<CharacterProfile>, result: St
             else -> profile?.description.orEmpty()
         }
         if (old == value) return@mapNotNull null
-        RawCharacterSuggestion(profile?.key, name, field, old, value)
+        val tags = if (field == SuggestionFields.APPEARANCE) {
+            item.appearanceTags.trim().take(2_000).takeUnless { it.containsHan() }.orEmpty()
+        } else {
+            ""
+        }
+        RawCharacterSuggestion(profile?.key, name, field, old, value, tags)
     }.distinctBy { Triple(it.characterKey, it.name, it.field) }.take(50)
     val roles = response.roles.mapNotNull { item ->
         val role = CharacterRole.fromWire(item.role) ?: return@mapNotNull null

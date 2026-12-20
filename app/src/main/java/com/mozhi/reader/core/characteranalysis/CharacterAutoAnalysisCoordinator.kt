@@ -150,9 +150,13 @@ class CharacterAutoAnalysisCoordinator(
             val suggestion = doc.suggestions.firstOrNull { it.id == suggestionId && it.bookId == bookId } ?: error("待确认建议不存在。")
             require(suggestion.status == SuggestionStatus.PENDING) { "该建议已处理。" }
             if (accept) gateway.accept(bookId, suggestion)
-            val updated = store.update { current -> current.copy(suggestions = current.suggestions.map {
-                if (it.id == suggestionId) it.copy(status = if (accept) SuggestionStatus.ACCEPTED else SuggestionStatus.REJECTED) else it
-            }) }
+            val accepted = suggestion.copy(status = SuggestionStatus.ACCEPTED)
+            val updated = store.update { current ->
+                val withStatus = current.copy(suggestions = current.suggestions.map {
+                    if (it.id == suggestionId) it.copy(status = if (accept) SuggestionStatus.ACCEPTED else SuggestionStatus.REJECTED) else it
+                })
+                if (accept) withAcceptedAppearanceTags(withStatus, bookId, listOf(accepted)) else withStatus
+            }
             val quiet = updated.autoApplyNonCriticalSuggestions()
             val pending = updated.pendingFor(bookId)
             if (!quiet && pending.isNotEmpty()) {
@@ -188,8 +192,19 @@ class CharacterAutoAnalysisCoordinator(
             val result = analyzer.analyze(chapters, profiles)
             val now = clock()
             val created = result.suggestions.map { item ->
-                CharacterSuggestion(idFactory(), bookId, item.characterKey, item.name, item.field, item.oldValue,
-                    item.newValue, batch.first(), batch.last(), createdAt = now)
+                CharacterSuggestion(
+                    id = idFactory(),
+                    bookId = bookId,
+                    characterKey = item.characterKey,
+                    name = item.name,
+                    field = item.field,
+                    oldValue = item.oldValue,
+                    newValue = item.newValue,
+                    createdAt = now,
+                    sourceChapterStart = batch.first(),
+                    sourceChapterEnd = batch.last(),
+                    newAppearanceTags = item.appearanceTags
+                )
             }
             val roles = result.roles.associate { it.name.trim() to it.role.wire }.filterKeys { it.isNotEmpty() }
             val (autoCandidates, pendingCandidates) = if (quiet) {
@@ -230,7 +245,7 @@ class CharacterAutoAnalysisCoordinator(
                 }
                 val suggestions = current.suggestions + acceptedAdditions + additions
                 val blockingPending = suggestions.count { it.bookId == bookId && it.status == SuggestionStatus.PENDING }
-                current.copy(
+                val baseDoc = current.copy(
                     books = current.books + (bookId to currentState.copy(
                         analyzedThroughChapter = maxOf(currentState.analyzedThroughChapter, batch.max()),
                         backlogChapters = remaining, lastRunAt = now,
@@ -239,6 +254,7 @@ class CharacterAutoAnalysisCoordinator(
                     characterRoles = if (roles.isEmpty()) current.characterRoles
                     else current.characterRoles + (bookId to (current.characterRoles[bookId].orEmpty() + roles))
                 )
+                withAcceptedAppearanceTags(baseDoc, bookId, acceptedRecords)
             }
             ran += batch
         }
@@ -297,6 +313,24 @@ class CharacterAutoAnalysisCoordinator(
                 (bookId to (current.characterRoles[bookId].orEmpty() + roles)))
         }
         true
+    }
+
+    private fun withAcceptedAppearanceTags(
+        document: CharacterAnalysisDocument,
+        bookId: Long,
+        accepted: List<CharacterSuggestion>
+    ): CharacterAnalysisDocument {
+        val updates = linkedMapOf<String, String>()
+        accepted.forEach { item ->
+            if (item.field != SuggestionFields.APPEARANCE) return@forEach
+            val tags = item.newAppearanceTags.trim()
+            if (tags.isEmpty()) return@forEach
+            item.characterKey?.trim()?.takeIf { it.isNotEmpty() }?.let { updates[it] = tags }
+            item.name.trim().takeIf { it.isNotEmpty() }?.let { updates[it] = tags }
+        }
+        if (updates.isEmpty()) return document
+        val merged = document.characterAppearanceTags[bookId].orEmpty() + updates
+        return document.copy(characterAppearanceTags = document.characterAppearanceTags + (bookId to merged))
     }
 
     private companion object {

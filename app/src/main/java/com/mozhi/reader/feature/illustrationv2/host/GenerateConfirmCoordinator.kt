@@ -1,25 +1,14 @@
 package com.mozhi.reader.feature.illustrationv2.host
 
-import com.mozhi.reader.ai.client.AiClientFactory
-import com.mozhi.reader.ai.client.ChatMessage
-import com.mozhi.reader.ai.client.ChatOptions
-import com.mozhi.reader.ai.client.ChatRole
-import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.director.DirectorPreset
 import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.director.DirectorPresets
-import com.mozhi.reader.ai.director.DirectorPromptBuilder
-import com.mozhi.reader.ai.illustrationv2.*
 import com.mozhi.reader.ai.lorebook.ActiveLore
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
-import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.ai.illustrationv2.*
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
 import com.mozhi.reader.core.illustrationv2.host.*
-import dagger.Module
-import dagger.Provides
-import dagger.hilt.InstallIn
-import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,7 +65,8 @@ data class GenerateConfirmContext(
     val characterNotes: List<Pair<String, String>> = emptyList(),
     val instruction: String = "",
     val selectionByShot: Map<String, String> = emptyMap(),
-    val windowByShot: Map<String, String> = emptyMap()
+    val windowByShot: Map<String, String> = emptyMap(),
+    val bookId: Long = 0L
 )
 
 data class GenerateConfirmLoreChip(
@@ -131,7 +121,8 @@ data class GenerateConfirmPolishRequest(
     val window: String = "",
     val selection: String = "",
     val instruction: String = "",
-    val schemeId: String = ""
+    val schemeId: String = "",
+    val bookId: Long = 0L
 )
 
 data class GenerateConfirmPolishResult(val positive: String, val negative: String)
@@ -272,7 +263,8 @@ class GenerateConfirmCoordinator(
                     window = context.windowByShot[shot.target.shotId].orEmpty(),
                     selection = context.selectionByShot[shot.target.shotId].orEmpty(),
                     instruction = context.instruction,
-                    schemeId = context.schemeId
+                    schemeId = context.schemeId,
+                    bookId = context.bookId
                 )
             )
             val latest = _state.value
@@ -374,7 +366,8 @@ internal fun buildGenerateConfirmContext(session: GenerationSession): GenerateCo
             shot.id to input.passages.filter { it.id in shot.passageIds }
                 .joinToString("\n\n") { it.text.trim() }
         },
-        windowByShot = session.shots.associate { it.id to it.loreWindow.trim() }
+        windowByShot = session.shots.associate { it.id to it.loreWindow.trim() },
+        bookId = input.bookId
     )
 }
 
@@ -436,60 +429,7 @@ internal fun NovelAiIllustrationViewModel.createGenerateConfirmCoordinator(
     onFinished = onFinished
 )
 
-internal class DirectorLlmPolisher(private val clients: AiClientFactory) : GenerateConfirmPolisher {
-    override suspend fun polish(request: GenerateConfirmPolishRequest): GenerateConfirmPolishResult {
-        val preset = request.preset
-        require(preset.systemPrompt.isNotBlank()) { "Director preset has no system prompt." }
-        val messages = DirectorPromptBuilder.build(
-            preset, request.constant, request.triggered, request.characterNotes,
-            request.window, request.selection, request.instruction
-        )
-        val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
-        val options = chat.options.copy(
-            temperature = preset.temperature ?: chat.options.temperature,
-            topP = preset.topP ?: chat.options.topP,
-            maxTokens = preset.maxTokens ?: chat.options.maxTokens,
-            reasoning = null
-        )
-        val raw = callDirector(chat, messages, options, preset)
-        val scene = DirectorPromptBuilder.cleanOutput(preset, raw)
-        AsyncStatusReplyGuard.requireNotStatusReply(scene)
-        require(scene.isNotBlank()) { "Director returned an empty prompt." }
-        val capabilities = clients.imageGeneration(request.schemeId).client.capabilities
-        val positive = DirectorPromptBuilder.composePositive(preset, scene)
-        val negative = DirectorPromptBuilder.composeNegative(preset, capabilities)
-        validateDirectedFields(positive, negative, preset.targetModelType, capabilities)
-        return GenerateConfirmPolishResult(positive, negative)
-    }
-
-    private suspend fun callDirector(
-        chat: ResolvedChatClient,
-        messages: List<ChatMessage>,
-        options: ChatOptions,
-        preset: DirectorPresetSnapshot
-    ): String {
-        return try {
-            com.mozhi.reader.ai.client.ChatStreamSupport.chatStreamingWithRetry(chat.client, messages, options)
-        } catch (error: Exception) {
-            if (error is CancellationException) throw error
-            val last = messages.lastOrNull()
-            if (last?.role != ChatRole.ASSISTANT) throw error
-            val raw = com.mozhi.reader.ai.client.ChatStreamSupport
-                .chatStreamingWithRetry(chat.client, messages.dropLast(1), options).trim()
-            val prefill = preset.prefill.trim()
-            if (prefill.isNotEmpty() && !raw.startsWith(prefill, ignoreCase = true)) prefill + raw else raw
-        }
-    }
-}
-
 object UnconfiguredGenerateConfirmPolisher : GenerateConfirmPolisher {
     override suspend fun polish(request: GenerateConfirmPolishRequest): GenerateConfirmPolishResult =
         error("Generate confirm polisher is not configured.")
-}
-
-@Module
-@InstallIn(SingletonComponent::class)
-object GenerateConfirmModule {
-    @Provides
-    fun provideGenerateConfirmPolisher(clients: AiClientFactory): GenerateConfirmPolisher = DirectorLlmPolisher(clients)
 }

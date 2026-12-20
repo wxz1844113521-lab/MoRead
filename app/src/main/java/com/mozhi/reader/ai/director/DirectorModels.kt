@@ -24,7 +24,9 @@ data class DirectorPreset(
     val qualityPrefix: String = "",
     val negativePrompt: String = "",
     val builtIn: Boolean = false,
-    val version: Int = 1
+    val version: Int = 1,
+    val ambientTriggersEnabled: Boolean = false,
+    val promptTriggerRules: List<PromptTriggerRule> = emptyList()
 )
 
 /** Frozen copy of the active director preset stored inside a generation session for auditability. */
@@ -40,12 +42,15 @@ data class DirectorPresetSnapshot(
     val maxTokens: Int? = null,
     val qualityPrefix: String = "",
     val negativePrompt: String = "",
-    val version: Int = 1
+    val version: Int = 1,
+    val ambientTriggersEnabled: Boolean = false,
+    val promptTriggerRules: List<PromptTriggerRule> = emptyList()
 ) {
     companion object {
         fun from(preset: DirectorPreset) = DirectorPresetSnapshot(
             preset.id, preset.name, preset.targetModelType, preset.systemPrompt, preset.prefill,
-            preset.temperature, preset.topP, preset.maxTokens, preset.qualityPrefix, preset.negativePrompt, preset.version
+            preset.temperature, preset.topP, preset.maxTokens, preset.qualityPrefix, preset.negativePrompt,
+            preset.version, preset.ambientTriggersEnabled, preset.promptTriggerRules
         )
     }
 }

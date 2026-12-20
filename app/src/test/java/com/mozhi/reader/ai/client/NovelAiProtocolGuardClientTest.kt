@@ -67,7 +67,8 @@ class NovelAiProtocolGuardClientTest {
         val parameters = payload.obj("parameters")
         assertEquals(3, parameters.int("params_version"))
         assertFalse(parameters.containsKey("tag_hint_qt"))
-        assertFalse(parameters.containsKey("prefer_brownian"))
+        assertTrue(parameters.bool("prefer_brownian"))
+        assertFalse(parameters.bool("deliberate_euler_ancestral_bug"))
         val caption = parameters.obj("v4_prompt").obj("caption")
         assertEquals("1girl, rain", caption.string("base_caption"))
         assertEquals(
