@@ -73,6 +73,10 @@ class ChapterIllustrationViewModelTest {
         every { runtime.hostSelections(any()) } returns emptyList()
         every { runtime.networkAllowsAutoAnalysis() } returns false
         every { runtime.characterAnalysis } returns mockk(relaxed = true)
+        every { runtime.activeStDirectorPreset() } returns null
+        coEvery {
+            runtime.startBuiltinMultiShotChapter(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } returns null
         coEvery { runtime.checkCharacterAnalysis(7, false) } returns mockk(relaxed = true)
         coEvery { runtime.context(7, 2) } returns chapter
         coEvery { runtime.currentInput(any()) } returns input
@@ -82,7 +86,13 @@ class ChapterIllustrationViewModelTest {
         coEvery { runtime.create(input, any(), emptyList(), any()) } coAnswers {
             fixture.repository.create(input, secondArg(), arg(3))
         }
-        viewModel = NovelAiIllustrationViewModel(runtime, saved, ApplicationProvider.getApplicationContext())
+        viewModel = NovelAiIllustrationViewModel(runtime, saved, ApplicationProvider.getApplicationContext()).apply {
+            planningGate = com.mozhi.reader.ai.client.BackgroundLlmGate.forTest(
+                nowMillis = { 0L },
+                sleeper = {},
+                baseCooldownMillis = 0L
+            )
+        }
         viewModel.open(7, 2)
         runBlocking {
             assertNull(idle().error)

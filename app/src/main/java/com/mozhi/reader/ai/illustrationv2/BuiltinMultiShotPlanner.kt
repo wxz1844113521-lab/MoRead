@@ -83,13 +83,8 @@ object BuiltinMultiShotPlanner {
         coerceInputValues = true
     }
 
-    private val THINK_BLOCK = Regex(
-        "(?is)<(think|thinking|reasoning)\\b[^>]*>.*?</\\1\\s*>"
-    )
-    private val OPEN_THINK_TAIL = Regex("(?is)<(think|thinking|reasoning)\\b[^>]*>.*$")
     private val CODE_FENCE = Regex("```[A-Za-z0-9_+-]*")
     private val IMAGES_KEY = Regex("\"images\"\\s*:")
-    private val THINK_TAG_SIMPLE = Regex("(?i)</?(?:think|thinking|reasoning)\\b[^>]*>")
 
     fun buildMessages(request: BuiltinPlanRequest): List<ChatMessage> {
         require(request.text.isNotBlank()) { "待规划正文不能为空" }
@@ -180,11 +175,8 @@ object BuiltinMultiShotPlanner {
     }
 
     internal fun cleanReply(raw: String): String {
-        var text = THINK_BLOCK.replace(raw, "")
-        text = OPEN_THINK_TAIL.replace(text, "")
-        text = THINK_TAG_SIMPLE.replace(text, "")
-        text = CODE_FENCE.replace(text, "")
-        return text.trim()
+        val text = com.mozhi.reader.ai.client.ThinkingBlockStripper.strip(raw)
+        return CODE_FENCE.replace(text, "").trim()
     }
 
     private fun shotFromJson(obj: JsonObject): BuiltinPlannedShot? {

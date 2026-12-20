@@ -1,12 +1,8 @@
 package com.mozhi.reader.ai.illustrationv2
 
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.TimeoutException
+
+typealias StreamIdleTimeoutException = com.mozhi.reader.ai.client.StreamIdleTimeoutException
 
 /**
  * Incremental state machine that consumes streaming deltas and fires [onShotClosed] as soon as a complete
@@ -271,42 +267,14 @@ private class ThinkBlockFilter {
     }
 }
 
-/** Raised by [collectStreamWithIdleTimeout] when no new delta arrives within the idle window. */
-class StreamIdleTimeoutException(val idleTimeoutMs: Long) :
-    TimeoutException("流式响应超过 ${idleTimeoutMs}ms 无新数据")
-
 /**
- * Collects [flow] while enforcing an idle timeout between deltas (default 60 seconds) so a stalled
- * relay cannot hang the caller forever. The timeout exception can be caught and retried by the caller.
+ * Collects [flow] while enforcing an idle timeout between deltas (default 300 seconds) so a stalled
+ * relay cannot hang the caller forever. Delegates to [com.mozhi.reader.ai.client.collectStreamWithIdleTimeout].
  */
 suspend fun <T> collectStreamWithIdleTimeout(
     flow: Flow<T>,
-    idleTimeoutMs: Long = 60_000L,
+    idleTimeoutMs: Long = com.mozhi.reader.ai.client.ChatStreamSupport.DEFAULT_STREAM_IDLE_TIMEOUT_MS,
     onDelta: suspend (T) -> Unit
 ) {
-    require(idleTimeoutMs > 0) { "idleTimeoutMs 必须大于 0" }
-    coroutineScope {
-        val channel = Channel<T>(Channel.UNLIMITED)
-        val upstream = launch {
-            try {
-                flow.collect { channel.send(it) }
-                channel.close()
-            } catch (error: Throwable) {
-                channel.close(error)
-            }
-        }
-        try {
-            while (true) {
-                val received = withTimeoutOrNull(idleTimeoutMs) { channel.receiveCatching() }
-                    ?: throw StreamIdleTimeoutException(idleTimeoutMs)
-                if (received.isClosed) {
-                    received.exceptionOrNull()?.let { throw it }
-                    break
-                }
-                onDelta(received.getOrThrow())
-            }
-        } finally {
-            upstream.cancel()
-        }
-    }
+    com.mozhi.reader.ai.client.collectStreamWithIdleTimeout(flow, idleTimeoutMs, onDelta)
 }

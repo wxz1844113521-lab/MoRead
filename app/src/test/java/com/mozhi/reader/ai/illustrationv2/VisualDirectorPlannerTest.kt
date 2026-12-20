@@ -2,10 +2,12 @@ package com.mozhi.reader.ai.illustrationv2
 
 import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.client.ChatDelta
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.ResolvedChatClient
+import kotlinx.coroutines.flow.flowOf
 import com.mozhi.reader.ai.director.DirectorModelType
 import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.director.DirectorPresets
@@ -43,9 +45,9 @@ class VisualDirectorPlannerTest {
         every { chat.client } returns mockk()
         every { chat.options } returns ChatOptions()
         coEvery { clients.forRole(ModelRole.IMAGE_PROMPT) } returns chat
-        coEvery { chat.client.chat(any(), any()) } coAnswers {
+        every { chat.client.chatStream(any(), any(), any()) } answers {
             sent += firstArg<List<ChatMessage>>()
-            "white dress, rainy night"
+            flowOf(ChatDelta.Text("white dress, rainy night"))
         }
         val lore = LoreSnapshot(
             bookId = 7,
@@ -86,9 +88,21 @@ class VisualDirectorPlannerTest {
         every { chat.client } returns mockk()
         every { chat.options } returns ChatOptions()
         coEvery { clients.forRole(ModelRole.IMAGE_PROMPT) } returns chat
-        coEvery { chat.client.chat(any(), any()) } coAnswers {
+        every { chat.client.chatStream(any(), any(), any()) } answers {
             attempts += firstArg<List<ChatMessage>>()
-            if (attempts.size == 1) throw AiClientException.Unsupported("trailing assistant is unsupported")
+            if (attempts.size == 1) {
+                kotlinx.coroutines.flow.flow {
+                    throw AiClientException.Unsupported("trailing assistant is unsupported")
+                }
+            } else {
+                flowOf(ChatDelta.Text("a silver-haired woman standing under rain"))
+            }
+        }
+        coEvery { chat.client.chat(any(), any()) } answers {
+            val msgs = firstArg<List<ChatMessage>>()
+            if (msgs.lastOrNull()?.role == ChatRole.ASSISTANT) {
+                throw AiClientException.Unsupported("trailing assistant is unsupported")
+            }
             "a silver-haired woman standing under rain"
         }
         val natural = DirectorPresets.builtIn().first { it.targetModelType == DirectorModelType.NATURAL_LANGUAGE }
@@ -115,7 +129,7 @@ class VisualDirectorPlannerTest {
         every { chat.client } returns mockk()
         every { chat.options } returns ChatOptions()
         coEvery { clients.forRole(ModelRole.IMAGE_PROMPT) } returns chat
-        coEvery { chat.client.chat(any(), any()) } returns "white dress, rain"
+        every { chat.client.chatStream(any(), any(), any()) } returns flowOf(ChatDelta.Text("white dress, rain"))
         val hash = "a".repeat(64)
         val base = sessionInput().copy(characterSnapshot = listOf(
             CharacterSnapshot("a", "Alice", "black hair", "red dress", 2, 20)

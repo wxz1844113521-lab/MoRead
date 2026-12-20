@@ -23,7 +23,7 @@ internal fun buildHostCharacters(
     includeSoftCharacters: Boolean,
     storyLooks: StoryLookStore
 ): List<HostCharacter> {
-    fun patchFor(key: String) = if (includeSoftCharacters) storyLooks.patch(bookId, key) else null
+    fun patchFor(key: String) = storyLooks.patch(bookId, key)
     val locked = entities.filter {
         it.confirmed && it.appearanceLocked && it.appearance.isNotBlank() && scope.allowsPosition(it.sinceChapter, 0)
     }.map { character ->

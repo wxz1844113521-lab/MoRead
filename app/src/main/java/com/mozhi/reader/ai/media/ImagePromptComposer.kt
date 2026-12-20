@@ -4,7 +4,10 @@ import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.ChatStreamSupport
+import com.mozhi.reader.ai.client.ThinkingBlockStripper
 import com.mozhi.reader.ai.client.containsHan
+import com.mozhi.reader.ai.client.httpStatusCodeOf
 import com.mozhi.reader.ai.client.ImageClientSupport
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.media.ImageApiSettings
@@ -130,15 +133,22 @@ class ImagePromptComposer @Inject constructor(
             }
             if (!attempted.add(chat.provider.id to chat.modelName)) continue
             try {
-                return chat.client.chat(messages, chat.options.copy(reasoning = null))
+                val raw = ChatStreamSupport.chatStreamingWithRetry(
+                    chat.client,
+                    messages,
+                    chat.options.copy(reasoning = null)
+                )
+                return ThinkingBlockStripper.strip(raw).trim()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (error is IllegalArgumentException) throw error
                 val failure = AiClientException.PromptPreparation(chat.provider.name, chat.modelName, error)
-                val authenticationRejected = error is AiClientException.InvalidKey ||
-                    (error is AiClientException.Http && error.code in setOf(401, 403))
-                if (!authenticationRejected) throw failure
+                val statusCode = httpStatusCodeOf(error)
+                val shouldTryAlternateRole = error is AiClientException.InvalidKey ||
+                    statusCode in setOf(401, 403) ||
+                    (statusCode != null && statusCode in 500..599)
+                if (!shouldTryAlternateRole) throw failure
                 if (rejected == null) rejected = failure
             }
         }
@@ -190,17 +200,19 @@ class ImagePromptComposer @Inject constructor(
             }
         }
 
-        internal fun normalizeDanbooruTags(value: String): String = value
-            .replace("```", "")
-            .lineSequence()
-            .map { it.trim().removePrefix("Tags:").removePrefix("tags:").trim() }
-            .filter(String::isNotBlank)
-            .joinToString(", ")
-            .split(',')
-            .map { it.trim().trimEnd('.', ';') }
-            .filter(String::isNotBlank)
-            .distinct()
-            .joinToString(", ")
+        internal fun normalizeDanbooruTags(value: String): String {
+            val cleaned = ThinkingBlockStripper.strip(value)
+                .replace("```", "")
+                .lineSequence()
+                .map { it.trim().removePrefix("Tags:").removePrefix("tags:").trim() }
+                .filter(String::isNotBlank)
+                .joinToString(", ")
+            return ImageClientSupport.splitWeightAwareTags(cleaned)
+                .map { it.trim().trimEnd('.', ';') }
+                .filter(String::isNotBlank)
+                .distinct()
+                .joinToString(", ")
+        }
 
         private fun isDanbooruTagList(tags: String): Boolean =
             tags.isNotBlank() && !tags.containsHan() && (',' in tags || tags.none(Char::isWhitespace))

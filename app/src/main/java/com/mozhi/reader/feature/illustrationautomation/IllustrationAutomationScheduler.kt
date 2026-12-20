@@ -19,6 +19,7 @@ import com.mozhi.reader.core.illustrationv2.host.NoActiveImageSchemeException
 import com.mozhi.reader.core.illustrationv2.host.UnsupportedImageSchemeException
 import com.mozhi.reader.core.illustrationv2.host.hostHash
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,6 +32,8 @@ class IllustrationAutomationScheduler @Inject constructor(
 ) {
     /** 测试可替换；生产环境使用 WorkManager 入队。 */
     internal var workEnqueuer: (String) -> Unit = { enqueue(it) }
+    /** 测试可替换；生产环境取消 WorkManager 唯一任务。 */
+    internal var workCanceller: (String) -> Unit = { cancelUniqueWork(it) }
 
     internal suspend fun availabilityIssue(bookId: Long, chapterIndex: Int): AutomationConfigurationIssue? =
         runtime.automationAvailabilityIssue(bookId, chapterIndex)
@@ -184,7 +187,9 @@ class IllustrationAutomationScheduler @Inject constructor(
         if (policy.mode == IllustrationAutomationMode.MANUAL ||
             (policy.mode == IllustrationAutomationMode.IMMERSIVE && !policy.immersiveAuthorized)
         ) {
+            val pending = repository.pending(bookId)
             repository.disable(bookId, System.currentTimeMillis())
+            pending.forEach { workCanceller(it.id) }
             return
         }
         val pending = repository.pending(bookId)
@@ -204,6 +209,7 @@ class IllustrationAutomationScheduler @Inject constructor(
             (policy.mode == IllustrationAutomationMode.IMMERSIVE && !policy.immersiveAuthorized)
         ) {
             repository.disable(task.bookId, System.currentTimeMillis())
+            workCanceller(task.id)
             return
         }
         if (task.status.isResumable()) {
@@ -225,6 +231,35 @@ class IllustrationAutomationScheduler @Inject constructor(
             error = issue.name,
             updatedAt = System.currentTimeMillis()
         ))
+    }
+
+    /** 取消单个自动化任务：落库标记 CANCELLED、撤回 WorkManager 排队请求并暂停对应会话。 */
+    suspend fun cancelTask(taskId: String, now: Long = System.currentTimeMillis()): Boolean {
+        val existing = repository.task(taskId)
+        val cancelled = repository.cancelTask(taskId, now)
+        workCanceller(taskId)
+        val sessionId = existing?.sessionId.orEmpty()
+        if (sessionId.isNotBlank()) {
+            runCatching { runtime.service.pause(sessionId) }
+        }
+        return cancelled
+    }
+
+    /** 取消指定书籍下所有可停止或失败的自动化任务。 */
+    suspend fun cancelAll(bookId: Long, now: Long = System.currentTimeMillis()): Int {
+        if (bookId <= 0L) return 0
+        val tasks = repository.observeTasks(bookId).first()
+        var count = 0
+        tasks.filter {
+            it.status.isResumable() || it.status == IllustrationAutomationTask.Status.FAILED
+        }.forEach { task ->
+            if (cancelTask(task.id, now)) count++
+        }
+        return count
+    }
+
+    private fun cancelUniqueWork(taskId: String) {
+        WorkManager.getInstance(context).cancelUniqueWork(workName(taskId))
     }
 
     private fun enqueue(taskId: String) {

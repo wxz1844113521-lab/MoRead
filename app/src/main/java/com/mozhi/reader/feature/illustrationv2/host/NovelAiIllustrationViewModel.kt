@@ -43,6 +43,8 @@ class NovelAiIllustrationViewModel @Inject constructor(
     internal var unmergedDrafts: List<SelectedPassage> = emptyList()
     private val codec = Json { ignoreUnknownKeys = true }
     private val confirmPreferences = GenerateConfirmPreferences(context)
+    internal var planningGate: com.mozhi.reader.ai.client.BackgroundLlmGate =
+        com.mozhi.reader.ai.client.BackgroundLlmGate.shared
 
     init {
         mutable.value = mutable.value.copy(skipGenerateConfirm = confirmPreferences.skipGenerateConfirm)
@@ -183,12 +185,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
 
     fun duplicateDirectorPreset(preset: DirectorPreset) = loreAction {
         val file = runtime.directorPresets.load()
-        val copySuffix = context.getString(R.string.nai_copy_suffix)
-        val base = preset.name.substringBefore(copySuffix).trim() + copySuffix
-        var name = base
-        var index = 2
-        while (file.presets.any { it.name == name }) { name = "$base $index"; index++ }
-        val copy = preset.copy(id = "custom-${UUID.randomUUID()}", name = name, builtIn = false)
+        val copy = duplicateDirectorPresetCopy(file, preset, context.getString(R.string.nai_copy_suffix))
         runtime.directorPresets.savePreset(copy)
         runtime.directorPresets.setActivePreset(copy.id)
     }
@@ -269,12 +266,11 @@ class NovelAiIllustrationViewModel @Inject constructor(
     fun runStDirectorChapter() = execute {
         val current = mutable.value
         require(current.schemeId.isNotBlank()) { context.getString(R.string.st_director_need_scheme) }
-        val session = runtime.startStDirectorChapter(bookId, chapterIndex, current.selections,
-            current.schemeId, current.instruction)
+        val session = runStDirectorAndFreeze(
+            runtime, planningGate, bookId, chapterIndex, current.selections,
+            current.schemeId, current.instruction
+        )
         saved["nai-session"] = session.id
-        for (shot in session.shots) {
-            runtime.service.analyze(session.id, shot.id)
-        }
         refresh()
     }
 
@@ -297,53 +293,53 @@ class NovelAiIllustrationViewModel @Inject constructor(
         prepareSplit()
     }
     fun splitRemove(index: Int) {
-        val proposals = mutable.value.splitProposals.toMutableList()
-        if (index in proposals.indices) {
-            proposals.removeAt(index)
-            mutable.value = mutable.value.copy(splitProposals = proposals, splitInput = proposals.takeIf { it.isNotEmpty() }?.let { mutable.value.splitInput })
-        }
+        val (proposals, input) = splitRemoveAt(mutable.value.splitProposals, index, mutable.value.splitInput)
+        mutable.value = mutable.value.copy(splitProposals = proposals, splitInput = input)
     }
     fun splitMoveUp(index: Int) {
-        val proposals = mutable.value.splitProposals.toMutableList()
-        if (index in 1 until proposals.size) {
-            val item = proposals.removeAt(index)
-            proposals.add(index - 1, item)
-            mutable.value = mutable.value.copy(splitProposals = proposals)
-        }
+        mutable.value = mutable.value.copy(splitProposals = splitMoveUpAt(mutable.value.splitProposals, index))
     }
     fun splitMergePrevious(index: Int) {
-        val proposals = mutable.value.splitProposals.toMutableList()
-        if (index in 1 until proposals.size) {
-            val previous = proposals[index - 1]
-            val current = proposals[index]
-            proposals[index - 1] = previous.copy(
-                passageIds = (previous.passageIds + current.passageIds).distinct(),
-                summary = listOf(previous.summary, current.summary).filter(String::isNotBlank).joinToString(" / ").take(200),
-                characterKeys = (previous.characterKeys + current.characterKeys).distinct()
-            )
-            proposals.removeAt(index)
-            mutable.value = mutable.value.copy(splitProposals = proposals)
-        }
+        mutable.value = mutable.value.copy(splitProposals = splitMergePreviousAt(mutable.value.splitProposals, index))
     }
     fun discardSplit() { mutable.value = mutable.value.copy(splitProposals = emptyList(), splitInput = null) }
     fun pickChapter(limit: Int, prepare: Boolean) = execute {
         val current = mutable.value
         mutable.value = current.copy(pickingChapter = true)
         try {
-            val passages = runtime.pickChapter(bookId, chapterIndex, limit)
-            require(passages.size in 1..limit) { context.getString(R.string.iv2_host_split_empty) }
-            val input = runtime.snapshot(bookId, chapterIndex, passages, current.selections,
-                current.schemeId, current.instruction)
-            val latest = mutable.value
-            require(latest.drafts == current.drafts && latest.selections == current.selections && latest.instruction == current.instruction && latest.schemeId == current.schemeId && latest.splitProposals == current.splitProposals) { context.getString(R.string.chapter_plan_changed) }
-            setDrafts(passages)
-            mutable.value = mutable.value.copy(splitInput = input, splitProposals = passages.map {
-                ProposedShot(listOf(it.id), summary = it.text.take(80))
-            })
-            if (prepare) prepareSplit()
+            when (val result = dispatchChapterPlan(
+                runtime, planningGate, bookId, chapterIndex,
+                current.selections, current.schemeId, current.instruction, limit
+            )) {
+                is ChapterPlanDispatchResult.SessionCreated -> {
+                    saved["nai-session"] = result.sessionId
+                    mutable.value = mutable.value.copy(splitProposals = emptyList(), splitInput = null)
+                    refresh()
+                }
+                is ChapterPlanDispatchResult.LegacyPicked -> handleLegacyPicked(current, result.passages, limit, prepare)
+            }
         } finally {
             mutable.value = mutable.value.copy(pickingChapter = false)
         }
+    }
+
+    private suspend fun handleLegacyPicked(
+        current: IllustrationHostState,
+        passages: List<SelectedPassage>,
+        limit: Int,
+        prepare: Boolean
+    ) {
+        require(passages.size in 1..limit) { context.getString(R.string.iv2_host_split_empty) }
+        val input = runtime.snapshot(bookId, chapterIndex, passages, current.selections, current.schemeId, current.instruction)
+        val latest = mutable.value
+        require(latest.drafts == current.drafts && latest.selections == current.selections &&
+            latest.instruction == current.instruction && latest.schemeId == current.schemeId &&
+            latest.splitProposals == current.splitProposals) { context.getString(R.string.chapter_plan_changed) }
+        setDrafts(passages)
+        mutable.value = mutable.value.copy(splitInput = input, splitProposals = passages.map {
+            ProposedShot(listOf(it.id), summary = it.text.take(80))
+        })
+        if (prepare) prepareSplit()
     }
     fun confirmSplit() = execute { prepareSplit() }
     private suspend fun prepareSplit() {
@@ -383,7 +379,13 @@ class NovelAiIllustrationViewModel @Inject constructor(
     }
     fun generate(ids: List<String>) = execute {
         val session = mutable.value.session ?: return@execute
-        runtime.service.generateApproved(session.id, ids, mutable.value.candidateCount)
+        runtime.service.generateApproved(
+            session.id,
+            ids,
+            mutable.value.candidateCount,
+            continueOnShotFailure = true,
+            interShotCooldownMillis = 1_200L
+        )
         refresh()
     }
     fun adoptSelected() = execute {
@@ -404,15 +406,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
             mutable.value = mutable.value.copy(adopting = false)
         }
     }
-    private fun adoptableShotIds(session: GenerationSession): List<String> = session.shots.filter { shot ->
-        if (shot.adoptionPendingVersionId != null) return@filter false
-        val version = shot.versions.firstOrNull { it.id == shot.activeVersionId } ?: return@filter false
-        if (version.status !in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED, ShotStatus.PAUSED)) return@filter false
-        val candidate = version.selectedCandidate() ?: return@filter false
-        val alreadyAdopted = shot.adoptedVersionId == version.id &&
-            (shot.adoptedCandidateIndex ?: 0) == version.selectedCandidateIndex
-        !alreadyAdopted && File(candidate.path).isFile
-    }.map { it.id }
+    private fun adoptableShotIds(session: GenerationSession): List<String> = collectAdoptableShotIds(session)
 
     fun analyzeShot(id: String, redraw: Boolean = false) = execute {
         val session = mutable.value.session ?: return@execute

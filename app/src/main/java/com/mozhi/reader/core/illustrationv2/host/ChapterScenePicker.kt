@@ -3,6 +3,7 @@ package com.mozhi.reader.core.illustrationv2.host
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.LlmJsonResponseDiagnostics
+import com.mozhi.reader.ai.client.ThinkingBlockStripper
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import java.util.UUID
 import kotlinx.serialization.json.JsonArray
@@ -75,10 +76,11 @@ internal suspend fun pickChapterScenes(
 }
 
 internal fun parseSceneSelection(raw: String, limit: Int, fragmentCount: Int): List<Int> {
-    if (raw.isBlank()) throw SceneResponseException(SceneResponseDiagnostic.EMPTY_RESPONSE)
-    val candidates = extractJsonCandidates(raw)
+    val cleaned = ThinkingBlockStripper.strip(raw).trim()
+    if (cleaned.isBlank()) throw SceneResponseException(SceneResponseDiagnostic.EMPTY_RESPONSE)
+    val candidates = extractJsonCandidates(cleaned)
     if (candidates.isEmpty()) {
-        val diagnosis = LlmJsonResponseDiagnostics.diagnose(raw)
+        val diagnosis = LlmJsonResponseDiagnostics.diagnose(cleaned)
         throw SceneResponseException(SceneResponseDiagnostic.NO_JSON_CANDIDATE,
             "选景响应无法自动解析：${diagnosis.userMessage}")
     }

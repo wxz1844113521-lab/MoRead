@@ -140,13 +140,16 @@ class NovelAiIllustrationRuntimeTest {
         val chat = mockk<ChatApiClient>()
         coEvery { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) } returns
             ResolvedChatClient(chat, ChatOptions.Default, provider, "director-model")
-        coEvery { chat.chat(any(), any()) } returns
-            "<images><image><regex>雨停了</regex><title_styled>雨停</title_styled>" +
-                "<prompts><scene_composition>雨后的街道</scene_composition></prompts></image></images>"
         runtime.importStDirectorPreset(StPresetDocument(
             id = "st-route", name = "ST 路由",
             entries = listOf(StPresetEntry("u", "正文", "user", true, "{{正文}}", 0))
         ))
+        every { chat.chatStream(any(), any(), any()) } returns flowOf(
+            ChatDelta.Text(
+                "<images><image><regex>雨停了</regex><title_styled>雨停</title_styled>" +
+                    "<prompts><scene_composition>雨后的街道</scene_composition></prompts></image></images>"
+            )
+        )
 
         val session = runtime.startStDirectorChapter(7, 0, emptyList(), "scheme")
 
@@ -160,7 +163,7 @@ class NovelAiIllustrationRuntimeTest {
         val chat = mockk<ChatApiClient>()
         coEvery { clients.forRole(ModelRole.IMAGE_PROMPT) } returns
             ResolvedChatClient(chat, ChatOptions.Default, provider, "prompt-model")
-        coEvery { chat.chat(any(), any()) } returns """{"paragraphs":[1]}"""
+        every { chat.chatStream(any(), any(), any()) } returns flowOf(ChatDelta.Text("""{"paragraphs":[1]}"""))
 
         val passages = runtime.pickChapter(7, 0, 1)
 
@@ -336,10 +339,13 @@ class NovelAiIllustrationRuntimeTest {
         val chat = mockk<ChatApiClient>()
         coEvery { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) } returns
             ResolvedChatClient(chat, ChatOptions.Default, provider, "director-model")
-        coEvery { chat.chat(any(), any()) } returns
-            "<images><image><regex>雨停了</regex><title_styled>雨停</title_styled>" +
-                "<prompts><scene_composition>雨后的街道</scene_composition></prompts></image></images>" +
-                "<ledger>\n- 林晚：黑色外套，左臂受伤\n</ledger>"
+        every { chat.chatStream(any(), any(), any()) } returns flowOf(
+            ChatDelta.Text(
+                "<images><image><regex>雨停了</regex><title_styled>雨停</title_styled>" +
+                    "<prompts><scene_composition>雨后的街道</scene_composition></prompts></image></images>" +
+                    "<ledger>\n- 林晚：黑色外套，左臂受伤\n</ledger>"
+            )
+        )
         runtime.importStDirectorPreset(StPresetDocument(
             id = "st-ledger", name = "ST 账本",
             entries = listOf(StPresetEntry("u", "正文", "user", true, "{{正文}}", 0))

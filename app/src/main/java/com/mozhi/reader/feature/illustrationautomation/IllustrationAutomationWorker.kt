@@ -1,17 +1,9 @@
 package com.mozhi.reader.feature.illustrationautomation
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.os.Build
-import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import com.mozhi.reader.MainActivity
 import com.mozhi.reader.R
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
@@ -77,7 +69,7 @@ class IllustrationAutomationWorker(
             }
             return Result.success()
         }
-        refreshForeground(ForegroundState(task.chapterIndex, ForegroundStage.PREPARING))
+        refreshForeground(AutomationForegroundState(task.chapterIndex, AutomationForegroundStage.PREPARING))
         val reporter = ProgressReporter(task, policy, repository, applicationContext) { state ->
             refreshForeground(state)
         }
@@ -95,6 +87,7 @@ class IllustrationAutomationWorker(
                 }
             }
         } catch (stopped: AutomationStoppedException) {
+            withContext(NonCancellable) { reporter.ensureStoppedOutOfActiveState() }
             Result.success()
         } catch (deferred: AutomationDeferredException) {
             Result.success()
@@ -125,113 +118,37 @@ class IllustrationAutomationWorker(
         }.getOrNull()
         val chapterIndex = task?.chapterIndex ?: 0
         val stage = when (task?.status) {
-            IllustrationAutomationTask.Status.ANALYZING -> ForegroundStage.ANALYZING
-            IllustrationAutomationTask.Status.GENERATING -> ForegroundStage.GENERATING
-            else -> ForegroundStage.PREPARING
+            IllustrationAutomationTask.Status.ANALYZING -> AutomationForegroundStage.ANALYZING
+            IllustrationAutomationTask.Status.GENERATING -> AutomationForegroundStage.GENERATING
+            else -> AutomationForegroundStage.PREPARING
         }
         val expected = task
             ?.let { it.expectedImages.coerceAtLeast(it.generatedImages) }
             .orZero()
-            .coerceAtLeast(if (stage == ForegroundStage.GENERATING) 1 else 0)
-        return foregroundInfo(ForegroundState(
-            chapterIndex = chapterIndex,
-            stage = stage,
-            generated = task?.generatedImages ?: 0,
-            expected = expected
-        ))
-    }
-
-    private suspend fun refreshForeground(state: ForegroundState) {
-        runCatching { setForeground(foregroundInfo(state)) }
-    }
-
-    private fun foregroundInfo(state: ForegroundState): ForegroundInfo {
-        ensureNotificationChannel()
-        val chapterNumber = state.chapterIndex + 1
-        val message = when (state.stage) {
-            ForegroundStage.PREPARING -> applicationContext.getString(
-                R.string.illustration_automation_notification_preparing, chapterNumber
-            )
-            ForegroundStage.ANALYZING -> applicationContext.getString(
-                R.string.illustration_automation_notification_analyzing, chapterNumber
-            )
-            ForegroundStage.GENERATING -> applicationContext.getString(
-                R.string.illustration_automation_notification_generating,
-                chapterNumber,
-                state.generated.coerceAtLeast(0),
-                state.expected.coerceAtLeast(0)
-            )
-        }
-        val intent = PendingIntent.getActivity(
+            .coerceAtLeast(if (stage == AutomationForegroundStage.GENERATING) 1 else 0)
+        return IllustrationAutomationNotification.buildForegroundInfo(
             applicationContext,
-            0,
-            Intent(applicationContext, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(applicationContext.getString(R.string.illustration_automation_notification_title))
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setContentIntent(intent)
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-        if (state.stage == ForegroundStage.GENERATING && state.expected > 0) {
-            builder.setProgress(state.expected, state.generated.coerceIn(0, state.expected), false)
-        } else {
-            builder.setProgress(0, 0, true)
-        }
-        return ForegroundInfo(
-            NOTIFICATION_ID,
-            builder.build(),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else {
-                0
-            }
+            AutomationForegroundState(
+                chapterIndex = chapterIndex,
+                stage = stage,
+                generated = task?.generatedImages ?: 0,
+                expected = expected
+            )
         )
     }
 
-    private fun ensureNotificationChannel() {
-        val manager = applicationContext.getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                applicationContext.getString(R.string.illustration_automation_notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = applicationContext.getString(
-                    R.string.illustration_automation_notification_channel_description
-                )
-                setShowBadge(false)
-            }
-        )
+    private suspend fun refreshForeground(state: AutomationForegroundState) {
+        runCatching { setForeground(IllustrationAutomationNotification.buildForegroundInfo(applicationContext, state)) }
     }
 
     private fun Int?.orZero(): Int = this ?: 0
 
-    private enum class ForegroundStage {
-        PREPARING,
-        ANALYZING,
-        GENERATING
-    }
-
-    private data class ForegroundState(
-        val chapterIndex: Int,
-        val stage: ForegroundStage,
-        val generated: Int = 0,
-        val expected: Int = 0
-    )
-
-    private class ProgressReporter(
+    internal class ProgressReporter(
         private val originalTask: IllustrationAutomationTask,
         private val initialPolicy: IllustrationAutomationPolicy,
         private val repository: IllustrationAutomationRepository,
         private val context: Context,
-        private val onForeground: suspend (ForegroundState) -> Unit
+        private val onForeground: suspend (AutomationForegroundState) -> Unit
     ) : IllustrationAutomationProgress {
         private var latest = originalTask
         private var currentPolicy = initialPolicy
@@ -239,7 +156,7 @@ class IllustrationAutomationWorker(
         private var authorizedAdoptionPrepared = false
 
         override suspend fun beforeTextAnalysis(sessionId: String) {
-            onForeground(ForegroundState(latest.chapterIndex, ForegroundStage.ANALYZING))
+            onForeground(AutomationForegroundState(latest.chapterIndex, AutomationForegroundStage.ANALYZING))
             beforeRequest(IllustrationAutomationRequestStage.TEXT_ANALYSIS, sessionId)
         }
 
@@ -259,9 +176,9 @@ class IllustrationAutomationWorker(
         override suspend fun beforeImageRequest(requestKey: String, count: Int) {
             require(requestKey.isNotBlank() && count > 0)
             val expected = latest.expectedImages.coerceAtLeast(latest.generatedImages + count)
-            onForeground(ForegroundState(
+            onForeground(AutomationForegroundState(
                 chapterIndex = latest.chapterIndex,
-                stage = ForegroundStage.GENERATING,
+                stage = AutomationForegroundStage.GENERATING,
                 generated = latest.generatedImages,
                 expected = expected
             ))
@@ -292,9 +209,9 @@ class IllustrationAutomationWorker(
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveProgress(latest)
-            onForeground(ForegroundState(
+            onForeground(AutomationForegroundState(
                 chapterIndex = latest.chapterIndex,
-                stage = ForegroundStage.GENERATING,
+                stage = AutomationForegroundStage.GENERATING,
                 generated = latest.generatedImages,
                 expected = latest.expectedImages.coerceAtLeast(latest.generatedImages)
             ))
@@ -318,10 +235,12 @@ class IllustrationAutomationWorker(
                 throw AutomationStoppedException()
             }
             currentPolicy = repository.policy(latest.bookId)
-            if (currentPolicy != initialPolicy ||
-                currentPolicy.mode != IllustrationAutomationMode.IMMERSIVE ||
+            if (currentPolicy.mode != IllustrationAutomationMode.IMMERSIVE ||
                 !currentPolicy.immersiveAuthorized
             ) {
+                if (!requestMayBeInFlight && latest.status in ACTIVE_STATUSES) {
+                    pauseBeforeRequest()
+                }
                 throw AutomationStoppedException()
             }
             if (requestMayBeInFlight) {
@@ -339,6 +258,10 @@ class IllustrationAutomationWorker(
 
         suspend fun finish(outcome: IllustrationAutomationOutcome) {
             latest = requireNotNull(repository.task(latest.id))
+            if (latest.status == IllustrationAutomationTask.Status.CANCELLED) {
+                requestMayBeInFlight = false
+                return
+            }
             currentPolicy = repository.policy(latest.bookId)
             val finalStatus = when (outcome) {
                 IllustrationAutomationOutcome.NEEDS_APPROVAL,
@@ -351,7 +274,7 @@ class IllustrationAutomationWorker(
             }
             if (finalStatus == IllustrationAutomationTask.Status.COMPLETED &&
                 (currentPolicy.mode != IllustrationAutomationMode.IMMERSIVE ||
-                    !currentPolicy.immersiveAuthorized || !authorizedAdoptionPrepared)
+                    !currentPolicy.immersiveAuthorized)
             ) {
                 throw IllegalStateException("Only explicitly authorized immersive mode may auto-adopt")
             }
@@ -420,7 +343,7 @@ class IllustrationAutomationWorker(
                 }
                 throw AutomationStoppedException()
             }
-            if (currentPolicy != initialPolicy) {
+            if (currentPolicy.mode != initialPolicy.mode) {
                 if (!requestMayBeInFlight && latest.status in ACTIVE_STATUSES) {
                     pauseBeforeRequest()
                 }
@@ -456,6 +379,17 @@ class IllustrationAutomationWorker(
             requestMayBeInFlight = true
         }
 
+        suspend fun ensureStoppedOutOfActiveState() {
+            val stored = repository.task(latest.id) ?: return
+            if (stored.status in ACTIVE_STATUSES) {
+                repository.saveProgress(stored.copy(
+                    status = IllustrationAutomationTask.Status.PAUSED,
+                    updatedAt = System.currentTimeMillis()
+                ))
+            }
+            requestMayBeInFlight = false
+        }
+
         private suspend fun pauseBeforeRequest() {
             latest = latest.copy(
                 status = IllustrationAutomationTask.Status.PAUSED,
@@ -477,11 +411,9 @@ class IllustrationAutomationWorker(
         }
     }
 
-    private class AutomationStoppedException : Exception()
+    internal class AutomationStoppedException : Exception()
     private class AutomationDeferredException : Exception()
     companion object {
         const val INPUT_TASK_ID = "illustration-automation-task-id"
-        private const val CHANNEL_ID = "illustration_automation"
-        private const val NOTIFICATION_ID = 7400
     }
 }

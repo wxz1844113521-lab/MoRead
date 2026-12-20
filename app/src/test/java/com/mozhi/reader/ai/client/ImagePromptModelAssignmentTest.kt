@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mozhi.reader.ai.media.ImagePromptComposer
+import io.mockk.verify
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.dao.AiProviderDao
 import com.mozhi.reader.core.database.entity.AiModelEntity
@@ -139,10 +142,10 @@ class ImagePromptModelAssignmentTest {
             chat, ChatOptions.Default, provider, "shared-model"
         )
         var calls = 0
-        coEvery { chat.chat(any(), any()) } answers {
+        every { chat.chatStream(any(), any(), any()) } answers {
             calls += 1
-            if (calls == 1) throw AiClientException.InvalidKey(401)
-            "a girl in the rain"
+            if (calls == 1) flow { throw AiClientException.InvalidKey(401) }
+            else flowOf(ChatDelta.Text("a girl in the rain"))
         }
 
         val error = runCatching {
@@ -151,7 +154,8 @@ class ImagePromptModelAssignmentTest {
 
         assertTrue(error is AiClientException.PromptPreparation)
         assertEquals(1, calls)
-        coVerify(exactly = 1) { chat.chat(any(), any()) }
+        verify(exactly = 1) { chat.chatStream(any(), any(), any()) }
+        coVerify(exactly = 0) { chat.chat(any(), any()) }
         coVerify(exactly = 4) { promptFactory.forRole(any()) }
     }
 

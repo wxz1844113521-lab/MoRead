@@ -41,11 +41,10 @@ class OpenAiResponsesClient(
 
     private val base = normalizeBase(baseUrl)
     private val chatClient = httpClient.newBuilder().apply {
+        readTimeout(300, TimeUnit.SECONDS)
         interceptors().add(0, ResponsesParameterCompatibility())
     }.build()
-    private val streamingClient = chatClient.newBuilder()
-        .readTimeout(120, TimeUnit.SECONDS)
-        .build()
+    private val streamingClient = chatClient
     private val plainClient = httpClient
     private val requestOverrides = RequestOverrides.parse(extraJson)
 

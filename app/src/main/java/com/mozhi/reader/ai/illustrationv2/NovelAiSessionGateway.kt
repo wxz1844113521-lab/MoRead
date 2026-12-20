@@ -3,6 +3,7 @@ package com.mozhi.reader.ai.illustrationv2
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.ResolvedImageGeneration
 import com.mozhi.reader.ai.media.AiMediaGenerationService
 import com.mozhi.reader.core.database.entity.ModelRole
@@ -71,7 +72,7 @@ class NovelAiSessionGateway(
         return freezeDirectedPrompt(input, plan.copy(recipe = recipe), resolved.client.capabilities,
             novelAiProtocol = resolved.usesNovelAiNativeProtocol()) { messages ->
             val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
-            chat.client.chat(messages, chat.options.copy(reasoning = null))
+            ChatStreamSupport.chatStreamingWithRetry(chat.client, messages, chat.options.copy(reasoning = null))
         }
     }
 
@@ -141,9 +142,12 @@ class NovelAiSessionGateway(
         val user = "Character keys: " + input.characterSnapshot.joinToString { "${it.key}=${it.name}" } +
             "\nExcerpts:\n" + passages.joinToString("\n\n") { "Excerpt ${it.id}:\n${it.text}" }
         val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
-        val result = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, system), ChatMessage(ChatRole.USER, user)),
-            chat.options.copy(reasoning = null))
-        return parseSplitProposals(input, passages, result)
+        val result = ChatStreamSupport.chatStreamingWithRetry(
+            chat.client,
+            listOf(ChatMessage(ChatRole.SYSTEM, system), ChatMessage(ChatRole.USER, user)),
+            chat.options.copy(reasoning = null)
+        )
+        return parseSplitProposals(input, passages, com.mozhi.reader.ai.client.ThinkingBlockStripper.strip(result))
     }
 
     override suspend fun validateReview(input: GenerationSessionInput, prompt: FrozenPrompt) {

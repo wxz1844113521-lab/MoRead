@@ -126,7 +126,6 @@ fun IllustrationCenterScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (center.hasBook) {
             createViewModel.reload()
-            createViewModel.checkAutoAnalysis()
         }
     }
 

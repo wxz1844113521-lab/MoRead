@@ -3,6 +3,7 @@ package com.mozhi.reader.ai.media
 import android.content.Context
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ChatApiClient
+import com.mozhi.reader.ai.client.ChatDelta
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ImageGenerationClient
@@ -90,10 +91,11 @@ class ImagePromptPlanTest {
             apiKeyAlias = "test", type = AiProviderType.CHAT, createdAt = 0
         )
         coEvery { factory.forRole(any()) } returns ResolvedChatClient(chat, ChatOptions.Default, provider, "chat")
-        coEvery { chat.chat(any(), any()) } answers {
+        every { chat.chatStream(any(), any(), any()) } answers {
             val messages = firstArg<List<ChatMessage>>()
             instructions += messages.first().content
-            if (messages.first().content.contains("negative tags")) "watermark, text" else "1girl, rain"
+            val reply = if (messages.first().content.contains("negative tags")) "watermark, text" else "1girl, rain"
+            flowOf(ChatDelta.Text(reply))
         }
         return ImagePromptComposer(factory, store)
     }

@@ -328,7 +328,12 @@ object RecipeAssembler {
 
 object ShotParser {
     fun parse(raw: String, allowedKeys: Set<String>): ShotSpec {
-        val clean = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        val clean = com.mozhi.reader.ai.client.ThinkingBlockStripper.strip(raw)
+            .trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
         val shot = ImageRecipeCodec.json.decodeFromString<ShotSpec>(clean)
         val filteredCast = shot.cast.filter { it in allowedKeys }.distinct()
         val filteredSlots = shot.characterSlots

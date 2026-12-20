@@ -90,10 +90,23 @@ class StImageReplyParserTest {
     }
 
     @Test
-    fun `images 未闭合抛异常`() {
+    fun `images 尾部截断时挽救已完整闭合的 image 块并记录警告`() {
         val raw = """
 <images>
   <image><regex>锚点</regex><prompts><scene_composition>景</scene_composition></prompts></image>
+  <image><regex>被截断的第二张</regex><prompts><scene_composition>未闭合
+""".trimIndent()
+        val result = StImageReplyParser.parse(raw)
+        assertEquals(1, result.images.size)
+        assertEquals("锚点", result.images[0].regex)
+        assertTrue(result.warnings.any { it.contains("截断") && it.contains("挽救") })
+    }
+
+    @Test
+    fun `images 未闭合且无完整 image 块时抛异常`() {
+        val raw = """
+<images>
+  <image><regex>锚点</regex><prompts><scene_composition>未闭合
 """.trimIndent()
         assertThrowsIllegal { StImageReplyParser.parse(raw) }
     }
@@ -117,13 +130,28 @@ class StImageReplyParserTest {
     }
 
     @Test
-    fun `regex 含换行抛异常`() {
+    fun `regex 含换行自动取首个非空行并记录警告`() {
         val raw = """
-<images><image><regex>第一行
+<images><image><regex>
+第一行
 第二行</regex>
 <prompts><scene_composition>景</scene_composition></prompts></image></images>
 """.trimIndent()
-        assertThrowsIllegal { StImageReplyParser.parse(raw) }
+        val result = StImageReplyParser.parse(raw)
+        assertEquals("第一行", result.images[0].regex)
+        assertTrue(result.warnings.any { it.contains("多行") })
+    }
+
+    @Test
+    fun `prompts 内裸写英文 tags 视作 sceneComposition 并记录警告`() {
+        val raw = """
+<images><image><regex>锚点</regex>
+<prompts>1girl, silver hair, rainy night</prompts></image></images>
+""".trimIndent()
+        val result = StImageReplyParser.parse(raw)
+        assertEquals("1girl, silver hair, rainy night", result.images[0].sceneComposition)
+        assertTrue(result.images[0].characters.isEmpty())
+        assertTrue(result.warnings.any { it.contains("<scene_composition>") })
     }
 
     @Test

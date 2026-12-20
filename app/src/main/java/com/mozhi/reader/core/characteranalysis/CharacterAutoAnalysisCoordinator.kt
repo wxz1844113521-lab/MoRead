@@ -4,8 +4,11 @@ import com.mozhi.reader.ai.characteranalysis.AnalysisChapter
 import com.mozhi.reader.ai.characteranalysis.CharacterAnalysisResult
 import com.mozhi.reader.ai.characteranalysis.CharacterAnalyzer
 import com.mozhi.reader.ai.characteranalysis.CharacterProfile
-import kotlinx.coroutines.CancellationException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Profile reads/writes and chapter text needed by automatic analysis. */
 interface CharacterProfileGateway {
@@ -47,8 +50,14 @@ class CharacterAutoAnalysisCoordinator(
     private val analyzer: CharacterAnalyzer,
     private val gateway: CharacterProfileGateway,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val idFactory: () -> String = { UUID.randomUUID().toString() }
+    private val idFactory: () -> String = { UUID.randomUUID().toString() },
+    private val minRunIntervalMs: Long = 0L,
+    private val maxChaptersPerRun: Int = Int.MAX_VALUE
 ) {
+    private val bookMutexes = ConcurrentHashMap<Long, Mutex>()
+    private val activeProgressBooks = ConcurrentHashMap.newKeySet<Long>()
+
+    private fun bookMutex(bookId: Long): Mutex = bookMutexes.computeIfAbsent(bookId) { Mutex() }
     suspend fun document(): CharacterAnalysisDocument = store.load()
 
     suspend fun autoApplyNonCriticalSuggestions(): Boolean = store.load().autoApplyNonCriticalSuggestions()
@@ -76,33 +85,52 @@ class CharacterAutoAnalysisCoordinator(
 
     /** `completedChapters` is the count of chapters already finished (chapter index the reader moved to). */
     suspend fun onProgress(bookId: Long, completedChapters: Int, networkAllowed: Boolean): AutoAnalysisOutcome {
-        val doc = store.load()
-        val settings = doc.settingsFor(bookId)
-        if (!settings.enabled) return AutoAnalysisOutcome(disabled = true)
-        val quiet = doc.autoApplyNonCriticalSuggestions()
-        val withState = store.update { current ->
-            val state = current.books[bookId] ?: BookAnalysisState()
-            val known = state.backlogChapters.toSet()
-            val fresh = (state.analyzedThroughChapter + 1 until completedChapters).filterNot { it in known }
-            current.copy(books = current.books + (bookId to state.copy(backlogChapters = (state.backlogChapters + fresh).distinct().sorted())))
+        if (!activeProgressBooks.add(bookId)) {
+            val snapshot = store.load()
+            return AutoAnalysisOutcome(
+                pendingCount = snapshot.pendingFor(bookId).size,
+                backlogCount = snapshot.stateFor(bookId).backlogChapters.size
+            )
         }
-        val pending = withState.pendingFor(bookId)
-        if (!quiet && pending.isNotEmpty()) {
-            store.update { it.copy(books = it.books + (bookId to it.stateFor(bookId).copy(paused = true))) }
-            return AutoAnalysisOutcome(paused = true, pendingCount = pending.size, backlogCount = withState.stateFor(bookId).backlogChapters.size)
+        return try {
+            bookMutex(bookId).withLock {
+                val doc = store.load()
+                val settings = doc.settingsFor(bookId)
+                if (!settings.enabled) return@withLock AutoAnalysisOutcome(disabled = true)
+                val quiet = doc.autoApplyNonCriticalSuggestions()
+                val withState = store.update { current ->
+                    val state = current.books[bookId] ?: BookAnalysisState()
+                    val known = state.backlogChapters.toSet()
+                    val fresh = (state.analyzedThroughChapter + 1 until completedChapters).filterNot { it in known }
+                    current.copy(books = current.books + (bookId to state.copy(backlogChapters = (state.backlogChapters + fresh).distinct().sorted())))
+                }
+                val pending = withState.pendingFor(bookId)
+                if (!quiet && pending.isNotEmpty()) {
+                    store.update { it.copy(books = it.books + (bookId to it.stateFor(bookId).copy(paused = true))) }
+                    return@withLock AutoAnalysisOutcome(paused = true, pendingCount = pending.size, backlogCount = withState.stateFor(bookId).backlogChapters.size)
+                }
+                val state = withState.stateFor(bookId)
+                // Pending suggestions were reviewed (or quiet mode ignores them) while away; drain the backlog.
+                if (state.paused) return@withLock resumeAfterReviewLocked(bookId, networkAllowed)
+                if (state.backlogChapters.isEmpty()) {
+                    return@withLock AutoAnalysisOutcome(pendingCount = pending.size, backlogCount = state.backlogChapters.size)
+                }
+                if (minRunIntervalMs > 0L && state.lastRunAt > 0L && clock() - state.lastRunAt < minRunIntervalMs) {
+                    return@withLock AutoAnalysisOutcome(pendingCount = pending.size, backlogCount = state.backlogChapters.size)
+                }
+                // 不再按 Wi-Fi / 移动网络类型推迟分析，设置里也不存在网络类型开关。
+                analyzeBatches(bookId, networkAllowed)
+            }
+        } finally {
+            activeProgressBooks.remove(bookId)
         }
-        val state = withState.stateFor(bookId)
-        // Pending suggestions were reviewed (or quiet mode ignores them) while away; drain the backlog.
-        if (state.paused) return resumeAfterReview(bookId, networkAllowed)
-        if (state.backlogChapters.isEmpty()) {
-            return AutoAnalysisOutcome(pendingCount = pending.size, backlogCount = state.backlogChapters.size)
-        }
-        // 不再按 Wi-Fi / 移动网络类型推迟分析，设置里也不存在网络类型开关。
-        return analyzeBatches(bookId, networkAllowed)
     }
 
     /** Drains the backlog after the last pending suggestion of a book was reviewed. */
-    suspend fun resumeAfterReview(bookId: Long, networkAllowed: Boolean): AutoAnalysisOutcome {
+    suspend fun resumeAfterReview(bookId: Long, networkAllowed: Boolean): AutoAnalysisOutcome =
+        bookMutex(bookId).withLock { resumeAfterReviewLocked(bookId, networkAllowed) }
+
+    private suspend fun resumeAfterReviewLocked(bookId: Long, networkAllowed: Boolean): AutoAnalysisOutcome {
         val doc = store.load()
         if (!doc.settingsFor(bookId).enabled) return AutoAnalysisOutcome(disabled = true)
         val quiet = doc.autoApplyNonCriticalSuggestions()
@@ -116,26 +144,27 @@ class CharacterAutoAnalysisCoordinator(
         return analyzeBatches(bookId, networkAllowed)
     }
 
-    suspend fun review(bookId: Long, suggestionId: String, accept: Boolean, networkAllowed: Boolean): AutoAnalysisOutcome {
-        val doc = store.load()
-        val suggestion = doc.suggestions.firstOrNull { it.id == suggestionId && it.bookId == bookId } ?: error("待确认建议不存在。")
-        require(suggestion.status == SuggestionStatus.PENDING) { "该建议已处理。" }
-        if (accept) gateway.accept(bookId, suggestion)
-        val updated = store.update { current -> current.copy(suggestions = current.suggestions.map {
-            if (it.id == suggestionId) it.copy(status = if (accept) SuggestionStatus.ACCEPTED else SuggestionStatus.REJECTED) else it
-        }) }
-        val quiet = updated.autoApplyNonCriticalSuggestions()
-        val pending = updated.pendingFor(bookId)
-        if (!quiet && pending.isNotEmpty()) {
-            return AutoAnalysisOutcome(paused = true, pendingCount = pending.size, backlogCount = updated.stateFor(bookId).backlogChapters.size)
+    suspend fun review(bookId: Long, suggestionId: String, accept: Boolean, networkAllowed: Boolean): AutoAnalysisOutcome =
+        bookMutex(bookId).withLock {
+            val doc = store.load()
+            val suggestion = doc.suggestions.firstOrNull { it.id == suggestionId && it.bookId == bookId } ?: error("待确认建议不存在。")
+            require(suggestion.status == SuggestionStatus.PENDING) { "该建议已处理。" }
+            if (accept) gateway.accept(bookId, suggestion)
+            val updated = store.update { current -> current.copy(suggestions = current.suggestions.map {
+                if (it.id == suggestionId) it.copy(status = if (accept) SuggestionStatus.ACCEPTED else SuggestionStatus.REJECTED) else it
+            }) }
+            val quiet = updated.autoApplyNonCriticalSuggestions()
+            val pending = updated.pendingFor(bookId)
+            if (!quiet && pending.isNotEmpty()) {
+                return@withLock AutoAnalysisOutcome(paused = true, pendingCount = pending.size, backlogCount = updated.stateFor(bookId).backlogChapters.size)
+            }
+            resumeAfterReviewLocked(bookId, networkAllowed)
         }
-        return resumeAfterReview(bookId, networkAllowed)
-    }
 
     private suspend fun analyzeBatches(bookId: Long, networkAllowed: Boolean): AutoAnalysisOutcome {
         val ran = mutableListOf<Int>()
         var autoApplied = 0
-        while (true) {
+        while (ran.size < maxChaptersPerRun) {
             val doc = store.load()
             val settings = doc.settingsFor(bookId)
             if (!settings.enabled) return AutoAnalysisOutcome(ran, disabled = true,
@@ -213,6 +242,13 @@ class CharacterAutoAnalysisCoordinator(
             }
             ran += batch
         }
+        val finalDoc = store.load()
+        return AutoAnalysisOutcome(
+            ran,
+            pendingCount = finalDoc.pendingFor(bookId).size,
+            backlogCount = finalDoc.stateFor(bookId).backlogChapters.size,
+            autoAppliedCount = autoApplied
+        )
     }
 
     /** Splits analyzer output into silently applied routine updates and light-review suggestions. */
@@ -250,17 +286,17 @@ class CharacterAutoAnalysisCoordinator(
             ?: profiles.firstOrNull { it.name.trim() == suggestion.name.trim() }
 
     /** Asks the analyzer to classify every known character as protagonist/supporting without touching suggestions. */
-    suspend fun classifyRoles(bookId: Long, chapterIndex: Int): Boolean {
-        val chapter = gateway.chapter(bookId, chapterIndex) ?: return false
+    suspend fun classifyRoles(bookId: Long, chapterIndex: Int): Boolean = bookMutex(bookId).withLock {
+        val chapter = gateway.chapter(bookId, chapterIndex) ?: return@withLock false
         val profiles = gateway.profiles(bookId)
         val result = analyzer.analyze(listOf(chapter), profiles)
         val roles = result.roles.associate { it.name.trim() to it.role.wire }.filterKeys { it.isNotEmpty() }
-        if (roles.isEmpty()) return false
+        if (roles.isEmpty()) return@withLock false
         store.update { current ->
             current.copy(characterRoles = current.characterRoles +
                 (bookId to (current.characterRoles[bookId].orEmpty() + roles)))
         }
-        return true
+        true
     }
 
     private companion object {

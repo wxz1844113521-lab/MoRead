@@ -1,5 +1,6 @@
 package com.mozhi.reader.core.illustrationv2.host
 
+import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard
 import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
@@ -71,7 +72,12 @@ internal object StDirectorHostSupport {
             mergeAdjacent = true, mergeSystemUser = document.mergeSystemUser
         )
         val chat = runtime.clients.forRole(ModelRole.ST_MULTI_DIRECTOR)
-        val raw = chat.client.chat(rendered.messages, chat.options.copy(reasoning = null))
+        val raw = ChatStreamSupport.chatStreamingWithRetry(
+            client = chat.client,
+            messages = rendered.messages,
+            options = chat.options.copy(reasoning = null),
+            isTruncatedReply = { !com.mozhi.reader.ai.stpreset.StImageReplyParser.isCompleteImagesReply(it) }
+        )
         AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
         val outcome = StPresetDirector.parseOutcome(
             document, raw, body, chapterIndex, readableEnd, frozenLoreHits, flexibleAnchors

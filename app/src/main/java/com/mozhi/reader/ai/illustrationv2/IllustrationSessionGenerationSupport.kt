@@ -1,10 +1,11 @@
 package com.mozhi.reader.ai.illustrationv2
 
+import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.director.DirectorModelType
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.withContext
 
 internal data class ShotFailureDisposition(
     val versionStatus: ShotStatus,
@@ -12,7 +13,12 @@ internal data class ShotFailureDisposition(
     val sessionStatus: SessionStatus?
 )
 
-/** Decides per-shot failure handling while preserving the legacy abort-on-first-error contract by default. */
+/**
+ * Decides per-shot failure handling (E4-2):
+ * explicit server rejections (HTTP 4xx/5xx, invalid key, rate limit, unsupported, content filter,
+ * malformed/empty payload, Recaptcha) transition to [ShotStatus.FAILED] for direct retry;
+ * only genuine transport interruptions, timeouts, or abrupt process aborts become [ShotStatus.UNKNOWN].
+ */
 internal fun shotFailureDisposition(
     error: Exception,
     persisted: ShotVersion,
@@ -23,6 +29,7 @@ internal fun shotFailureDisposition(
         persisted.status == ShotStatus.CANDIDATE && persisted.candidateAssets().isNotEmpty() -> ShotStatus.CANDIDATE
         error is SessionInvalidException -> error.status
         error is SessionPausedException -> ShotStatus.PAUSED
+        isExplicitServerRejection(error) -> ShotStatus.FAILED
         sending || persisted.status == ShotStatus.REQUESTING -> ShotStatus.UNKNOWN
         error is CancellationException -> ShotStatus.PAUSED
         else -> ShotStatus.FAILED
@@ -40,16 +47,30 @@ internal fun shotFailureDisposition(
     )
 }
 
-/**
- * Drops the session execution lock around a callback (for example per-shot adoption) and always
- * reacquires it afterwards, even on cancellation. The caller must already hold [this] mutex.
- */
-internal suspend fun Mutex.withTemporarilyUnlocked(block: suspend () -> Unit) {
-    unlock()
-    try {
-        block()
-    } finally {
-        withContext(NonCancellable) { lock() }
+internal fun isExplicitServerRejection(error: Throwable, depth: Int = 0): Boolean {
+    if (depth >= 6) return false
+    return when (error) {
+        is AiClientException.Timeout,
+        is AiClientException.Network,
+        is AiClientException.Cancelled,
+        is SocketTimeoutException,
+        is TimeoutException,
+        is IOException -> false
+        is AiClientException.FallbackExhausted -> {
+            val second = error.fallback
+            isExplicitServerRejection(error.original, depth + 1) &&
+                (second == null || isExplicitServerRejection(second, depth + 1))
+        }
+        is AiClientException.PromptPreparation -> isExplicitServerRejection(error.cause ?: return false, depth + 1)
+        is AiClientException.Http,
+        is AiClientException.InvalidKey,
+        is AiClientException.RateLimited,
+        is AiClientException.Unsupported,
+        is AiClientException.ContentFiltered,
+        is AiClientException.Malformed,
+        is AiClientException.Empty -> true
+        is IllegalArgumentException -> true
+        else -> error.cause?.let { isExplicitServerRejection(it, depth + 1) } ?: false
     }
 }
 
@@ -172,3 +193,123 @@ internal fun FrozenPrompt.withEditedFields(
         draft = false
     )
 }
+
+internal sealed interface ShotCandidateStep {
+    data object Paused : ShotCandidateStep
+    data object Ready : ShotCandidateStep
+    data class Send(
+        val input: GenerationSessionInput,
+        val shot: PlannedShot,
+        val version: ShotVersion,
+        val requested: Int,
+        val requestKey: String
+    ) : ShotCandidateStep
+}
+
+internal data class AdoptClaim(
+    val input: GenerationSessionInput,
+    val shot: PlannedShot,
+    val asset: SessionAsset,
+    val index: Int,
+    val replaceId: Long?,
+    val alreadyAdopted: SessionAsset?
+)
+
+internal suspend fun recoverSessionShots(
+    session: GenerationSession,
+    validity: SessionValidity,
+    assetExists: suspend (SessionAsset) -> Boolean
+): List<PlannedShot> {
+    val changed = sessionFingerprint(validity.input) != sessionFingerprint(session.input)
+    return session.shots.map { shot ->
+        val historicalAssetsLost = shot.versions.any { version ->
+            version.candidateAssets().any { it.assetId != null && !assetExists(it) }
+        }
+        val version = shot.versions.firstOrNull { it.id == shot.activeVersionId } ?: return@map shot
+        val status = when {
+            shot.adoptionPendingVersionId != null -> ShotStatus.UNKNOWN
+            historicalAssetsLost -> ShotStatus.UNKNOWN
+            version.status in setOf(ShotStatus.REQUESTING, ShotStatus.ADOPTING) -> ShotStatus.UNKNOWN
+            version.asset != null && !assetExists(version.asset) -> ShotStatus.UNKNOWN
+            !validity.anchorValid -> ShotStatus.ANCHOR_EXPIRED
+            changed && version.status !in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED, ShotStatus.UNKNOWN) -> ShotStatus.REVIEW
+            version.status == ShotStatus.QUEUED -> ShotStatus.PAUSED
+            else -> version.status
+        }
+        shot.replaceVersion(version.copy(status = status))
+    }
+}
+
+internal fun applyApprovedGenerationStart(
+    current: GenerationSession,
+    shotIds: List<String>,
+    candidatesPerShot: Int
+): GenerationSession = current.copy(
+    status = SessionStatus.RUNNING,
+    shots = current.shots.map { shot ->
+        if (shot.id !in shotIds) shot else {
+            val active = shot.activeVersion()
+            val existing = active.candidateAssets()
+            val requested = if (shot.status == ShotStatus.APPROVED) candidatesPerShot
+            else active.requestedCandidates.coerceIn(1, 4)
+            shot.replaceVersion(
+                active.copy(
+                    status = ShotStatus.QUEUED,
+                    requestedCandidates = requested,
+                    candidates = existing,
+                    selectedCandidateIndex = active.selectedCandidateIndex.coerceIn(0, maxOf(existing.lastIndex, 0))
+                )
+            )
+        }
+    }
+)
+
+internal fun applyCompletedGenerationSession(current: GenerationSession): GenerationSession =
+    current.copy(
+        currentShotId = null,
+        status = if (current.status != SessionStatus.RUNNING) current.status
+        else if (current.shots.all { it.status in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED) }) SessionStatus.COMPLETE
+        else SessionStatus.READY
+    )
+
+internal fun applyInterruptedGenerationCleanup(current: GenerationSession): GenerationSession {
+    val unfinished = current.shots.any { it.status == ShotStatus.QUEUED }
+    return current.copy(
+        currentShotId = null,
+        status = if (current.status == SessionStatus.RUNNING) SessionStatus.INTERRUPTED else current.status,
+        shots = if (!unfinished) current.shots else current.shots.map { shot ->
+            if (shot.status == ShotStatus.QUEUED) shot.replaceVersion(shot.activeVersion().copy(status = ShotStatus.PAUSED))
+            else shot
+        }
+    )
+}
+
+internal fun applyAdoptedShotVersion(
+    current: GenerationSession,
+    shotId: String,
+    versionId: String,
+    index: Int,
+    adopted: SessionAsset
+): GenerationSession = current.copy(
+    shots = current.shots.map { item ->
+        if (item.id != shotId) item else {
+            val currentVersion = item.versions.first { it.id == versionId }
+            val list = currentVersion.candidateAssets().mapIndexed { i, candidate ->
+                if (i == index) adopted else candidate
+            }
+            item.replaceVersion(
+                currentVersion.copy(
+                    status = ShotStatus.ADOPTED,
+                    asset = adopted,
+                    candidates = list,
+                    selectedCandidateIndex = index
+                )
+            ).copy(
+                adoptedVersionId = versionId,
+                adoptedCandidateIndex = index,
+                adoptionPendingVersionId = null,
+                adoptionPendingCandidateIndex = null
+            )
+        }
+    }
+)

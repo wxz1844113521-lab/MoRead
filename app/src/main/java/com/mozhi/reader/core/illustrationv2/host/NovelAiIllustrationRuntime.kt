@@ -82,7 +82,12 @@ class NovelAiIllustrationRuntime @Inject constructor(
         File(context.filesDir, "nai-analysis/character-analysis-v1.json"))
     val characterProfiles = com.mozhi.reader.core.illustrationv2.host.HostCharacterProfileGateway(library, database)
     val characterAnalysis = com.mozhi.reader.core.characteranalysis.CharacterAutoAnalysisCoordinator(
-        analysisStore, com.mozhi.reader.ai.characteranalysis.NovelAiCharacterAnalyzer(clients), characterProfiles)
+        analysisStore,
+        com.mozhi.reader.ai.characteranalysis.NovelAiCharacterAnalyzer(clients),
+        characterProfiles,
+        minRunIntervalMs = 60_000L,
+        maxChaptersPerRun = 2
+    )
     private val mutableNotices = MutableStateFlow<Map<String, String>>(emptyMap())
     val sessionNotices: StateFlow<Map<String, String>> = mutableNotices
     private val environment = SessionEnvironment { session ->
@@ -147,7 +152,9 @@ class NovelAiIllustrationRuntime @Inject constructor(
             pickChapterScenes(chapterIndex, limit, { context(bookId, chapterIndex, fullChapterAuthorized) },
                 analyze = { messages ->
                     val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
-                    chat.client.chat(messages, chat.options.copy(reasoning = null)).also { afterAnalysis() }
+                    com.mozhi.reader.ai.client.ChatStreamSupport.chatStreamingWithRetry(
+                        chat.client, messages, chat.options.copy(reasoning = null)
+                    ).also { afterAnalysis() }
                 }, beforeAnalyze = beforeAnalysis)
         }
 
@@ -447,7 +454,9 @@ class NovelAiIllustrationRuntime @Inject constructor(
         val fresh = snapshot(session.input.bookId, session.input.chapterIndex, session.input.passages,
             session.input.recipe.hostSelections(), session.input.schemeId, session.input.recipe.taskInstruction,
             session.input.fullChapterAuthorized)
-        return com.mozhi.reader.ai.stpreset.StPresetDirector.carryStSnapshot(session.input, fresh)
+        val rawLooks = consistency.looks(session.input.bookId)
+        val stabilized = preserveSilentCharacterDrift(session.input, fresh, rawLooks, storyLooks)
+        return com.mozhi.reader.ai.stpreset.StPresetDirector.carryStSnapshot(session.input, stabilized)
     }
 
     fun hostSelections(session: GenerationSession): List<HostCharacterSelection> = session.input.recipe.hostSelections()

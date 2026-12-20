@@ -469,12 +469,13 @@ internal class DirectorLlmPolisher(private val clients: AiClientFactory) : Gener
         preset: DirectorPresetSnapshot
     ): String {
         return try {
-            chat.client.chat(messages, options)
+            com.mozhi.reader.ai.client.ChatStreamSupport.chatStreamingWithRetry(chat.client, messages, options)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             val last = messages.lastOrNull()
             if (last?.role != ChatRole.ASSISTANT) throw error
-            val raw = chat.client.chat(messages.dropLast(1), options).trim()
+            val raw = com.mozhi.reader.ai.client.ChatStreamSupport
+                .chatStreamingWithRetry(chat.client, messages.dropLast(1), options).trim()
             val prefill = preset.prefill.trim()
             if (prefill.isNotEmpty() && !raw.startsWith(prefill, ignoreCase = true)) prefill + raw else raw
         }

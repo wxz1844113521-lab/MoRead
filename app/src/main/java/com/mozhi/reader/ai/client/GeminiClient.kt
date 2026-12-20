@@ -37,9 +37,11 @@ class GeminiClient(
 
     private val base = normalizeBase(baseUrl, "/v1beta", "/v1")
     private val streamingClient = httpClient.newBuilder()
-        .readTimeout(120, TimeUnit.SECONDS)
+        .readTimeout(300, TimeUnit.SECONDS)
         .build()
-    private val plainClient = httpClient
+    private val plainClient = httpClient.newBuilder()
+        .readTimeout(300, TimeUnit.SECONDS)
+        .build()
 
     @Serializable
     internal data class FunctionCall(val name: String = "", val args: JsonObject? = null)
@@ -219,7 +221,7 @@ class GeminiClient(
         val system = messages.filter { it.role == ChatRole.SYSTEM }
             .joinToString("\n\n") { it.content }
             .ifBlank { null }
-        val contents = messages.filter { it.role != ChatRole.SYSTEM }.map { message ->
+        val rawContents = messages.filter { it.role != ChatRole.SYSTEM }.map { message ->
             when (message.role) {
                 ChatRole.TOOL -> Content(
                     role = "user",
@@ -248,6 +250,18 @@ class GeminiClient(
                 )
                 else -> Content(role = "user", parts = geminiUserParts(message))
             }
+        }
+        val mergedContents = ArrayList<Content>(rawContents.size)
+        for (content in rawContents) {
+            val previous = mergedContents.lastOrNull()
+            if (previous != null && previous.role == content.role) {
+                mergedContents[mergedContents.lastIndex] = previous.copy(parts = previous.parts + content.parts)
+            } else {
+                mergedContents.add(content)
+            }
+        }
+        val contents = mergedContents.ifEmpty {
+            listOf(Content(role = "user", parts = listOf(Part(text = "Continue."))))
         }
         val config = GenerationConfig(
             temperature = options.temperature,

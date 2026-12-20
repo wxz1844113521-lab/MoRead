@@ -1,13 +1,14 @@
 package com.mozhi.reader.ai.illustrationv2
 
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.UUID
 
 data class AdoptBatchResult(val adopted: List<String> = emptyList(), val failed: List<Pair<String, String>> = emptyList())
 
@@ -16,6 +17,12 @@ class IllustrationSessionService(
     private val gateway: SessionGateway,
     private val environment: SessionEnvironment
 ) {
+    private val sessionMutexes = ConcurrentHashMap<String, Mutex>()
+    private val activeGeneratingSessions = ConcurrentHashMap.newKeySet<String>()
+
+    private fun sessionLock(sessionId: String): Mutex =
+        sessionMutexes.computeIfAbsent(sessionId) { Mutex() }
+
     suspend fun preview(sessionId: String, shotId: String): GenerationPreview {
         val session = repository.get(sessionId)
         val shot = session.shots.first { it.id == shotId }
@@ -25,29 +32,38 @@ class IllustrationSessionService(
             input.lore.warnings)
     }
 
-    suspend fun split(input: GenerationSessionInput, passages: List<SelectedPassage>): List<ProposedShot> = executionMutex.withLock {
+    suspend fun split(input: GenerationSessionInput, passages: List<SelectedPassage>): List<ProposedShot> {
         require(!inputIssues(input).hasBlockingIssues()) { inputIssues(input).joinToString { it.message } }
         require(passages.isNotEmpty()) { "请先选择正文选段。" }
-        gateway.split(input, passages)
+        return gateway.split(input, passages)
     }
 
-    suspend fun analyze(sessionId: String, shotId: String): GenerationPreview = executionMutex.withLock {
-        val session = repository.get(sessionId)
-        validate(session)
-        val shot = session.shots.first { it.id == shotId }
-        require(shot.status in setOf(ShotStatus.UNANALYZED, ShotStatus.REVIEW, ShotStatus.ANCHOR_EXPIRED))
-        require(shot.adoptionPendingVersionId == null)
-        val frozen = gateway.analyze(session.input, shot)
-        validate(session)
-        val version = ShotVersion(UUID.randomUUID().toString(), shot.activeVersionId, frozen,
-            createdAt = System.currentTimeMillis(), error = draftPromptNotice(session.input, frozen))
-        repository.update(sessionId) { current -> current.copy(shots = current.shots.map {
-            if (it.id == shotId) it.copy(status = ShotStatus.REVIEW, versions = it.versions + version, activeVersionId = version.id) else it
-        }) }
-        preview(sessionId, shotId)
+    suspend fun analyze(sessionId: String, shotId: String): GenerationPreview {
+        val (input, shot) = sessionLock(sessionId).withLock {
+            val session = repository.get(sessionId)
+            validate(session)
+            val target = session.shots.first { it.id == shotId }
+            require(target.status in ANALYZABLE_STATUSES)
+            require(target.adoptionPendingVersionId == null)
+            session.input to target
+        }
+        val frozen = gateway.analyze(input, shot)
+        sessionLock(sessionId).withLock {
+            val latest = repository.get(sessionId)
+            validate(latest)
+            val target = latest.shots.first { it.id == shotId }
+            require(target.status in ANALYZABLE_STATUSES)
+            require(target.adoptionPendingVersionId == null)
+            val version = ShotVersion(UUID.randomUUID().toString(), target.activeVersionId, frozen,
+                createdAt = System.currentTimeMillis(), error = draftPromptNotice(latest.input, frozen))
+            repository.update(sessionId) { current -> current.copy(shots = current.shots.map {
+                if (it.id == shotId) it.copy(status = ShotStatus.REVIEW, versions = it.versions + version, activeVersionId = version.id) else it
+            }) }
+        }
+        return preview(sessionId, shotId)
     }
 
-    suspend fun approve(sessionId: String, shotId: String, fingerprint: String) = executionMutex.withLock {
+    suspend fun approve(sessionId: String, shotId: String, fingerprint: String) = sessionLock(sessionId).withLock {
         val session = repository.get(sessionId)
         validate(session)
         val shot = session.shots.first { it.id == shotId }
@@ -64,7 +80,7 @@ class IllustrationSessionService(
     }
 
     /** Approves every non-draft shot whose frozen prompt still matches; stale and draft shots are skipped. */
-    suspend fun approveAll(sessionId: String): List<String> = executionMutex.withLock {
+    suspend fun approveAll(sessionId: String): List<String> = sessionLock(sessionId).withLock {
         val session = repository.get(sessionId)
         validate(session)
         val candidates = session.reviewApprovalCandidates()
@@ -94,113 +110,100 @@ class IllustrationSessionService(
         onShotCandidateReady: suspend (shotId: String) -> Unit = {},
         interShotCooldownMillis: Long = 0L,
         interShotCooldown: suspend (Long) -> Unit = { delay(it) }
-    ) = generationMutex.withLock { executionMutex.withLock {
-        require(candidatesPerShot in 1..4) { "每镜候选数只支持 1 到 4 张。" }
-        require(shotIds.isNotEmpty() && shotIds.distinct().size == shotIds.size)
-        var session = repository.get(sessionId)
-        validate(session)
-        require(session.status != SessionStatus.RUNNING)
-        require(shotIds.all { id -> session.shots.any { it.id == id && it.status in setOf(ShotStatus.APPROVED, ShotStatus.PAUSED) } })
+    ) {
+        val orderedIds = sessionLock(sessionId).withLock {
+            require(candidatesPerShot in 1..4) { "每镜候选数只支持 1 到 4 张。" }
+            require(shotIds.isNotEmpty() && shotIds.distinct().size == shotIds.size)
+            val session = repository.get(sessionId)
+            validate(session)
+            require(session.status != SessionStatus.RUNNING)
+            require(shotIds.all { id -> session.shots.any { it.id == id && it.status in setOf(ShotStatus.APPROVED, ShotStatus.PAUSED) } })
+            repository.update(sessionId) { applyApprovedGenerationStart(it, shotIds, candidatesPerShot) }
+            session.shots.sortedBy { it.order }.filter { it.id in shotIds }.map { it.id }
+        }
+        activeGeneratingSessions.add(sessionId)
         try {
-            repository.update(sessionId) { current -> current.copy(status = SessionStatus.RUNNING, shots = current.shots.map { shot ->
-                if (shot.id !in shotIds) shot else {
-                    val active = shot.activeVersion()
-                    val existing = active.candidateAssets()
-                    val requested = if (shot.status == ShotStatus.APPROVED) candidatesPerShot
-                        else active.requestedCandidates.coerceIn(1, 4)
-                    shot.replaceVersion(active.copy(status = ShotStatus.QUEUED, requestedCandidates = requested,
-                        candidates = existing, selectedCandidateIndex = active.selectedCandidateIndex.coerceIn(0, maxOf(existing.lastIndex, 0))))
-                }
-            }) }
-            val orderedIds = session.shots.sortedBy { it.order }.filter { it.id in shotIds }.map { it.id }
             shots@ for ((shotIndex, shotId) in orderedIds.withIndex()) {
                 var candidateReady = false
                 var shotSent = false
                 while (true) {
-                    session = repository.get(sessionId)
-                    if (session.status == SessionStatus.PAUSED) break@shots
-                    val shot = session.shots.first { it.id == shotId }
-                    var version = shot.activeVersion()
-                    val requested = version.requestedCandidates.coerceAtLeast(1)
-                    if (version.candidateAssets().size >= requested) {
-                        if (version.status != ShotStatus.CANDIDATE && version.status != ShotStatus.ADOPTED) {
-                            setVersion(sessionId, shotId, version.copy(status = ShotStatus.CANDIDATE))
+                    val step = prepareNextCandidateStep(sessionId, shotId)
+                    when (step) {
+                        ShotCandidateStep.Paused -> break@shots
+                        ShotCandidateStep.Ready -> {
+                            candidateReady = true
+                            break
                         }
-                        candidateReady = true
-                        break
-                    }
-                    if (version.status != ShotStatus.QUEUED) {
-                        version = version.copy(status = ShotStatus.QUEUED)
-                        setVersion(sessionId, shotId, version)
-                    }
-                    val input = session.input
-                    val requestKey = "$sessionId:$shotId:${version.id}:candidate-${version.candidateAssets().size}"
-                    var sending = false
-                    try {
-                        validate(session)
-                        val asset = gateway.generate(input, shot, version.frozenPrompt,
-                            beforeSend = {
-                                val latest = repository.get(sessionId)
-                                if (latest.status == SessionStatus.PAUSED) throw SessionPausedException()
-                                validate(latest)
-                                gateway.validateReview(latest.input, version.frozenPrompt)
-                                require(latest.shots.first { it.id == shotId }.activeVersion().status == ShotStatus.QUEUED)
-                            }, onSending = {
-                                beforeImageRequest(requestKey, 1)
-                                val latest = repository.get(sessionId)
-                                if (latest.status == SessionStatus.PAUSED) throw SessionPausedException()
-                                validate(latest)
-                                gateway.validateReview(latest.input, version.frozenPrompt)
-                                require(latest.shots.first { it.id == shotId }.activeVersion().status == ShotStatus.QUEUED)
-                                repository.update(sessionId) { current ->
-                                    if (current.status == SessionStatus.PAUSED) throw SessionPausedException()
-                                    current.copy(currentShotId = shotId, shots = current.shots.map {
-                                        if (it.id == shotId) it.replaceVersion(version.copy(status = ShotStatus.REQUESTING)) else it
+                        is ShotCandidateStep.Send -> {
+                            var sending = false
+                            try {
+                                val asset = gateway.generate(step.input, step.shot, step.version.frozenPrompt,
+                                    beforeSend = {
+                                        val latest = repository.get(sessionId)
+                                        if (latest.status == SessionStatus.PAUSED) throw SessionPausedException()
+                                        validate(latest)
+                                        gateway.validateReview(latest.input, step.version.frozenPrompt)
+                                        require(latest.shots.first { it.id == shotId }.activeVersion().status == ShotStatus.QUEUED)
+                                    }, onSending = {
+                                        beforeImageRequest(step.requestKey, 1)
+                                        sessionLock(sessionId).withLock {
+                                            val latest = repository.get(sessionId)
+                                            if (latest.status == SessionStatus.PAUSED) throw SessionPausedException()
+                                            validate(latest)
+                                            gateway.validateReview(latest.input, step.version.frozenPrompt)
+                                            require(latest.shots.first { it.id == shotId }.activeVersion().status == ShotStatus.QUEUED)
+                                            repository.update(sessionId) { current ->
+                                                if (current.status == SessionStatus.PAUSED) throw SessionPausedException()
+                                                current.copy(currentShotId = shotId, shots = current.shots.map {
+                                                    if (it.id == shotId) it.replaceVersion(step.version.copy(status = ShotStatus.REQUESTING)) else it
+                                                })
+                                            }
+                                            sending = true
+                                            shotSent = true
+                                        }
                                     })
+                                require(gateway.assetExists(asset)) { "生成结果文件不存在。" }
+                                val updated = withContext(NonCancellable) {
+                                    sessionLock(sessionId).withLock {
+                                        val latest = repository.get(sessionId).shots.first { it.id == shotId }.activeVersion()
+                                        val list = latest.candidateAssets() + asset
+                                        val complete = list.size >= step.requested
+                                        val index = latest.selectedCandidateIndex.coerceIn(0, list.lastIndex)
+                                        setVersion(sessionId, shotId, latest.copy(candidates = list, asset = list[index],
+                                            selectedCandidateIndex = index, status = if (complete) ShotStatus.CANDIDATE else ShotStatus.QUEUED))
+                                        repository.get(sessionId)
+                                    }
                                 }
-                                sending = true
-                                shotSent = true
-                            })
-                        require(gateway.assetExists(asset)) { "生成结果文件不存在。" }
-                        withContext(NonCancellable) {
-                            val latest = repository.get(sessionId).shots.first { it.id == shotId }.activeVersion()
-                            val list = latest.candidateAssets() + asset
-                            val complete = list.size >= requested
-                            val index = latest.selectedCandidateIndex.coerceIn(0, list.lastIndex)
-                            setVersion(sessionId, shotId, latest.copy(candidates = list, asset = list[index],
-                                selectedCandidateIndex = index, status = if (complete) ShotStatus.CANDIDATE else ShotStatus.QUEUED))
-                        }
-                        val updated = repository.get(sessionId)
-                        val generated = updated.shots.sumOf { shot -> shot.versions.sumOf { it.candidateAssets().size } }
-                        onImageGenerated(updated.shots.size, generated)
-                    } catch (error: Exception) {
-                        var disposition: ShotFailureDisposition? = null
-                        withContext(NonCancellable) {
-                            val persisted = repository.get(sessionId).shots.first { it.id == shotId }.activeVersion()
-                            val resolved = shotFailureDisposition(error, persisted, sending, continueOnShotFailure)
-                            disposition = resolved
-                            if (resolved.versionStatus != ShotStatus.CANDIDATE) {
-                                setVersion(sessionId, shotId, persisted.copy(status = resolved.versionStatus,
-                                    error = error.message.orEmpty()))
-                            }
-                            if (resolved.abortSession) {
-                                repository.update(sessionId) { current -> current.copy(
-                                    status = resolved.sessionStatus ?: SessionStatus.INTERRUPTED,
-                                    currentShotId = null, shots = current.shots.map {
-                                        if (it.status == ShotStatus.QUEUED) it.replaceVersion(it.activeVersion().copy(status = ShotStatus.PAUSED)) else it
-                                    }) }
+                                val generated = updated.shots.sumOf { s -> s.versions.sumOf { it.candidateAssets().size } }
+                                onImageGenerated(updated.shots.size, generated)
+                            } catch (error: Exception) {
+                                val resolved = withContext(NonCancellable) {
+                                    sessionLock(sessionId).withLock {
+                                        val persisted = repository.get(sessionId).shots.first { it.id == shotId }.activeVersion()
+                                        val disposition = shotFailureDisposition(error, persisted, sending, continueOnShotFailure)
+                                        if (disposition.versionStatus != ShotStatus.CANDIDATE) {
+                                            setVersion(sessionId, shotId, persisted.copy(status = disposition.versionStatus,
+                                                error = error.message.orEmpty()))
+                                        }
+                                        if (disposition.abortSession) {
+                                            repository.update(sessionId) { current -> current.copy(
+                                                status = disposition.sessionStatus ?: SessionStatus.INTERRUPTED,
+                                                currentShotId = null, shots = current.shots.map {
+                                                    if (it.status == ShotStatus.QUEUED) it.replaceVersion(it.activeVersion().copy(status = ShotStatus.PAUSED)) else it
+                                                }) }
+                                        }
+                                        disposition
+                                    }
+                                }
+                                if (error is CancellationException) throw error
+                                if (resolved.abortSession) break@shots
+                                candidateReady = resolved.versionStatus == ShotStatus.CANDIDATE
+                                break
                             }
                         }
-                        if (error is CancellationException) throw error
-                        val resolved = disposition!!
-                        if (resolved.abortSession) break@shots
-                        candidateReady = resolved.versionStatus == ShotStatus.CANDIDATE
-                        break
                     }
                 }
-                if (candidateReady) {
-                    executionMutex.withTemporarilyUnlocked { onShotCandidateReady(shotId) }
-                }
+                if (candidateReady) onShotCandidateReady(shotId)
                 if (shotSent && interShotCooldownMillis > 0L) {
                     val latest = repository.get(sessionId)
                     if (latest.status != SessionStatus.PAUSED &&
@@ -209,26 +212,43 @@ class IllustrationSessionService(
                     }
                 }
             }
-            repository.update(sessionId) { current -> current.copy(currentShotId = null,
-                status = if (current.status != SessionStatus.RUNNING) current.status
-                else if (current.shots.all { it.status in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED) }) SessionStatus.COMPLETE
-                else SessionStatus.READY) }
+            sessionLock(sessionId).withLock {
+                repository.update(sessionId, ::applyCompletedGenerationSession)
+            }
         } finally {
+            activeGeneratingSessions.remove(sessionId)
             withContext(NonCancellable) {
-                repository.update(sessionId) { current ->
-                    val unfinished = current.shots.any { it.status == ShotStatus.QUEUED }
-                    current.copy(currentShotId = null,
-                        status = if (current.status == SessionStatus.RUNNING) SessionStatus.INTERRUPTED else current.status,
-                        shots = if (!unfinished) current.shots else current.shots.map { shot ->
-                            if (shot.status == ShotStatus.QUEUED) shot.replaceVersion(shot.activeVersion().copy(status = ShotStatus.PAUSED)) else shot
-                        })
+                sessionLock(sessionId).withLock {
+                    repository.update(sessionId, ::applyInterruptedGenerationCleanup)
                 }
             }
         }
-    } }
+    }
+
+    private suspend fun prepareNextCandidateStep(sessionId: String, shotId: String): ShotCandidateStep =
+        sessionLock(sessionId).withLock {
+            val session = repository.get(sessionId)
+            if (session.status == SessionStatus.PAUSED) return@withLock ShotCandidateStep.Paused
+            val shot = session.shots.first { it.id == shotId }
+            var version = shot.activeVersion()
+            val requested = version.requestedCandidates.coerceAtLeast(1)
+            if (version.candidateAssets().size >= requested) {
+                if (version.status != ShotStatus.CANDIDATE && version.status != ShotStatus.ADOPTED) {
+                    setVersion(sessionId, shotId, version.copy(status = ShotStatus.CANDIDATE))
+                }
+                return@withLock ShotCandidateStep.Ready
+            }
+            if (version.status != ShotStatus.QUEUED) {
+                version = version.copy(status = ShotStatus.QUEUED)
+                setVersion(sessionId, shotId, version)
+            }
+            validate(session)
+            val requestKey = "$sessionId:$shotId:${version.id}:candidate-${version.candidateAssets().size}"
+            ShotCandidateStep.Send(session.input, shot, version, requested, requestKey)
+        }
 
     suspend fun selectCandidate(sessionId: String, shotId: String, versionId: String, candidateIndex: Int): GenerationPreview =
-        executionMutex.withLock {
+        sessionLock(sessionId).withLock {
             val session = repository.get(sessionId)
             val shot = session.shots.first { it.id == shotId }
             val version = shot.versions.first { it.id == versionId }
@@ -241,8 +261,8 @@ class IllustrationSessionService(
             preview(sessionId, shotId)
         }
 
-    suspend fun adopt(sessionId: String, shotId: String, versionId: String, candidateIndex: Int? = null): SessionAsset =
-        executionMutex.withLock {
+    suspend fun adopt(sessionId: String, shotId: String, versionId: String, candidateIndex: Int? = null): SessionAsset {
+        val claim = sessionLock(sessionId).withLock {
             val session = repository.get(sessionId)
             validate(session)
             val shot = session.shots.first { it.id == shotId }
@@ -254,7 +274,9 @@ class IllustrationSessionService(
             val asset = version.candidateAssets().getOrNull(index) ?: error("版本没有图片。")
             require(version.frozenPrompt.approvedInputFingerprint == sessionFingerprint(input)) { "候选来自旧快照，请重新分析审核并生成。" }
             require(gateway.assetExists(asset)) { "版本文件不存在。" }
-            if (shot.adoptedVersionId == versionId && shot.adoptedCandidateIndex == index) return@withLock asset
+            if (shot.adoptedVersionId == versionId && shot.adoptedCandidateIndex == index) {
+                return@withLock AdoptClaim(input, shot, asset, index, null, alreadyAdopted = asset)
+            }
             val previousAdoption = shot.versions.firstOrNull { it.id == shot.adoptedVersionId }
             val previousIndex = shot.adoptedCandidateIndex ?: previousAdoption?.selectedCandidateIndex ?: 0
             val replaceId = previousAdoption?.candidateAssets()?.getOrNull(previousIndex)?.assetId ?: previousAdoption?.asset?.assetId
@@ -263,24 +285,18 @@ class IllustrationSessionService(
                 if (it.id == shotId) it.copy(adoptionPendingVersionId = versionId,
                     adoptionPendingCandidateIndex = index, adoptedCandidateIndex = index) else it
             }) }
-            val adopted = gateway.adopt(input, shot, asset, replaceId)
-            require(adopted.assetId != null && gateway.assetExists(adopted))
-            withContext(NonCancellable) {
-                repository.update(sessionId) { current -> current.copy(shots = current.shots.map { item ->
-                    if (item.id != shotId) item else {
-                        val currentVersion = item.versions.first { it.id == versionId }
-                        val list = currentVersion.candidateAssets().mapIndexed { i, candidate ->
-                            if (i == index) adopted else candidate
-                        }
-                        item.replaceVersion(currentVersion.copy(status = ShotStatus.ADOPTED, asset = adopted,
-                            candidates = list, selectedCandidateIndex = index))
-                            .copy(adoptedVersionId = versionId, adoptedCandidateIndex = index,
-                                adoptionPendingVersionId = null, adoptionPendingCandidateIndex = null)
-                    }
-                }) }
-            }
-            adopted
+            AdoptClaim(input, shot, asset, index, replaceId, alreadyAdopted = null)
         }
+        claim.alreadyAdopted?.let { return it }
+        val adopted = gateway.adopt(claim.input, claim.shot, claim.asset, claim.replaceId)
+        require(adopted.assetId != null && gateway.assetExists(adopted))
+        withContext(NonCancellable) {
+            sessionLock(sessionId).withLock {
+                repository.update(sessionId) { applyAdoptedShotVersion(it, shotId, versionId, claim.index, adopted) }
+            }
+        }
+        return adopted
+    }
 
     /** Adopts each shot's selected candidate; failures stay per shot and do not roll back successes. */
     suspend fun adoptSelected(sessionId: String, shotIds: List<String>): AdoptBatchResult {
@@ -307,7 +323,7 @@ class IllustrationSessionService(
      * 已采用（ADOPTED / 已记录采用版本）或采用中断待核对的镜头保持原样，绝不覆盖。
      */
     suspend fun refreshSessionSnapshot(sessionId: String, newSnapshot: GenerationSessionInput): GenerationSession =
-        executionMutex.withLock {
+        sessionLock(sessionId).withLock {
             val issues = inputIssues(newSnapshot)
             require(!issues.hasBlockingIssues()) { issues.joinToString { it.message } }
             repository.update(sessionId) { current ->
@@ -329,30 +345,20 @@ class IllustrationSessionService(
             }
         }
 
-    suspend fun recover(): List<String> = executionMutex.withLock {
+    suspend fun recover(): List<String> {
         val loaded = repository.store.load()
-        for (session in loaded.sessions) {
-            val validity = environment.current(session)
-            val changed = sessionFingerprint(validity.input) != sessionFingerprint(session.input)
-            val shots = session.shots.map { shot ->
-                val historicalAssetsLost = shot.versions.any { version -> version.candidateAssets().any { it.assetId != null && !gateway.assetExists(it) } }
-                val version = shot.versions.firstOrNull { it.id == shot.activeVersionId } ?: return@map shot
-                val status = when {
-                    shot.adoptionPendingVersionId != null -> ShotStatus.UNKNOWN
-                    historicalAssetsLost -> ShotStatus.UNKNOWN
-                    version.status in setOf(ShotStatus.REQUESTING, ShotStatus.ADOPTING) -> ShotStatus.UNKNOWN
-                    version.asset != null && !gateway.assetExists(version.asset) -> ShotStatus.UNKNOWN
-                    !validity.anchorValid -> ShotStatus.ANCHOR_EXPIRED
-                    changed && version.status !in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED, ShotStatus.UNKNOWN) -> ShotStatus.REVIEW
-                    version.status == ShotStatus.QUEUED -> ShotStatus.PAUSED
-                    else -> version.status
-                }
-                shot.replaceVersion(version.copy(status = status))
+        for (stored in loaded.sessions) {
+            if (stored.id in activeGeneratingSessions) continue
+            sessionLock(stored.id).withLock {
+                if (stored.id in activeGeneratingSessions) return@withLock
+                val session = runCatching { repository.get(stored.id) }.getOrNull() ?: return@withLock
+                val validity = environment.current(session)
+                val shots = recoverSessionShots(session, validity) { gateway.assetExists(it) }
+                repository.update(session.id) { it.copy(shots = shots, currentShotId = null,
+                    status = if (it.status == SessionStatus.RUNNING) SessionStatus.INTERRUPTED else it.status) }
             }
-            repository.update(session.id) { it.copy(shots = shots, currentShotId = null,
-                status = if (it.status == SessionStatus.RUNNING) SessionStatus.INTERRUPTED else it.status) }
         }
-        loaded.warnings
+        return loaded.warnings
     }
 
     suspend fun retryUnknownAsNewVersion(
@@ -361,12 +367,8 @@ class IllustrationSessionService(
         newInput: GenerationSessionInput,
         beforeAnalysis: suspend () -> Unit = {},
         onAnalysisPrepared: suspend (sessionId: String, expectedImages: Int) -> Unit = { _, _ -> }
-    ): GenerationPreview = executionMutex.withLock {
-        val session = repository.get(sessionId)
-        val shot = session.shots.first { it.id == shotId }
-        require(shot.status == ShotStatus.UNKNOWN || shot.activeVersion().status == ShotStatus.UNKNOWN)
-        require(shot.adoptionPendingVersionId == null) { "这是采用中断，请核对正式资产。" }
-        appendRedrawVersion(session, shot, newInput, beforeAnalysis, onAnalysisPrepared)
+    ): GenerationPreview = redrawWithCheck(sessionId, shotId, newInput, beforeAnalysis, onAnalysisPrepared) { target ->
+        require(target.status == ShotStatus.UNKNOWN || target.activeVersion().status == ShotStatus.UNKNOWN)
     }
 
     suspend fun redraw(
@@ -375,34 +377,52 @@ class IllustrationSessionService(
         newInput: GenerationSessionInput,
         beforeAnalysis: suspend () -> Unit = {},
         onAnalysisPrepared: suspend (sessionId: String, expectedImages: Int) -> Unit = { _, _ -> }
-    ): GenerationPreview = executionMutex.withLock {
-        val session = repository.get(sessionId)
-        val shot = session.shots.first { it.id == shotId }
-        require(shot.status in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED, ShotStatus.FAILED, ShotStatus.UNKNOWN))
-        require(shot.adoptionPendingVersionId == null) { "这是采用中断，请核对正式资产。" }
-        appendRedrawVersion(session, shot, newInput, beforeAnalysis, onAnalysisPrepared)
+    ): GenerationPreview = redrawWithCheck(sessionId, shotId, newInput, beforeAnalysis, onAnalysisPrepared) { target ->
+        require(target.status in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED, ShotStatus.FAILED, ShotStatus.UNKNOWN))
+    }
+
+    private suspend fun redrawWithCheck(
+        sessionId: String,
+        shotId: String,
+        newInput: GenerationSessionInput,
+        beforeAnalysis: suspend () -> Unit,
+        onAnalysisPrepared: suspend (sessionId: String, expectedImages: Int) -> Unit,
+        checkStatus: (PlannedShot) -> Unit
+    ): GenerationPreview {
+        val (shot, previous) = sessionLock(sessionId).withLock {
+            val session = repository.get(sessionId)
+            val target = session.shots.first { it.id == shotId }
+            checkStatus(target)
+            require(target.adoptionPendingVersionId == null) { "这是采用中断，请核对正式资产。" }
+            require(sessionFingerprint(newInput) == sessionFingerprint(session.input)) { "重画快照不同，请先更新会话并重新审核。" }
+            validate(session)
+            target to target.activeVersion()
+        }
+        return appendRedrawVersion(sessionId, shot, previous, newInput, beforeAnalysis, onAnalysisPrepared)
     }
 
     private suspend fun appendRedrawVersion(
-        session: GenerationSession,
+        sessionId: String,
         shot: PlannedShot,
+        previous: ShotVersion,
         newInput: GenerationSessionInput,
         beforeAnalysis: suspend () -> Unit,
         onAnalysisPrepared: suspend (sessionId: String, expectedImages: Int) -> Unit
     ): GenerationPreview {
-        require(sessionFingerprint(newInput) == sessionFingerprint(session.input)) { "重画快照不同，请先更新会话并重新审核。" }
-        validate(session)
-        val previous = shot.activeVersion()
         beforeAnalysis()
         val frozen = gateway.analyze(newInput, shot)
-        validate(repository.get(session.id))
-        val next = ShotVersion(UUID.randomUUID().toString(), previous.id, frozen,
-            createdAt = System.currentTimeMillis(), error = draftPromptNotice(newInput, frozen))
-        repository.update(session.id) { current -> current.copy(shots = current.shots.map {
-            if (it.id == shot.id) it.copy(status = ShotStatus.REVIEW, versions = it.versions + next, activeVersionId = next.id) else it
-        }) }
-        onAnalysisPrepared(session.id, session.shots.size)
-        return preview(session.id, shot.id)
+        val shotCount = sessionLock(sessionId).withLock {
+            val current = repository.get(sessionId)
+            validate(current)
+            val next = ShotVersion(UUID.randomUUID().toString(), previous.id, frozen,
+                createdAt = System.currentTimeMillis(), error = draftPromptNotice(newInput, frozen))
+            repository.update(sessionId) { s -> s.copy(shots = s.shots.map {
+                if (it.id == shot.id) it.copy(status = ShotStatus.REVIEW, versions = it.versions + next, activeVersionId = next.id) else it
+            }) }
+            current.shots.size
+        }
+        onAnalysisPrepared(sessionId, shotCount)
+        return preview(sessionId, shot.id)
     }
 
     private suspend fun validate(session: GenerationSession) {
@@ -423,7 +443,7 @@ class IllustrationSessionService(
     }
 
     suspend fun editPrompt(sessionId: String, shotId: String, positive: String, negative: String,
-        characters: List<String>): GenerationPreview = executionMutex.withLock {
+        characters: List<String>): GenerationPreview = sessionLock(sessionId).withLock {
         val session = repository.get(sessionId)
         validate(session)
         val shot = session.shots.first { it.id == shotId }
@@ -446,7 +466,7 @@ class IllustrationSessionService(
         return detail.ifBlank { "当前提示词仍是草稿，请点击编辑修正后重新审核。" }
     }
 
-    suspend fun resolvePendingAdoption(sessionId: String, shotId: String, formalAsset: SessionAsset) = executionMutex.withLock {
+    suspend fun resolvePendingAdoption(sessionId: String, shotId: String, formalAsset: SessionAsset) = sessionLock(sessionId).withLock {
         val session = repository.get(sessionId)
         validate(session)
         val shot = session.shots.first { it.id == shotId }
@@ -457,23 +477,16 @@ class IllustrationSessionService(
         require(formalAsset.recipeJson == pendingAsset.recipeJson) { "正式资产不属于待核对版本。" }
         require(formalAsset.assetId != null && gateway.assetExists(formalAsset))
         require(gateway.confirmAdoption(session.input, shot, formalAsset)) { "正式资产与正文引用未核对。" }
-        repository.update(sessionId) { current -> current.copy(shots = current.shots.map { item ->
-            if (item.id != shotId) item else {
-                val currentVersion = item.versions.first { it.id == versionId }
-                val list = currentVersion.candidateAssets().mapIndexed { i, candidate -> if (i == index) formalAsset else candidate }
-                item.replaceVersion(currentVersion.copy(status = ShotStatus.ADOPTED, asset = formalAsset,
-                    candidates = list, selectedCandidateIndex = index))
-                    .copy(adoptionPendingVersionId = null, adoptionPendingCandidateIndex = null,
-                        adoptedVersionId = versionId, adoptedCandidateIndex = index)
-            }
-        }) }
+        repository.update(sessionId) { applyAdoptedShotVersion(it, shotId, versionId, index, formalAsset) }
     }
 
     private suspend fun setVersion(sessionId: String, shotId: String, version: ShotVersion) = repository.update(sessionId) { session ->
         session.copy(shots = session.shots.map { if (it.id == shotId) it.replaceVersion(version) else it })
     }
 
-    private companion object { val executionMutex = Mutex(); val generationMutex = Mutex() }
+    private companion object {
+        val ANALYZABLE_STATUSES = setOf(ShotStatus.UNANALYZED, ShotStatus.REVIEW, ShotStatus.ANCHOR_EXPIRED)
+    }
 }
 
 class SessionInvalidException(val status: ShotStatus, message: String) : IllegalStateException(message)

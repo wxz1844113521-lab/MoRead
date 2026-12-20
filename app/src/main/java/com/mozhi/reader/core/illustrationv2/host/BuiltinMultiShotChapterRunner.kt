@@ -1,8 +1,8 @@
 package com.mozhi.reader.core.illustrationv2.host
 
-import com.mozhi.reader.ai.client.ChatDelta
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
+import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.illustrationv2.BuiltinCastMember
 import com.mozhi.reader.ai.illustrationv2.BuiltinMultiShotPlanner
@@ -15,16 +15,13 @@ import com.mozhi.reader.ai.illustrationv2.CompiledBuiltinShot
 import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.ProposedShot
-import com.mozhi.reader.ai.illustrationv2.StreamIdleTimeoutException
 import com.mozhi.reader.ai.illustrationv2.StreamingMultiShotParser
-import com.mozhi.reader.ai.illustrationv2.collectStreamWithIdleTimeout
 import com.mozhi.reader.ai.lorebook.ActiveLore
 import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.ai.stpreset.StDirectorCharacter
 import com.mozhi.reader.ai.stpreset.StDirectorImage
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
-import kotlinx.coroutines.CancellationException
 
 /**
  * Default (no ST preset) single-call-per-floor multi-shot chapter pipeline built on
@@ -34,7 +31,7 @@ import kotlinx.coroutines.CancellationException
 internal object BuiltinMultiShotChapterRunner {
     private const val BUILTIN_PRESET_ID = "builtin-multi-shot"
     private const val BUILTIN_PRESET_NAME = "内置单次多镜规划"
-    private const val STREAM_IDLE_TIMEOUT_MS = 60_000L
+    private const val STREAM_IDLE_TIMEOUT_MS = ChatStreamSupport.DEFAULT_STREAM_IDLE_TIMEOUT_MS
 
     suspend fun run(
         runtime: NovelAiIllustrationRuntime,
@@ -132,35 +129,37 @@ internal object BuiltinMultiShotChapterRunner {
         options: ChatOptions,
         idleTimeoutMs: Long
     ): List<BuiltinPlannedShot> {
-        val raw = StringBuilder()
         val streamed = ArrayList<BuiltinPlannedShot>()
-        val parser = StreamingMultiShotParser { block ->
-            BuiltinMultiShotPlanner.parseShot(block)?.let { shot ->
-                synchronized(streamed) { streamed += shot }
-            }
-        }
-        try {
-            val flow = chat.client.chatStream(messages, emptyList(), options)
-            collectStreamWithIdleTimeout(flow, idleTimeoutMs) { delta ->
-                if (delta is ChatDelta.Text) {
-                    raw.append(delta.text)
-                    parser.feed(delta.text)
+        var parser = StreamingMultiShotParser { }
+        val reply = ChatStreamSupport.chatStreamingWithRetry(
+            client = chat.client,
+            messages = messages,
+            options = options,
+            idleTimeoutMs = idleTimeoutMs,
+            onAttemptStart = {
+                synchronized(streamed) { streamed.clear() }
+                parser = StreamingMultiShotParser { block ->
+                    BuiltinMultiShotPlanner.parseShot(block)?.let { shot ->
+                        synchronized(streamed) { streamed += shot }
+                    }
                 }
+            },
+            onTextDelta = { delta -> parser.feed(delta) },
+            isTruncatedReply = { candidate ->
+                parser.finish()
+                val hasStreamed = synchronized(streamed) { streamed.isNotEmpty() }
+                !hasStreamed &&
+                    BuiltinMultiShotPlanner.parse(candidate).isEmpty() &&
+                    !EMPTY_IMAGES_ARRAY.containsMatchIn(candidate)
             }
-            parser.finish()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (timeout: StreamIdleTimeoutException) {
-            throw timeout
-        } catch (_: Exception) {
-            // Streaming may be unsupported by a relay; fall back to the blocking chat call below.
-        }
-        if (streamed.isNotEmpty()) return streamed.toList()
-        val fromRaw = BuiltinMultiShotPlanner.parse(raw.toString())
-        if (fromRaw.isNotEmpty()) return fromRaw
-        val blocking = chat.client.chat(messages, options)
-        return BuiltinMultiShotPlanner.parse(blocking)
+        )
+        parser.finish()
+        val streamedShots = synchronized(streamed) { streamed.toList() }
+        if (streamedShots.isNotEmpty()) return streamedShots
+        return BuiltinMultiShotPlanner.parse(reply)
     }
+
+    private val EMPTY_IMAGES_ARRAY = Regex(""""images"\s*:\s*\[\s*\]""")
 
     private fun formatVisualLore(entries: List<ActiveLore>): String =
         entries.joinToString("\n") { entry ->

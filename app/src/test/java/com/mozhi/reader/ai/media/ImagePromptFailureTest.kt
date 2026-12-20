@@ -3,8 +3,13 @@ package com.mozhi.reader.ai.media
 import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ChatApiClient
+import com.mozhi.reader.ai.client.ChatDelta
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ResolvedChatClient
+import io.mockk.every
+import io.mockk.verify
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import com.mozhi.reader.core.database.entity.AiProviderEntity
 import com.mozhi.reader.core.database.entity.AiProviderType
 import com.mozhi.reader.core.database.entity.ModelRole
@@ -28,6 +33,7 @@ class ImagePromptFailureTest {
         val provider = AiProviderEntity(id = 7, name = "Prompt provider", baseUrl = "https://prompt.test/v1",
             apiKeyAlias = "fixture", type = AiProviderType.CHAT, createdAt = 0)
         coEvery { factory.forRole(any()) } returns ResolvedChatClient(chat, ChatOptions.Default, provider, "prompt-model")
+        every { chat.chatStream(any(), any(), any()) } returns flow { throw failure }
         coEvery { chat.chat(any(), any()) } throws failure
     }
 
@@ -43,7 +49,8 @@ class ImagePromptFailureTest {
         assertTrue(failure?.message.orEmpty().contains("prompt-model"))
         assertTrue(failure?.message.orEmpty().contains("对话"))
         assertTrue(failure?.message.orEmpty().contains("401"))
-        coVerify(exactly = 1) { chat.chat(any(), any()) }
+        verify(exactly = 1) { chat.chatStream(any(), any(), any()) }
+        coVerify(exactly = 0) { chat.chat(any(), any()) }
     }
 
     @Test fun revisionFailureAlsoKeepsTheActualChatServiceAndCause() = runTest {
@@ -70,7 +77,8 @@ class ImagePromptFailureTest {
 
         val failure = runCatching { composer.compose("雨中的少女", planSettings = ImageApiSettings()) }.exceptionOrNull()
 
-        assertSame(original, failure)
+        assertTrue(failure is CancellationException)
+        assertEquals(original.message, failure?.message)
     }
 
     @Test fun rejectedPrimaryAuthenticationCanUseAnotherExplicitlyAssignedChatModel() = runTest {
@@ -80,14 +88,15 @@ class ImagePromptFailureTest {
             apiKeyAlias = "alternate", type = AiProviderType.CHAT, createdAt = 0)
         coEvery { factory.forRole(ModelRole.CHEAP) } returns ResolvedChatClient(
             alternate, ChatOptions.Default, provider, "alternate-model")
-        coEvery { alternate.chat(any(), any()) } returns "1girl, rain"
+        every { alternate.chatStream(any(), any(), any()) } returns flowOf(ChatDelta.Text("1girl, rain"))
 
         val result = composer.compose("雨中的少女", ImagePromptFormat.NOVELAI_DANBOORU,
             planSettings = ImageApiSettings())
 
         assertEquals("1girl, rain", result)
-        coVerify(exactly = 1) { chat.chat(any(), any()) }
-        coVerify(exactly = 1) { alternate.chat(any(), any()) }
+        verify(exactly = 1) { chat.chatStream(any(), any(), any()) }
+        verify(exactly = 1) { alternate.chatStream(any(), any(), any()) }
+        coVerify(exactly = 0) { chat.chat(any(), any()) }
     }
 
     @Test fun timeoutDoesNotSilentlyResubmitThePromptToAnotherProvider() = runTest {
@@ -110,7 +119,8 @@ class ImagePromptFailureTest {
 
         assertSame(original, failure?.cause)
         assertTrue(failure?.message.orEmpty().contains("model scope denied"))
-        coVerify(exactly = 1) { chat.chat(any(), any()) }
+        verify(exactly = 1) { chat.chatStream(any(), any(), any()) }
+        coVerify(exactly = 0) { chat.chat(any(), any()) }
         coVerify(exactly = 1) { factory.forRole(ModelRole.CHAT) }
         coVerify(exactly = 1) { factory.forRole(ModelRole.TRANSLATION) }
         coVerify(exactly = 1) { factory.forRole(ModelRole.CHEAP) }

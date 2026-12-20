@@ -46,7 +46,9 @@ class OpenAiCompatClient(
     private val streamingClient = httpClient.newBuilder()
         .readTimeout(STREAM_READ_TIMEOUT_S, TimeUnit.SECONDS)
         .build()
-    private val plainClient = httpClient
+    private val plainClient = httpClient.newBuilder()
+        .readTimeout(STREAM_READ_TIMEOUT_S, TimeUnit.SECONDS)
+        .build()
     private val requestOverrides = RequestOverrides.parse(extraJson)
 
     override fun chatStream(
@@ -205,7 +207,7 @@ class OpenAiCompatClient(
 
     private companion object {
         const val DONE_MARKER = "[DONE]"
-        const val STREAM_READ_TIMEOUT_S = 120L
+        const val STREAM_READ_TIMEOUT_S = 300L
     }
 }
 

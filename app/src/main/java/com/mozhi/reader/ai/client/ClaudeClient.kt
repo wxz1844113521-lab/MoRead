@@ -42,9 +42,11 @@ class ClaudeClient(
         "${normalizeBase(baseUrl)}/${endpointPath.trimStart('/')}"
     }
     private val streamingClient = httpClient.newBuilder()
-        .readTimeout(120, TimeUnit.SECONDS)
+        .readTimeout(300, TimeUnit.SECONDS)
         .build()
-    private val plainClient = httpClient
+    private val plainClient = httpClient.newBuilder()
+        .readTimeout(300, TimeUnit.SECONDS)
+        .build()
 
     @Serializable
     private data class MessagesResponse(val content: List<Block> = emptyList()) {
@@ -205,121 +207,150 @@ class ClaudeClient(
 
     /**
      * Chat turns → Anthropic turns. Assistant tool calls become `tool_use` blocks; TOOL messages
-     * become `tool_result` blocks inside a user turn, with consecutive results merged into one
-     * turn (the API requires results to directly follow their `tool_use` in a single message).
+     * become `tool_result` blocks inside a user turn. Consecutive turns with the same Anthropic role
+     * (`user` or `assistant`) are merged, and the first turn is guaranteed to be `user`.
      */
-    internal fun encodeTurns(messages: List<ChatMessage>) = buildJsonArray {
-        val turns = messages.filter { it.role != ChatRole.SYSTEM }
+    internal fun encodeTurns(messages: List<ChatMessage>): kotlinx.serialization.json.JsonArray {
+        val rawTurns = messages.filter { it.role != ChatRole.SYSTEM }
+        val assembled = ArrayList<ClaudeTurn>()
         var index = 0
-        while (index < turns.size) {
-            val message = turns[index]
+        while (index < rawTurns.size) {
+            val message = rawTurns[index]
             when (message.role) {
                 ChatRole.TOOL -> {
-                    val results = ArrayList<ChatMessage>()
-                    while (index < turns.size && turns[index].role == ChatRole.TOOL) {
-                        results.add(turns[index])
+                    val blocks = ArrayList<JsonObject>()
+                    while (index < rawTurns.size && rawTurns[index].role == ChatRole.TOOL) {
+                        val result = rawTurns[index]
+                        blocks.add(
+                            buildJsonObject {
+                                put("type", "tool_result")
+                                put("tool_use_id", result.toolCallId.orEmpty())
+                                put("content", result.content)
+                            }
+                        )
                         index++
                     }
-                    add(
-                        buildJsonObject {
-                            put("role", "user")
-                            put(
-                                "content",
-                                buildJsonArray {
-                                    results.forEach { result ->
-                                        add(
-                                            buildJsonObject {
-                                                put("type", "tool_result")
-                                                put("tool_use_id", result.toolCallId.orEmpty())
-                                                put("content", result.content)
-                                            }
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    )
+                    appendClaudeTurn(assembled, "user", null, blocks)
                 }
                 ChatRole.ASSISTANT -> {
-                    add(
-                        buildJsonObject {
-                            put("role", "assistant")
-                            put(
-                                "content",
-                                buildJsonArray {
-                                    if (message.content.isNotBlank()) {
-                                        add(
-                                            buildJsonObject {
-                                                put("type", "text")
-                                                put("text", message.content)
-                                            }
-                                        )
-                                    }
-                                    message.toolCalls.forEach { call ->
-                                        add(
-                                            buildJsonObject {
-                                                put("type", "tool_use")
-                                                put("id", call.id)
-                                                put("name", call.name)
-                                                put("input", call.argumentsAsJson())
-                                            }
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    )
+                    val blocks = ArrayList<JsonObject>()
+                    if (message.content.isNotBlank()) {
+                        blocks.add(
+                            buildJsonObject {
+                                put("type", "text")
+                                put("text", message.content)
+                            }
+                        )
+                    }
+                    message.toolCalls.forEach { call ->
+                        blocks.add(
+                            buildJsonObject {
+                                put("type", "tool_use")
+                                put("id", call.id)
+                                put("name", call.name)
+                                put("input", call.argumentsAsJson())
+                            }
+                        )
+                    }
+                    appendClaudeTurn(assembled, "assistant", null, blocks)
                     index++
                 }
                 else -> {
-                    add(
-                        buildJsonObject {
-                            put("role", "user")
-                            if (message.parts.isEmpty()) {
-                                put("content", message.content)
-                            } else {
-                                put(
-                                    "content",
-                                    buildJsonArray {
-                                        // 图片放在文本之前（Anthropic 官方推荐顺序）
-                                        message.parts.filterIsInstance<ChatPart.Image>().forEach { image ->
-                                            add(
-                                                buildJsonObject {
-                                                    put("type", "image")
-                                                    put(
-                                                        "source",
-                                                        buildJsonObject {
-                                                            put("type", "base64")
-                                                            put("media_type", image.mimeType)
-                                                            put("data", image.base64)
-                                                        }
-                                                    )
-                                                }
-                                            )
+                    if (message.parts.isEmpty()) {
+                        appendClaudeTurn(assembled, "user", message.content, emptyList())
+                    } else {
+                        val blocks = ArrayList<JsonObject>()
+                        // 图片放在文本之前（Anthropic 官方推荐顺序）
+                        message.parts.filterIsInstance<ChatPart.Image>().forEach { image ->
+                            blocks.add(
+                                buildJsonObject {
+                                    put("type", "image")
+                                    put(
+                                        "source",
+                                        buildJsonObject {
+                                            put("type", "base64")
+                                            put("media_type", image.mimeType)
+                                            put("data", image.base64)
                                         }
-                                        message.parts.filterIsInstance<ChatPart.Text>().forEach { text ->
-                                            add(
-                                                buildJsonObject {
-                                                    put("type", "text")
-                                                    put("text", text.text)
-                                                }
-                                            )
-                                        }
-                                    }
-                                )
-                            }
+                                    )
+                                }
+                            )
                         }
-                    )
+                        message.parts.filterIsInstance<ChatPart.Text>().forEach { text ->
+                            blocks.add(
+                                buildJsonObject {
+                                    put("type", "text")
+                                    put("text", text.text)
+                                }
+                            )
+                        }
+                        appendClaudeTurn(assembled, "user", null, blocks)
+                    }
                     index++
                 }
             }
+        }
+        if (assembled.isEmpty() || assembled.first().role != "user") {
+            assembled.add(0, ClaudeTurn("user", "Continue.", ArrayList()))
+        }
+        return buildJsonArray {
+            assembled.forEach { turn ->
+                add(
+                    buildJsonObject {
+                        put("role", turn.role)
+                        val textOnly = turn.textOnly
+                        if (textOnly != null && turn.blocks.isEmpty()) {
+                            put("content", textOnly)
+                        } else {
+                            put("content", buildJsonArray { turn.blocks.forEach(::add) })
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    private data class ClaudeTurn(
+        val role: String,
+        var textOnly: String?,
+        val blocks: MutableList<JsonObject>
+    )
+
+    private fun appendClaudeTurn(
+        target: MutableList<ClaudeTurn>,
+        role: String,
+        textOnly: String?,
+        blocks: List<JsonObject>
+    ) {
+        val previous = target.lastOrNull()
+        if (previous != null && previous.role == role) {
+            previous.textOnly?.let { existing ->
+                previous.blocks.add(
+                    buildJsonObject {
+                        put("type", "text")
+                        put("text", existing)
+                    }
+                )
+                previous.textOnly = null
+            }
+            if (textOnly != null) {
+                previous.blocks.add(
+                    buildJsonObject {
+                        put("type", "text")
+                        put("text", textOnly)
+                    }
+                )
+            }
+            previous.blocks.addAll(blocks)
+        } else {
+            target.add(ClaudeTurn(role, textOnly, blocks.toMutableList()))
         }
     }
 
     private companion object {
         const val ANTHROPIC_VERSION = "2023-06-01"
         const val EXTENDED_CACHE_BETA = "extended-cache-ttl-2025-04-11"
-        const val DEFAULT_MAX_TOKENS = 2048
+        const val DEFAULT_MAX_TOKENS = 8192
         const val THINKING_HEADROOM = 2048
     }
 }

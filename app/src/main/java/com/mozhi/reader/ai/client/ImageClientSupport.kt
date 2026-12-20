@@ -164,21 +164,37 @@ internal object ImageClientSupport {
     }
 
     /**
+     * Splits comma/newline-separated tags without breaking `weight::a, b::` blocks.
+     */
+    fun splitWeightAwareTags(prompt: String): List<String> {
+        val parts = ArrayList<String>()
+        var start = 0
+        var weighted = false
+        var index = 0
+        while (index < prompt.length) {
+            if (prompt.startsWith("::", index)) {
+                weighted = !weighted
+                index += 2
+                continue
+            }
+            val ch = prompt[index]
+            if (!weighted && (ch == ',' || ch == '，' || ch == '\n' || ch == '\r')) {
+                parts += prompt.substring(start, index)
+                start = index + 1
+            }
+            index++
+        }
+        parts += prompt.substring(start)
+        return parts
+    }
+
+    /**
      * 对话模型偶尔会在英文 tags 中夹带中文标题或解释。逐段移除含 Han 的内容，
      * 保留仍可用的英文 tags 与 NovelAI `weight::...::` 权重语法，避免整次生图被一条中文备注打断。
      */
     fun sanitizeEnglishTags(prompt: String, fieldLabel: String = "提示词"): String {
-        val clean = prompt.split(',', '，', '\n')
-            .mapNotNull { segment ->
-                val ascii = segment.filterNot { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
-                    .filter { it in ' '..'~' }
-                    .replace(Regex("\\s+"), " ")
-                    .let(::trimSegmentPunctuation)
-                val body = ascii
-                    .replace(Regex("""^-?\d+(?:\.\d+)?::"""), "")
-                    .replace("::", "")
-                ascii.takeIf { body.any(Char::isLetterOrDigit) }
-            }
+        val clean = splitWeightAwareTags(prompt)
+            .mapNotNull(::sanitizeWeightAwareSegment)
             .distinct()
             .joinToString(", ")
         if (clean.isBlank() && prompt.isNotBlank()) {
@@ -190,6 +206,33 @@ internal object ImageClientSupport {
         }
         return clean
     }
+
+    private fun sanitizeWeightAwareSegment(segment: String): String? {
+        val weightMatch = WEIGHT_BLOCK_REGEX.matchEntire(segment.trim())
+        if (weightMatch != null) {
+            val prefix = weightMatch.groupValues[1]
+            val inner = weightMatch.groupValues[2]
+            val sanitizedInner = inner.split(',', '，')
+                .mapNotNull(::sanitizePlainSegment)
+                .distinct()
+                .joinToString(", ")
+            return if (sanitizedInner.isEmpty()) null else "$prefix$sanitizedInner::"
+        }
+        return sanitizePlainSegment(segment)
+    }
+
+    private fun sanitizePlainSegment(segment: String): String? {
+        val ascii = segment.filterNot { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+            .filter { it in ' '..'~' }
+            .replace(Regex("\\s+"), " ")
+            .let(::trimSegmentPunctuation)
+        val body = ascii
+            .replace(Regex("""^-?\d+(?:\.\d+)?::"""), "")
+            .replace("::", "")
+        return ascii.takeIf { body.any(Char::isLetterOrDigit) }
+    }
+
+    private val WEIGHT_BLOCK_REGEX = Regex("""^(-?\d+(?:\.\d+)?::)([\s\S]*?)::$""")
 
     private fun trimSegmentPunctuation(raw: String): String {
         var text = raw.trim().trim(',', '，', '.', ';', '：')

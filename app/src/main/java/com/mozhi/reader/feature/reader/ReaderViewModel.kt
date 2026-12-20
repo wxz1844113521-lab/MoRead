@@ -345,7 +345,7 @@ class ReaderViewModel @Inject constructor(
     fun cancelIllustrationAutomationTask(taskId: String) {
         viewModelScope.launch {
             runCatching {
-                illustrationAutomationRepository.cancelTask(taskId, System.currentTimeMillis())
+                illustrationAutomationScheduler.cancelTask(taskId, System.currentTimeMillis())
             }.onSuccess { cancelled ->
                 if (cancelled) eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(
                     R.string.i18n_cleanup_reader_task_cancelled
@@ -397,10 +397,7 @@ class ReaderViewModel @Inject constructor(
     fun cancelAllIllustrationAutomationTasks() {
         viewModelScope.launch {
             runCatching {
-                val now = System.currentTimeMillis()
-                val tasks = mutableState.value.illustrationAutomationTasks
-                tasks.filter { it.status.isResumable() || it.status == IllustrationAutomationTask.Status.FAILED }
-                    .forEach { illustrationAutomationRepository.cancelTask(it.id, now) }
+                illustrationAutomationScheduler.cancelAll(bookId, System.currentTimeMillis())
                 eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.reader_illustration_all_stopped)))
             }.onFailure { error ->
                 mutableState.update { it.copy(errorMessage = error.message ?: "Illustration tasks could not be stopped.") }

@@ -48,17 +48,11 @@ object DirectorPromptBuilder {
     private fun loreBlock(lore: ActiveLore): String =
         (if (lore.title.isNotBlank()) "${lore.title}: " else "") + lore.content.trim()
 
-    private val THINK_BLOCK = Regex("(?is)<(think|thinking|reasoning)\\b[^>]*>[\\s\\S]*?</\\1\\s*>")
-    private val OPEN_THINK_TAIL = Regex("(?is)<(think|thinking|reasoning)\\b[^>]*>[\\s\\S]*$")
-    private val THINK_TAG = Regex("(?i)</?(?:think|thinking|reasoning)\\b[^>]*>")
-
     /** Cleans a director reply: strips reasoning blocks/fences/labels/echoed prefill and normalizes separators. */
     fun cleanOutput(preset: DirectorPresetSnapshot, raw: String): String {
         // Relay reasoning models may leak <think> blocks into the prompt; strip closed blocks first,
         // then drop an unclosed trailing block (an all-think reply becomes blank and is rejected upstream).
-        var text = THINK_BLOCK.replace(raw, "")
-        text = OPEN_THINK_TAIL.replace(text, "")
-        text = THINK_TAG.replace(text, "").trim()
+        var text = com.mozhi.reader.ai.client.ThinkingBlockStripper.strip(raw).trim()
         text = text.removePrefix("```json").removePrefix("```markdown").removePrefix("```").removeSuffix("```").trim()
         val prefill = preset.prefill.trim()
         while (true) {
