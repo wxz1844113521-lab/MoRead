@@ -49,7 +49,10 @@ internal fun NavGraphBuilder.readerIllustrationNavigation(
 ) {
     pushComposable(route = "image-gen-settings") {
         ReaderAppearanceScope {
-            ImageGenSettingsScreen(onBack = { navController.popBackStack() })
+            ImageGenSettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenAiServices = { navController.navigate("ai-services") { launchSingleTop = true } }
+            )
         }
     }
     pushComposable(

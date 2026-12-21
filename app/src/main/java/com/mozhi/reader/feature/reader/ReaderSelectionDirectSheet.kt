@@ -2,19 +2,25 @@ package com.mozhi.reader.feature.reader
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,8 +28,6 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -34,11 +38,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,33 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
-import com.mozhi.reader.feature.illustrationv2.center.IllustrationRecipeBar
-import com.mozhi.reader.feature.illustrationv2.center.IllustrationRecipeBarState
 import com.mozhi.reader.ui.components.MoReadBottomSheet
-
-data class SelectionDirectCharacterChip(
-    val key: String,
-    val name: String,
-    val selected: Boolean = true,
-    val traitsSummary: String = "",
-    val wardrobeStripped: Boolean = false
-)
-
-data class SelectionDirectSheetState(
-    val excerpt: String = "",
-    val recipe: IllustrationRecipeBarState = IllustrationRecipeBarState(),
-    val isNsfw: Boolean = false,
-    val uncensoredModelName: String? = null,
-    val autoSwitchedSchemeName: String? = null,
-    val characters: List<SelectionDirectCharacterChip> = emptyList(),
-    val draftExpanded: Boolean = false,
-    val draftPositive: String = "",
-    val draftNegative: String = "",
-    val draftCharacterPrompts: List<String> = emptyList(),
-    val draftWarning: String? = null,
-    val isDrafting: Boolean = false,
-    val isGenerating: Boolean = false
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +71,7 @@ fun ReaderSelectionDirectSheet(
     onDraftPositiveChange: (String) -> Unit = {},
     onDraftNegativeChange: (String) -> Unit = {},
     onDraftCharacterPromptChange: (Int, String) -> Unit = { _, _ -> },
+    onClearDraft: () -> Unit = {},
     onClickDraftPrompt: () -> Unit,
     onClickGenerate: () -> Unit,
     onClickMode: () -> Unit = {},
@@ -120,6 +96,7 @@ fun ReaderSelectionDirectSheet(
             onDraftPositiveChange = onDraftPositiveChange,
             onDraftNegativeChange = onDraftNegativeChange,
             onDraftCharacterPromptChange = onDraftCharacterPromptChange,
+            onClearDraft = onClearDraft,
             onClickDraftPrompt = onClickDraftPrompt,
             onClickGenerate = onClickGenerate,
             onClickMode = onClickMode,
@@ -142,9 +119,10 @@ fun ReaderSelectionDirectContent(
     onDraftPositiveChange: (String) -> Unit = {},
     onDraftNegativeChange: (String) -> Unit = {},
     onDraftCharacterPromptChange: (Int, String) -> Unit = { _, _ -> },
+    onClearDraft: () -> Unit = {},
     onClickDraftPrompt: () -> Unit = {},
     onClickGenerate: () -> Unit = {},
-    onClickMode: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onClickMode: () -> Unit = {},
     onClickStyle: () -> Unit = {},
     onClickScheme: () -> Unit = {}
 ) {
@@ -157,297 +135,263 @@ fun ReaderSelectionDirectContent(
     val cardBg = if (palette != null) palette.onBackground.copy(alpha = 0.05f)
     else MaterialTheme.colorScheme.surfaceContainerLow
     val nsfwAccent = Color(0xFF9E3A2A)
-    val nsfwBg = nsfwAccent.copy(alpha = 0.11f)
-    val nsfwBorder = nsfwAccent.copy(alpha = 0.42f)
+    val warningColor = Color(0xFFB53B2C)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
-            .padding(top = 4.dp, bottom = 22.dp)
+            .padding(top = 4.dp, bottom = 18.dp)
             .testTag("reader-selection-direct-sheet"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // 1. Single-row light header: Title + compact NSFW capsule toggle + Close
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
-                    stringResource(R.string.v139_direct_title),
+                    text = stringResource(R.string.v139_direct_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = ink
                 )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (state.isNsfw) nsfwAccent.copy(alpha = 0.14f) else cardBg,
+                    border = BorderStroke(1.dp, if (state.isNsfw) nsfwAccent.copy(alpha = 0.55f) else hairline),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onToggleNsfw(!state.isNsfw) }
+                        .testTag("selection-direct-nsfw-switch")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (state.isNsfw) nsfwAccent else muted.copy(alpha = 0.45f))
+                        )
+                        Text(
+                            text = stringResource(R.string.v139_direct_nsfw_pill),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (state.isNsfw) nsfwAccent else muted
+                        )
+                    }
+                }
             }
-            IconButton(onClick = onDismiss) {
+            IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Outlined.Close, stringResource(R.string.i18n_cleanup_close), tint = ink)
             }
         }
 
-        // Collapsible excerpt preview (2-3 lines default)
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = cardBg,
-            border = BorderStroke(1.dp, hairline),
+        // Scrollable middle body so bottom action buttons always stay anchored
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .clickable { excerptExpanded = !excerptExpanded }
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // 2. Slim left-bar quote (max 2 lines by default; tap quote itself to expand/collapse)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { excerptExpanded = !excerptExpanded }
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    Modifier
+                        .width(2.5.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (state.isNsfw) nsfwAccent.copy(alpha = 0.55f) else accent.copy(alpha = 0.45f))
+                )
                 Text(
                     text = state.excerpt,
                     style = MaterialTheme.typography.bodySmall,
                     color = muted,
-                    maxLines = if (excerptExpanded) 12 else 3,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = if (excerptExpanded) 12 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+            }
+
+            // 3. Single-row compact recipe chips: [Style] · [Scheme] · (when NSFW: [Uncensored])
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("illustration-recipe-bar"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        stringResource(
-                            if (excerptExpanded) R.string.v139_direct_excerpt_collapse
-                            else R.string.v139_direct_excerpt_expand
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent
+                    val styleLabel = state.recipe.styleName.ifBlank { stringResource(R.string.v139_recipe_style_unset) }
+                    val schemeLabel = state.recipe.schemeName.ifBlank { stringResource(R.string.v139_recipe_scheme_unset) }
+                    DirectChip(
+                        text = styleLabel,
+                        highlight = state.recipe.styleName.isNotBlank(),
+                        warning = state.recipe.hasStyleWarning || state.recipe.styleName.isBlank(),
+                        ink = ink, muted = muted, accent = accent, warningColor = warningColor,
+                        surfaceColor = cardBg, borderColor = hairline,
+                        tag = "recipe-chip-style",
+                        onClick = onClickStyle
                     )
-                    Icon(
-                        if (excerptExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                        null,
-                        tint = accent,
-                        modifier = Modifier.size(16.dp)
+                    DirectChip(
+                        text = schemeLabel,
+                        highlight = false,
+                        warning = state.recipe.hasSchemeWarning || state.recipe.schemeName.isBlank(),
+                        ink = ink, muted = muted, accent = accent, warningColor = warningColor,
+                        surfaceColor = cardBg, borderColor = hairline,
+                        tag = "recipe-chip-scheme",
+                        onClick = onClickScheme
                     )
-                }
-            }
-        }
-
-        // Shared Recipe Bar
-        IllustrationRecipeBar(
-            state = state.recipe.copy(
-                showUncensoredChip = state.isNsfw,
-                uncensoredModelName = state.uncensoredModelName,
-                hasUncensoredWarning = state.isNsfw && state.uncensoredModelName.isNullOrBlank()
-            ),
-            ink = ink,
-            muted = muted,
-            accent = accent,
-            surfaceColor = cardBg,
-            borderColor = hairline,
-            onClickMode = onClickMode,
-            onClickStyle = onClickStyle,
-            onClickScheme = onClickScheme,
-            onClickUncensored = onOpenUncensoredConfig
-        )
-
-        // NSFW Mode Toggle Card
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = if (state.isNsfw) nsfwBg else cardBg,
-            border = BorderStroke(1.dp, if (state.isNsfw) nsfwBorder else hairline),
-            modifier = Modifier.fillMaxWidth().testTag("selection-direct-nsfw-card")
-        ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            stringResource(R.string.v139_direct_nsfw_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (state.isNsfw) nsfwAccent else ink
-                        )
-                        Text(
-                            stringResource(
-                                if (state.isNsfw) R.string.v139_direct_nsfw_desc_on
-                                else R.string.v139_direct_nsfw_desc_off
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (state.isNsfw) nsfwAccent.copy(alpha = 0.85f) else muted
+                    if (state.isNsfw) {
+                        val uncensored = state.uncensoredModelName?.takeIf(String::isNotBlank)
+                        DirectChip(
+                            text = uncensored ?: stringResource(R.string.v139_recipe_uncensored_unset),
+                            highlight = uncensored != null,
+                            warning = uncensored == null,
+                            ink = ink, muted = muted, accent = nsfwAccent, warningColor = warningColor,
+                            surfaceColor = cardBg, borderColor = hairline,
+                            tag = "recipe-chip-uncensored",
+                            onClick = onOpenUncensoredConfig
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Switch(
-                        checked = state.isNsfw,
-                        onCheckedChange = onToggleNsfw,
-                        modifier = Modifier.testTag("selection-direct-nsfw-switch")
-                    )
                 }
-                AnimatedVisibility(visible = state.isNsfw) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val model = state.uncensoredModelName?.takeIf(String::isNotBlank)
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    if (model != null) Icons.Outlined.AutoAwesome else Icons.Outlined.WarningAmber,
-                                    null,
-                                    tint = nsfwAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (model != null) {
-                                        stringResource(R.string.v139_direct_nsfw_model_bound, model)
-                                    } else {
-                                        stringResource(R.string.v139_direct_nsfw_model_missing)
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = nsfwAccent,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                            if (model == null) {
-                                TextButton(onClick = onOpenUncensoredConfig) {
-                                    Text(
-                                        stringResource(R.string.v139_direct_nsfw_go_config),
-                                        color = nsfwAccent,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                        if (!state.autoSwitchedSchemeName.isNullOrBlank()) {
-                            Text(
-                                stringResource(R.string.v139_direct_nsfw_scheme_hint, state.autoSwitchedSchemeName),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = nsfwAccent.copy(alpha = 0.85f)
-                            )
-                        }
+                if (state.isNsfw) {
+                    val model = state.uncensoredModelName?.takeIf(String::isNotBlank)
+                    val switched = state.autoSwitchedSchemeName?.takeIf(String::isNotBlank)
+                    val hintText = when {
+                        model == null -> stringResource(R.string.v139_direct_nsfw_hint_missing)
+                        switched != null -> stringResource(R.string.v139_direct_nsfw_hint_switched, switched)
+                        else -> stringResource(R.string.v139_direct_nsfw_hint_ready, model)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = model == null, onClick = onOpenUncensoredConfig)
+                            .padding(horizontal = 2.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            if (model == null) Icons.Outlined.WarningAmber else Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (model == null) warningColor else nsfwAccent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = hintText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (model == null) warningColor else nsfwAccent.copy(alpha = 0.88f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
-        }
 
-        // Character Capsule Row
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                stringResource(R.string.v139_direct_characters_title),
-                style = MaterialTheme.typography.labelLarge,
-                color = muted,
-                fontWeight = FontWeight.Medium
-            )
+            // 4. Clean character capsule row (no big section heading, >= 32.dp edit hotspot, no cluttered badge)
             if (state.characters.isEmpty()) {
                 Text(
-                    stringResource(R.string.v139_direct_characters_empty),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = stringResource(R.string.v139_direct_characters_empty),
+                    style = MaterialTheme.typography.labelMedium,
                     color = muted
                 )
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     state.characters.forEach { chip ->
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = if (chip.selected) accent.copy(alpha = 0.14f) else cardBg,
                             border = BorderStroke(1.dp, if (chip.selected) accent.copy(alpha = 0.5f) else hairline),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable { onToggleCharacter(chip.key) }
-                                .testTag("direct-char-${chip.key}")
+                            modifier = Modifier.testTag("direct-char-${chip.key}")
                         ) {
                             Row(
-                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 10.dp, end = 2.dp)
                             ) {
-                                if (chip.selected) {
-                                    Icon(Icons.Outlined.Check, null, tint = accent, modifier = Modifier.size(14.dp))
-                                }
-                                Text(
-                                    chip.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (chip.selected) accent else ink,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                if (chip.wardrobeStripped && state.isNsfw) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { onToggleCharacter(chip.key) }
+                                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (chip.selected) {
+                                        Icon(Icons.Outlined.Check, null, tint = accent, modifier = Modifier.size(14.dp))
+                                    }
                                     Text(
-                                        stringResource(R.string.v139_direct_wardrobe_stripped),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = nsfwAccent
+                                        text = chip.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (chip.selected) accent else ink,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
-                                Icon(
-                                    Icons.Outlined.Edit,
-                                    null,
-                                    tint = muted,
+                                Box(
                                     modifier = Modifier
-                                        .size(14.dp)
+                                        .size(32.dp)
+                                        .clip(CircleShape)
                                         .clickable { onEditCharacter(chip.key) }
-                                )
+                                        .testTag("direct-char-edit-${chip.key}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Edit,
+                                        contentDescription = stringResource(R.string.v139_direct_edit_character_cd),
+                                        tint = muted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Expandable "Draft Prompt First" editor
-        AnimatedVisibility(visible = state.draftExpanded) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, hairline),
-                modifier = Modifier.fillMaxWidth().testTag("selection-direct-draft-editor")
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        stringResource(R.string.v139_direct_draft_section_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ink
-                    )
-                    OutlinedTextField(
-                        value = state.draftPositive,
-                        onValueChange = onDraftPositiveChange,
-                        label = { Text(stringResource(R.string.v139_direct_draft_positive)) },
-                        minLines = 3,
-                        maxLines = 5,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = state.draftNegative,
-                        onValueChange = onDraftNegativeChange,
-                        label = { Text(stringResource(R.string.v139_direct_draft_negative)) },
-                        minLines = 2,
-                        maxLines = 3,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    state.draftCharacterPrompts.forEachIndexed { idx, slot ->
-                        OutlinedTextField(
-                            value = slot,
-                            onValueChange = { onDraftCharacterPromptChange(idx, it) },
-                            label = { Text(stringResource(R.string.v139_direct_draft_character_slot, idx + 1)) },
-                            minLines = 1,
-                            maxLines = 3,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (!state.draftWarning.isNullOrBlank()) {
-                        Text(
-                            state.draftWarning,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = nsfwAccent
-                        )
-                    }
-                }
+            // 5. Streamlined prompt editor
+            AnimatedVisibility(visible = state.draftExpanded) {
+                ReaderSelectionDirectPromptEditor(
+                    positive = state.draftPositive,
+                    negative = state.draftNegative,
+                    characterPrompts = state.draftCharacterPrompts,
+                    promptModelLabel = state.promptModelLabel.ifBlank { state.uncensoredModelName.orEmpty() },
+                    draftWarning = state.draftWarning,
+                    ink = ink,
+                    muted = muted,
+                    accent = accent,
+                    nsfwAccent = nsfwAccent,
+                    surfaceColor = cardBg,
+                    hairline = hairline,
+                    onPositiveChange = onDraftPositiveChange,
+                    onNegativeChange = onDraftNegativeChange,
+                    onCharacterPromptChange = onDraftCharacterPromptChange,
+                    onClearDraft = onClearDraft,
+                    onRedraft = onClickDraftPrompt
+                )
             }
         }
 
-        // Bottom dual buttons
+        // 6. Pinned bottom dual action buttons
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -457,14 +401,19 @@ fun ReaderSelectionDirectContent(
                 enabled = !state.isDrafting && !state.isGenerating,
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, hairline),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("selection-direct-draft-btn")
+                modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("selection-direct-draft-btn")
             ) {
                 if (state.isDrafting) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.v139_direct_drafting))
                 } else {
-                    Text(stringResource(R.string.v139_direct_action_draft))
+                    Text(
+                        stringResource(
+                            if (state.draftExpanded) R.string.v139_direct_action_redraft
+                            else R.string.v139_direct_action_draft
+                        )
+                    )
                 }
             }
             Button(
@@ -475,10 +424,14 @@ fun ReaderSelectionDirectContent(
                     contentColor = if (state.isNsfw) Color.White else onAccent
                 ),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1.2f).heightIn(min = 48.dp).testTag("selection-direct-generate-btn")
+                modifier = Modifier.weight(1.3f).heightIn(min = 46.dp).testTag("selection-direct-generate-btn")
             ) {
                 if (state.isGenerating) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = onAccent)
+                    CircularProgressIndicator(
+                        Modifier.size(15.dp),
+                        strokeWidth = 2.dp,
+                        color = if (state.isNsfw) Color.White else onAccent
+                    )
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.v139_direct_generating))
                 } else {

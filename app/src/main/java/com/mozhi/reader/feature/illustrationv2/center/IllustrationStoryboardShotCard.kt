@@ -3,6 +3,7 @@ package com.mozhi.reader.feature.illustrationv2.center
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,14 +44,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.mozhi.reader.R
 import com.mozhi.reader.feature.illustrationv2.IllustrationShotUi
 import com.mozhi.reader.feature.illustrationv2.ShotStatus
+import java.io.File
 
 @Composable
 internal fun StoryboardShotCard(
@@ -123,24 +128,56 @@ internal fun StoryboardShotCard(
                 ) {
                     shot.candidates.forEach { candidate ->
                         val selected = candidate.selected
+                        val thumbFile = candidate.localImagePath?.takeIf(String::isNotBlank)?.let(::File)
+                            ?.takeIf { it.isFile && it.length() > 0L }
                         Box(
                             Modifier
                                 .size(width = 76.dp, height = 96.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
                                 .clickable { onSelectCandidate(candidate.versionId, candidate.index) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(Icons.Outlined.Image, null, tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(
-                                    candidate.label.ifBlank {
-                                        stringResource(R.string.v139_studio_candidate_label, candidate.index + 1)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            if (thumbFile != null) {
+                                AsyncImage(
+                                    model = thumbFile,
+                                    contentDescription = candidate.label,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
                                 )
+                                Surface(
+                                    shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+                                    color = Color.Black.copy(alpha = 0.52f),
+                                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = candidate.label.ifBlank {
+                                            stringResource(R.string.v139_studio_candidate_label, candidate.index + 1)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Outlined.Image, null, tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        candidate.label.ifBlank {
+                                            stringResource(R.string.v139_studio_candidate_label, candidate.index + 1)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                }
                             }
                         }
                     }
@@ -233,9 +270,10 @@ internal fun StoryboardShotCard(
                         }
                     }
                     else -> {
+                        val canDrawNow = !busy && (shot.canGenerate || (shot.canReview && !shot.promptDraft))
                         Button(
                             onClick = onGenerate,
-                            enabled = !busy,
+                            enabled = canDrawNow,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.height(36.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp)

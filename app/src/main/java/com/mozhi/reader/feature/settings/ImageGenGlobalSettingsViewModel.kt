@@ -9,6 +9,9 @@ import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.core.characteranalysis.AutoAnalysisSettings
+import com.mozhi.reader.core.database.dao.AiProviderDao
+import com.mozhi.reader.core.database.entity.AiModelType
+import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.director.DirectorPresetFile
 import com.mozhi.reader.core.director.StDirectorPresetFile
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationDefaultsStore
@@ -16,6 +19,8 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolic
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.illustration.vision.StylePresetState
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
+import com.mozhi.reader.core.media.UncensoredPromptSettings
+import com.mozhi.reader.core.media.UncensoredPromptSettingsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
@@ -23,6 +28,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -41,7 +47,10 @@ data class ImageGenGlobalState(
     val globalLore: List<LoreEntry> = emptyList(),
     val libraryBusy: Boolean = false,
     val libraryNotice: String? = null,
-    val libraryNoticeIsError: Boolean = false
+    val libraryNoticeIsError: Boolean = false,
+    val regularPromptModelLabel: String = "",
+    val uncensoredSettings: UncensoredPromptSettings = UncensoredPromptSettings(),
+    val availablePromptModels: List<PromptModelOption> = emptyList()
 )
 
 private data class ImageGenGlobalSnapshot(
@@ -50,13 +59,18 @@ private data class ImageGenGlobalSnapshot(
     val styles: StylePresetState,
     val directorFile: DirectorPresetFile,
     val stFile: StDirectorPresetFile,
-    val globalLore: List<LoreEntry>
+    val globalLore: List<LoreEntry>,
+    val regularPromptModelLabel: String,
+    val uncensoredSettings: UncensoredPromptSettings,
+    val availablePromptModels: List<PromptModelOption>
 )
 
 @HiltViewModel
 class ImageGenGlobalSettingsViewModel @Inject constructor(
     private val defaults: IllustrationAutomationDefaultsStore,
     private val runtime: NovelAiIllustrationRuntime,
+    private val uncensoredSettings: UncensoredPromptSettingsStore,
+    private val providerDao: AiProviderDao,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ImageGenGlobalState())
@@ -73,7 +87,10 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                         styles = loadStyles(),
                         directorFile = loadDirectors(),
                         stFile = loadStPresets(),
-                        globalLore = loadGlobalLore()
+                        globalLore = loadGlobalLore(),
+                        regularPromptModelLabel = loadRegularPromptLabel(),
+                        uncensoredSettings = uncensoredSettings.current(),
+                        availablePromptModels = loadAvailablePromptModels()
                     )
                 }.getOrNull()
             }
@@ -84,9 +101,36 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                     styles = loaded.styles,
                     directorFile = loaded.directorFile,
                     stFile = loaded.stFile,
-                    globalLore = loaded.globalLore
+                    globalLore = loaded.globalLore,
+                    regularPromptModelLabel = loaded.regularPromptModelLabel,
+                    uncensoredSettings = loaded.uncensoredSettings,
+                    availablePromptModels = loaded.availablePromptModels
                 )
             } ?: mutable.value).copy(loaded = true)
+        }
+    }
+
+    fun setUncensoredModel(providerId: Long?, modelName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            uncensoredSettings.setUncensoredModel(providerId, modelName)
+            val updated = uncensoredSettings.current()
+            mutable.value = mutable.value.copy(uncensoredSettings = updated)
+        }
+    }
+
+    fun setAutoFallbackOnContentFilter(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            uncensoredSettings.setAutoFallbackOnContentFilter(enabled)
+            val updated = uncensoredSettings.current()
+            mutable.value = mutable.value.copy(uncensoredSettings = updated)
+        }
+    }
+
+    fun setNsfwDirectorPresetId(presetId: String?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            uncensoredSettings.setNsfwDirectorPresetId(presetId)
+            val updated = uncensoredSettings.current()
+            mutable.value = mutable.value.copy(uncensoredSettings = updated)
         }
     }
 
@@ -286,5 +330,24 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
         runtime.lore.list().entries
             .filter { it.scope == LoreScope.GLOBAL }
             .sortedWith(compareBy({ it.order }, { it.id }))
+    }.getOrDefault(emptyList())
+
+    private suspend fun loadRegularPromptLabel(): String = runCatching {
+        val assignment = providerDao.getAssignment(ModelRole.IMAGE_PROMPT)
+            ?: providerDao.getAssignment(ModelRole.CHAT)
+            ?: return@runCatching ""
+        val model = assignment.modelId?.let { providerDao.getModel(it) } ?: return@runCatching ""
+        val provider = providerDao.getProvider(model.providerId) ?: return@runCatching model.modelName
+        "${provider.name} · ${model.modelName}"
+    }.getOrDefault("")
+
+    private suspend fun loadAvailablePromptModels(): List<PromptModelOption> = runCatching {
+        val providers = providerDao.observeProviders().first().associateBy { it.id }
+        providerDao.observeModels().first()
+            .filter { it.type == AiModelType.CHAT && it.enabled }
+            .mapNotNull { model ->
+                val provider = providers[model.providerId] ?: return@mapNotNull null
+                PromptModelOption(provider.id, provider.name, model.modelName)
+            }
     }.getOrDefault(emptyList())
 }

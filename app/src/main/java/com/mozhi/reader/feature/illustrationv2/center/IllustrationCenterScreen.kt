@@ -231,6 +231,13 @@ fun IllustrationCenterScreen(
                 onOpenBookLore = {
                     bookSettingsOpen = false
                     bookLoreOpen = true
+                },
+                onSavePolicy = { nextPolicy ->
+                    centerViewModel.saveVisionSetup(
+                        nextPolicy,
+                        center.activeDirectorPresetId,
+                        center.directorFollowModel
+                    )
                 }
             )
         }

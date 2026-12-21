@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
@@ -57,7 +60,8 @@ fun ImageGenPromptModelSection(
     directorFile: DirectorPresetFile,
     onSelectUncensoredModel: (Long?, String) -> Unit,
     onToggleAutoFallback: (Boolean) -> Unit,
-    onSelectNsfwDirectorPreset: (String?) -> Unit
+    onSelectNsfwDirectorPreset: (String?) -> Unit,
+    onClickRegularModel: () -> Unit = {}
 ) {
     var showModelPicker by remember { mutableStateOf(false) }
     var showDirectorPicker by remember { mutableStateOf(false) }
@@ -92,7 +96,7 @@ fun ImageGenPromptModelSection(
                 subtitle = regularModelLabel.ifBlank {
                     stringResource(R.string.v139_settings_prompt_regular_sub)
                 },
-                onClick = {}
+                onClick = onClickRegularModel
             )
             MoReadRowDivider()
             MoReadRow(
@@ -140,7 +144,10 @@ fun ImageGenPromptModelSection(
             onDismissRequest = { showModelPicker = false },
             title = { Text(stringResource(R.string.v139_settings_pick_model_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     availableModels.forEach { option ->
                         val selected = option.providerId == uncensoredSettings.uncensoredProviderId &&
                             option.modelName == uncensoredSettings.uncensoredModelName
@@ -183,7 +190,10 @@ fun ImageGenPromptModelSection(
             onDismissRequest = { showDirectorPicker = false },
             title = { Text(stringResource(R.string.v139_settings_nsfw_director_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

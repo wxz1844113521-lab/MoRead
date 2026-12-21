@@ -82,6 +82,7 @@ internal enum class ImageGenSettingsPage { HOME, SCHEME, STYLE, DIRECTOR, LORE }
 @Composable
 fun ImageGenSettingsScreen(
     onBack: () -> Unit,
+    onOpenAiServices: () -> Unit = {},
     settingsViewModel: ImageGenSettingsViewModel = hiltViewModel(),
     globalViewModel: ImageGenGlobalSettingsViewModel = hiltViewModel()
 ) {
@@ -147,6 +148,18 @@ fun ImageGenSettingsScreen(
                 onDelete = globalViewModel::deleteGlobalLore,
                 onToggle = globalViewModel::setGlobalLoreEnabled,
                 onImport = globalViewModel::importGlobalLore
+            )
+        },
+        promptModelSection = {
+            ImageGenPromptModelSection(
+                regularModelLabel = global.regularPromptModelLabel,
+                uncensoredSettings = global.uncensoredSettings,
+                availableModels = global.availablePromptModels,
+                directorFile = global.directorFile,
+                onSelectUncensoredModel = globalViewModel::setUncensoredModel,
+                onToggleAutoFallback = globalViewModel::setAutoFallbackOnContentFilter,
+                onSelectNsfwDirectorPreset = globalViewModel::setNsfwDirectorPresetId,
+                onClickRegularModel = onOpenAiServices
             )
         }
     )

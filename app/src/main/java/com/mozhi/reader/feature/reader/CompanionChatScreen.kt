@@ -102,7 +102,8 @@ fun CompanionChatPane(
     incomingIllustration: ReaderIllustrationRequest? = null,
     onIllustrationConsumed: (ReaderIllustrationRequest) -> Unit = {},
     onOpenGlobalImageSettings: () -> Unit = {},
-    embedded: Boolean = true, illustrationContent: (@Composable () -> Unit)? = null
+    embedded: Boolean = true, illustrationContent: (@Composable () -> Unit)? = null,
+    directViewModel: ReaderSelectionDirectViewModel = hiltViewModel()
 ) {
     val onBack = onClose
     var activeTab by rememberSaveable(bookId) { mutableStateOf(companionAssistantTab(initialTab)) }
@@ -312,8 +313,8 @@ fun CompanionChatPane(
             companionViewModel.generatePlotSummary(sceneQuote)
         },
         onGenerateIllustration = {
-            activeTab = COMPANION_ASSISTANT_TAB_ILLUSTRATION
-            buildCompanionIllustrationRequest(bookId, chapterIndex, sceneQuote)?.let { localIncomingIllustration = it }
+            if (chapterIndex >= 0 && sceneQuote.isNotBlank()) directViewModel.openFromCompanionText(bookId, chapterIndex, sceneQuote)
+            else { activeTab = COMPANION_ASSISTANT_TAB_ILLUSTRATION; buildCompanionIllustrationRequest(bookId, chapterIndex, sceneQuote)?.let { localIncomingIllustration = it } }
         },
         onToggleSpoilerProtection = {
             companionViewModel.setSpoilerProtectionEnabled(!state.spoilerProtectionEnabled)
@@ -453,9 +454,10 @@ fun CompanionChatPane(
                                     },
                                     onPlayVoice = mediaViewModel::playCachedSpeech,
                                     footer = {
-                                        CompanionBubbleIllustrateFooter(entry, bookId, chapterIndex, state.isStreaming, palette) {
-                                            localIncomingIllustration = it
-                                            activeTab = COMPANION_ASSISTANT_TAB_ILLUSTRATION
+                                        CompanionBubbleIllustrateFooter(entry, bookId, chapterIndex, state.isStreaming, palette) { req ->
+                                            val text = (entry.part as? CompanionBubblePart.Text)?.text.orEmpty()
+                                            if (chapterIndex >= 0 && text.isNotBlank()) directViewModel.openFromCompanionText(bookId, chapterIndex, text)
+                                            else { localIncomingIllustration = req; activeTab = COMPANION_ASSISTANT_TAB_ILLUSTRATION }
                                         }
                                     }
                                 )
@@ -651,6 +653,7 @@ fun CompanionChatPane(
     previewImagePath?.let { path -> AlertDialog(onDismissRequest = { previewImagePath = null },
         confirmButton = { TextButton(onClick = { previewImagePath = null }) { Text(androidx.compose.ui.res.stringResource(R.string.common_close)) } },
         text = { Column { com.mozhi.reader.ui.components.ImageExportActions(path); AsyncImage(model = File(path), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth()) } }) }
+    ReaderSelectionDirectDialogHost(directViewModel, palette, onOpenGlobalImageSettings)
 }
 
 /** 浮动顶部区域（角色栏 + 伴读｜生图分段条）高度，列表据此留出顶部空间。 */

@@ -132,7 +132,8 @@ fun ReaderScreen(
     companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
     selectionMediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel(),
     listenViewModel: ReaderListenViewModel = hiltViewModel(),
-    inlineArtViewModel: ReaderInlineArtViewModel = hiltViewModel()
+    inlineArtViewModel: ReaderInlineArtViewModel = hiltViewModel(),
+    directViewModel: ReaderSelectionDirectViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val aiState by aiViewModel.uiState.collectAsStateWithLifecycle()
@@ -940,10 +941,7 @@ fun ReaderScreen(
                             loreExtractInput = viewModel.visualLoreInputForSelection(state.currentChapterIndex, range, text)
                         } else {
                             val chapterIndex = state.currentChapterIndex
-                            coroutineScope.launch {
-                                viewModel.illustrationRequestForDisplayed(bookId, chapterIndex, listOf(range))
-                                    ?.let(onOpenIllustration)
-                            }
+                            coroutineScope.launch { openSelectionDirectForRanges(bookId, chapterIndex, listOf(range), viewModel, directViewModel) }
                         }
                     }
                 CompositionLocalProvider(LocalLoreExtractActionBridge provides loreExtractBridge) {
@@ -1081,53 +1079,40 @@ fun ReaderScreen(
         }
         ReaderImagePickOverlay(screenState.imagePick, palette, illustrateChapter) {
             coroutineScope.launch {
-                screenState.imagePick.completeIllustration(bookId) { chapter, ranges ->
-                    viewModel.illustrationRequestForDisplayed(bookId, chapter, ranges)
-                }?.let(onOpenIllustration)
+                val chapterIndex = screenState.imagePick.chapter
+                val ranges = screenState.imagePick.ranges
+                if (screenState.imagePick.active && ranges.isNotEmpty()) {
+                    screenState.imagePick.cancel()
+                    openSelectionDirectForRanges(bookId, chapterIndex, ranges, viewModel, directViewModel)
+                }
             }
         }
-        if (screenState.illustrationQuickPanelVisible) {
-            val readerStyleControl = rememberReaderStylePresetControl(bookId, visible = true)
-            ReaderIllustrationQuickPanel(
-                chapterTitle = chapterTitle,
-                artEmbedded = artEmbedded,
-                onDismiss = { screenState.illustrationQuickPanelVisible = false },
-                onSelectPassage = {
-                    screenState.illustrationQuickPanelVisible = false
-                    screenState.imagePick.start()
-                    screenState.chromeVisible = false
-                },
-                onIllustrateChapter = {
-                    screenState.illustrationQuickPanelVisible = false
-                    illustrateChapter()
-                },
-                onOpenStudio = {
-                    screenState.illustrationQuickPanelVisible = false
-                    screenState.chromeVisible = false
-                    onOpenIllustrationSection(bookId, state.currentChapterIndex, "create")
-                },
-                onArtEmbeddedChange = viewModel::toggleArtEmbedded,
-                policy = state.illustrationAutomationPolicy,
-                onPolicyChange = viewModel::updateIllustrationAutomationPolicy,
-                tasks = state.illustrationAutomationTasks,
-                onCancelTask = { task -> viewModel.cancelIllustrationAutomationTask(task.id) },
-                illustrationDisplayMode = illustrationDisplayMode,
-                onIllustrationDisplayModeChange = { mode ->
-                    illustrationDisplayMode = mode
-                    illustrationPrefs.save(mode)
-                },
-                chapterIndex = state.currentChapterIndex,
-                onStartBatch = { count ->
-                    viewModel.startIllustrationBatch(state.currentChapterIndex, count)
-                    screenState.chromeVisible = false
-                },
-                onRetryUnfinished = { viewModel.retryIllustrationForChapter(state.currentChapterIndex) },
-                stylePresets = readerStyleControl.presets,
-                activeStyleId = readerStyleControl.activeStyleId,
-                onSelectStylePreset = readerStyleControl.onSelect,
-                palette = palette
-            )
-        }
+        ReaderIllustrationFlowHost(
+            bookId = bookId,
+            chapterIndex = state.currentChapterIndex,
+            chapterTitle = chapterTitle,
+            artEmbedded = artEmbedded,
+            quickPanelVisible = screenState.illustrationQuickPanelVisible,
+            onDismissQuickPanel = { screenState.illustrationQuickPanelVisible = false },
+            onStartSelectPassage = { screenState.illustrationQuickPanelVisible = false; screenState.imagePick.start(); screenState.chromeVisible = false },
+            onIllustrateChapter = { screenState.illustrationQuickPanelVisible = false; illustrateChapter() },
+            onOpenStudio = { screenState.illustrationQuickPanelVisible = false; screenState.chromeVisible = false; onOpenIllustrationSection(bookId, state.currentChapterIndex, "create") },
+            onOpenImageGenSettings = onOpenImageGenSettings,
+            onArtEmbeddedChange = viewModel::toggleArtEmbedded,
+            policy = state.illustrationAutomationPolicy,
+            onPolicyChange = viewModel::updateIllustrationAutomationPolicy,
+            tasks = state.illustrationAutomationTasks,
+            onCancelTask = { viewModel.cancelIllustrationAutomationTask(it.id) },
+            illustrationDisplayMode = illustrationDisplayMode,
+            onIllustrationDisplayModeChange = { illustrationDisplayMode = it; illustrationPrefs.save(it) },
+            onStartBatch = { viewModel.startIllustrationBatch(state.currentChapterIndex, it); screenState.chromeVisible = false },
+            onRetryChapter = viewModel::retryIllustrationForChapter,
+            onJumpToOffset = { ch, offset -> viewModel.goToPosition(ch, offset) },
+            visibleIllustrationsCount = visibleIllustrations.size,
+            palette = palette,
+            snackbarHostState = snackbarHostState,
+            directViewModel = directViewModel
+        )
         if (!screenState.detailsVisible) {
             if (autoRead.running && scrollMode && autoRead.settings.showGuide) AutoReadGuide(palette)
             ReaderChrome(

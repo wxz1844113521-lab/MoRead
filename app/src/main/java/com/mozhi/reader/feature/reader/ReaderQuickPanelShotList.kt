@@ -31,14 +31,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.mozhi.reader.R
+import java.io.File
 
-enum class QuickPanelShotStatus { PLANNED, GENERATING, ADOPTED, FAILED }
+enum class QuickPanelShotStatus { PLANNED, GENERATING, CANDIDATE, ADOPTED, FAILED }
 
 data class QuickPanelShotItem(
     val id: String,
@@ -46,7 +49,8 @@ data class QuickPanelShotItem(
     val status: QuickPanelShotStatus,
     val summary: String,
     val error: String = "",
-    val charOffset: Int = 0
+    val charOffset: Int = 0,
+    val imagePath: String? = null
 )
 
 /** Live chapter storyboard shot list embedded inside [ReaderIllustrationQuickPanel]. */
@@ -133,18 +137,20 @@ private fun QuickPanelShotRow(
     val okColor = Color(0xFF2E6F4E)
     val statusColor = when (shot.status) {
         QuickPanelShotStatus.ADOPTED -> okColor
-        QuickPanelShotStatus.GENERATING -> accent
+        QuickPanelShotStatus.CANDIDATE, QuickPanelShotStatus.GENERATING -> accent
         QuickPanelShotStatus.FAILED -> errorColor
         QuickPanelShotStatus.PLANNED -> muted
     }
     val statusLabel = stringResource(
         when (shot.status) {
             QuickPanelShotStatus.ADOPTED -> R.string.v139_quick_shot_status_adopted
+            QuickPanelShotStatus.CANDIDATE -> R.string.v139_quick_shot_status_candidate
             QuickPanelShotStatus.GENERATING -> R.string.v139_quick_shot_status_generating
             QuickPanelShotStatus.FAILED -> R.string.v139_quick_shot_status_failed
             QuickPanelShotStatus.PLANNED -> R.string.v139_quick_shot_status_planned
         }
     )
+    val thumbFile = shot.imagePath?.takeIf(String::isNotBlank)?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -156,7 +162,10 @@ private fun QuickPanelShotRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = shot.status == QuickPanelShotStatus.ADOPTED, onClick = onJump)
+            .clickable(
+                enabled = shot.status == QuickPanelShotStatus.ADOPTED || shot.status == QuickPanelShotStatus.CANDIDATE,
+                onClick = onJump
+            )
             .testTag("quick-shot-item-${shot.id}")
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -171,14 +180,20 @@ private fun QuickPanelShotRow(
                         .background(statusColor.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    when (shot.status) {
-                        QuickPanelShotStatus.GENERATING ->
+                    when {
+                        thumbFile != null -> AsyncImage(
+                            model = thumbFile,
+                            contentDescription = shot.summary,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize()
+                        )
+                        shot.status == QuickPanelShotStatus.GENERATING ->
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = accent)
-                        QuickPanelShotStatus.ADOPTED ->
-                            Icon(Icons.Outlined.Image, null, tint = okColor, modifier = Modifier.size(20.dp))
-                        QuickPanelShotStatus.FAILED ->
+                        shot.status == QuickPanelShotStatus.ADOPTED || shot.status == QuickPanelShotStatus.CANDIDATE ->
+                            Icon(Icons.Outlined.Image, null, tint = statusColor, modifier = Modifier.size(20.dp))
+                        shot.status == QuickPanelShotStatus.FAILED ->
                             Icon(Icons.Outlined.ErrorOutline, null, tint = errorColor, modifier = Modifier.size(20.dp))
-                        QuickPanelShotStatus.PLANNED ->
+                        else ->
                             Icon(Icons.Outlined.Schedule, null, tint = muted, modifier = Modifier.size(18.dp))
                     }
                 }

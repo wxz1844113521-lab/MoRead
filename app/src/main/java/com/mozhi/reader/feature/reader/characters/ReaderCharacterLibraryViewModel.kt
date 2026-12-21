@@ -31,6 +31,8 @@ import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.library.StudioLibraryRepository
 import com.mozhi.reader.core.media.MaterialParts
 import com.mozhi.reader.core.retrieval.ReadingScope
+import com.mozhi.reader.feature.illustrationv2.center.CharacterQuickEditDraft
+import com.mozhi.reader.feature.illustrationv2.center.persistCharacterQuickEdit
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
@@ -316,20 +318,14 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
     fun deleteOutfit(id: String) = execute {
         scope()
         val existing = materials.getMaterial(id)
-        require(existing != null && existing.bookId == bookId && existing.kind == MaterialParts.KIND_OUTFIT) {
-            context.getString(R.string.nai_library_outfit_changed)
-        }
-        materials.deleteMaterial(id)
-        refresh()
+        require(existing != null && existing.bookId == bookId && existing.kind == MaterialParts.KIND_OUTFIT) { context.getString(R.string.nai_library_outfit_changed) }
+        materials.deleteMaterial(id); refresh()
     }
     fun setOutfitEnabled(id: String, enabled: Boolean) = execute {
         scope()
         val existing = materials.getMaterial(id)
-        require(existing != null && existing.bookId == bookId && existing.kind == MaterialParts.KIND_OUTFIT) {
-            context.getString(R.string.nai_library_outfit_changed)
-        }
-        materials.saveMaterial(existing.copy(enabled = enabled, updatedAt = System.currentTimeMillis()))
-        refresh()
+        require(existing != null && existing.bookId == bookId && existing.kind == MaterialParts.KIND_OUTFIT) { context.getString(R.string.nai_library_outfit_changed) }
+        materials.saveMaterial(existing.copy(enabled = enabled, updatedAt = System.currentTimeMillis())); refresh()
     }
     /** Accepts or rejects every pending suggestion in one pass. */
     fun reviewAllSuggestions(accept: Boolean, lockAppearance: Boolean = true) = execute {
@@ -485,14 +481,16 @@ class ReaderCharacterLibraryViewModel @Inject constructor(
         materials.saveMaterial(outfit.copy(name = name.trim(), description = detail.trim(), enabled = enabled, updatedAt = now))
         refresh()
     }
+    fun saveQuickEdit(draft: CharacterQuickEditDraft, onDone: () -> Unit = {}) = execute {
+        scope()
+        persistCharacterQuickEdit(bookId, chapterIndex, draft, workbench, consistency, database, runtime.storyLooks)
+        refresh(); kotlinx.coroutines.withContext(Dispatchers.Main) { onDone() }
+    }
     private fun execute(action: suspend () -> Unit) {
         if (mutable.value.busy) return
         mutable.update { it.copy(busy = true, error = null, mergeNote = null) }
         viewModelScope.launch(Dispatchers.IO) {
-            try { action() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { mutable.update { it.copy(error = error.message ?: error.javaClass.simpleName) } }
-            finally { mutable.update { it.copy(busy = false) } }
+            try { action() } catch (cancelled: CancellationException) { throw cancelled } catch (error: Exception) { mutable.update { it.copy(error = error.message ?: error.javaClass.simpleName) } } finally { mutable.update { it.copy(busy = false) } }
         }
     }
 }

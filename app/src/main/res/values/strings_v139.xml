@@ -9,41 +9,50 @@
     <string name="v139_recipe_uncensored_unset">无审查未配</string>
 
     <!-- Selection Direct Sheet -->
-    <string name="v139_direct_title">选段直出配图</string>
-    <string name="v139_direct_excerpt_expand">展开原文</string>
-    <string name="v139_direct_excerpt_collapse">收起原文</string>
-    <string name="v139_direct_nsfw_title">NSFW 无审查模式</string>
-    <string name="v139_direct_nsfw_desc_on">已自动剥离角色常服并放行非全年龄方案</string>
-    <string name="v139_direct_nsfw_desc_off">按当前全年龄规则规划与出图</string>
-    <string name="v139_direct_nsfw_model_bound">无审查模型：%1$s</string>
+    <string name="v139_direct_title">选段出图</string>
+    <string name="v139_direct_nsfw_pill">NSFW</string>
+    <string name="v139_direct_nsfw_hint_ready">无审查 · 已去常服 · %1$s</string>
+    <string name="v139_direct_nsfw_hint_switched">已切至 %1$s 并去常服</string>
+    <string name="v139_direct_nsfw_hint_missing">未配置无审查模型，点此绑定</string>
     <string name="v139_direct_nsfw_model_missing">尚未配置无审查提示词模型</string>
     <string name="v139_direct_nsfw_go_config">去配置</string>
-    <string name="v139_direct_nsfw_scheme_hint">已自动避开全年龄限制方案，当前使用：%1$s</string>
-    <string name="v139_direct_characters_title">本段出场角色</string>
-    <string name="v139_direct_characters_empty">未识别到角色，可按纯场景绘制</string>
-    <string name="v139_direct_wardrobe_stripped">已剥离常服</string>
-    <string name="v139_direct_draft_section_title">提示词草稿（可原地修改）</string>
-    <string name="v139_direct_draft_positive">正向提示词</string>
-    <string name="v139_direct_draft_negative">负向提示词</string>
+    <string name="v139_direct_characters_empty">未识别到出场角色，将按纯场景绘制</string>
+    <string name="v139_direct_edit_character_cd">微调角色</string>
+    <string name="v139_direct_draft_positive">画面提示词</string>
+    <string name="v139_direct_draft_clear">清空</string>
+    <string name="v139_direct_draft_advanced_summary">高级词条（负面 · %1$d 个角色槽位）</string>
+    <string name="v139_direct_draft_advanced_negative_only">高级词条（负面提示词）</string>
+    <string name="v139_direct_draft_negative">负面提示词</string>
     <string name="v139_direct_draft_character_slot">角色槽位 %1$d</string>
-    <string name="v139_direct_action_draft">先写词再画</string>
-    <string name="v139_direct_action_generate">直接出图</string>
+    <string name="v139_direct_action_draft">先写词</string>
+    <string name="v139_direct_action_redraft">重写词</string>
+    <string name="v139_direct_action_generate">立即出图</string>
     <string name="v139_direct_action_generate_from_draft">按此词出图</string>
-    <string name="v139_direct_drafting">正在写词…</string>
-    <string name="v139_direct_generating">正在出图…</string>
+    <string name="v139_direct_drafting">写词中…</string>
+    <string name="v139_direct_generating">出图中…</string>
+    <string name="v139_direct_pick_style_title">选择临时画风</string>
+    <string name="v139_direct_pick_scheme_title">选择生图方案</string>
+    <string name="v139_direct_style_follow_book">跟随本书画风</string>
+    <string name="v139_direct_uncensored_dialog_title">需要无审查模型</string>
+    <string name="v139_direct_uncensored_dialog_desc">当前开启了 NSFW 模式，但尚未绑定可用的无审查提示词模型。为避免把敏感提示词发往常规审查模型，请先在生图设置中配置无审查模型。</string>
+    <string name="v139_direct_embed_done">插图已嵌入正文</string>
 
     <!-- Reader Quick Panel -->
+    <string name="v139_quick_select_passage">选段出图</string>
     <string name="v139_quick_auto_title">自动边读边画</string>
     <string name="v139_quick_auto_desc_on">边流式规划边出图，画完自动上屏</string>
     <string name="v139_quick_auto_desc_off">关闭时仅手动点击生成</string>
     <string name="v139_quick_review_before_gen">生图前先审词</string>
     <string name="v139_quick_review_before_gen_desc">规划完成后停在待确认态，可微调提示词</string>
     <string name="v139_quick_prefetch_chapters">预画章数</string>
+    <string name="v139_quick_tasks_running">进行中任务 (%1$d)</string>
+    <string name="v139_quick_task_cancel">取消</string>
     <string name="v139_quick_shot_list_title">本章分镜实时列表</string>
     <string name="v139_quick_shot_list_count">共 %1$d 镜</string>
     <string name="v139_quick_shot_list_empty">本章尚未生成分镜，点击「画本章」立即开始流式出图</string>
     <string name="v139_quick_shot_status_planned">待绘制</string>
     <string name="v139_quick_shot_status_generating">绘制中</string>
+    <string name="v139_quick_shot_status_candidate">待插入</string>
     <string name="v139_quick_shot_status_adopted">已上屏</string>
     <string name="v139_quick_shot_status_failed">失败</string>
     <string name="v139_quick_shot_retry">重试</string>
@@ -51,6 +60,7 @@
     <string name="v139_quick_draw_chapter">画本章</string>
     <string name="v139_quick_draw_batch">连画 %1$d 章</string>
     <string name="v139_quick_fold_display">显示与排版设置</string>
+    <string name="v139_quick_switched_builtin_toast">已切回内置多镜并重新规划本章</string>
 
     <!-- Reader Inline Placeholder -->
     <string name="v139_inline_generating_title">AI 配图绘制中…</string>

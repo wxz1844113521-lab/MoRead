@@ -389,6 +389,9 @@ class NovelAiIllustrationViewModel @Inject constructor(
         )
         refresh()
     }
+    fun approveAndGenerate(ids: List<String>) = execute {
+        mutable.value.session?.let { approveAndGenerateShots(runtime, it.id, ids, mutable.value.candidateCount); refresh() }
+    }
     fun adoptSelected() = execute {
         val session = mutable.value.session ?: return@execute
         val ids = adoptableShotIds(session)

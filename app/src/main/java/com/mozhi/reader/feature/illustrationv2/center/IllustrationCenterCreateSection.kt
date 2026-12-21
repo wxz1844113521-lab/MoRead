@@ -33,13 +33,19 @@ import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.illustrationv2.SessionStatus
 import com.mozhi.reader.ai.illustrationv2.ShotStatus as SessionShotStatus
+import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.feature.illustrationv2.IllustrationNotice
 import com.mozhi.reader.feature.illustrationv2.ShotStatus
 import com.mozhi.reader.feature.illustrationv2.host.IllustrationHostState
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
 import com.mozhi.reader.feature.illustrationv2.host.needsSnapshotUpdate
 import com.mozhi.reader.feature.illustrationv2.host.toIllustrationUi
+import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
+import com.mozhi.reader.feature.reader.ReaderPassageSelection
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class CenterConfirmation(
     val message: Int,
@@ -94,6 +100,16 @@ internal fun IllustrationCenterCreateSection(
     var reconcilingShotId by remember { mutableStateOf<String?>(null) }
     var confirmation by remember(session?.id) { mutableStateOf<CenterConfirmation?>(null) }
     var quickEditDraft by remember { mutableStateOf<CharacterQuickEditDraft?>(null) }
+    var passagePickerOpen by remember { mutableStateOf(false) }
+    var activeStyleName by remember(center.bookId) { mutableStateOf("") }
+    LaunchedEffect(center.bookId, state.chapter) {
+        activeStyleName = withContext(Dispatchers.IO) {
+            runCatching {
+                StylePresetStore(File(context.filesDir, "nai-vision/style-presets-v1.json"))
+                    .activeStyleForBook(center.bookId)?.let { stylePresetName(it) }.orEmpty()
+            }.getOrDefault("")
+        }
+    }
 
     LaunchedEffect(focusSelectionKey) {
         if (!focusSelectionKey.isNullOrBlank()) onFocusSelectionConsumed()
@@ -150,7 +166,7 @@ internal fun IllustrationCenterCreateSection(
     val chapter = state.chapter
     val scheme = chapter?.schemes?.firstOrNull { it.id == state.schemeId }
     val running = session?.status == SessionStatus.RUNNING
-    val generatableIds = uiShots.filter { it.canGenerate }.map { it.id }
+    val generatableIds = uiShots.filter { it.canGenerate || (it.canReview && !it.promptDraft) }.map { it.id }
     val adoptableCount = uiShots.count { it.status == ShotStatus.CANDIDATE }
 
     val primaryAction = when {
@@ -160,10 +176,11 @@ internal fun IllustrationCenterCreateSection(
         else -> StoryboardPrimaryAction(StoryboardPrimaryActionKind.PLAN_CHAPTER)
     }
 
+    val isStMode = state.lore.stActivePresetId != null
     val recipeState = IllustrationRecipeBarState(
-        isStPresetMode = state.lore.directorName.contains("ST", ignoreCase = true),
-        modeLabel = state.lore.directorName,
-        styleName = state.lore.directorName.takeIf(String::isNotBlank).orEmpty(),
+        isStPresetMode = isStMode,
+        modeLabel = if (isStMode) state.lore.directorName else "",
+        styleName = activeStyleName,
         schemeName = scheme?.name.orEmpty(),
         characterCount = state.selections.size,
         hasSchemeWarning = scheme == null
@@ -176,6 +193,7 @@ internal fun IllustrationCenterCreateSection(
             name = ch.name,
             appearanceZh = look?.natural.orEmpty(),
             tagsEn = look?.tags.orEmpty(),
+            outfit = pillOutfitSummary(chapter, ch.key),
             locked = ch.appearanceLocked
         )
     }
@@ -187,7 +205,7 @@ internal fun IllustrationCenterCreateSection(
         running = running,
         primaryAction = primaryAction,
         errorBanner = state.error,
-        onSelectPassages = { onOpenSection(IllustrationCenterSection.CREATE) },
+        onSelectPassages = { passagePickerOpen = true },
         onPlanChapter = { onChapterDialog(true) },
         onClearDrafts = viewModel::clearDrafts,
         onClickCharacter = { pill ->
@@ -204,16 +222,27 @@ internal fun IllustrationCenterCreateSection(
         onClickRecipeStyle = { onOpenSection(IllustrationCenterSection.SETTINGS) },
         onClickRecipeScheme = { onOpenSection(IllustrationCenterSection.SETTINGS) },
         onOpenShotDetail = { activeShotId = it },
-        onGenerateShot = { viewModel.generate(listOf(it)) },
+        onGenerateShot = { viewModel.approveAndGenerate(listOf(it)) },
         onRedrawShot = { viewModel.analyzeShot(it, true) },
         onAdoptShot = { shotId, versionId, idx -> viewModel.adopt(shotId, versionId, idx) },
         onSelectCandidate = { shotId, versionId, idx -> viewModel.selectCandidate(shotId, versionId, idx) },
         onRetryShot = { viewModel.analyzeShot(it, true) },
+        onSaveInlinePrompt = { shotId, editedPositive ->
+            val target = uiShots.firstOrNull { it.id == shotId }
+            if (target != null) {
+                viewModel.editPrompt(
+                    shotId,
+                    editedPositive,
+                    target.negative,
+                    target.characterFields.map { it.second }
+                )
+            }
+        },
         onPrimaryAction = {
             when (primaryAction.kind) {
                 StoryboardPrimaryActionKind.PAUSE -> viewModel.pause()
                 StoryboardPrimaryActionKind.ADOPT_ALL -> viewModel.adoptSelected()
-                StoryboardPrimaryActionKind.GENERATE_ALL -> viewModel.generate(generatableIds)
+                StoryboardPrimaryActionKind.GENERATE_ALL -> viewModel.approveAndGenerate(generatableIds)
                 StoryboardPrimaryActionKind.PLAN_CHAPTER -> onChapterDialog(true)
             }
         }
@@ -225,8 +254,25 @@ internal fun IllustrationCenterCreateSection(
             onDismiss = { quickEditDraft = null },
             onSave = { updated ->
                 quickEditDraft = null
-                characterViewModel.let { /* saved into character library when wired */ }
-                @Suppress("UNUSED_VARIABLE") val ignored = updated
+                characterViewModel.saveQuickEdit(updated) { viewModel.reload() }
+            }
+        )
+    }
+
+    if (passagePickerOpen && chapter != null) {
+        StudioPassagePickSheet(
+            chapterIndex = center.chapterIndex,
+            chapterBody = chapter.body,
+            onDismiss = { passagePickerOpen = false },
+            onConfirm = { picked ->
+                passagePickerOpen = false
+                val req = ReaderIllustrationRequest(
+                    bookId = center.bookId,
+                    chapterIndex = center.chapterIndex,
+                    passages = picked.map { ReaderPassageSelection(it.id, it.startOffset, it.endOffset, it.text, it.stableAnchor) }
+                )
+                viewModel.accept(req)
+                if (picked.size == 1) viewModel.directGenerateSingleDraft() else viewModel.splitDrafts()
             }
         )
     }
@@ -284,4 +330,13 @@ internal fun CenterStageRail(stage: Int, hasSession: Boolean, hasSplit: Boolean,
             }
         }
     }
+}
+
+private fun pillOutfitSummary(
+    chapter: com.mozhi.reader.core.illustrationv2.host.HostChapterContext?,
+    characterKey: String
+): String {
+    if (chapter == null) return ""
+    val outfitId = chapter.outfits.firstOrNull { it.name.contains(characterKey, ignoreCase = true) }?.detail
+    return outfitId.orEmpty()
 }

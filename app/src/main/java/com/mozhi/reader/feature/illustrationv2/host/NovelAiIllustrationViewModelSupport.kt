@@ -133,6 +133,33 @@ internal fun splitMoveUpAt(
     return next
 }
 
+internal suspend fun approveAndGenerateShots(
+    runtime: NovelAiIllustrationRuntime,
+    sessionId: String,
+    ids: List<String>,
+    candidateCount: Int
+) {
+    val distinctIds = ids.distinct()
+    if (distinctIds.isEmpty()) return
+    val session = runtime.sessions.get(sessionId)
+    for (id in distinctIds) {
+        val shot = session.shots.firstOrNull { it.id == id } ?: continue
+        if (shot.status == com.mozhi.reader.ai.illustrationv2.ShotStatus.REVIEW) {
+            val active = shot.versions.firstOrNull { it.id == shot.activeVersionId } ?: continue
+            if (!active.frozenPrompt.draft) {
+                runtime.service.approve(sessionId, id, active.frozenPrompt.fingerprint)
+            }
+        }
+    }
+    runtime.service.generateApproved(
+        sessionId = sessionId,
+        shotIds = distinctIds,
+        candidatesPerShot = candidateCount,
+        continueOnShotFailure = true,
+        interShotCooldownMillis = 1_200L
+    )
+}
+
 internal fun splitMergePreviousAt(
     proposals: List<com.mozhi.reader.ai.illustrationv2.ProposedShot>,
     index: Int
@@ -148,4 +175,31 @@ internal fun splitMergePreviousAt(
     )
     next.removeAt(index)
     return next
+}
+
+internal suspend fun approveAndGenerateShots(
+    runtime: NovelAiIllustrationRuntime,
+    sessionId: String,
+    ids: List<String>,
+    candidateCount: Int
+) {
+    val distinctIds = ids.distinct()
+    if (distinctIds.isEmpty()) return
+    val session = runtime.sessions.get(sessionId)
+    for (id in distinctIds) {
+        val shot = session.shots.firstOrNull { it.id == id } ?: continue
+        if (shot.status == com.mozhi.reader.ai.illustrationv2.ShotStatus.REVIEW) {
+            val active = shot.versions.firstOrNull { it.id == shot.activeVersionId } ?: continue
+            if (!active.frozenPrompt.draft) {
+                runtime.service.approve(sessionId, id, active.frozenPrompt.fingerprint)
+            }
+        }
+    }
+    runtime.service.generateApproved(
+        sessionId = sessionId,
+        shotIds = distinctIds,
+        candidatesPerShot = candidateCount,
+        continueOnShotFailure = true,
+        interShotCooldownMillis = 1_200L
+    )
 }

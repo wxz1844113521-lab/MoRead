@@ -207,6 +207,17 @@ internal fun ReaderIllustrationQuickPanelContent(
                 )
             }
             TextButton(
+                onClick = onSelectPassage,
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.testTag("reader-illustration-select-passage")
+            ) {
+                Text(
+                    stringResource(R.string.v139_quick_select_passage),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = accent
+                )
+            }
+            TextButton(
                 onClick = onOpenStudio,
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 modifier = Modifier.testTag("reader-illustration-open-studio")
@@ -371,6 +382,16 @@ internal fun ReaderIllustrationQuickPanelContent(
             onJumpToShot = onJumpToShot,
             onRetryShot = onRetryShot,
             onSwitchBuiltinAndRetry = onSwitchBuiltinAndRetry
+        )
+
+        QuickPanelActiveTasksStrip(
+            tasks = tasks,
+            ink = ink,
+            muted = muted,
+            accent = accent,
+            surfaceColor = groupColor,
+            hairline = hairline,
+            onCancelTask = onCancelTask
         )
 
         // Layer 4: Folded Low-frequency Display Settings

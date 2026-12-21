@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -120,7 +121,7 @@ fun CharacterQuickEditContent(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Outlined.Lock, null, Modifier.padding(0.dp).heightIn(max = 12.dp))
+                                Icon(Icons.Outlined.Lock, null, Modifier.size(12.dp))
                                 Text(
                                     stringResource(R.string.v139_char_edit_locked),
                                     style = MaterialTheme.typography.labelSmall

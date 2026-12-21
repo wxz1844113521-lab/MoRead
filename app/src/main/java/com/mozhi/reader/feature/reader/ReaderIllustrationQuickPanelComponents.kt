@@ -161,3 +161,59 @@ internal fun ReaderSelectableChip(
         modifier = modifier.testTag(tag)
     )
 }
+
+@Composable
+internal fun QuickPanelActiveTasksStrip(
+    tasks: List<com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask>,
+    ink: Color,
+    muted: Color,
+    accent: Color,
+    surfaceColor: Color,
+    hairline: Color,
+    onCancelTask: (com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask) -> Unit
+) {
+    val active = tasks.filter {
+        it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.QUEUED ||
+            it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.RUNNING
+    }
+    if (active.isEmpty()) return
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = surfaceColor,
+        border = BorderStroke(1.dp, hairline),
+        modifier = Modifier.fillMaxWidth().testTag("reader-illustration-active-tasks")
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.v139_quick_tasks_running, active.size),
+                style = MaterialTheme.typography.labelMedium,
+                color = muted,
+                fontWeight = FontWeight.Medium
+            )
+            active.take(3).forEach { task ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        stringResource(R.string.v138_chapter_number, task.chapterIndex + 1),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ink
+                    )
+                    androidx.compose.material3.TextButton(
+                        onClick = { onCancelTask(task) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("reader-illustration-cancel-task-${task.id}")
+                    ) {
+                        Text(
+                            stringResource(R.string.v139_quick_task_cancel),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

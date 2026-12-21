@@ -40,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationSimpleState
 import com.mozhi.reader.core.illustration.automation.IllustrationDensity
+import com.mozhi.reader.core.illustration.automation.toSimpleState
 import com.mozhi.reader.feature.illustrationv2.center.IllustrationDiagnosticCard
 import com.mozhi.reader.feature.illustrationv2.center.densityLabel
 import com.mozhi.reader.feature.illustrationv2.center.modeLabel
@@ -97,6 +99,45 @@ internal fun NewBookDefaultPolicySheet(
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("image-gen-defaults-close")) {
                     Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.v134_settings_policy_close))
+                }
+            }
+            val simple = IllustrationAutomationPolicy(
+                mode = mode,
+                density = density,
+                preGenerateChapters = pregen,
+                immersiveAuthorized = immersiveAuthorized
+            ).toSimpleState()
+            MoReadSection {
+                MoReadSwitchRow(
+                    title = stringResource(R.string.v139_quick_auto_title),
+                    subtitle = stringResource(
+                        if (simple.autoIllustrateWhileReading) R.string.v139_quick_auto_desc_on
+                        else R.string.v139_quick_auto_desc_off
+                    ),
+                    checked = simple.autoIllustrateWhileReading,
+                    enabled = !global.saving,
+                    onCheckedChange = { enabled ->
+                        val next = simple.copy(autoIllustrateWhileReading = enabled)
+                            .toPolicy(IllustrationAutomationPolicy(density = density, preGenerateChapters = pregen))
+                        mode = next.mode
+                        immersiveAuthorized = next.immersiveAuthorized
+                    },
+                    modifier = Modifier.testTag("image-gen-defaults-simple-auto")
+                )
+                if (simple.autoIllustrateWhileReading) {
+                    MoReadSwitchRow(
+                        title = stringResource(R.string.v139_quick_review_before_gen),
+                        subtitle = stringResource(R.string.v139_quick_review_before_gen_desc),
+                        checked = simple.reviewBeforeGenerating,
+                        enabled = !global.saving,
+                        onCheckedChange = { review ->
+                            val next = simple.copy(reviewBeforeGenerating = review)
+                                .toPolicy(IllustrationAutomationPolicy(density = density, preGenerateChapters = pregen))
+                            mode = next.mode
+                            immersiveAuthorized = next.immersiveAuthorized
+                        },
+                        modifier = Modifier.testTag("image-gen-defaults-simple-review")
+                    )
                 }
             }
             MoReadSection {

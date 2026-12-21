@@ -46,6 +46,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.toSimpleState
 import com.mozhi.reader.core.illustration.vision.StylePresetState
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.feature.illustrationv2.FoldSection
@@ -80,7 +81,8 @@ internal fun BookIllustrationSettingsSheet(
     onReconfigure: () -> Unit,
     onSaveAsDefault: () -> Unit,
     bookLoreEntries: List<LoreEntry> = emptyList(),
-    onOpenBookLore: (() -> Unit)? = null
+    onOpenBookLore: (() -> Unit)? = null,
+    onSavePolicy: ((IllustrationAutomationPolicy) -> Unit)? = null
 ) {
     MoReadBottomSheet(onDismissRequest = onDismiss) {
         BookIllustrationSettingsContent(
@@ -94,7 +96,8 @@ internal fun BookIllustrationSettingsSheet(
             onReconfigure = onReconfigure,
             onSaveAsDefault = onSaveAsDefault,
             bookLoreEntries = bookLoreEntries,
-            onOpenBookLore = onOpenBookLore
+            onOpenBookLore = onOpenBookLore,
+            onSavePolicy = onSavePolicy
         )
     }
 }
@@ -113,7 +116,8 @@ internal fun BookIllustrationSettingsContent(
     styleStore: StylePresetStore? = null,
     onStyleChanged: () -> Unit = {},
     bookLoreEntries: List<LoreEntry> = emptyList(),
-    onOpenBookLore: (() -> Unit)? = null
+    onOpenBookLore: (() -> Unit)? = null,
+    onSavePolicy: ((IllustrationAutomationPolicy) -> Unit)? = null
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -142,21 +146,13 @@ internal fun BookIllustrationSettingsContent(
             )
         }
         if (onOpenBookLore != null) {
-            val bookLoreTotal = bookLoreEntries.count {
-                it.scope == LoreScope.BOOK && it.bookId == center.bookId
-            }
-            val bookLoreEnabled = bookLoreEntries.count {
-                it.scope == LoreScope.BOOK && it.bookId == center.bookId && it.enabled
-            }
+            val total = bookLoreEntries.count { it.scope == LoreScope.BOOK && it.bookId == center.bookId }
+            val enabled = bookLoreEntries.count { it.scope == LoreScope.BOOK && it.bookId == center.bookId && it.enabled }
             MoReadSection(tone = SemanticSlot.KNOWLEDGE) {
                 MoReadRow(
                     icon = Icons.Outlined.MenuBook,
                     title = stringResource(R.string.v135_book_lore_title),
-                    subtitle = stringResource(
-                        R.string.v135_book_lore_settings_subtitle,
-                        bookLoreEnabled,
-                        bookLoreTotal
-                    ),
+                    subtitle = stringResource(R.string.v135_book_lore_settings_subtitle, enabled, total),
                     onClick = onOpenBookLore,
                     modifier = Modifier.testTag("book-settings-open-book-lore")
                 )
@@ -168,7 +164,8 @@ internal fun BookIllustrationSettingsContent(
             characterState = characterState,
             onSetBookAnalysisOverride = onSetBookAnalysisOverride,
             onReconfigure = onReconfigure,
-            onSaveAsDefault = onSaveAsDefault
+            onSaveAsDefault = onSaveAsDefault,
+            onSavePolicy = onSavePolicy
         )
         BookStyleSection(
             bookId = center.bookId,
@@ -241,9 +238,11 @@ private fun BookAutomationSection(
     characterState: ReaderCharacterLibraryState,
     onSetBookAnalysisOverride: (useOverride: Boolean, enabled: Boolean) -> Unit,
     onReconfigure: () -> Unit,
-    onSaveAsDefault: () -> Unit
+    onSaveAsDefault: () -> Unit,
+    onSavePolicy: ((IllustrationAutomationPolicy) -> Unit)? = null
 ) {
     val policy = center.automationPolicy ?: IllustrationAutomationPolicy()
+    val simple = policy.toSimpleState()
     val override = characterState.bookOverride
     var useOverride by remember(override) { mutableStateOf(override != null) }
     var bookEnabled by remember(override) {
@@ -254,6 +253,35 @@ private fun BookAutomationSection(
         icon = Icons.Outlined.Tune,
         tone = SemanticSlot.AI
     ) {
+        if (onSavePolicy != null) {
+            MoReadSwitchRow(
+                title = stringResource(R.string.v139_quick_auto_title),
+                subtitle = stringResource(
+                    if (simple.autoIllustrateWhileReading) R.string.v139_quick_auto_desc_on
+                    else R.string.v139_quick_auto_desc_off
+                ),
+                checked = simple.autoIllustrateWhileReading,
+                enabled = !center.visionSetupSaving,
+                onCheckedChange = { enabled ->
+                    onSavePolicy(simple.copy(autoIllustrateWhileReading = enabled).toPolicy(policy))
+                },
+                modifier = Modifier.testTag("book-settings-simple-auto")
+            )
+            if (simple.autoIllustrateWhileReading) {
+                MoReadRowDivider()
+                MoReadSwitchRow(
+                    title = stringResource(R.string.v139_quick_review_before_gen),
+                    subtitle = stringResource(R.string.v139_quick_review_before_gen_desc),
+                    checked = simple.reviewBeforeGenerating,
+                    enabled = !center.visionSetupSaving,
+                    onCheckedChange = { review ->
+                        onSavePolicy(simple.copy(reviewBeforeGenerating = review).toPolicy(policy))
+                    },
+                    modifier = Modifier.testTag("book-settings-simple-review")
+                )
+            }
+            MoReadRowDivider()
+        }
         MoReadBlock {
             Text(
                 stringResource(
