@@ -33,7 +33,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: cloud-dev-verify-${{ github.ref }}
@@ -234,3 +234,45 @@ jobs:
           path: app/build/outputs/apk/performance/app-performance.apk
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Publish Performance APK to GitHub Releases
+        if: ${{ inputs.build_apk == true && github.repository == 'wxz1844113521-lab/MoRead' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC_APK="app/build/outputs/apk/performance/app-performance.apk"
+          if [[ ! -f "$SRC_APK" ]]; then
+            echo "APK not found at $SRC_APK"
+            exit 1
+          fi
+          mkdir -p dist
+          DIST_APK="dist/MoRead-v1.39-preview-performance.apk"
+          cp "$SRC_APK" "$DIST_APK"
+
+          TAG="v1.39-preview"
+          TITLE="MoRead v1.39 预览版（文生图全流程重构）"
+          NOTES="自动构建自 \`${{ github.sha }}\`（分支 \`${{ github.ref_name }}\`，run #${{ github.run_id }}）。直接下载 \`MoRead-v1.39-preview-performance.apk\` 即可安装，无需解压。"
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -fa "$TAG" -m "$TITLE" "${{ github.sha }}"
+            git push origin "refs/tags/$TAG" --force
+            gh release edit "$TAG" \
+              --repo "${{ github.repository }}" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --prerelease
+            gh release upload "$TAG" "$DIST_APK" \
+              --repo "${{ github.repository }}" \
+              --clobber
+          else
+            gh release create "$TAG" "$DIST_APK" \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --prerelease \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi
