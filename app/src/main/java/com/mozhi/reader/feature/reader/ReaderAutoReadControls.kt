@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -89,6 +90,9 @@ internal fun AutoReadSettingsSheet(
     var draft by remember { mutableStateOf(initial.normalized()) }
     var showSpeedWheel by remember { mutableStateOf(false) }
     var showIntervalWheel by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scrollLabel = stringResource(R.string.pb_autoread_mode_scroll)
+    val paginatedLabel = stringResource(R.string.pb_autoread_mode_paginated)
     val scrollSpeedValues = listOf(40, 60, 80, 100, 120, 150, 180, 200, 250, 300, 350, 400)
     val intervalValues = listOf(3, 5, 8, 10, 12, 15, 20, 25, 30, 40, 45, 60, 90, 120)
 
@@ -116,12 +120,7 @@ internal fun AutoReadSettingsSheet(
             options = listOf(PageMode.SCROLL, PageMode.PAGINATED),
             selected = draft.mode,
             onSelect = { draft = draft.copy(mode = it) },
-            label = { mode ->
-                stringResource(
-                    if (mode == PageMode.SCROLL) R.string.pb_autoread_mode_scroll
-                    else R.string.pb_autoread_mode_paginated
-                )
-            }
+            label = { mode -> if (mode == PageMode.SCROLL) scrollLabel else paginatedLabel }
         )
         if (draft.mode == PageMode.SCROLL) {
             val speedFactor = draft.scrollDpPerSecond / 24f
@@ -170,11 +169,14 @@ internal fun AutoReadSettingsSheet(
     }
 
     if (showSpeedWheel) {
-        val opts = factorWheelOptions(
-            valuesHundredths = scrollSpeedValues,
-            formatLabel = { stringResource(R.string.pb_autoread_scroll_speed_value, it) },
-            subtitle = stringResource(R.string.pb_autoread_scroll_speed_desc)
-        )
+        val speedDesc = stringResource(R.string.pb_autoread_scroll_speed_desc)
+        val opts = remember(context, speedDesc) {
+            factorWheelOptions(
+                valuesHundredths = scrollSpeedValues,
+                formatLabel = { context.getString(R.string.pb_autoread_scroll_speed_value, it) },
+                subtitle = speedDesc
+            )
+        }
         MoReadWheelPickerSheet(
             title = stringResource(R.string.pb_autoread_scroll_speed),
             options = opts,

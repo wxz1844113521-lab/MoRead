@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,19 +68,22 @@ fun SleepTimerSheet(
     var selectedChapterValue by remember(current?.plan) {
         val raw = when (val plan = current?.plan) {
             SleepTimerPlan.EndOfChapter -> 0
-            is SleepTimerPlan.Chapters -> plan.count.coerceIn(1, 20)
+            is SleepTimerPlan.Chapters -> plan.chapters.coerceIn(1, 20)
             else -> 0
         }
         mutableIntStateOf(raw)
     }
     var showWheel by remember { mutableStateOf(false) }
 
-    val timeOptions = steppedIntWheelOptions(
-        start = 5,
-        endInclusive = 180,
-        step = 5,
-        label = { stringResource(R.string.pb_sleep_minute_option, it) }
-    )
+    val context = LocalContext.current
+    val timeOptions = remember(context) {
+        steppedIntWheelOptions(
+            start = 5,
+            endInclusive = 180,
+            step = 5,
+            label = { context.getString(R.string.pb_sleep_minute_option, it) }
+        )
+    }
     val endChapterLabel = stringResource(R.string.pb_sleep_end_of_chapter)
     val endChapterDesc = stringResource(R.string.pb_sleep_end_of_chapter_desc)
     val chapterOptions = buildList {

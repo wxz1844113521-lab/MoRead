@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -66,6 +67,11 @@ fun TtsTuningSections(
     includeRateControls: Boolean = true
 ) {
     var activeWheel by remember { mutableStateOf<TtsWheelKind?>(null) }
+    val systemEngineLabel = stringResource(R.string.pb_tts_engine_system)
+    val aiEngineLabel = stringResource(R.string.pb_tts_engine_ai)
+    val granularitySentence = stringResource(R.string.pb_tts_granularity_sentence)
+    val granularityParagraph = stringResource(R.string.pb_tts_granularity_paragraph)
+    val granularityChapter = stringResource(R.string.pb_tts_granularity_chapter)
 
     if (includeEngineSection) {
         TuningSection(stringResource(R.string.pb_tts_section_engine)) {
@@ -73,12 +79,7 @@ fun TtsTuningSections(
                 options = listOf(TtsEngineMode.SYSTEM, TtsEngineMode.AI),
                 selected = settings.engineMode,
                 onSelect = actions.onEngineModeChange,
-                label = { mode ->
-                    stringResource(
-                        if (mode == TtsEngineMode.SYSTEM) R.string.pb_tts_engine_system
-                        else R.string.pb_tts_engine_ai
-                    )
-                }
+                label = { mode -> if (mode == TtsEngineMode.SYSTEM) systemEngineLabel else aiEngineLabel }
             )
             if (settings.engineMode == TtsEngineMode.AI) {
                 OutlinedTextField(
@@ -159,13 +160,11 @@ fun TtsTuningSections(
             selected = settings.synthesisGranularity,
             onSelect = actions.onGranularityChange,
             label = { granularity ->
-                stringResource(
-                    when (granularity) {
-                        TtsSynthesisGranularity.SENTENCE -> R.string.pb_tts_granularity_sentence
-                        TtsSynthesisGranularity.PARAGRAPH -> R.string.pb_tts_granularity_paragraph
-                        TtsSynthesisGranularity.CHAPTER -> R.string.pb_tts_granularity_chapter
-                    }
-                )
+                when (granularity) {
+                    TtsSynthesisGranularity.SENTENCE -> granularitySentence
+                    TtsSynthesisGranularity.PARAGRAPH -> granularityParagraph
+                    TtsSynthesisGranularity.CHAPTER -> granularityChapter
+                }
             }
         )
         MoReadWheelSettingRow(
@@ -217,9 +216,12 @@ private fun TtsWheelHost(
     actions: TtsTuningActions,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     when (kind) {
         TtsWheelKind.SYSTEM_RATE -> {
-            val opts = factorWheelOptions((50..200 step 10).toList(), { stringResource(R.string.pb_tts_rate_value, it) })
+            val opts = remember(context) {
+                factorWheelOptions((50..200 step 10).toList(), { context.getString(R.string.pb_tts_rate_value, it) })
+            }
             MoReadWheelPickerSheet(
                 title = stringResource(R.string.pb_tts_rate),
                 options = opts,
@@ -229,7 +231,7 @@ private fun TtsWheelHost(
             )
         }
         TtsWheelKind.SYSTEM_PITCH -> {
-            val opts = factorWheelOptions((50..200 step 10).toList(), { it })
+            val opts = remember { factorWheelOptions((50..200 step 10).toList(), { it }) }
             MoReadWheelPickerSheet(
                 title = stringResource(R.string.pb_tts_pitch),
                 options = opts,
@@ -242,7 +244,9 @@ private fun TtsWheelHost(
             val start = (settings.aiSpeedRange.start * 100f).roundToInt()
             val end = (settings.aiSpeedRange.endInclusive * 100f).roundToInt().coerceAtLeast(start)
             val values = (start..end step 10).toList().ifEmpty { listOf(start) }
-            val opts = factorWheelOptions(values, { stringResource(R.string.pb_tts_rate_value, it) })
+            val opts = remember(context, start, end) {
+                factorWheelOptions(values, { context.getString(R.string.pb_tts_rate_value, it) })
+            }
             MoReadWheelPickerSheet(
                 title = stringResource(R.string.pb_tts_rate),
                 options = opts,
@@ -252,7 +256,9 @@ private fun TtsWheelHost(
             )
         }
         TtsWheelKind.AI_VOLUME -> {
-            val opts = factorWheelOptions((50..200 step 10).toList(), { stringResource(R.string.pb_tts_rate_value, it) })
+            val opts = remember(context) {
+                factorWheelOptions((50..200 step 10).toList(), { context.getString(R.string.pb_tts_rate_value, it) })
+            }
             MoReadWheelPickerSheet(
                 title = stringResource(R.string.pb_tts_volume),
                 options = opts,
@@ -262,7 +268,9 @@ private fun TtsWheelHost(
             )
         }
         TtsWheelKind.AI_PITCH -> {
-            val opts = steppedIntWheelOptions(-12, 12, 1, label = { stringResource(R.string.pb_tts_pitch_semitone, it) })
+            val opts = remember(context) {
+                steppedIntWheelOptions(-12, 12, 1, label = { context.getString(R.string.pb_tts_pitch_semitone, it) })
+            }
             MoReadWheelPickerSheet(
                 title = stringResource(R.string.pb_tts_pitch),
                 options = opts,
@@ -273,7 +281,9 @@ private fun TtsWheelHost(
         }
         TtsWheelKind.MAX_CHARS -> {
             val values = listOf(80, 120, 160, 200, 260, 320, 400, 500, 600, 800, 1000, 1200, 1500, 1800, 2000)
-            val opts = values.map { MoReadWheelOption(it, stringResource(R.string.pb_tts_max_chars_value, it)) }
+            val opts = remember(context) {
+                values.map { MoReadWheelOption(it, context.getString(R.string.pb_tts_max_chars_value, it)) }
+            }
             MoReadWheelPickerSheet(
                 title = stringResource(R.string.pb_tts_max_chars),
                 options = opts,
@@ -283,7 +293,9 @@ private fun TtsWheelHost(
             )
         }
         TtsWheelKind.CONCURRENCY -> {
-            val opts = steppedIntWheelOptions(1, 4, 1, label = { stringResource(R.string.pb_tts_concurrency_value, it) })
+            val opts = remember(context) {
+                steppedIntWheelOptions(1, 4, 1, label = { context.getString(R.string.pb_tts_concurrency_value, it) })
+            }
             MoReadWheelPickerSheet(
                 title = stringResource(R.string.pb_tts_concurrency),
                 options = opts,
@@ -293,7 +305,9 @@ private fun TtsWheelHost(
             )
         }
         TtsWheelKind.RETRY -> {
-            val opts = steppedIntWheelOptions(0, 5, 1, label = { stringResource(R.string.pb_tts_retry_value, it) })
+            val opts = remember(context) {
+                steppedIntWheelOptions(0, 5, 1, label = { context.getString(R.string.pb_tts_retry_value, it) })
+            }
             MoReadWheelPickerSheet(
                 title = stringResource(R.string.pb_tts_retry),
                 options = opts,
@@ -303,7 +317,9 @@ private fun TtsWheelHost(
             )
         }
         TtsWheelKind.PREFETCH -> {
-            val opts = steppedIntWheelOptions(0, 10, 1, label = { stringResource(R.string.pb_tts_prefetch_value, it) })
+            val opts = remember(context) {
+                steppedIntWheelOptions(0, 10, 1, label = { context.getString(R.string.pb_tts_prefetch_value, it) })
+            }
             MoReadWheelPickerSheet(
                 title = stringResource(R.string.pb_tts_prefetch),
                 options = opts,

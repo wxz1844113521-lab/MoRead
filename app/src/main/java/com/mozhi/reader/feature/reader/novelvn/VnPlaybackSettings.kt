@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -106,9 +107,12 @@ internal fun VnPlaybackSettings(
         )
     }
 
+    val context = LocalContext.current
     when (activeWheel) {
         VnWheelKind.TEXT_SIZE -> {
-            val opts = steppedIntWheelOptions(14, 26, 1, label = { stringResource(R.string.pb_vn_text_size_value, it) })
+            val opts = remember(context) {
+                steppedIntWheelOptions(14, 26, 1, label = { context.getString(R.string.pb_vn_text_size_value, it) })
+            }
             MoReadWheelPickerSheet(
                 title = stringResource(R.string.pb_vn_text_size_title),
                 options = opts,
