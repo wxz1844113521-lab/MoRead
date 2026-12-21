@@ -46,6 +46,7 @@
     <string name="v139_quick_review_before_gen_desc">规划完成后停在待确认态，可微调提示词</string>
     <string name="v139_quick_prefetch_chapters">预画章数</string>
     <string name="v139_quick_tasks_running">进行中任务 (%1$d)</string>
+    <string name="v139_quick_task_chapter">第 %1$d 章</string>
     <string name="v139_quick_task_cancel">取消</string>
     <string name="v139_quick_shot_list_title">本章分镜实时列表</string>
     <string name="v139_quick_shot_list_count">共 %1$d 镜</string>

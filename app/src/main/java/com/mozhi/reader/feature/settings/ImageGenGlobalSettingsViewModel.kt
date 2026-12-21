@@ -344,7 +344,7 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
     private suspend fun loadAvailablePromptModels(): List<PromptModelOption> = runCatching {
         val providers = providerDao.observeProviders().first().associateBy { it.id }
         providerDao.observeModels().first()
-            .filter { it.type == AiModelType.CHAT && it.enabled }
+            .filter { it.type == AiModelType.CHAT }
             .mapNotNull { model ->
                 val provider = providers[model.providerId] ?: return@mapNotNull null
                 PromptModelOption(provider.id, provider.name, model.modelName)

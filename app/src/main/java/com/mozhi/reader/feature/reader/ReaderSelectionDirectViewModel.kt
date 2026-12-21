@@ -21,7 +21,6 @@ import com.mozhi.reader.core.media.isSfwOnly
 import com.mozhi.reader.feature.illustrationv2.center.CharacterQuickEditDraft
 import com.mozhi.reader.feature.illustrationv2.center.IllustrationRecipeBarState
 import com.mozhi.reader.feature.illustrationv2.center.persistCharacterQuickEdit
-import com.mozhi.reader.feature.illustrationv2.center.stylePresetName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -140,7 +139,7 @@ class ReaderSelectionDirectViewModel @Inject constructor(
             ?: passages.joinToString("\n") { it.text.trim() }
         val chips = buildDirectCharacterChips(context, excerpt, isNsfw = false, existing = null)
         val recipe = IllustrationRecipeBarState(
-            styleName = activeStyle?.let { stylePresetName(it) }.orEmpty(),
+            styleName = activeStyle?.name.orEmpty(),
             schemeName = activePreset?.name.orEmpty(),
             hasStyleWarning = activeStyle == null,
             hasSchemeWarning = activePreset == null,
@@ -254,7 +253,7 @@ class ReaderSelectionDirectViewModel @Inject constructor(
             stylePickerOpen = false,
             sheet = cur.sheet.copy(
                 recipe = cur.sheet.recipe.copy(
-                    styleName = style?.let { stylePresetName(it) }.orEmpty(),
+                    styleName = style?.name.orEmpty(),
                     hasStyleWarning = style == null
                 )
             )

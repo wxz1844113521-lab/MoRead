@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.illustrationv2.SessionStatus
 import com.mozhi.reader.ai.illustrationv2.ShotStatus as SessionShotStatus
+import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.feature.illustrationv2.IllustrationNotice
 import com.mozhi.reader.feature.illustrationv2.ShotStatus
@@ -40,8 +41,8 @@ import com.mozhi.reader.feature.illustrationv2.host.IllustrationHostState
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
 import com.mozhi.reader.feature.illustrationv2.host.needsSnapshotUpdate
 import com.mozhi.reader.feature.illustrationv2.host.toIllustrationUi
+import com.mozhi.reader.feature.reader.ReaderIllustrationPassage
 import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
-import com.mozhi.reader.feature.reader.ReaderPassageSelection
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -101,15 +102,16 @@ internal fun IllustrationCenterCreateSection(
     var confirmation by remember(session?.id) { mutableStateOf<CenterConfirmation?>(null) }
     var quickEditDraft by remember { mutableStateOf<CharacterQuickEditDraft?>(null) }
     var passagePickerOpen by remember { mutableStateOf(false) }
-    var activeStyleName by remember(center.bookId) { mutableStateOf("") }
+    var activeStylePreset by remember(center.bookId) { mutableStateOf<StylePreset?>(null) }
     LaunchedEffect(center.bookId, state.chapter) {
-        activeStyleName = withContext(Dispatchers.IO) {
+        activeStylePreset = withContext(Dispatchers.IO) {
             runCatching {
                 StylePresetStore(File(context.filesDir, "nai-vision/style-presets-v1.json"))
-                    .activeStyleForBook(center.bookId)?.let { stylePresetName(it) }.orEmpty()
-            }.getOrDefault("")
+                    .activeStyleForBook(center.bookId)
+            }.getOrNull()
         }
     }
+    val activeStyleName = activeStylePreset?.let { stylePresetName(it) }.orEmpty()
 
     LaunchedEffect(focusSelectionKey) {
         if (!focusSelectionKey.isNullOrBlank()) onFocusSelectionConsumed()
@@ -176,7 +178,7 @@ internal fun IllustrationCenterCreateSection(
         else -> StoryboardPrimaryAction(StoryboardPrimaryActionKind.PLAN_CHAPTER)
     }
 
-    val isStMode = state.lore.stActivePresetId != null
+    val isStMode = state.lore.activeStDirectorId != null
     val recipeState = IllustrationRecipeBarState(
         isStPresetMode = isStMode,
         modeLabel = if (isStMode) state.lore.directorName else "",
@@ -269,7 +271,7 @@ internal fun IllustrationCenterCreateSection(
                 val req = ReaderIllustrationRequest(
                     bookId = center.bookId,
                     chapterIndex = center.chapterIndex,
-                    passages = picked.map { ReaderPassageSelection(it.id, it.startOffset, it.endOffset, it.text, it.stableAnchor) }
+                    passages = picked.map { ReaderIllustrationPassage(it.id, it.startOffset, it.endOffset, it.text, it.stableAnchor) }
                 )
                 viewModel.accept(req)
                 if (picked.size == 1) viewModel.directGenerateSingleDraft() else viewModel.splitDrafts()

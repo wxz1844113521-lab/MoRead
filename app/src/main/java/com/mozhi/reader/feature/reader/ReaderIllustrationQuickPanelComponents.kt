@@ -174,7 +174,9 @@ internal fun QuickPanelActiveTasksStrip(
 ) {
     val active = tasks.filter {
         it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.QUEUED ||
-            it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.RUNNING
+            it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING ||
+            it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED ||
+            it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.GENERATING
     }
     if (active.isEmpty()) return
     Surface(
@@ -197,7 +199,7 @@ internal fun QuickPanelActiveTasksStrip(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        stringResource(R.string.v138_chapter_number, task.chapterIndex + 1),
+                        stringResource(R.string.v139_quick_task_chapter, task.chapterIndex + 1),
                         style = MaterialTheme.typography.bodySmall,
                         color = ink
                     )

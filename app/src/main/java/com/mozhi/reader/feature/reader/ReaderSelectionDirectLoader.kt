@@ -10,7 +10,6 @@ import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.UncensoredPromptSettingsStore
 import com.mozhi.reader.feature.illustrationv2.center.IllustrationRecipeBarState
-import com.mozhi.reader.feature.illustrationv2.center.stylePresetName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -107,7 +106,7 @@ internal suspend fun fetchQuickPanelLiveSnapshot(
         recipe = IllustrationRecipeBarState(
             isStPresetMode = stPreset != null,
             modeLabel = stPreset?.name.orEmpty(),
-            styleName = activeStyle?.let { stylePresetName(it) }.orEmpty(),
+            styleName = activeStyle?.name.orEmpty(),
             schemeName = activeScheme?.name.orEmpty(),
             characterCount = charCount,
             uncensoredModelName = uncensoredName,

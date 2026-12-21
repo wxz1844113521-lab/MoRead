@@ -46,6 +46,7 @@
     <string name="v139_quick_review_before_gen_desc">Pause after planning so prompts can be tweaked</string>
     <string name="v139_quick_prefetch_chapters">Prefetch chapters</string>
     <string name="v139_quick_tasks_running">Active Tasks (%1$d)</string>
+    <string name="v139_quick_task_chapter">Ch. %1$d</string>
     <string name="v139_quick_task_cancel">Cancel</string>
     <string name="v139_quick_shot_list_title">Chapter Shots (Live)</string>
     <string name="v139_quick_shot_list_count">%1$d shots</string>
