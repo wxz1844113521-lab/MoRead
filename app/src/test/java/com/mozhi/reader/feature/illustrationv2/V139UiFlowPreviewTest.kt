@@ -3,6 +3,9 @@ package com.mozhi.reader.feature.illustrationv2
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.view.inspector.WindowInspector
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -71,6 +74,7 @@ import org.junit.AfterClass
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -81,8 +85,25 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class V139UiFlowPreviewTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun writePreviewThumb(name: String, top: Int, bottom: Int, accent: Int): String {
+        val w = 160; val h = 210
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
+            shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), top, bottom, Shader.TileMode.CLAMP)
+        })
+        c.drawCircle(w * 0.62f, h * 0.34f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent })
+        c.drawRect(0f, h * 0.72f, w.toFloat(), h.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x331E1C18 })
+        return File(tmp.root, "$name.png").also { out ->
+            out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }; bmp.recycle()
+        }.absolutePath
+    }
 
     private fun capture(name: String) {
+        compose.waitForIdle()
+        Thread.sleep(220)
         compose.waitForIdle()
         compose.runOnIdle {
             val views = WindowInspector.getGlobalWindowViews().filter { it.isShown && it.width > 0 && it.height > 0 }
@@ -127,10 +148,9 @@ class V139UiFlowPreviewTest {
     private fun renderSelectionDirect(dark: Boolean, nsfw: Boolean, fileBase: String) {
         val state = SelectionDirectSheetState(
             excerpt = "雨点细密地敲打在窗棂上，屋内只有一盏暖黄色的床头灯亮着。纱雾低下头，银白发丝滑过微微泛红的脸颊，手指轻轻拽住了姬七的衣袖。",
-            recipe = recipeFixture(isNsfw = nsfw),
-            isNsfw = nsfw,
-            uncensoredModelName = "grok-3-uncensored",
-            autoSwitchedSchemeName = if (nsfw) "NovelAI4.5" else null,
+            recipe = recipeFixture(isNsfw = nsfw), isNsfw = nsfw,
+            uncensoredModelName = "grok-3-uncensored", autoSwitchedSchemeName = if (nsfw) "NovelAI4.5" else null,
+            promptModelLabel = if (nsfw) "无审查专线 · grok-3-uncensored" else "主力中转 · gpt-4.1-mini",
             characters = listOf(
                 SelectionDirectCharacterChip("sagiri", "纱雾", selected = true, wardrobeStripped = nsfw),
                 SelectionDirectCharacterChip("hime7", "姬七", selected = true, wardrobeStripped = nsfw)
@@ -138,10 +158,7 @@ class V139UiFlowPreviewTest {
             draftExpanded = nsfw,
             draftPositive = "1girl, 1boy, intimate, warm bedside lamp, silver hair, blue eyes, blush, holding sleeve, soft rain window, cinematic lighting",
             draftNegative = "lowres, worst quality, bad anatomy, bad hands, extra digits, watermark",
-            draftCharacterPrompts = listOf(
-                "1girl, silver hair, long hair, blue eyes, blush, nervous expression, sitting on bed",
-                "1boy, black short hair, dark eyes, gentle expression, leaning closer"
-            )
+            draftCharacterPrompts = listOf("1girl, silver hair, blue eyes, blush", "1boy, black short hair, dark eyes")
         )
         themed(dark) {
             val palette = readerPalette(if (dark) ReaderTheme.DARK else ReaderTheme.PAPER, dark)
@@ -159,9 +176,11 @@ class V139UiFlowPreviewTest {
     }
 
     private fun renderQuickPanel(dark: Boolean) {
+        val thumb1 = writePreviewThumb("qp-1", 0xFF3E3530.toInt(), 0xFFDCC3A1.toInt(), 0x99FFF3D6.toInt())
+        val thumb2 = writePreviewThumb("qp-2", 0xFF283445.toInt(), 0xFF8AA1B8.toInt(), 0x88FFE6B3.toInt())
         val shots = listOf(
-            QuickPanelShotItem("s1", 0, QuickPanelShotStatus.ADOPTED, "雨檐下纱雾回望玄关暖灯，银发微湿"),
-            QuickPanelShotItem("s2", 1, QuickPanelShotStatus.GENERATING, "床头灯柔光映着攥紧衣角的指尖"),
+            QuickPanelShotItem("s1", 0, QuickPanelShotStatus.ADOPTED, "雨檐下纱雾回望玄关暖灯，银发微湿", imagePath = thumb1),
+            QuickPanelShotItem("s2", 1, QuickPanelShotStatus.CANDIDATE, "床头灯柔光映着攥紧衣角的指尖", imagePath = thumb2),
             QuickPanelShotItem("s3", 2, QuickPanelShotStatus.FAILED, "雨夜长街远景与湿润青石倒影", error = "HTTP 502 上游网关超时"),
             QuickPanelShotItem("s4", 3, QuickPanelShotStatus.PLANNED, "推开画室门后的午后窗台速写本")
         )
@@ -260,23 +279,25 @@ class V139UiFlowPreviewTest {
     }
 
     private fun renderStudioFeed(dark: Boolean) {
+        val cand1 = writePreviewThumb("st-c1", 0xFF3E3530.toInt(), 0xFFC79B71.toInt(), 0xBBFFF0CC.toInt())
+        val cand2 = writePreviewThumb("st-c2", 0xFF253244.toInt(), 0xFF7D92AC.toInt(), 0xAAFFE2A8.toInt())
         val shots = listOf(
             IllustrationShotUi(
                 id = "s1", title = "镜头 1 · 玄关雨夜", anchorLabel = "第13章 · 120-210",
                 description = "雨夜玄关，姬七站在门廊下温柔安慰低头哭泣的纱雾。",
                 status = ShotStatus.ADOPTED, positive = "1girl, 1boy, rainy doorway, warm ceiling lamp, soft anime lighting",
-                versions = listOf(IllustrationVersionUi("v1", "v1", assetAvailable = true, adopted = true)),
+                versions = listOf(IllustrationVersionUi("v1", "v1", localImagePath = cand1, assetAvailable = true, adopted = true)),
                 selectedVersionId = "v1"
             ),
             IllustrationShotUi(
                 id = "s2", title = "镜头 2 · 攥紧衣角", anchorLabel = "第13章 · 260-340",
                 description = "特写：纱雾双手捂住胸口，眼底泛起泪光，银白发丝滑落颊侧。",
                 status = ShotStatus.CANDIDATE, positive = "1girl, silver hair, blue eyes, close-up, teardrop, holding chest",
-                versions = listOf(IllustrationVersionUi("v2", "v1", assetAvailable = true)),
+                versions = listOf(IllustrationVersionUi("v2", "v1", localImagePath = cand1, assetAvailable = true)),
                 selectedVersionId = "v2",
                 candidates = listOf(
-                    IllustrationCandidateUi("v2", 0, "候选 1", selected = true, assetAvailable = true),
-                    IllustrationCandidateUi("v2", 1, "候选 2", selected = false, assetAvailable = true)
+                    IllustrationCandidateUi("v2", 0, "候选 1", localImagePath = cand1, selected = true, assetAvailable = true),
+                    IllustrationCandidateUi("v2", 1, "候选 2", localImagePath = cand2, selected = false, assetAvailable = true)
                 )
             ),
             IllustrationShotUi(
@@ -372,10 +393,10 @@ class V139UiFlowPreviewTest {
         capture(if (dark) "07-settings-uncensored-model-dark" else "07-settings-uncensored-model-light")
     }
 
-    @Test fun render01SelectionDirectSfwLight() = renderSelectionDirect(false, nsfw = false, "01-selection-direct-sfw")
-    @Test fun render01SelectionDirectSfwDark() = renderSelectionDirect(true, nsfw = false, "01-selection-direct-sfw")
-    @Test fun render02SelectionDirectNsfwLight() = renderSelectionDirect(false, nsfw = true, "02-selection-direct-nsfw-edit")
-    @Test fun render02SelectionDirectNsfwDark() = renderSelectionDirect(true, nsfw = true, "02-selection-direct-nsfw-edit")
+    @Test fun render01SelectionDirectSfwLight() = renderSelectionDirect(false, false, "01-selection-direct-sfw")
+    @Test fun render01SelectionDirectSfwDark() = renderSelectionDirect(true, false, "01-selection-direct-sfw")
+    @Test fun render02SelectionDirectNsfwLight() = renderSelectionDirect(false, true, "02-selection-direct-nsfw-edit")
+    @Test fun render02SelectionDirectNsfwDark() = renderSelectionDirect(true, true, "02-selection-direct-nsfw-edit")
     @Test fun render03ReaderQuickPanelLight() = renderQuickPanel(false)
     @Test fun render03ReaderQuickPanelDark() = renderQuickPanel(true)
     @Test fun render04ReaderInlinePlaceholderLight() = renderInlinePlaceholder(false)
@@ -386,7 +407,6 @@ class V139UiFlowPreviewTest {
     @Test fun render06CharacterQuickEditDark() = renderCharacterQuickEdit(true)
     @Test fun render07SettingsUncensoredLight() = renderSettingsUncensored(false)
     @Test fun render07SettingsUncensoredDark() = renderSettingsUncensored(true)
-
     companion object {
         private val OUT_DIR = File("build/outputs/ui-preview/v139")
         private val SCREENS = listOf(
@@ -398,10 +418,7 @@ class V139UiFlowPreviewTest {
             "06-studio-character-quick-edit" to "06 · 角色胶囊「原地微调外貌/服装」抽屉",
             "07-settings-uncensored-model" to "07 · 生图设置「常规 + 无审查提示词模型」"
         )
-
-        @JvmStatic
-        @AfterClass
-        fun writeHtmlGallery() {
+        @JvmStatic @AfterClass fun writeHtmlGallery() {
             OUT_DIR.mkdirs()
             val cards = SCREENS.joinToString("\n") { (base, title) ->
                 """<section class="screen-card"><h2>$title</h2><div class="pair">""" +
