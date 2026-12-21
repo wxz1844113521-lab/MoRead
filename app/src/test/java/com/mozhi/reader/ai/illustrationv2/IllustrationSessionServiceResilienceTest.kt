@@ -79,18 +79,23 @@ class IllustrationSessionServiceResilienceTest {
         val fixture = SessionFixture(temporary.newFolder())
         val session = fixture.create()
         session.shots.forEach { fixture.approve(session, it) }
-        val ordered = fixture.repository.get(session.id).shots.sortedBy { it.order }.map { it.id }
+        val loaded = fixture.repository.get(session.id)
+        val offsets = loaded.input.passages.associate { it.id to it.startOffset }
+        val orderedByOffset = loaded.shots.sortedWith(
+            compareBy<PlannedShot> { shot -> shot.passageIds.minOfOrNull { offsets[it] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE }
+                .thenBy { it.order }
+        ).map { it.id }
         val waits = mutableListOf<Long>()
 
         fixture.service.generateApproved(
             session.id,
-            ordered,
+            orderedByOffset.reversed(),
             interShotCooldownMillis = 1_200L,
             interShotCooldown = { waits += it }
         )
 
         assertEquals(listOf(1_200L), waits)
-        assertEquals(ordered, fixture.gateway.sends)
+        assertEquals(orderedByOffset, fixture.gateway.sends)
         assertEquals(SessionStatus.COMPLETE, fixture.repository.get(session.id).status)
     }
 
@@ -118,8 +123,14 @@ class IllustrationSessionServiceResilienceTest {
             secondSession.shots.map { it.id },
             interShotCooldown = { zeroWaits += it }
         )
+        val loadedSecond = secondFixture.repository.get(secondSession.id)
+        val secondOffsets = loadedSecond.input.passages.associate { it.id to it.startOffset }
+        val expectedSecondOrder = loadedSecond.shots.sortedWith(
+            compareBy<PlannedShot> { shot -> shot.passageIds.minOfOrNull { secondOffsets[it] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE }
+                .thenBy { it.order }
+        ).map { it.id }
         assertTrue(zeroWaits.isEmpty())
-        assertEquals(secondSession.shots.map { it.id }, secondFixture.gateway.sends)
+        assertEquals(expectedSecondOrder, secondFixture.gateway.sends)
         assertTrue(second.id.isNotBlank())
     }
 
@@ -167,8 +178,13 @@ class IllustrationSessionServiceResilienceTest {
         val session = fixture.create()
         val shots = session.shots
         shots.forEach { fixture.approve(session, it) }
-        val first = shots.first()
-        val second = shots.last()
+        val offsets = session.input.passages.associate { it.id to it.startOffset }
+        val orderedShots = shots.sortedWith(
+            compareBy<PlannedShot> { shot -> shot.passageIds.minOfOrNull { offsets[it] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE }
+                .thenBy { it.order }
+        )
+        val first = orderedShots.first()
+        val second = orderedShots.last()
         fixture.gateway.sending = { if (it == first.id) error("relay HTTP 503") }
         val waits = mutableListOf<Long>()
 

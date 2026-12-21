@@ -57,7 +57,7 @@ class ImageGenerationLanesTest {
         }
     }
 
-    @Test fun concurrencyThreeSendsThreeSameEndpointRequestsSimultaneously() = runBlocking {
+    @Test fun concurrencyThreeSendsThreeSameEndpointRequestsSimultaneously(): Unit = runBlocking {
         withTimeout(5_000) {
             ImageGenerationLanes.setConcurrency(3)
             val started = AtomicInteger()
@@ -80,7 +80,7 @@ class ImageGenerationLanesTest {
         }
     }
 
-    @Test fun raisingConcurrencyAtRuntimeReleasesQueuedSameEndpointWaiters() = runBlocking {
+    @Test fun raisingConcurrencyAtRuntimeReleasesQueuedSameEndpointWaiters(): Unit = runBlocking {
         withTimeout(5_000) {
             val started = AtomicInteger()
             val release = CompletableDeferred<Unit>()

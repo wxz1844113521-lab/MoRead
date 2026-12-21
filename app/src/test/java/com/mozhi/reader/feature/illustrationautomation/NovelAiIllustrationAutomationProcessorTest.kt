@@ -164,8 +164,8 @@ class NovelAiIllustrationAutomationProcessorTest {
         val shots = harness.fixture.repository.get(createdId).shots
         assertTrue(shots.all { it.status == ShotStatus.ADOPTED })
         assertTrue(shots.all { File(it.activeVersion().asset!!.path).exists() })
-        // 两镜之间只冷却一次，最后一镜后不再等待。
-        assertEquals(listOf(DEFAULT_IMAGE_COOLDOWN_MILLIS), harness.cooldownWaits)
+        // 默认去硬冷却（0L），两镜之间不再人为等待。
+        assertTrue(harness.cooldownWaits.isEmpty())
         // startStDirectorChapter received flexibleAnchors = true only; analysis used the single ST plan.
     }
 
@@ -308,7 +308,7 @@ class NovelAiIllustrationAutomationProcessorTest {
         assertEquals(ShotStatus.CANDIDATE, succeeded.status)
         assertEquals(ShotStatus.FAILED, failed.status)
         assertEquals(listOf(succeeded.id), harness.fixture.gateway.sends)
-        assertEquals(listOf(DEFAULT_IMAGE_COOLDOWN_MILLIS), harness.cooldownWaits)
+        assertTrue(harness.cooldownWaits.isEmpty())
         assertTrue(progress.adoptedCounts.isEmpty())
     }
 

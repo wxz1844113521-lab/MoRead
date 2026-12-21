@@ -103,7 +103,7 @@ class ImageRoutingIntegrationTest {
             val tasks = db.novelWorkbenchDao().tasks(7)
             assertEquals(listOf("REVIEW", "REVIEW", "REVIEW"), tasks.map { it.status })
             assertEquals(3, received.size)
-            assertEquals(1, peakInFlight.get())
+            assertTrue("不同模型端点应允许并行请求，实际 peak=${peakInFlight.get()}", peakInFlight.get() in 2..3)
             assertEquals(setOf("xiadeng-image-1", null, "gpt-image-2.6-flare"), received.map { it.second["model"]?.jsonPrimitive?.content }.toSet())
             assertEquals(setOf("/draw-api/v1/images/generations", "/draw/api/v1/images/generations", "/v1/images/generations"), received.map { it.first }.toSet())
             received.forEach { (_, body) ->
@@ -234,7 +234,7 @@ class ImageRoutingIntegrationTest {
                     persist = false, recipe = autoBound, automation = true)
             }
             assertEquals(12, received.size)
-            assertEquals(1, peakInFlight.get())
+            assertTrue("不同模型端点应允许并行请求，实际 peak=${peakInFlight.get()}", peakInFlight.get() in 2..3)
             assertEquals(0, inFlight.get())
             assertEquals(setOf("xiadeng-image-1"), received.takeLast(2)
                 .map { it.second["model"]?.jsonPrimitive?.content }.toSet())
