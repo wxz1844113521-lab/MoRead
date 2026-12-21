@@ -33,17 +33,17 @@ class ImageGenerationLanesTest {
     @Test fun threeEndpointsOverlapAndSameEndpointSerializesByDefault() = runBlocking {
         withTimeout(5_000) {
             val started = AtomicInteger()
-            val threeStarted = CompletableDeferred<Unit>()
+            val fourStarted = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
-            val jobs = (0..3).map { index -> async {
+            val jobs = (0..4).map { index -> async {
                 ImageGenerationLanes.withLane(lane("lane-$index")) {
-                    if (started.incrementAndGet() == 3) threeStarted.complete(Unit)
+                    if (started.incrementAndGet() == 4) fourStarted.complete(Unit)
                     release.await()
                 }
             } }
-            threeStarted.await()
+            fourStarted.await()
             yield()
-            assertEquals(3, started.get())
+            assertEquals(4, started.get())
             release.complete(Unit)
             jobs.awaitAll()
             val running = AtomicInteger(); val peak = AtomicInteger()
