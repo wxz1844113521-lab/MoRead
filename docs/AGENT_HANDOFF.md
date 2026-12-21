@@ -1,5 +1,22 @@
 # MoRead AI 交接文档
 
+## 当前快照（2026-12-21 22:56 +08:00 · v1.39.2 云端全绿发包 + 远端预设就位）
+
+- **活跃分支与远端**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。
+- **最新关键提交**：代码/APK `a5c60e5`（功能主提交 `b8c96f8`）→ 云端预设 `.agents/` `e2f7dab`（`[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
+- **云端验收与 APK**：GitHub Actions run `#50813946377` 全绿（32 套件，168/168 单测全过）；已覆盖发布预发布 tag `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（28.05 MB / 29,409,851 字节，更新于 `2026-12-21T13:59:12Z`；注意 Release 页面 `target_commitish` 元数据可能仍显示旧 SHA，但 `.apk` 附件本身为 `a5c60e5`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **最近完成（v1.39 → v1.39.2）**：
+  - v1.39（`ce0dada`）：精简选段直出卡并全页面接线（R1–R13）、NSFW 防静默回落审查模型、`sfwOnlyPresetIds` 黑名单路由、词边界服饰清洗、CI 直链发包。
+  - v1.39.1（`0fd9cbe`，`#50794162563`，190/190）：`18dp` 页眉细条防遮挡、砍掉旧默认策略弹窗、动态 `1..4` 并发与去 `1.2s` 强冷却、同书章序串行优先当前章、流式锚点游标递增、ST/内置统一镜头上限、收窄 `PAGE_GUARD_CHARS`。
+  - v1.39.2（`a5c60e5`，`#50813946377`，168/168）：创作页单镜删除/清空会话 + 中文状态徽标 + 排除 `ADOPTED` 误算生成；修复 `cancelTask` 8 状态 SQL 与 Worker 防覆盖/强停；队列对齐真实章节名与状态；生图设置与抽屉改单行 + `MoReadWheelPickerSheet` 数字滚轮（并发 `1~4`，镜头 `自动/不限/1~20`）；书架底栏收薄至 `56dp` + 纸墨渐隐遮罩。
+  - 云端工作流（`e2f7dab`）：新增 `.agents/environment.json` 与 `.agents/skills/moread-cloud-workflow/SKILL.md`；本地构建缓存清理完毕（仓库 ~119 MB，0 Java 进程）。
+- **本地遗留（未入库，云端不可见）**：未跟踪草稿 `app/src/test/java/com/mozhi/reader/feature/illustrationv2/V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/`；gitignore 私有文件 `AGENTS.md`、`CLAUDE.md`、`DECISIONS.md`、`local.properties`；仓外 `D:\MoRead-perf-20261212`（~227.7 MB）。本地预览画廊：`app/build/outputs/ui-preview/v139-cloud/v139/`（`index.html` / `v1392.html`）。
+- **待办与下一步**：① 真机安装复测 v1.39.2 新包（底栏渐隐、滚轮、取消任务、真实章名、删镜头、顶部细条）；② **Priority B**：全 App 界面大扫除与做减法（收起低权重伴读/批注入口，其余数字/挡位统一滚轮）；③ 整章自动配图无缝 NSFW 模式、分镜构图多样化与按需高还原重画档；④ 在 Antigravity 绑定远端项目 `wxz1844113521-lab/MoRead` 并配置 `GH_TOKEN`。
+
+---
+
+## 历史记录
+
 ## 当前状态（2026-12-17 11:05 · 第五轮：真机推送测试并修复 5 个实测问题；已重编/安装/复验；未真机付费、未提交）
 
 - 已把第四轮 APK 安装到 6e2aaa98 真机复测（adb），并将发现的问题当场修复、重建、覆盖安装、复验。详见 `docs/design/vision-20261217-phone-test-report.md` 第六节与 `PROGRESS.md` 顶部 11:05 条。

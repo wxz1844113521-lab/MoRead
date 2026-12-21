@@ -65,3 +65,10 @@ MoRead 是为用户量身打造的**纸墨感个人沉浸阅读器**，长期随
   - 等待完成：`python3 scripts/cloud_verify.py wait`
   - 拉取失败单测报告或 UI 画廊：`python3 scripts/cloud_verify.py download --artifact cloud-test-reports --out /tmp/reports`
 - 纯文档或 `.agents/` 配置改动提交时，可在 commit message 末尾加 `[skip ci]` 避免无谓触发完整 Android 构建。
+
+## 八、跨窗口与跨端交接账本（开工先读 / 收工必写）
+
+- **唯一主账本**：仓库内 `docs/AGENT_HANDOFF.md` 顶部的 `## 当前快照` 区块（保持 `<= 30` 行，历史记录顺延在 `## 历史记录` 下方）。
+- **开工先读**：每次新建远端会话或接手任务时，先读 `docs/AGENT_HANDOFF.md` 顶部快照并跑 `git log -n 5 --oneline`，再开始改动。
+- **收工必写**：完成一轮任务、打包或收到「收工存档」指令时，同步覆写 `docs/AGENT_HANDOFF.md` 顶部快照（更新日期、活跃分支、最新 commit SHA、云端 run ID、APK 文件名/更新时间、本轮完成项、未修项与下一步优先级），并在 commit message 末尾加 `[skip ci]` 推到 `fork`（若与代码同提交则无需额外文档 commit）。
+- **冲突仲裁**：网页端个人技能 `handoff.md` 仅作跨窗口轻快照；一旦两边进度有差异，一律以仓库 `docs/AGENT_HANDOFF.md`、`git log` 和 GitHub Releases 为准。
