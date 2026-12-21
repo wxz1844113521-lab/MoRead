@@ -175,8 +175,13 @@ class IllustrationAutomationWorker(
         }
 
         override suspend fun analysisPrepared(sessionId: String, expectedImages: Int) {
-            latest = requireNotNull(repository.task(latest.id))
-            latest = latest.copy(
+            val stored = requireNotNull(repository.task(latest.id))
+            if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
+                latest = stored
+                activeRequests = 0
+                throw AutomationStoppedException()
+            }
+            latest = stored.copy(
                 status = IllustrationAutomationTask.Status.PLANNED,
                 sessionId = sessionId,
                 expectedImages = expectedImages.coerceAtLeast(0),
@@ -211,15 +216,20 @@ class IllustrationAutomationWorker(
             expectedImages: Int,
             generatedImages: Int
         ) {
-            latest = requireNotNull(repository.task(latest.id))
-            val resolvedSessionId = sessionId.ifBlank { latest.sessionId }
+            val stored = requireNotNull(repository.task(latest.id))
+            if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
+                latest = stored
+                activeRequests = 0
+                throw AutomationStoppedException()
+            }
+            val resolvedSessionId = sessionId.ifBlank { stored.sessionId }
             require(resolvedSessionId.isNotBlank())
             require(generatedImages > 0)
-            latest = latest.copy(
+            latest = stored.copy(
                 status = IllustrationAutomationTask.Status.GENERATING,
                 sessionId = resolvedSessionId,
-                expectedImages = expectedImages.coerceAtLeast(latest.expectedImages),
-                generatedImages = generatedImages.coerceAtLeast(latest.generatedImages),
+                expectedImages = expectedImages.coerceAtLeast(stored.expectedImages),
+                generatedImages = generatedImages.coerceAtLeast(stored.generatedImages),
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveProgress(latest)
@@ -239,10 +249,15 @@ class IllustrationAutomationWorker(
 
         override suspend fun imagesAdopted(sessionId: String, adoptedImages: Int) {
             check(authorizedAdoptionPrepared)
-            latest = requireNotNull(repository.task(latest.id))
-            latest = latest.copy(
-                sessionId = sessionId.ifBlank { latest.sessionId },
-                adoptedImages = adoptedImages.coerceAtLeast(latest.adoptedImages),
+            val stored = requireNotNull(repository.task(latest.id))
+            if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
+                latest = stored
+                activeRequests = 0
+                throw AutomationStoppedException()
+            }
+            latest = stored.copy(
+                sessionId = sessionId.ifBlank { stored.sessionId },
+                adoptedImages = adoptedImages.coerceAtLeast(stored.adoptedImages),
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveProgress(latest)
@@ -306,6 +321,11 @@ class IllustrationAutomationWorker(
         suspend fun recordFailure(reason: String) {
             if (reason.isBlank()) return
             val stored = repository.task(latest.id) ?: return
+            if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
+                latest = stored
+                activeRequests = 0
+                return
+            }
             val updated = stored.copy(error = reason.take(240), updatedAt = System.currentTimeMillis())
             repository.saveProgress(updated)
             latest = updated
@@ -316,6 +336,11 @@ class IllustrationAutomationWorker(
         /** Terminal failure: stops automatic retries and leaves the task recoverable via manual redraw. */
         suspend fun markFailed(reason: String) {
             val stored = repository.task(latest.id) ?: return
+            if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
+                latest = stored
+                activeRequests = 0
+                return
+            }
             val message = reason.take(240).ifBlank {
                 context.getString(R.string.v134_engine_error_generation_failed)
             }
@@ -331,6 +356,11 @@ class IllustrationAutomationWorker(
 
         suspend fun markUnknownIfRequestMayBeInFlight(): Boolean {
             val stored = repository.task(latest.id) ?: return false
+            if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
+                latest = stored
+                activeRequests = 0
+                return false
+            }
             if (stored.status !in ACTIVE_STATUSES && activeRequests == 0) return false
             repository.saveProgress(stored.copy(
                 status = IllustrationAutomationTask.Status.UNKNOWN_RESULT,
@@ -407,7 +437,13 @@ class IllustrationAutomationWorker(
         }
 
         private suspend fun pauseBeforeRequest() {
-            latest = latest.copy(
+            val stored = repository.task(latest.id)
+            if (stored?.status == IllustrationAutomationTask.Status.CANCELLED) {
+                latest = stored
+                activeRequests = 0
+                return
+            }
+            latest = (stored ?: latest).copy(
                 status = IllustrationAutomationTask.Status.PAUSED,
                 updatedAt = System.currentTimeMillis()
             )

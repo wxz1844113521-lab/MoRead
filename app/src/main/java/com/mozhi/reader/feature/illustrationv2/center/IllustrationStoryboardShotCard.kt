@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,11 +22,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -56,6 +59,19 @@ import com.mozhi.reader.feature.illustrationv2.IllustrationShotUi
 import com.mozhi.reader.feature.illustrationv2.ShotStatus
 import java.io.File
 
+@StringRes
+internal fun shotStatusLabelRes(status: ShotStatus): Int = when (status) {
+    ShotStatus.NOT_STARTED -> R.string.v139_studio_status_not_started
+    ShotStatus.ANALYZING -> R.string.v139_studio_status_analyzing
+    ShotStatus.NEEDS_REVIEW -> R.string.v139_studio_status_review
+    ShotStatus.REVIEWED -> R.string.v139_studio_status_reviewed
+    ShotStatus.GENERATING -> R.string.v139_studio_status_generating
+    ShotStatus.CANDIDATE -> R.string.v139_studio_status_candidate
+    ShotStatus.ADOPTED -> R.string.v139_studio_status_adopted
+    ShotStatus.FAILED -> R.string.v139_studio_status_failed
+    ShotStatus.UNKNOWN -> R.string.v139_studio_status_unknown
+}
+
 @Composable
 internal fun StoryboardShotCard(
     shot: IllustrationShotUi,
@@ -66,10 +82,12 @@ internal fun StoryboardShotCard(
     onAdopt: (String, Int) -> Unit,
     onSelectCandidate: (String, Int) -> Unit,
     onRetry: () -> Unit,
-    onSaveInlinePrompt: (String) -> Unit
+    onSaveInlinePrompt: (String) -> Unit,
+    onDelete: () -> Unit = {}
 ) {
     val activeVersion = shot.selectedVersion
     var promptExpanded by remember(shot.id) { mutableStateOf(false) }
+    var deleteConfirmOpen by remember(shot.id) { mutableStateOf(false) }
     var promptDraft by remember(shot.id, activeVersion?.id, shot.positive) {
         mutableStateOf(shot.positive)
     }
@@ -105,7 +123,13 @@ internal fun StoryboardShotCard(
                         } else if (shot.status == ShotStatus.FAILED) {
                             Icon(Icons.Outlined.ErrorOutline, null, tint = errColor, modifier = Modifier.size(12.dp))
                         }
-                        Text(shot.status.name, style = MaterialTheme.typography.labelSmall, color = statusColor, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            stringResource(shotStatusLabelRes(shot.status)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusColor,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("storyboard-status-${shot.id}")
+                        )
                     }
                 }
             }
@@ -219,7 +243,11 @@ internal fun StoryboardShotCard(
                     }
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 when (shot.status) {
                     ShotStatus.FAILED, ShotStatus.UNKNOWN -> {
                         OutlinedButton(
@@ -282,7 +310,50 @@ internal fun StoryboardShotCard(
                         }
                     }
                 }
+                Box(Modifier.weight(1f))
+                TextButton(
+                    onClick = { deleteConfirmOpen = true },
+                    enabled = !busy && shot.status != ShotStatus.GENERATING && shot.status != ShotStatus.ANALYZING,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(36.dp).testTag("storyboard-delete-${shot.id}")
+                ) {
+                    Icon(
+                        Icons.Outlined.DeleteOutline,
+                        null,
+                        tint = errColor.copy(alpha = 0.85f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        stringResource(R.string.v139_studio_btn_delete),
+                        Modifier.padding(start = 3.dp),
+                        color = errColor.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
             }
         }
+    }
+    if (deleteConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = { deleteConfirmOpen = false },
+            title = { Text(stringResource(R.string.v139_studio_delete_shot_title)) },
+            text = { Text(stringResource(R.string.v139_studio_delete_shot_desc)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteConfirmOpen = false
+                        onDelete()
+                    },
+                    modifier = Modifier.testTag("storyboard-delete-confirm-${shot.id}")
+                ) {
+                    Text(stringResource(R.string.v139_studio_btn_delete), color = errColor)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmOpen = false }) {
+                    Text(stringResource(R.string.v139_wheel_cancel))
+                }
+            }
+        )
     }
 }

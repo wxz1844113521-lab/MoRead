@@ -70,6 +70,6 @@ interface IllustrationAutomationDao {
     @Query("UPDATE illustration_automation_tasks SET status = 'CANCELLED', error = :reason, updatedAt = :now WHERE bookId = :bookId AND status = 'QUEUED'")
     suspend fun cancelQueued(bookId: Long, reason: String, now: Long): Int
 
-    @Query("UPDATE illustration_automation_tasks SET status = 'CANCELLED', error = '用户已取消', updatedAt = :now WHERE id = :id AND status IN ('QUEUED','PLANNED','WAITING_FOR_READER','PAUSED')")
+    @Query("UPDATE illustration_automation_tasks SET status = 'CANCELLED', error = '用户已取消', updatedAt = :now WHERE id = :id AND status IN ('QUEUED','ANALYZING','PLANNED','GENERATING','PAUSED','WAITING_FOR_READER','UNKNOWN_RESULT','FAILED')")
     suspend fun cancelTask(id: String, now: Long): Int
 }

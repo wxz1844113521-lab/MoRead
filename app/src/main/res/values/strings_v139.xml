@@ -132,4 +132,49 @@
     <string name="v139_exec_shot_auto">自动 (3~5张)</string>
     <string name="v139_exec_shot_count">%1$d 张</string>
     <string name="v139_exec_shot_unlimited">不限</string>
+
+    <!-- v1.39.2 Studio Status / Delete / Clear -->
+    <string name="v139_studio_status_not_started">待规划</string>
+    <string name="v139_studio_status_analyzing">规划中</string>
+    <string name="v139_studio_status_review">待审核</string>
+    <string name="v139_studio_status_reviewed">已审核</string>
+    <string name="v139_studio_status_generating">绘图中</string>
+    <string name="v139_studio_status_candidate">待选图</string>
+    <string name="v139_studio_status_adopted">已上屏</string>
+    <string name="v139_studio_status_failed">失败</string>
+    <string name="v139_studio_status_unknown">待核对</string>
+    <string name="v139_studio_btn_delete">删除</string>
+    <string name="v139_studio_delete_shot_title">删除这个分镜？</string>
+    <string name="v139_studio_delete_shot_desc">删除后将从当前分镜列表移除；若该镜头已上屏，对应的正文插图也会一并清除。</string>
+    <string name="v139_studio_clear_all_title">清空本章分镜与草稿</string>
+    <string name="v139_studio_clear_all_desc">将清除当前创作列表中的所有分镜、草稿以及已上屏的对应正文插图记录，确定继续吗？</string>
+    <string name="v139_studio_clear_all_confirm">清空</string>
+    <string name="v139_studio_cta_replan_chapter">重新规划整章</string>
+    <string name="v139_studio_error_shot_active">当前镜头仍在请求中，请先等待完成或暂停后再删除。</string>
+    <string name="v139_studio_error_session_running">当前会话正在运行中，请先暂停后再清空。</string>
+
+    <!-- v1.39.2 Queue Friendly Copy -->
+    <string name="v139_queue_error_unknown_result">上次请求结果未确认，重试将保留历史版本并新建一轮</string>
+    <string name="v139_queue_error_retrying">正在新建重试轮次，旧版本保留在历史中</string>
+    <string name="v139_queue_error_disabled">已关闭自动生图</string>
+    <string name="v139_queue_progress_detail">已完成 %1$d/%2$d 张</string>
+    <string name="v139_queue_sub_waiting_schedule">等待调度</string>
+    <string name="v139_queue_sub_analyzing">正在拆解分镜与提示词</string>
+    <string name="v139_queue_sub_planned">分镜已就绪，等待绘制</string>
+    <string name="v139_queue_sub_waiting_reader">等待阅读到这里</string>
+
+    <!-- v1.39.2 Wheel Picker & Execution Rows -->
+    <string name="v139_wheel_cancel">取消</string>
+    <string name="v139_wheel_confirm">确定</string>
+    <string name="v139_exec_concurrency_row_sub_direct">%1$d 并发 · 适合 NovelAI 官方直连</string>
+    <string name="v139_exec_concurrency_row_sub_relay">%1$d 并发 · 适合中转或自建接口</string>
+    <string name="v139_exec_concurrency_picker_hint">1 适合 NovelAI 官方直连，2~4 适合中转或自建接口</string>
+    <string name="v139_exec_shots_row_sub_auto">自动（按字数） · 同时约束内置与 ST 预设</string>
+    <string name="v139_exec_shots_row_sub_unlimited">不限（跟随 ST 预设） · 同时约束内置与 ST 预设</string>
+    <string name="v139_exec_shots_row_sub_count">每章最多 %1$d 张 · 同时约束内置与 ST 预设</string>
+    <string name="v139_exec_shot_auto_short">自动</string>
+    <string name="v139_exec_shot_auto_desc">按字数自动决定</string>
+    <string name="v139_exec_shot_unlimited_desc">跟随 ST 预设提示词</string>
+    <string name="v139_exec_shot_count_desc">每章最多 %1$d 张</string>
+    <string name="v139_quick_shot_limit_label">每章镜头上限</string>
 </resources>

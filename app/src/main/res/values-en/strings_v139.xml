@@ -132,4 +132,49 @@
     <string name="v139_exec_shot_auto">Auto (3–5)</string>
     <string name="v139_exec_shot_count">%1$d</string>
     <string name="v139_exec_shot_unlimited">Unlimited</string>
+
+    <!-- v1.39.2 Studio Status / Delete / Clear -->
+    <string name="v139_studio_status_not_started">Planned</string>
+    <string name="v139_studio_status_analyzing">Planning</string>
+    <string name="v139_studio_status_review">Review</string>
+    <string name="v139_studio_status_reviewed">Approved</string>
+    <string name="v139_studio_status_generating">Drawing</string>
+    <string name="v139_studio_status_candidate">Ready</string>
+    <string name="v139_studio_status_adopted">Inserted</string>
+    <string name="v139_studio_status_failed">Failed</string>
+    <string name="v139_studio_status_unknown">Needs check</string>
+    <string name="v139_studio_btn_delete">Delete</string>
+    <string name="v139_studio_delete_shot_title">Delete this shot?</string>
+    <string name="v139_studio_delete_shot_desc">Removes this shot from the storyboard. If already inserted, the inline illustration will also be removed.</string>
+    <string name="v139_studio_clear_all_title">Clear chapter storyboard &amp; drafts</string>
+    <string name="v139_studio_clear_all_desc">This removes all shots, drafts, and corresponding inserted illustration records for this chapter. Continue?</string>
+    <string name="v139_studio_clear_all_confirm">Clear</string>
+    <string name="v139_studio_cta_replan_chapter">Replan Chapter</string>
+    <string name="v139_studio_error_shot_active">This shot is still running. Wait or pause before deleting.</string>
+    <string name="v139_studio_error_session_running">Session is running. Pause before clearing.</string>
+
+    <!-- v1.39.2 Queue Friendly Copy -->
+    <string name="v139_queue_error_unknown_result">Previous request outcome unknown; retry creates a new version while keeping history</string>
+    <string name="v139_queue_error_retrying">Starting a new retry attempt; previous versions stay in history</string>
+    <string name="v139_queue_error_disabled">Auto-illustration disabled</string>
+    <string name="v139_queue_progress_detail">%1$d/%2$d completed</string>
+    <string name="v139_queue_sub_waiting_schedule">Waiting to start</string>
+    <string name="v139_queue_sub_analyzing">Planning shots and prompts</string>
+    <string name="v139_queue_sub_planned">Shots ready, waiting to draw</string>
+    <string name="v139_queue_sub_waiting_reader">Waiting for reader</string>
+
+    <!-- v1.39.2 Wheel Picker & Execution Rows -->
+    <string name="v139_wheel_cancel">Cancel</string>
+    <string name="v139_wheel_confirm">Confirm</string>
+    <string name="v139_exec_concurrency_row_sub_direct">%1$d lane · Best for direct NovelAI</string>
+    <string name="v139_exec_concurrency_row_sub_relay">%1$d lanes · Best for proxies or self-hosted APIs</string>
+    <string name="v139_exec_concurrency_picker_hint">Use 1 for direct NovelAI; 2–4 for proxies or self-hosted APIs</string>
+    <string name="v139_exec_shots_row_sub_auto">Auto (by length) · Applies to built-in &amp; ST presets</string>
+    <string name="v139_exec_shots_row_sub_unlimited">Unlimited (follows ST preset)</string>
+    <string name="v139_exec_shots_row_sub_count">Up to %1$d per chapter · Applies to built-in &amp; ST presets</string>
+    <string name="v139_exec_shot_auto_short">Auto</string>
+    <string name="v139_exec_shot_auto_desc">Auto by chapter length</string>
+    <string name="v139_exec_shot_unlimited_desc">Follow ST preset prompts</string>
+    <string name="v139_exec_shot_count_desc">Up to %1$d shots per chapter</string>
+    <string name="v139_quick_shot_limit_label">Max shots per chapter</string>
 </resources>

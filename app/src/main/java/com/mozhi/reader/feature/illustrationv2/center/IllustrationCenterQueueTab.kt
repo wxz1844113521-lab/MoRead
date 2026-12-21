@@ -38,6 +38,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.isResumable
+import com.mozhi.reader.feature.illustrationautomation.localizedAutomationError
 
 internal enum class GalleryViewTab { ALL, CHAPTERS, QUEUE }
 
@@ -353,7 +354,8 @@ private fun QueueTaskCard(
 ) {
     val isFailed = queueGroup(task.status) == IllustrationQueueGroup.FAILED
     val title = chapterTitles[task.chapterIndex]?.trim().orEmpty()
-    val chapterLabel = stringResource(R.string.v132_queue_chapter, task.chapterIndex + 1)
+    val chapterLabel = title.ifBlank { stringResource(R.string.v132_queue_chapter, task.chapterIndex + 1) }
+    val friendlyError = localizedAutomationError(task.error)
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -368,12 +370,12 @@ private fun QueueTaskCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        if (title.isBlank()) chapterLabel else "$chapterLabel · $title",
+                        chapterLabel,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f, fill = false).testTag("queue-task-title-${task.id}")
                     )
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -398,9 +400,9 @@ private fun QueueTaskCard(
                         modifier = Modifier.testTag("queue-task-progress-${task.id}")
                     )
                 }
-                if (isFailed && task.error.isNotBlank()) {
+                if (isFailed && friendlyError.isNotBlank()) {
                     Text(
-                        task.error,
+                        friendlyError,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                         maxLines = 2,
@@ -418,7 +420,10 @@ private fun QueueTaskCard(
                     Text(stringResource(R.string.v132_queue_retry), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
-            if (task.status.isResumable() || task.status == IllustrationAutomationTask.Status.FAILED) {
+            if (task.status.isResumable() ||
+                task.status == IllustrationAutomationTask.Status.FAILED ||
+                task.status == IllustrationAutomationTask.Status.UNKNOWN_RESULT
+            ) {
                 TextButton(
                     onClick = onCancel,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),

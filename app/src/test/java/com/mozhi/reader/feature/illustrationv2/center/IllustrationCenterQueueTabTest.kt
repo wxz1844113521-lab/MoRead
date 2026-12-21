@@ -179,4 +179,29 @@ class IllustrationCenterQueueTabTest {
         assertTrue(queueTasks(emptyList()).isEmpty())
         assertFalse(queueBadgeCount(emptyList()) > 0)
     }
+
+    @Test fun queueCardUsesRealChapterTitleWithoutOffsetPrefixAndLocalizesUnknownError() {
+        val unknown = task(
+            id = "unk",
+            chapter = 6,
+            status = IllustrationAutomationTask.Status.UNKNOWN_RESULT,
+            error = "Request outcome is unknown; a retry will create another preserved session version"
+        )
+        var cancelledId = ""
+        render {
+            IllustrationCenterQueueContent(
+                tasks = listOf(unknown),
+                chapterTitles = mapOf(6 to "第六章 仙人抚我顶"),
+                onRetryAll = {},
+                onStopAll = {},
+                onRetryChapter = {},
+                onCancelTask = { cancelledId = it }
+            )
+        }
+        compose.onNodeWithText("第六章 仙人抚我顶").assertIsDisplayed()
+        compose.onNodeWithText("第 7 章 · 第六章 仙人抚我顶").assertDoesNotExist()
+        compose.onNodeWithText("上次请求结果未确认，重试将保留历史版本并新建一轮").assertIsDisplayed()
+        compose.onNodeWithTag("queue-task-cancel-unk").performClick()
+        compose.runOnIdle { assertEquals("unk", cancelledId) }
+    }
 }

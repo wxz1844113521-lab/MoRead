@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -896,17 +897,32 @@ internal fun AdaptiveNavDock(
     } else {
         stableNavigationInsets()
     }
-    FloatingRootDock(
-        hazeState = hazeState,
-        selectedRoute = selectedRoute,
-        dockState = dockState,
-        trailing = trailing,
-        collapsible = collapsible,
-        onSelect = onSelect,
+    val bg = MaterialTheme.colorScheme.background
+    Box(
         modifier = modifier
-            .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(start = 18.dp, end = 18.dp, bottom = 14.dp)
-    )
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.34f to bg.copy(alpha = 0.72f),
+                    0.68f to bg.copy(alpha = 0.94f),
+                    1f to bg
+                )
+            )
+            .padding(top = 28.dp)
+    ) {
+        FloatingRootDock(
+            hazeState = hazeState,
+            selectedRoute = selectedRoute,
+            dockState = dockState,
+            trailing = trailing,
+            collapsible = collapsible,
+            onSelect = onSelect,
+            modifier = Modifier
+                .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .padding(start = 18.dp, end = 18.dp, bottom = 12.dp)
+        )
+    }
 }
 
 

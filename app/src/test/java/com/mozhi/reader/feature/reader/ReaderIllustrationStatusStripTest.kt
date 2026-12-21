@@ -272,6 +272,50 @@ class ReaderIllustrationStatusStripTest {
         compose.onNodeWithText("已切换为新版本，长按可切回旧版").assertExists()
     }
 
+    @Test fun queueSheetShowsRealChapterTitleAndConsistentStatusLabels() {
+        val tasks = listOf(
+            task("t-plan", chapter = 6, status = IllustrationAutomationTask.Status.ANALYZING, updatedAt = 5L),
+            task(
+                "t-unk",
+                chapter = 7,
+                status = IllustrationAutomationTask.Status.UNKNOWN_RESULT,
+                error = "Request outcome is unknown; a retry will create another preserved session version",
+                updatedAt = 4L
+            )
+        )
+        var cancelled = ""
+        render {
+            ReaderIllustrationStatusStripHost(
+                tasks = tasks,
+                currentChapterIndex = 6,
+                visible = true,
+                palette = palette,
+                inPlaceRedrawing = false,
+                onRetryChapter = {},
+                onCancelTask = { cancelled = it },
+                onStopAll = {},
+                chapterTitles = mapOf(6 to "第六章 仙人抚我顶", 7 to "第七章 归来")
+            )
+        }
+        clickStripBody()
+        compose.waitForIdle()
+        compose.onNodeWithText("第六章 仙人抚我顶").assertIsDisplayed()
+        compose.onNodeWithText("第7章").assertDoesNotExist()
+        compose.onNodeWithText("正在拆解分镜与提示词").assertIsDisplayed()
+        compose.onNodeWithTag("reader-illustration-status-capsule-6", useUnmergedTree = true).assertExists()
+        assertEquals(
+            com.mozhi.reader.R.string.reader_illustration_strip_status_analyzing,
+            taskStatusCapsule(tasks[0]).labelRes
+        )
+        assertEquals(
+            com.mozhi.reader.R.string.reader_illustration_strip_capsule_drawing,
+            taskStatusCapsule(task("t-gen", 6, IllustrationAutomationTask.Status.GENERATING)).labelRes
+        )
+        compose.onNodeWithText("上次请求结果未确认，重试将保留历史版本并新建一轮").assertIsDisplayed()
+        compose.onNodeWithTag("reader-illustration-status-cancel-7").performClick()
+        compose.runOnIdle { assertEquals("t-unk", cancelled) }
+    }
+
     private fun task(
         id: String,
         chapter: Int,

@@ -5,7 +5,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.director.DirectorModelType
@@ -181,7 +182,7 @@ class ImageGenSettingsScreenTest {
         compose.onNodeWithTag("image-gen-settings-screen").assertIsDisplayed()
     }
 
-    @Test fun executionCardAppliesConcurrencyAndShotLimitImmediately() {
+    @Test fun executionCardOpensWheelPickersAndAppliesCustomShotLimitImmediately() {
         var concurrency: Int? = null
         var shotLimit: Int? = null
         setContent(
@@ -191,20 +192,26 @@ class ImageGenSettingsScreenTest {
         )
 
         compose.onNodeWithTag("image-gen-execution-card").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("image-gen-concurrency-2").assertIsSelected()
-        compose.onNodeWithTag("image-gen-concurrency-3").performClick()
-        compose.onNodeWithTag("image-gen-shot-limit-4").assertIsSelected()
-        compose.onNodeWithTag("image-gen-shot-limit-auto").performClick()
-        compose.onNodeWithTag("image-gen-shot-limit-unlimited").performClick()
-
-        compose.runOnIdle {
-            assertEquals(3, concurrency)
-            assertEquals(-1, shotLimit)
+        compose.onNodeWithTag("image-gen-concurrency-row").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("wheel-picker-sheet").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText(context.getString(R.string.v139_exec_shot_auto)).assertExists()
-        compose.onNodeWithText(context.getString(R.string.v139_exec_shot_unlimited)).assertExists()
-        compose.onNodeWithText(context.getString(R.string.v139_exec_concurrency_hint)).assertExists()
-        compose.onNodeWithText(context.getString(R.string.v139_exec_shots_hint)).assertExists()
+        compose.onNodeWithTag("wheel-picker-item-3").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("wheel-picker-confirm").performClick()
+
+        compose.runOnIdle { assertEquals(3, concurrency) }
+
+        compose.onNodeWithTag("image-gen-shot-limit-row").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("wheel-picker-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("wheel-picker-list").performScrollToNode(hasTestTag("wheel-picker-item-7"))
+        compose.onNodeWithTag("wheel-picker-item-7").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("wheel-picker-confirm").performClick()
+
+        compose.runOnIdle { assertEquals(7, shotLimit) }
     }
 
     @Test fun analysisSwitchReportsTheInvertedValue() {

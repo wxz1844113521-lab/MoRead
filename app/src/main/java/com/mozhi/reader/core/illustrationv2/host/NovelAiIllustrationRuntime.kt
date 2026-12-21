@@ -43,7 +43,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
     private val apiSettings: ImageApiSettingsStore,
     internal val clients: AiClientFactory,
     media: AiMediaGenerationService,
-    illustrations: IllustrationRepository,
+    internal val illustrations: IllustrationRepository,
     val promptResolver: com.mozhi.reader.ai.client.IllustrationPromptClientResolver =
         com.mozhi.reader.ai.client.IllustrationPromptClientResolver.forTesting(clients),
     internal val executionSettings: IllustrationExecutionSettingsStore = IllustrationExecutionSettingsStore.inMemory()

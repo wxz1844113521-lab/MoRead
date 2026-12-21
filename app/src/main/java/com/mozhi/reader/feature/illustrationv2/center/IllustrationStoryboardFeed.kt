@@ -50,7 +50,7 @@ data class StoryboardCharacterPill(
     val locked: Boolean = false
 )
 
-enum class StoryboardPrimaryActionKind { PLAN_CHAPTER, GENERATE_ALL, PAUSE, ADOPT_ALL }
+enum class StoryboardPrimaryActionKind { PLAN_CHAPTER, REPLAN_CHAPTER, GENERATE_ALL, PAUSE, ADOPT_ALL }
 
 data class StoryboardPrimaryAction(
     val kind: StoryboardPrimaryActionKind,
@@ -85,7 +85,8 @@ fun IllustrationStoryboardFeed(
     onSelectCandidate: (String, String, Int) -> Unit = { _, _, _ -> },
     onRetryShot: (String) -> Unit = {},
     onPrimaryAction: () -> Unit = {},
-    onSaveInlinePrompt: (String, String) -> Unit = { _, _ -> }
+    onSaveInlinePrompt: (String, String) -> Unit = { _, _ -> },
+    onDeleteShot: (String) -> Unit = {}
 ) {
     Column(modifier = modifier.fillMaxSize().testTag("studio-storyboard-feed")) {
         Row(
@@ -216,7 +217,8 @@ fun IllustrationStoryboardFeed(
                         onAdopt = { vId, idx -> onAdoptShot(shot.id, vId, idx) },
                         onSelectCandidate = { vId, idx -> onSelectCandidate(shot.id, vId, idx) },
                         onRetry = { onRetryShot(shot.id) },
-                        onSaveInlinePrompt = { pos -> onSaveInlinePrompt(shot.id, pos) }
+                        onSaveInlinePrompt = { pos -> onSaveInlinePrompt(shot.id, pos) },
+                        onDelete = { onDeleteShot(shot.id) }
                     )
                 }
             }
@@ -230,6 +232,7 @@ fun IllustrationStoryboardFeed(
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 val ctaLabel = when (primaryAction.kind) {
                     StoryboardPrimaryActionKind.PLAN_CHAPTER -> stringResource(R.string.v139_studio_cta_plan_chapter)
+                    StoryboardPrimaryActionKind.REPLAN_CHAPTER -> stringResource(R.string.v139_studio_cta_replan_chapter)
                     StoryboardPrimaryActionKind.GENERATE_ALL -> stringResource(R.string.v139_studio_cta_generate_all, primaryAction.count)
                     StoryboardPrimaryActionKind.PAUSE -> stringResource(R.string.v139_studio_cta_pause)
                     StoryboardPrimaryActionKind.ADOPT_ALL -> stringResource(R.string.v139_studio_cta_adopt_all, primaryAction.count)

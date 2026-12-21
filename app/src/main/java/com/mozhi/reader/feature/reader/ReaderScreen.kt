@@ -1042,6 +1042,9 @@ fun ReaderScreen(
             }
             else -> Unit // 书籍数据还没到：只画纸色底，转圈交给下面的慢路径提示
         }
+        val stripChapterTitles = remember(state.chapters) {
+            state.chapters.associate { it.chapterIndex to it.title }
+        }
         ReaderIllustrationStatusStripHost(
             tasks = state.illustrationAutomationTasks,
             currentChapterIndex = state.currentChapterIndex,
@@ -1051,7 +1054,8 @@ fun ReaderScreen(
             inPlaceRedrawing = inPlaceRedrawingIds.isNotEmpty(),
             onRetryChapter = viewModel::retryIllustrationForChapter,
             onCancelTask = viewModel::cancelIllustrationAutomationTask,
-            onStopAll = viewModel::cancelAllIllustrationAutomationTasks
+            onStopAll = viewModel::cancelAllIllustrationAutomationTasks,
+            chapterTitles = stripChapterTitles
         )
         ReaderInlineArtStatusOverlay(inPlaceCompletedTick, palette, Modifier.align(Alignment.TopCenter))
         // 慢路径才转圈：秒开时 contentVisible 早在这 450ms 之前就为真了。

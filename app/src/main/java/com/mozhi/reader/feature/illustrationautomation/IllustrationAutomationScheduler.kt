@@ -239,9 +239,13 @@ class IllustrationAutomationScheduler @Inject constructor(
         ))
     }
 
-    /** 取消单个自动化任务：落库标记 CANCELLED、撤回 WorkManager 排队请求并暂停对应会话。 */
+    /** 取消单个自动化任务：落库标记 CANCELLED、暂停关联会话、必要时强停并接续 Worker。 */
     suspend fun cancelTask(taskId: String, now: Long = System.currentTimeMillis()): Boolean {
         val existing = repository.task(taskId)
+        val wasActive = existing?.status in setOf(
+            IllustrationAutomationTask.Status.ANALYZING,
+            IllustrationAutomationTask.Status.GENERATING
+        )
         val cancelled = repository.cancelTask(taskId, now)
         val sessionId = existing?.sessionId.orEmpty()
         if (sessionId.isNotBlank()) {
@@ -249,21 +253,32 @@ class IllustrationAutomationScheduler @Inject constructor(
         }
         if (cancelled && existing != null) {
             val remaining = orderedAutomationTasks(repository.scheduledTasks(existing.bookId))
-            if (remaining.isEmpty()) workCanceller(existing.bookId)
+            val hasNextRunnable = remaining.firstOrNull()?.let { first ->
+                first.status.isResumable() && first.status !in AUTOMATION_BARRIER_STATUSES
+            } == true
+            if (wasActive) {
+                workCanceller(existing.bookId)
+                if (hasNextRunnable) workEnqueuer(existing.bookId)
+            } else if (remaining.isEmpty()) {
+                workCanceller(existing.bookId)
+            }
         }
         return cancelled
     }
 
-    /** 取消指定书籍下所有可停止或失败的自动化任务。 */
+    /** 取消指定书籍下所有非终态、失败或待核对的自动化任务，并强制停止对应 Worker。 */
     suspend fun cancelAll(bookId: Long, now: Long = System.currentTimeMillis()): Int {
         if (bookId <= 0L) return 0
         val tasks = repository.observeTasks(bookId).first()
         var count = 0
         tasks.filter {
-            it.status.isResumable() || it.status == IllustrationAutomationTask.Status.FAILED
+            it.status.isResumable() ||
+                it.status == IllustrationAutomationTask.Status.FAILED ||
+                it.status == IllustrationAutomationTask.Status.UNKNOWN_RESULT
         }.forEach { task ->
             if (cancelTask(task.id, now)) count++
         }
+        workCanceller(bookId)
         return count
     }
 

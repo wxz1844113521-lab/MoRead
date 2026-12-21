@@ -181,7 +181,7 @@ internal fun FloatingRootDock(
 
         // 选中底与选中页签取用户的强调色（默认灰阶方案下它本就是墨色）。
         val accent = accentColor()
-        val indicatorAlpha = if (shadowDark) 0.22f else 0.14f
+        val indicatorAlpha = if (shadowDark) 0.24f else 0.11f
         val currentGeometry by rememberUpdatedState(geometry)
         val currentCollapsed by rememberUpdatedState(collapsed)
         val currentSearchOpen by rememberUpdatedState(searchOpen)
@@ -503,7 +503,7 @@ private fun DockRoundButton(hazeState: HazeState, action: DockAction.Button, mod
                 .semantics { contentDescription = action.label },
             contentAlignment = Alignment.Center
         ) {
-            Icon(action.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+            Icon(action.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -567,16 +567,16 @@ private fun DockTab(
             imageVector = item.icon,
             contentDescription = if (compact) item.label else null,
             tint = content,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
         if (!compact) {
             Text(
                 text = item.label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.sp),
                 fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
                 color = content,
                 maxLines = 1,
-                modifier = Modifier.padding(top = 3.dp)
+                modifier = Modifier.padding(top = 2.dp)
             )
         }
     }
@@ -590,14 +590,14 @@ internal fun Modifier.floatingGlassShadow(dark: Boolean): Modifier = drawWithCac
     val radius = size.height / 2f
     val paint = android.graphics.Paint().apply {
         isAntiAlias = true
-        color = if (dark) android.graphics.Color.argb(150, 0, 0, 0) else android.graphics.Color.argb(60, 46, 34, 16)
-        maskFilter = android.graphics.BlurMaskFilter(16.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+        color = if (dark) android.graphics.Color.argb(120, 0, 0, 0) else android.graphics.Color.argb(36, 46, 34, 16)
+        maskFilter = android.graphics.BlurMaskFilter(12.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
     }
     val outline = android.graphics.Path().apply {
         addRoundRect(0f, 0f, size.width, size.height, radius, radius, android.graphics.Path.Direction.CW)
     }
-    val drop = 10.dp.toPx()
-    val inset = 4.dp.toPx()
+    val drop = 6.dp.toPx()
+    val inset = 3.dp.toPx()
     onDrawBehind {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) return@onDrawBehind
         drawIntoCanvas { canvas ->
@@ -612,7 +612,7 @@ internal fun Modifier.floatingGlassShadow(dark: Boolean): Modifier = drawWithCac
 
 private fun lerp(start: Float, stop: Float, fraction: Float): Float = start + (stop - start) * fraction
 
-private val DockPadding = 5.dp
+private val DockPadding = 4.dp
 private val DockTabMaxWidth = 68.dp
 private val DockTabMinWidth = 48.dp
 private val DockCompactTabWidth = 52.dp

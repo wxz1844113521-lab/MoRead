@@ -196,6 +196,6 @@ internal fun ShelfDockSearch(
 }
 
 /** 导航舱与搜索钮共用的高度：两者并排时上下沿对齐。 */
-internal val RootDockHeight = 62.dp
+internal val RootDockHeight = 56.dp
 internal val RootDockGap = 10.dp
 private const val SEARCH_FOCUS_DELAY_MS = 180L

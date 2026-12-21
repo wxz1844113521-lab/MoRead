@@ -450,11 +450,11 @@ class IllustrationCenterViewModel @Inject constructor(
         }
     }
 
-    /** 队列卡片「取消」：取消单条任务。 */
+    /** 队列卡片「取消」：经调度器标记取消、暂停会话并中断/接续 Worker。 */
     fun cancelAutomationTask(taskId: String) {
         if (taskId.isBlank()) return
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { automation.cancelTask(taskId, System.currentTimeMillis()) } }
+            runCatching { withContext(Dispatchers.IO) { automationScheduler.cancelTask(taskId, System.currentTimeMillis()) } }
                 .onFailure { error ->
                     mutable.value = mutable.value.copy(
                         galleryNotice = context.getString(R.string.v132_queue_action_failed, error.message ?: error.javaClass.simpleName),
@@ -463,17 +463,14 @@ class IllustrationCenterViewModel @Inject constructor(
         }
     }
 
-    /** 停止本书全部进行中/失败队列任务。 */
+    /** 停止本书全部非终态/失败/待核对队列任务，并强停 Worker。 */
     fun stopAllAutomationTasks() {
         val bookId = mutable.value.bookId
         if (bookId <= 0L) return
         viewModelScope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    val now = System.currentTimeMillis()
-                    mutable.value.automationTasks
-                        .filter { it.status.isResumable() || it.status == IllustrationAutomationTask.Status.FAILED }
-                        .forEach { automation.cancelTask(it.id, now) }
+                    automationScheduler.cancelAll(bookId, System.currentTimeMillis())
                 }
             }
             result.onSuccess {

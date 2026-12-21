@@ -30,19 +30,19 @@ import kotlinx.serialization.json.Json
 @HiltViewModel
 class NovelAiIllustrationViewModel @Inject constructor(
     val runtime: NovelAiIllustrationRuntime,
-    private val saved: SavedStateHandle,
-    @ApplicationContext private val context: Context,
+    internal val saved: SavedStateHandle,
+    @ApplicationContext internal val hostContext: Context,
     val generateConfirmPolisher: GenerateConfirmPolisher = UnconfiguredGenerateConfirmPolisher
 ) : ViewModel() {
-    private val mutable = MutableStateFlow(IllustrationHostState())
+    internal val mutable = MutableStateFlow(IllustrationHostState())
     val state = mutable.asStateFlow()
-    private var bookId = -1L
-    private var chapterIndex = -1
+    internal var bookId = -1L
+    internal var chapterIndex = -1
     private var pendingEditHint: String? = null
     private var pendingHintDraft: String? = null
     internal var unmergedDrafts: List<SelectedPassage> = emptyList()
     private val codec = Json { ignoreUnknownKeys = true }
-    private val confirmPreferences = GenerateConfirmPreferences(context)
+    private val confirmPreferences = GenerateConfirmPreferences(hostContext)
     internal var planningGate: com.mozhi.reader.ai.client.BackgroundLlmGate =
         com.mozhi.reader.ai.client.BackgroundLlmGate.shared
 
@@ -139,7 +139,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
         saved["nai-instruction"] = instruction
     }
 
-    private suspend fun refresh() {
+    internal suspend fun refresh() {
         val chapter = runtime.context(bookId, chapterIndex)
         val all = runtime.sessions.store.load()
         val sessions = all.sessions.filter { it.input.bookId == bookId && it.input.chapterIndex == chapterIndex }
@@ -185,7 +185,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
 
     fun duplicateDirectorPreset(preset: DirectorPreset) = loreAction {
         val file = runtime.directorPresets.load()
-        val copy = duplicateDirectorPresetCopy(file, preset, context.getString(R.string.nai_copy_suffix))
+        val copy = duplicateDirectorPresetCopy(file, preset, hostContext.getString(R.string.nai_copy_suffix))
         runtime.directorPresets.savePreset(copy)
         runtime.directorPresets.setActivePreset(copy.id)
     }
@@ -193,8 +193,8 @@ class NovelAiIllustrationViewModel @Inject constructor(
     fun deleteDirectorPreset(id: String) = loreAction {
         val file = runtime.directorPresets.load()
         val target = file.presets.firstOrNull { it.id == id }
-            ?: error(context.getString(R.string.nai_error_director_preset_missing))
-        require(!target.builtIn) { context.getString(R.string.nai_error_builtin_director_not_deletable) }
+            ?: error(hostContext.getString(R.string.nai_error_director_preset_missing))
+        require(!target.builtIn) { hostContext.getString(R.string.nai_error_builtin_director_not_deletable) }
         runtime.directorPresets.deletePreset(id)
         if (file.activePresetId == id) runtime.directorPresets.setFollowModelType(true)
     }
@@ -209,8 +209,8 @@ class NovelAiIllustrationViewModel @Inject constructor(
 
     fun duplicateLore(entry: LoreEntry, order: Int) = loreAction {
         runtime.lore.upsert(entry.copy(id = UUID.randomUUID().toString(),
-            title = entry.title.trim().ifBlank { context.getString(R.string.nai_lore_default_title) } +
-            context.getString(R.string.nai_copy_suffix), order = order))
+            title = entry.title.trim().ifBlank { hostContext.getString(R.string.nai_lore_default_title) } +
+            hostContext.getString(R.string.nai_copy_suffix), order = order))
     }
 
     fun deleteSession(id: String) = execute {
@@ -218,10 +218,10 @@ class NovelAiIllustrationViewModel @Inject constructor(
         val target = current.sessions.firstOrNull { it.id == id }
         if (target != null) {
             require(target.status != SessionStatus.RUNNING) {
-                context.getString(R.string.nai_error_session_running_delete)
+                hostContext.getString(R.string.nai_error_session_running_delete)
             }
             require(target.shots.none { it.status in setOf(ShotStatus.REQUESTING, ShotStatus.QUEUED, ShotStatus.ADOPTING) }) {
-                context.getString(R.string.nai_error_session_pending_delete)
+                hostContext.getString(R.string.nai_error_session_pending_delete)
             }
             runtime.sessions.delete(id)
             if (saved.get<String>("nai-session") == id) saved.remove<String>("nai-session")
@@ -243,7 +243,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
     private suspend fun announceStDirectorImport(document: StPresetDocument) {
         refreshLore()
         mutable.value = mutable.value.copy(warnings = (mutable.value.warnings +
-            context.getString(R.string.nai_warning_st_director_imported, document.name,
+            hostContext.getString(R.string.nai_warning_st_director_imported, document.name,
                 document.enabledEntries.size, document.entries.size)).distinct())
     }
 
@@ -265,7 +265,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
     /** Runs the ST multi-image director for the current chapter, then freezes each anchored shot for review. */
     fun runStDirectorChapter() = execute {
         val current = mutable.value
-        require(current.schemeId.isNotBlank()) { context.getString(R.string.st_director_need_scheme) }
+        require(current.schemeId.isNotBlank()) { hostContext.getString(R.string.st_director_need_scheme) }
         val session = runStDirectorAndFreeze(
             runtime, planningGate, bookId, chapterIndex, current.selections,
             current.schemeId, current.instruction
@@ -280,13 +280,13 @@ class NovelAiIllustrationViewModel @Inject constructor(
         val passages = DraftPassageMerger.snapshotPassages(current.drafts, unmergedDrafts)
         val input = runtime.snapshot(bookId, chapterIndex, passages, current.selections, current.schemeId, current.instruction)
         val proposals = runtime.service.split(input, passages)
-        require(proposals.isNotEmpty()) { context.getString(R.string.iv2_host_split_empty) }
+        require(proposals.isNotEmpty()) { hostContext.getString(R.string.iv2_host_split_empty) }
         mutable.value = mutable.value.copy(splitProposals = proposals, splitInput = input)
     }
     /** Single-image fast lane: skips the split review page and freezes one shot straight from the single draft. */
     fun directGenerateSingleDraft() = execute {
         val current = mutable.value
-        val draft = current.drafts.singleOrNull() ?: error(context.getString(R.string.single_shot_need_one_draft))
+        val draft = current.drafts.singleOrNull() ?: error(hostContext.getString(R.string.single_shot_need_one_draft))
         val source = DraftPassageMerger.snapshotPassages(current.drafts, unmergedDrafts)
         val input = runtime.snapshot(bookId, chapterIndex, source, current.selections, current.schemeId, current.instruction)
         mutable.value = mutable.value.copy(splitInput = input, splitProposals = listOf(ProposedShot(source.map { it.id }, summary = draft.text.take(80))))
@@ -330,12 +330,12 @@ class NovelAiIllustrationViewModel @Inject constructor(
         limit: Int,
         prepare: Boolean
     ) {
-        require(passages.size in 1..limit) { context.getString(R.string.iv2_host_split_empty) }
+        require(passages.size in 1..limit) { hostContext.getString(R.string.iv2_host_split_empty) }
         val input = runtime.snapshot(bookId, chapterIndex, passages, current.selections, current.schemeId, current.instruction)
         val latest = mutable.value
         require(latest.drafts == current.drafts && latest.selections == current.selections &&
             latest.instruction == current.instruction && latest.schemeId == current.schemeId &&
-            latest.splitProposals == current.splitProposals) { context.getString(R.string.chapter_plan_changed) }
+            latest.splitProposals == current.splitProposals) { hostContext.getString(R.string.chapter_plan_changed) }
         setDrafts(passages)
         mutable.value = mutable.value.copy(splitInput = input, splitProposals = passages.map {
             ProposedShot(listOf(it.id), summary = it.text.take(80))
@@ -345,9 +345,9 @@ class NovelAiIllustrationViewModel @Inject constructor(
     fun confirmSplit() = execute { prepareSplit() }
     private suspend fun prepareSplit() {
         val current = mutable.value
-        val input = current.splitInput ?: error(context.getString(R.string.iv2_host_split_missing))
+        val input = current.splitInput ?: error(hostContext.getString(R.string.iv2_host_split_missing))
         val proposals = current.splitProposals
-        require(proposals.isNotEmpty()) { context.getString(R.string.iv2_host_split_keep_one) }
+        require(proposals.isNotEmpty()) { hostContext.getString(R.string.iv2_host_split_keep_one) }
         val session = runtime.create(input, proposals.map { it.passageIds }, current.selections, proposals)
         saved["nai-session"] = session.id
         mutable.value = mutable.value.copy(splitProposals = emptyList(), splitInput = null)
@@ -396,14 +396,14 @@ class NovelAiIllustrationViewModel @Inject constructor(
     fun adoptSelected() = execute {
         val session = mutable.value.session ?: return@execute
         val ids = adoptableShotIds(session)
-        require(ids.isNotEmpty()) { context.getString(R.string.iv2_host_adopt_none) }
+        require(ids.isNotEmpty()) { hostContext.getString(R.string.iv2_host_adopt_none) }
         mutable.value = mutable.value.copy(adopting = true)
         try {
             val result = runtime.service.adoptSelected(session.id, ids)
             mutable.value = mutable.value.copy(adoptMessage = if (result.failed.isEmpty()) {
-                context.getString(R.string.iv2_host_adopt_done, result.adopted.size)
+                hostContext.getString(R.string.iv2_host_adopt_done, result.adopted.size)
             } else {
-                context.getString(R.string.iv2_host_adopt_result, result.adopted.size, result.failed.size,
+                hostContext.getString(R.string.iv2_host_adopt_result, result.adopted.size, result.failed.size,
                     result.failed.joinToString("; ") { it.second })
             })
             refresh()
@@ -474,7 +474,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
         }
     }
 
-    private fun execute(action: suspend () -> Unit) {
+    internal fun execute(action: suspend () -> Unit) {
         if (mutable.value.busy) return
         mutable.value = mutable.value.copy(busy = true, error = null)
         viewModelScope.launch {

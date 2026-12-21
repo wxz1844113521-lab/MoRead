@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +41,8 @@ import com.mozhi.reader.feature.illustrationv2.IllustrationNotice
 import com.mozhi.reader.feature.illustrationv2.ShotStatus
 import com.mozhi.reader.feature.illustrationv2.host.IllustrationHostState
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
+import com.mozhi.reader.feature.illustrationv2.host.clearChapterSession
+import com.mozhi.reader.feature.illustrationv2.host.deleteShot
 import com.mozhi.reader.feature.illustrationv2.host.needsSnapshotUpdate
 import com.mozhi.reader.feature.illustrationv2.host.toIllustrationUi
 import com.mozhi.reader.feature.reader.ReaderIllustrationPassage
@@ -102,6 +106,7 @@ internal fun IllustrationCenterCreateSection(
     var confirmation by remember(session?.id) { mutableStateOf<CenterConfirmation?>(null) }
     var quickEditDraft by remember { mutableStateOf<CharacterQuickEditDraft?>(null) }
     var passagePickerOpen by remember { mutableStateOf(false) }
+    var clearConfirmOpen by remember { mutableStateOf(false) }
     var activeStylePreset by remember(center.bookId) { mutableStateOf<StylePreset?>(null) }
     LaunchedEffect(center.bookId, state.chapter) {
         activeStylePreset = withContext(Dispatchers.IO) {
@@ -157,7 +162,35 @@ internal fun IllustrationCenterCreateSection(
                 onRetryUnknown = { viewModel.retryUnknownAsNewVersion(id) },
                 onResolvePending = { reconcilingShotId = id; viewModel.inspectPending(id) }
             )
-            CenterShotDialogs(
+            if (clearConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = { clearConfirmOpen = false },
+            title = { Text(stringResource(R.string.v139_studio_clear_all_title)) },
+            text = { Text(stringResource(R.string.v139_studio_clear_all_desc)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        clearConfirmOpen = false
+                        activeShotId = null
+                        viewModel.clearChapterSession()
+                    },
+                    modifier = Modifier.testTag("studio-clear-confirm")
+                ) {
+                    Text(
+                        stringResource(R.string.v139_studio_clear_all_confirm),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { clearConfirmOpen = false }) {
+                    Text(stringResource(R.string.v139_wheel_cancel))
+                }
+            }
+        )
+    }
+
+    CenterShotDialogs(
                 state, uiShots, viewModel, confirmation, { confirmation = null },
                 editingShotId, { editingShotId = null }, reconcilingShotId, { reconcilingShotId = null }
             )
@@ -168,13 +201,17 @@ internal fun IllustrationCenterCreateSection(
     val chapter = state.chapter
     val scheme = chapter?.schemes?.firstOrNull { it.id == state.schemeId }
     val running = session?.status == SessionStatus.RUNNING
-    val generatableIds = uiShots.filter { it.canGenerate || (it.canReview && !it.promptDraft) }.map { it.id }
+    val generatableIds = uiShots
+        .filter { it.status != ShotStatus.ADOPTED && (it.canGenerate || (it.canReview && !it.promptDraft)) }
+        .map { it.id }
     val adoptableCount = uiShots.count { it.status == ShotStatus.CANDIDATE }
+    val allAdopted = uiShots.isNotEmpty() && uiShots.all { it.status == ShotStatus.ADOPTED }
 
     val primaryAction = when {
         running -> StoryboardPrimaryAction(StoryboardPrimaryActionKind.PAUSE)
         adoptableCount > 0 -> StoryboardPrimaryAction(StoryboardPrimaryActionKind.ADOPT_ALL, adoptableCount)
         generatableIds.isNotEmpty() -> StoryboardPrimaryAction(StoryboardPrimaryActionKind.GENERATE_ALL, generatableIds.size)
+        allAdopted -> StoryboardPrimaryAction(StoryboardPrimaryActionKind.REPLAN_CHAPTER)
         else -> StoryboardPrimaryAction(StoryboardPrimaryActionKind.PLAN_CHAPTER)
     }
 
@@ -209,7 +246,13 @@ internal fun IllustrationCenterCreateSection(
         errorBanner = state.error,
         onSelectPassages = { passagePickerOpen = true },
         onPlanChapter = { onChapterDialog(true) },
-        onClearDrafts = viewModel::clearDrafts,
+        onClearDrafts = {
+            if (uiShots.isNotEmpty() || state.drafts.isNotEmpty() || state.sessions.isNotEmpty()) {
+                clearConfirmOpen = true
+            } else {
+                viewModel.clearDrafts()
+            }
+        },
         onClickCharacter = { pill ->
             quickEditDraft = CharacterQuickEditDraft(
                 characterKey = pill.key,
@@ -240,12 +283,14 @@ internal fun IllustrationCenterCreateSection(
                 )
             }
         },
+        onDeleteShot = { shotId -> viewModel.deleteShot(shotId) },
         onPrimaryAction = {
             when (primaryAction.kind) {
                 StoryboardPrimaryActionKind.PAUSE -> viewModel.pause()
                 StoryboardPrimaryActionKind.ADOPT_ALL -> viewModel.adoptSelected()
                 StoryboardPrimaryActionKind.GENERATE_ALL -> viewModel.approveAndGenerate(generatableIds)
-                StoryboardPrimaryActionKind.PLAN_CHAPTER -> onChapterDialog(true)
+                StoryboardPrimaryActionKind.PLAN_CHAPTER,
+                StoryboardPrimaryActionKind.REPLAN_CHAPTER -> onChapterDialog(true)
             }
         }
     )
@@ -275,6 +320,34 @@ internal fun IllustrationCenterCreateSection(
                 )
                 viewModel.accept(req)
                 if (picked.size == 1) viewModel.directGenerateSingleDraft() else viewModel.splitDrafts()
+            }
+        )
+    }
+
+    if (clearConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = { clearConfirmOpen = false },
+            title = { Text(stringResource(R.string.v139_studio_clear_all_title)) },
+            text = { Text(stringResource(R.string.v139_studio_clear_all_desc)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        clearConfirmOpen = false
+                        activeShotId = null
+                        viewModel.clearChapterSession()
+                    },
+                    modifier = Modifier.testTag("studio-clear-confirm")
+                ) {
+                    Text(
+                        stringResource(R.string.v139_studio_clear_all_confirm),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { clearConfirmOpen = false }) {
+                    Text(stringResource(R.string.v139_wheel_cancel))
+                }
             }
         )
     }
