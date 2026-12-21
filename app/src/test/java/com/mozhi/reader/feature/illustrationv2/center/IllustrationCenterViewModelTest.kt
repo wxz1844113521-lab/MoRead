@@ -219,7 +219,7 @@ class IllustrationCenterViewModelTest {
         assertFalse(vm.state.value.galleryNoticeIsError)
     }
 
-    @Test fun stopAllQueueCancelsResumableAndFailedTasksOnly() = runTest {
+    @Test fun stopAllQueueDelegatesToSchedulerCancelAll() = runTest {
         coEvery { library.getBook(11L) } returns book(11L, chapter = 1)
         coEvery { library.getChapter(11L, 1) } returns null
         coEvery { library.getChapters(11L) } returns emptyList()
@@ -230,24 +230,24 @@ class IllustrationCenterViewModelTest {
             queueTask("done", 4, IllustrationAutomationTask.Status.COMPLETED)
         )
         every { automation.observeTasks(11L) } returns flowOf(tasks)
+        coEvery { scheduler.cancelAll(11L, any()) } returns 2
         val vm = viewModel()
         vm.open(11L, 1)
         awaitState(vm) { it.automationTasks.size == 3 }
 
         vm.stopAllAutomationTasks()
 
-        coVerify(timeout = 3000, exactly = 1) { automation.cancelTask("queued", any()) }
-        coVerify(timeout = 3000, exactly = 1) { automation.cancelTask("failed", any()) }
-        coVerify(exactly = 0) { automation.cancelTask("done", any()) }
+        coVerify(timeout = 3000, exactly = 1) { scheduler.cancelAll(11L, any()) }
         awaitState(vm) { it.galleryNotice == context.getString(R.string.v132_queue_stopped) }
     }
 
-    @Test fun singleQueueTaskRetryAndCancelDelegateToRepository() = runTest {
+    @Test fun singleQueueTaskRetryAndCancelDelegateToScheduler() = runTest {
         coEvery { library.getBook(12L) } returns book(12L, chapter = 1)
         coEvery { library.getChapter(12L, 1) } returns null
         coEvery { library.getChapters(12L) } returns emptyList()
         coEvery { illustrations.observeForBook(12L) } returns flowOf(emptyList())
         coEvery { scheduler.retryChapterUnfinished(12L, 3) } returns true
+        coEvery { scheduler.cancelTask("t1", any()) } returns true
         val vm = viewModel()
         vm.open(12L, 1)
 
@@ -256,7 +256,7 @@ class IllustrationCenterViewModelTest {
         awaitState(vm) { it.galleryNotice == context.getString(R.string.v132_queue_retry_all_done, 1) }
 
         vm.cancelAutomationTask("t1")
-        coVerify(timeout = 3000, exactly = 1) { automation.cancelTask("t1", any()) }
+        coVerify(timeout = 3000, exactly = 1) { scheduler.cancelTask("t1", any()) }
     }
 
     @Test fun retryingWhenNothingFailedShowsEmptyNotice() = runTest {
