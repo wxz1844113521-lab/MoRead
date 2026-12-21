@@ -163,7 +163,8 @@ internal fun ImageGenSettingsContent(
     schemeSummary: String = "",
     stylePage: @Composable () -> Unit = {},
     directorPage: @Composable () -> Unit = {},
-    lorePage: @Composable () -> Unit = {}
+    lorePage: @Composable () -> Unit = {},
+    promptModelSection: @Composable () -> Unit = {}
 ) {
     var pageName by rememberSaveable { mutableStateOf(ImageGenSettingsPage.HOME.name) }
     var showPolicySheet by rememberSaveable { mutableStateOf(false) }
@@ -194,7 +195,8 @@ internal fun ImageGenSettingsContent(
                         onOpenPage = go,
                         onOpenPolicy = { showPolicySheet = true },
                         onOpenDiagnostics = { showDiagSheet = true },
-                        onAnalysisEnabled = onAnalysisEnabled
+                        onAnalysisEnabled = onAnalysisEnabled,
+                        promptModelSection = promptModelSection
                     )
                 }
             }
@@ -255,7 +257,8 @@ private fun ImageGenSettingsHome(
     onOpenPage: (ImageGenSettingsPage) -> Unit,
     onOpenPolicy: () -> Unit,
     onOpenDiagnostics: () -> Unit,
-    onAnalysisEnabled: (Boolean) -> Unit
+    onAnalysisEnabled: (Boolean) -> Unit,
+    promptModelSection: @Composable () -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("image-gen-settings-screen"),
@@ -292,6 +295,8 @@ private fun ImageGenSettingsHome(
                 modifier = Modifier.testTag("image-gen-analysis-enabled")
             )
         }
+
+        promptModelSection()
 
         MoReadSection(
             title = stringResource(R.string.v134_settings_section_creation_presets),

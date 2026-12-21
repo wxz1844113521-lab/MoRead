@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Recipe Bar -->
+    <string name="v139_recipe_mode_st">ST Preset</string>
+    <string name="v139_recipe_mode_builtin">Multi-Shot</string>
+    <string name="v139_recipe_style_unset">No Style</string>
+    <string name="v139_recipe_scheme_unset">No Scheme</string>
+    <string name="v139_recipe_characters_count">Cast: %1$d</string>
+    <string name="v139_recipe_uncensored_unset">Uncensored Unset</string>
+
+    <!-- Selection Direct Sheet -->
+    <string name="v139_direct_title">Illustrate Selection</string>
+    <string name="v139_direct_excerpt_expand">Expand</string>
+    <string name="v139_direct_excerpt_collapse">Collapse</string>
+    <string name="v139_direct_nsfw_title">NSFW Uncensored Mode</string>
+    <string name="v139_direct_nsfw_desc_on">Everyday outfits stripped and non-SFW schemes enabled</string>
+    <string name="v139_direct_nsfw_desc_off">Follow standard SFW planning and generation rules</string>
+    <string name="v139_direct_nsfw_model_bound">Uncensored model: %1$s</string>
+    <string name="v139_direct_nsfw_model_missing">No uncensored prompt model configured</string>
+    <string name="v139_direct_nsfw_go_config">Configure</string>
+    <string name="v139_direct_nsfw_scheme_hint">Switched away from SFW-only scheme to: %1$s</string>
+    <string name="v139_direct_characters_title">Characters in Selection</string>
+    <string name="v139_direct_characters_empty">No matched characters; drawing scenery only</string>
+    <string name="v139_direct_wardrobe_stripped">Outfit stripped</string>
+    <string name="v139_direct_draft_section_title">Prompt Draft (Editable)</string>
+    <string name="v139_direct_draft_positive">Positive Prompt</string>
+    <string name="v139_direct_draft_negative">Negative Prompt</string>
+    <string name="v139_direct_draft_character_slot">Character Slot %1$d</string>
+    <string name="v139_direct_action_draft">Draft Prompt</string>
+    <string name="v139_direct_action_generate">Draw Now</string>
+    <string name="v139_direct_action_generate_from_draft">Draw From Draft</string>
+    <string name="v139_direct_drafting">Drafting…</string>
+    <string name="v139_direct_generating">Generating…</string>
+
+    <!-- Reader Quick Panel -->
+    <string name="v139_quick_auto_title">Auto-illustrate while reading</string>
+    <string name="v139_quick_auto_desc_on">Streams planning and image generation directly into text</string>
+    <string name="v139_quick_auto_desc_off">Only generate when triggered manually</string>
+    <string name="v139_quick_review_before_gen">Review prompt before drawing</string>
+    <string name="v139_quick_review_before_gen_desc">Pause after planning so prompts can be tweaked</string>
+    <string name="v139_quick_prefetch_chapters">Prefetch chapters</string>
+    <string name="v139_quick_shot_list_title">Chapter Shots (Live)</string>
+    <string name="v139_quick_shot_list_count">%1$d shots</string>
+    <string name="v139_quick_shot_list_empty">No shots yet. Tap Draw Chapter to start streaming.</string>
+    <string name="v139_quick_shot_status_planned">Queued</string>
+    <string name="v139_quick_shot_status_generating">Drawing</string>
+    <string name="v139_quick_shot_status_adopted">Inserted</string>
+    <string name="v139_quick_shot_status_failed">Failed</string>
+    <string name="v139_quick_shot_retry">Retry</string>
+    <string name="v139_quick_shot_switch_builtin">Use Multi-Shot</string>
+    <string name="v139_quick_draw_chapter">Draw Chapter</string>
+    <string name="v139_quick_draw_batch">Draw %1$d Ch.</string>
+    <string name="v139_quick_fold_display">Display &amp; Layout</string>
+
+    <!-- Reader Inline Placeholder -->
+    <string name="v139_inline_generating_title">Drawing AI illustration…</string>
+    <string name="v139_inline_generating_sub">Streaming in background; will appear here shortly</string>
+    <string name="v139_inline_failed_title">Illustration failed · Tap to retry</string>
+    <string name="v139_inline_adopted_caption">AI Illustration · Inserted</string>
+
+    <!-- Studio Storyboard Feed -->
+    <string name="v139_studio_tool_select">Select</string>
+    <string name="v139_studio_tool_chapter">Plan Ch.</string>
+    <string name="v139_studio_tool_clear">Clear</string>
+    <string name="v139_studio_characters_row">Chapter Cast</string>
+    <string name="v139_studio_characters_hint">Tap to edit</string>
+    <string name="v139_studio_prompt_toggle_show">Show prompt</string>
+    <string name="v139_studio_prompt_toggle_hide">Hide prompt</string>
+    <string name="v139_studio_btn_generate">Draw</string>
+    <string name="v139_studio_btn_redraw">Redraw</string>
+    <string name="v139_studio_btn_insert">Insert</string>
+    <string name="v139_studio_btn_retry">Retry</string>
+    <string name="v139_studio_cta_generate_all">Generate All (%1$d)</string>
+    <string name="v139_studio_cta_pause">Pause</string>
+    <string name="v139_studio_cta_adopt_all">Insert All (%1$d)</string>
+    <string name="v139_studio_cta_plan_chapter">Plan Chapter Shots</string>
+    <string name="v139_studio_feed_empty_title">No storyboard cards yet</string>
+    <string name="v139_studio_feed_empty_desc">Pick passages or plan the whole chapter to review, edit prompts, draw and insert in one view.</string>
+    <string name="v139_studio_candidate_label">Var %1$d</string>
+
+    <!-- Character Quick Edit Sheet -->
+    <string name="v139_char_edit_title">Quick Edit Appearance</string>
+    <string name="v139_char_edit_locked">Locked</string>
+    <string name="v139_char_edit_appearance_zh">Appearance (ZH)</string>
+    <string name="v139_char_edit_tags_en">Appearance DNA (English Tags)</string>
+    <string name="v139_char_edit_outfit">Everyday Outfit</string>
+    <string name="v139_char_edit_strip_outfit">Strip Outfit</string>
+    <string name="v139_char_edit_strip_done">Removed clothing tags; kept hair, eyes and body traits</string>
+    <string name="v139_char_edit_save">Save &amp; Apply</string>
+    <string name="v139_char_edit_cancel">Cancel</string>
+
+    <!-- Settings Prompt Model Section -->
+    <string name="v139_settings_prompt_section">Prompt Models &amp; NSFW Routing</string>
+    <string name="v139_settings_prompt_regular_title">Regular Prompt Model</string>
+    <string name="v139_settings_prompt_regular_sub">Uses the IMAGE_PROMPT model from AI Services</string>
+    <string name="v139_settings_prompt_uncensored_title">Uncensored Prompt Model (NSFW)</string>
+    <string name="v139_settings_prompt_uncensored_unset">Not set (tap to pick from AI Services)</string>
+    <string name="v139_settings_prompt_fallback_title">Auto-fallback on content filter</string>
+    <string name="v139_settings_prompt_fallback_sub">Retry once with uncensored model on ContentFiltered</string>
+    <string name="v139_settings_nsfw_director_title">NSFW Director Preset</string>
+    <string name="v139_settings_nsfw_director_follow">Follow current director with NSFW guidance</string>
+    <string name="v139_settings_routing_note">Routing uses a blacklist: NovelAI and normal schemes allow NSFW unless marked sfwOnly.</string>
+    <string name="v139_settings_pick_model_title">Pick Uncensored Model</string>
+    <string name="v139_settings_clear_model">Clear (Disable)</string>
+</resources>
