@@ -55,6 +55,11 @@ def resolve_token() -> str:
     raise RuntimeError("未找到 GitHub 凭据；请先设置 GH_TOKEN 或确认 git credential manager 已登录 github.com。")
 
 
+class _NoAuthRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def api_request(method: str, path: str, token: str, payload: dict | None = None, raw: bool = False):
     url = path if path.startswith("http") else f"{API_ROOT}{path}"
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -67,8 +72,17 @@ def api_request(method: str, path: str, token: str, payload: dict | None = None,
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    opener = urllib.request.build_opener(_NoAuthRedirect)
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        try:
+            resp = opener.open(req, timeout=60)
+        except urllib.error.HTTPError as redirect_err:
+            if redirect_err.code in (301, 302, 303, 307):
+                location = redirect_err.headers.get("Location", "")
+                resp = urllib.request.urlopen(location, timeout=60)
+            else:
+                raise
+        with resp:
             body = resp.read()
             if raw:
                 return body

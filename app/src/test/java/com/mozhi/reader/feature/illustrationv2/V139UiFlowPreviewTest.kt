@@ -125,7 +125,6 @@ class V139UiFlowPreviewTest {
     )
 
     private fun renderSelectionDirect(dark: Boolean, nsfw: Boolean, fileBase: String) {
-        val palette = readerPalette(if (dark) ReaderTheme.DARK else ReaderTheme.PAPER, dark)
         val state = SelectionDirectSheetState(
             excerpt = "雨点细密地敲打在窗棂上，屋内只有一盏暖黄色的床头灯亮着。纱雾低下头，银白发丝滑过微微泛红的脸颊，手指轻轻拽住了姬七的衣袖。",
             recipe = recipeFixture(isNsfw = nsfw),
@@ -145,6 +144,7 @@ class V139UiFlowPreviewTest {
             )
         )
         themed(dark) {
+            val palette = readerPalette(if (dark) ReaderTheme.DARK else ReaderTheme.PAPER, dark)
             Box(Modifier.fillMaxSize().background(palette.background)) {
                 Surface(
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -159,7 +159,6 @@ class V139UiFlowPreviewTest {
     }
 
     private fun renderQuickPanel(dark: Boolean) {
-        val palette = readerPalette(if (dark) ReaderTheme.DARK else ReaderTheme.PAPER, dark)
         val shots = listOf(
             QuickPanelShotItem("s1", 0, QuickPanelShotStatus.ADOPTED, "雨檐下纱雾回望玄关暖灯，银发微湿"),
             QuickPanelShotItem("s2", 1, QuickPanelShotStatus.GENERATING, "床头灯柔光映着攥紧衣角的指尖"),
@@ -167,6 +166,7 @@ class V139UiFlowPreviewTest {
             QuickPanelShotItem("s4", 3, QuickPanelShotStatus.PLANNED, "推开画室门后的午后窗台速写本")
         )
         themed(dark) {
+            val palette = readerPalette(if (dark) ReaderTheme.DARK else ReaderTheme.PAPER, dark)
             Box(Modifier.fillMaxSize().background(palette.background)) {
                 Surface(
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -194,10 +194,10 @@ class V139UiFlowPreviewTest {
     }
 
     private fun renderInlinePlaceholder(dark: Boolean) {
-        val palette = readerPalette(if (dark) ReaderTheme.DARK else ReaderTheme.PAPER, dark)
-        val accent = palette.accent
         val errColor = Color(0xFFB53B2C)
         themed(dark) {
+            val palette = readerPalette(if (dark) ReaderTheme.DARK else ReaderTheme.PAPER, dark)
+            val accent = palette.accent
             Column(
                 Modifier.fillMaxSize().background(palette.background).padding(horizontal = 22.dp, vertical = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
