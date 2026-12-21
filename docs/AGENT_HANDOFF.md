@@ -1,6 +1,23 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-21 22:56 +08:00 · v1.39.2 云端全绿发包 + 远端预设就位）
+## 当前快照（2026-12-22 00:22 +08:00 · Priority B 全 App 界面大扫除云端全绿发包）
+
+- **活跃分支与远端**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。
+- **最新关键提交**：Priority B 主提交 `bcaf7b1` → 编译修复 `0a19118` → 基线锁与 locale 修复 `4c94abe`（APK 对应）→ 本次交接账本同步（`[skip ci]`）。
+- **云端验收与 APK**：GitHub Actions run `#50841932440` 全绿（10 套件，43/43 单测全过）；已覆盖发布预发布 tag `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（28.11 MB / 29,473,087 字节，更新于 `2026-12-21T16:21:38Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **本轮完成（Priority B · 全 App 界面大扫除与减法）**：
+  - 低权重伴读/批注收拢：伴读悬浮球默认关闭（`ReaderSettingsRepository` / `SettingsViewModel`）；阅读页「AI 伴读」移入右上角「更多」二级菜单且移除平板顶栏一级入口；划词工具栏默认首排改为 `生图 / 朗读 / 复制 / 词典 / 翻译`（`划线/提问` 收进「更多」）；书籍详情 `NotesSection` 默认折叠。
+  - 纸墨数字滚轮统一：新增 `MoReadWheelPresets.kt`（共享单行入口 + 滚轮选项 helper）；睡眠定时 `SleepTimerSheet`、听书 `TtsTuningSections`（语速/音量/音调/字数/并发/重试/预合成）、自动阅读 `ReaderAutoReadControls`、视觉小说 `VnPlaybackSettings` 与 `NovelStageChoiceRow`、阅读快速面板预画章数、智绘向导预画/自定义张数、创作页候选张数全部迁入 `MoReadWheelPickerSheet`。
+  - 高影响 UI 瑕疵与双语治理：生图服务商 7 颗圆胶囊墙改为单行入口 + `ProviderPickerDialog`；本书画风覆盖改开关（去双排胶囊堆叠）；生成确认弹窗预设改单行 + 列表弹窗；拆出 3 个子文件保持 `check_governance.py` 0 违规（1954 文件）；新增 `strings_priority_b.xml` 双语 105/105 对齐，清理 **88 处硬编码中文**并收紧 `hardcoded-han-baseline.txt`（`SleepTimerSheet`/`TtsTuningSections`/`ReaderAutoReadControls` 清零）。
+  - 验收画廊：新增 `PriorityBUiSweepPreviewTest` 亮/暗 12 张截图 + `PriorityBWheelAndDefaultsTest` 单测，本地画廊 `app/build/outputs/ui-preview/priority-b-cloud/priority-b/index.html`（20 文件）。
+- **本地遗留 / 已知边界**：未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/` 完整保留；3 个历史未对齐旧测试不在本轮改动内（`StChatu8CompatTest`、`Wave1HostAndAutomationTest`、`ReaderIllustrationQuickPanelTest`）。
+- **待办与下一步**：① 真机安装最新 `v1.39-preview` APK 复测 Priority B（划词首排生图/朗读、伴读入口收拢、睡眠定时/TTS/自动阅读/VN/向导滚轮、服务商弹窗）；② 推进整章自动配图无缝 NSFW 模式、分镜构图多样化与按需高还原重画档；③ 视情况对齐上述 3 个历史测试。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-21 22:56 +08:00 · v1.39.2 云端全绿发包 + 远端预设就位）
 
 - **活跃分支与远端**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。
 - **最新关键提交**：代码/APK `a5c60e5`（功能主提交 `b8c96f8`）→ 云端预设 `.agents/` `e2f7dab`（`[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
@@ -14,8 +31,6 @@
 - **待办与下一步**：① 真机安装复测 v1.39.2 新包（底栏渐隐、滚轮、取消任务、真实章名、删镜头、顶部细条）；② **Priority B**：全 App 界面大扫除与做减法（收起低权重伴读/批注入口，其余数字/挡位统一滚轮）；③ 整章自动配图无缝 NSFW 模式、分镜构图多样化与按需高还原重画档；④ 在 Antigravity 绑定远端项目 `wxz1844113521-lab/MoRead` 并配置 `GH_TOKEN`。
 
 ---
-
-## 历史记录
 
 ## 当前状态（2026-12-17 11:05 · 第五轮：真机推送测试并修复 5 个实测问题；已重编/安装/复验；未真机付费、未提交）
 
