@@ -3,6 +3,7 @@ package com.mozhi.reader.core.illustrationv2.host
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.media.LookSpec
+import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
 import com.mozhi.reader.core.illustration.vision.StoryLookStore
 import com.mozhi.reader.core.illustration.vision.applyStoryLookPatch
@@ -28,7 +29,8 @@ internal fun buildHostCharacters(
     scope: ReadingScope,
     includeSoftCharacters: Boolean,
     storyLooks: StoryLookStore,
-    appearanceTagsByCharacter: Map<String, String> = emptyMap()
+    appearanceTagsByCharacter: Map<String, String> = emptyMap(),
+    isNsfw: Boolean = false
 ): List<HostCharacter> {
     fun patchFor(key: String) = storyLooks.patch(bookId, key)
     fun resolveEnglishTags(key: String, name: String, currentTags: String, natural: String): String {
@@ -53,11 +55,17 @@ internal fun buildHostCharacters(
                 if (englishBase == look.tags) look else look.copy(tags = englishBase)
             } else {
                 look.copy(
-                    natural = applyStoryLookPatch(look.natural.ifBlank { look.tags }, patch, false, false),
-                    tags = if (englishBase.isBlank()) look.tags else applyStoryLookPatch(englishBase, patch, false, false)
+                    natural = applyStoryLookPatch(look.natural.ifBlank { look.tags }, patch, false, isNsfw),
+                    tags = if (englishBase.isBlank()) look.tags else applyStoryLookPatch(englishBase, patch, false, isNsfw)
                 )
             }
-            listOf(patched)
+            val finalLook = if (isNsfw) {
+                patched.copy(
+                    natural = NsfwPromptSanitizer.stripWardrobeTokens(patched.natural, tags = !patched.natural.containsHan()),
+                    tags = NsfwPromptSanitizer.stripWardrobeTokens(patched.tags, tags = true)
+                )
+            } else patched
+            listOf(finalLook)
         }.orEmpty()
         HostCharacter(character.characterKey, character.name, appearances, true, aliases)
     }.filter { it.appearances.isNotEmpty() }
@@ -70,15 +78,20 @@ internal fun buildHostCharacters(
         }
         .mapNotNull { character ->
             val patch = patchFor(character.characterKey)
-            val appearance = applyStoryLookPatch(character.appearance, patch, false, false)
+            val rawAppearance = applyStoryLookPatch(character.appearance, patch, false, isNsfw)
+            val appearance = if (isNsfw) {
+                NsfwPromptSanitizer.stripWardrobeTokens(rawAppearance, tags = !rawAppearance.containsHan())
+                    .ifBlank { rawAppearance }
+            } else rawAppearance
             if (appearance.isBlank()) return@mapNotNull null
             val englishBase = resolveEnglishTags(character.characterKey, character.name, "", character.appearance)
-            val englishTags = when {
-                englishBase.isNotBlank() -> applyStoryLookPatch(englishBase, patch, false, false)
-                patch != null -> applyStoryLookPatch("", patch, false, false)
+            val rawEnglishTags = when {
+                englishBase.isNotBlank() -> applyStoryLookPatch(englishBase, patch, false, isNsfw)
+                patch != null -> applyStoryLookPatch("", patch, false, isNsfw)
                     .takeUnless { it.containsHan() }.orEmpty()
                 else -> ""
             }
+            val englishTags = if (isNsfw) NsfwPromptSanitizer.stripWardrobeTokens(rawEnglishTags, tags = true) else rawEnglishTags
             val look = LookSpec(
                 id = "soft-${character.characterKey}",
                 characterKey = character.characterKey,

@@ -5,14 +5,24 @@ import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard
 import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
+import com.mozhi.reader.ai.illustrationv2.ProposedShot
+import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.stpreset.StChatu8Compat
+import com.mozhi.reader.ai.stpreset.StDirectorImage
 import com.mozhi.reader.ai.stpreset.StDirectorInput
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
+import com.mozhi.reader.ai.stpreset.StImageReplyParser
 import com.mozhi.reader.ai.stpreset.StPresetDirector
+import com.mozhi.reader.ai.stpreset.StShotAnchorMapper
+import com.mozhi.reader.ai.stpreset.StreamingStImageParser
+import com.mozhi.reader.ai.stpreset.toDirectorImage
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
@@ -21,6 +31,125 @@ import kotlin.random.Random
  * 并在写入冻结快照前展开 `$角色名$` / `$服装名$` 与剥除未命中的 `$...$` 占位词。
  */
 internal object StDirectorHostSupport {
+
+    data class StreamedStShot(
+        val presetId: String,
+        val presetName: String,
+        val image: StDirectorImage,
+        val passage: SelectedPassage,
+        val proposal: ProposedShot,
+        val loreHits: List<FrozenLoreHit>
+    )
+
+    /**
+     * Streams ST multi-image planning: each closed `<image>...</image>` block is anchored,
+     * `$角色名$`-expanded and handed to [onShotReady] immediately before the whole reply finishes.
+     */
+    suspend fun streamStDirectorChapter(
+        runtime: NovelAiIllustrationRuntime,
+        bookId: Long,
+        chapterIndex: Int,
+        selections: List<HostCharacterSelection>,
+        schemeId: String,
+        instruction: String,
+        fullChapterAuthorized: Boolean,
+        random: Random,
+        flexibleAnchors: Boolean,
+        onShotReady: suspend (StreamedStShot) -> Unit
+    ): List<StreamedStShot> = withContext(Dispatchers.IO) {
+        val document = runtime.stDirectorPresets.activePreset() ?: error("请先导入并启用一个 ST 多图导演预设。")
+        val current = runtime.contextForSelections(bookId, chapterIndex, fullChapterAuthorized, selections)
+        val (prevLedger, prevPrevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
+        val body = current.body
+        val readableEnd = current.readableEnd
+        val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
+        val rawHits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
+        val constantHits = rawHits.constant.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
+        val triggeredHits = rawHits.triggered.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
+        fun formatLore(entries: List<com.mozhi.reader.ai.lorebook.ActiveLore>, label: String): String =
+            entries.joinToString("\n\n") { entry ->
+                "【$label】" + (if (entry.title.isNotBlank()) "${entry.title}: " else "") + entry.content.trim()
+            }
+        val constantLoreText = formatLore(constantHits, "常驻设定")
+        val triggeredLoreText = formatLore(triggeredHits, "本段命中")
+        val loreText = listOf(constantLoreText, triggeredLoreText).filter { it.isNotBlank() }.joinToString("\n\n")
+        val frozenLoreHits = (constantHits + triggeredHits).map {
+            FrozenLoreHit(it.id, it.title, it.constant, it.matchedKeys, it.content.take(200))
+        }
+        val selectedKeys = selections.map { it.characterKey }.toSet()
+        fun describe(character: HostCharacter): String {
+            val look = character.appearances.firstOrNull()?.let { it.natural.ifBlank { it.tags } }.orEmpty()
+            return if (look.isBlank()) character.name else "${character.name}: $look"
+        }
+        val chosenOutfits = selections.mapNotNull { sel -> sel.outfitId?.let { id -> current.outfits.firstOrNull { it.id == id } } }
+        val enabledCharacters = current.characters.filter { it.key in selectedKeys }.map(::describe) +
+            chosenOutfits.map { "服装·${it.name}: ${it.detail}" }
+        val variablesInput = StDirectorInput(
+            body = body, readableEnd = readableEnd,
+            context = previousChapterTail(runtime, bookId, chapterIndex),
+            characters = enabledCharacters,
+            genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe),
+            genericOutfits = current.outfits.map { "${it.name}: ${it.detail}" },
+            loreText = loreText, userRequest = instruction,
+            constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText,
+            prevLedger = prevLedger, prevPrevLedger = prevPrevLedger
+        )
+        val rendered = StPresetDirector.buildMessages(
+            document, variablesInput, random,
+            mergeAdjacent = true, mergeSystemUser = document.mergeSystemUser
+        )
+        val multilingual = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities.multilingual }
+            .getOrDefault(false)
+        val chat = runtime.promptResolver.resolvePromptClient(isNsfw = false, role = ModelRole.ST_MULTI_DIRECTOR)
+        val emittedShots = ArrayList<StreamedStShot>()
+        var emittedCount = 0
+        val emitQueue = Channel<StImageReplyParser.StParsedImage>(Channel.UNLIMITED)
+        coroutineScope {
+            val consumer = launch {
+                for (parsed in emitQueue) {
+                    val mapped = StShotAnchorMapper.map(body, chapterIndex, readableEnd, listOf(parsed), flexible = flexibleAnchors)
+                    val mappedShot = mapped.firstOrNull() ?: continue
+                    val proposal = StShotAnchorMapper.proposedShots(mapped).firstOrNull() ?: continue
+                    val rawSnap = StDirectorSnapshot(document.id, document.name, listOf(parsed.toDirectorImage()), loreHits = frozenLoreHits)
+                    val expandedImage = expandDollarMarkers(rawSnap, current.characters, current.outfits, selections, multilingual).images.first()
+                    val streamed = StreamedStShot(document.id, document.name, expandedImage, mappedShot.passage, proposal, frozenLoreHits)
+                    emittedShots += streamed
+                    onShotReady(streamed)
+                }
+            }
+            var parser = StreamingStImageParser { _, _ -> }
+            val raw = ChatStreamSupport.chatStreamingWithRetry(
+                client = chat.client,
+                messages = rendered.messages,
+                options = chat.options.copy(reasoning = null),
+                onAttemptStart = {
+                    var seenInAttempt = 0
+                    parser = StreamingStImageParser { image, _ ->
+                        seenInAttempt++
+                        if (seenInAttempt > emittedCount) {
+                            emittedCount = seenInAttempt
+                            emitQueue.trySend(image)
+                        }
+                    }
+                },
+                onTextDelta = { delta -> parser.feed(delta) },
+                isTruncatedReply = { !StImageReplyParser.isCompleteImagesReply(it) && parser.closedImageCount == 0 }
+            )
+            parser.finish()
+            if (emittedCount == 0) {
+                AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
+                val parsed = StImageReplyParser.parse(raw)
+                parsed.images.forEach { emitQueue.trySend(it) }
+                runtime.chapterLedgers.save(bookId, chapterIndex, parsed.ledger)
+            } else {
+                val ledger = parser.extractLedger()
+                if (ledger.isNotBlank()) runtime.chapterLedgers.save(bookId, chapterIndex, ledger)
+            }
+            emitQueue.close()
+            consumer.join()
+        }
+        emittedShots
+    }
 
     suspend fun startStDirectorChapter(
         runtime: NovelAiIllustrationRuntime,

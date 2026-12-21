@@ -217,7 +217,7 @@ class ImageGenerationChannelResolverTest {
                         presetIds = setOf("relay-c")
                     )
                 ),
-                nsfwPresetIds = emptySet()
+                sfwOnlyPresetIds = setOf("relay-c")
             )
         )
 
@@ -251,12 +251,15 @@ class ImageGenerationChannelResolverTest {
             ImageGenerationDispatchSettings(
                 enabled = true,
                 presetIds = setOf("dispatch"),
-                routing = ImageRoutingSettings(nsfwPresetIds = setOf("nsfw-only"))
+                routing = ImageRoutingSettings(
+                    sfwOnlyPresetIds = setOf("current", "dispatch"),
+                    nsfwPresetIds = setOf("nsfw-only")
+                )
             ),
             ImageGenerationChannelRequirements(nsfw = true)
         )
 
-        assertTrue("NSFW allowlist entries outside the normal pool must not be auto-dispatched", channels.isEmpty())
+        assertTrue("Non-dispatch entries outside the normal pool must not be auto-dispatched", channels.isEmpty())
     }
 
     @Test

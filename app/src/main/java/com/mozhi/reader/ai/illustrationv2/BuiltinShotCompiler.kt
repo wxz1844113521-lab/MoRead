@@ -1,6 +1,7 @@
 package com.mozhi.reader.ai.illustrationv2
 
 import com.mozhi.reader.ai.client.containsHan
+import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.ai.stpreset.StImageReplyParser
 import com.mozhi.reader.ai.stpreset.StShotAnchorMapper
 import kotlin.math.abs
@@ -144,10 +145,11 @@ object BuiltinShotCompiler {
         defaultRating: String = DEFAULT_RATING,
         defaultSize: String? = null,
         useTags: Boolean = true,
-        requireEnglish: Boolean = true
+        requireEnglish: Boolean = true,
+        isNsfw: Boolean = false
     ): CompiledBuiltinPrompt {
-        val rating = normalizeRating(shot.rating, defaultRating)
-        val nude = isNudeShot(shot)
+        val rating = normalizeRating(shot.rating, if (isNsfw) "nsfw" else defaultRating)
+        val nude = isNudeShot(shot) || isNsfw || rating == "nsfw"
         val characters = shot.characters.mapNotNull {
             compileCharacter(it, cast, nude, useTags = useTags, requireEnglish = requireEnglish)
         }
@@ -193,7 +195,8 @@ object BuiltinShotCompiler {
         defaultRating: String = DEFAULT_RATING,
         defaultSize: String? = null,
         useTags: Boolean = true,
-        requireEnglish: Boolean = true
+        requireEnglish: Boolean = true,
+        isNsfw: Boolean = false
     ): List<CompiledBuiltinShot> {
         if (shots.isEmpty()) return emptyList()
         val prompts = shots.map {
@@ -203,7 +206,8 @@ object BuiltinShotCompiler {
                 defaultRating = defaultRating,
                 defaultSize = defaultSize,
                 useTags = useTags,
-                requireEnglish = requireEnglish
+                requireEnglish = requireEnglish,
+                isNsfw = isNsfw
             )
         }
         val images = prompts.mapIndexed { index, prompt ->
@@ -276,8 +280,16 @@ object BuiltinShotCompiler {
         val appearanceParts = ArrayList<String>()
         val outfitParts = ArrayList<String>()
         if (match != null) {
-            if (usableBaseline(match.appearance)) appearanceParts += match.appearance
-            if (plan.appearance.isNotBlank()) appearanceParts += plan.appearance
+            if (usableBaseline(match.appearance)) {
+                val baseApp = if (nude) NsfwPromptSanitizer.stripWardrobeTokens(match.appearance, tags = useTags)
+                else match.appearance
+                if (baseApp.isNotBlank()) appearanceParts += baseApp
+            }
+            if (plan.appearance.isNotBlank()) {
+                val planApp = if (nude) NsfwPromptSanitizer.stripWardrobeTokens(plan.appearance, tags = useTags)
+                else plan.appearance
+                if (planApp.isNotBlank()) appearanceParts += planApp
+            }
             if (!nude) {
                 if (usableBaseline(match.outfit)) outfitParts += match.outfit
                 if (plan.outfit.isNotBlank()) outfitParts += plan.outfit
@@ -285,7 +297,11 @@ object BuiltinShotCompiler {
                 outfitParts += plan.outfit
             }
         } else {
-            if (plan.appearance.isNotBlank()) appearanceParts += plan.appearance
+            if (plan.appearance.isNotBlank()) {
+                val planApp = if (nude) NsfwPromptSanitizer.stripWardrobeTokens(plan.appearance, tags = useTags)
+                else plan.appearance
+                if (planApp.isNotBlank()) appearanceParts += planApp
+            }
             if (plan.outfit.isNotBlank()) outfitParts += plan.outfit
         }
         val snappedX = snapCoordinate(plan.position.x)

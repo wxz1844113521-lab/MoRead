@@ -60,7 +60,9 @@ class NovelAiIllustrationRuntime @Inject constructor(
     private val apiSettings: ImageApiSettingsStore,
     internal val clients: AiClientFactory,
     media: AiMediaGenerationService,
-    illustrations: IllustrationRepository
+    illustrations: IllustrationRepository,
+    val promptResolver: com.mozhi.reader.ai.client.IllustrationPromptClientResolver =
+        com.mozhi.reader.ai.client.IllustrationPromptClientResolver.forTesting(clients)
 ) {
     val lore = LoreRepository.privateStorage(context)
     val visionMemory = com.mozhi.reader.core.illustration.vision.VisionMemoryStore(
@@ -77,7 +79,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
     val directorPresets = DirectorPresetStore(File(context.filesDir, "nai-director"))
     val stDirectorPresets = com.mozhi.reader.core.director.StDirectorPresetStore(File(context.filesDir, "nai-director"))
     val sessions = IllustrationSessionRepository(GenerationSessionStore(File(context.filesDir, "nai-sessions/sessions-v2.json")))
-    val gateway = NovelAiSessionGateway(clients, media, illustrations)
+    val gateway = NovelAiSessionGateway(clients, media, illustrations, VisualDirectorPlanner(clients, promptResolver))
     val analysisStore = com.mozhi.reader.core.characteranalysis.CharacterAnalysisStore(
         File(context.filesDir, "nai-analysis/character-analysis-v1.json"))
     val characterProfiles = com.mozhi.reader.core.illustrationv2.host.HostCharacterProfileGateway(library, database)
@@ -107,11 +109,9 @@ class NovelAiIllustrationRuntime @Inject constructor(
     val adoptionRecovery = HostAdoptionRecovery(illustrations, sessions, service)
 
     suspend fun context(bookId: Long, chapterIndex: Int, fullChapterAuthorized: Boolean = false,
-        includeSoftCharacters: Boolean = false): HostChapterContext = withContext(Dispatchers.IO) {
+        includeSoftCharacters: Boolean = false, isNsfw: Boolean = false): HostChapterContext = withContext(Dispatchers.IO) {
         val book = library.getBook(bookId) ?: error("书籍不存在。")
         require(book.removedAt == 0L) { "书籍已移除。" }
-        // 阅读前预生成：章节配图与视觉设定可以面向尚未翻开的章节提前设计，只按章节时间线隔离后续章节。
-        @Suppress("UNUSED_VARIABLE") val chapterOnly = fullChapterAuthorized
         val scope = ReadingScope.upto(chapterIndex, Int.MAX_VALUE)
         require(scope.allowsChapter(chapterIndex)) { "章节不存在或超出范围。" }
         val chapter = library.getChapter(bookId, chapterIndex) ?: error("章节不存在。")
@@ -119,7 +119,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
         val looks = consistency.looks(bookId).filter { lookWithinScope(it, scope) }
         val appearanceTags = runCatching { analysisStore.load().appearanceTagsFor(bookId) }.getOrDefault(emptyMap())
         val characters = buildHostCharacters(bookId, chapterIndex, database.novelWorkbenchDao().characters(bookId),
-            looks, scope, includeSoftCharacters, storyLooks, appearanceTags)
+            looks, scope, includeSoftCharacters, storyLooks, appearanceTags, isNsfw = isNsfw)
         val outfits = database.studioLibraryDao().observeMaterials(bookId).first().filter {
             it.enabled && it.kind == MaterialParts.KIND_OUTFIT
         }.map { outfit -> HostOutfit(outfit.id, outfit.name, listOf(outfit.description, outfit.positive,
@@ -152,10 +152,11 @@ class NovelAiIllustrationRuntime @Inject constructor(
         withContext(Dispatchers.IO) {
             pickChapterScenes(chapterIndex, limit, { context(bookId, chapterIndex, fullChapterAuthorized) },
                 analyze = { messages ->
-                    val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
-                    com.mozhi.reader.ai.client.ChatStreamSupport.chatStreamingWithRetry(
-                        chat.client, messages, chat.options.copy(reasoning = null)
-                    ).also { afterAnalysis() }
+                    promptResolver.runWithContentFilterFallback(isNsfw = false, role = ModelRole.IMAGE_PROMPT) { chat ->
+                        com.mozhi.reader.ai.client.ChatStreamSupport.chatStreamingWithRetry(
+                            chat.client, messages, chat.options.copy(reasoning = null)
+                        )
+                    }.also { afterAnalysis() }
                 }, beforeAnalyze = beforeAnalysis)
         }
 
@@ -227,7 +228,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
      * 画风预设的画师串与风格负面词由本地确定性并入导演快照的 qualityPrefix / negativePrompt，
      * 单图导演、ST 多图与内置单次多镜三条链路都会直接带上，不再依赖文本模型转抄权重语法。
      */
-    private fun styleAwareDirectorSnapshot(
+    internal fun styleAwareDirectorSnapshot(
         director: com.mozhi.reader.ai.director.DirectorPreset,
         activeStyle: ArtStylePreset?
     ): DirectorPresetSnapshot {
@@ -284,10 +285,11 @@ class NovelAiIllustrationRuntime @Inject constructor(
         fullChapterAuthorized: Boolean = false, imageLimit: Int = 4,
         maxFloorChars: Int = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS,
         previousChapterSummary: String = ""): GenerationSession? = withContext(Dispatchers.IO) {
-        val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
-        BuiltinMultiShotChapterRunner.run(this@NovelAiIllustrationRuntime, chat, bookId, chapterIndex,
-            selections, schemeId, instruction, fullChapterAuthorized, imageLimit, maxFloorChars,
-            previousChapterSummary)
+        promptResolver.runWithContentFilterFallback(isNsfw = false, role = ModelRole.IMAGE_PROMPT) { chat ->
+            BuiltinMultiShotChapterRunner.run(this@NovelAiIllustrationRuntime, chat, bookId, chapterIndex,
+                selections, schemeId, instruction, fullChapterAuthorized, imageLimit, maxFloorChars,
+                previousChapterSummary)
+        }
     }
 
     suspend fun create(input: GenerationSessionInput, groups: List<List<String>>,

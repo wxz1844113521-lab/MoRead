@@ -15,6 +15,7 @@ import com.mozhi.reader.ai.illustrationv2.fingerprint
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImagePromptQuality
+import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.ai.media.ReferenceKind
 import com.mozhi.reader.ai.media.SlotCenter
 
@@ -45,7 +46,13 @@ object StPresetFrozenPrompt {
             )
             characters = emptyList()
         }
-        val rawUcSlots = sortedCharacters.map { sanitizeUc(it.uc, capabilities) }
+        val isNsfwShot = input.recipe.nsfw || NsfwPromptSanitizer.containsNsfwSignal(
+            listOf(positive, image.sceneComposition, characters.joinToString(", ")).joinToString(", ")
+        )
+        val rawUcSlots = sortedCharacters.map { uc ->
+            val sanitized = sanitizeUc(uc.uc, capabilities)
+            if (isNsfwShot) NsfwPromptSanitizer.sanitizeNegativePrompt(sanitized) else sanitized
+        }
         val perCharacterNegatives = if (capabilities.perCharacterPrompt && characters.isNotEmpty() &&
             rawUcSlots.any { it.isNotBlank() }
         ) {
@@ -59,6 +66,9 @@ object StPresetFrozenPrompt {
         var negative = ImagePromptQuality.mergeUniqueTags(
             presetNegative, globalUcExtra, ImagePromptQuality.defaultNegativeFor(capabilities.modelFamily)
         )
+        if (isNsfwShot) {
+            negative = NsfwPromptSanitizer.sanitizeNegativePrompt(negative)
+        }
         if (preset.ambientTriggersEnabled || preset.promptTriggerRules.isNotEmpty()) {
             val triggered = PromptTriggerEngine.apply(
                 positive = positive,

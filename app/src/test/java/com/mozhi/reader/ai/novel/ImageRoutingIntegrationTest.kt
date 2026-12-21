@@ -113,15 +113,17 @@ class ImageRoutingIntegrationTest {
                 assertNull(recipe.seed)
                 assertEquals(ImagePurpose.BACKGROUND, recipe.purpose)
             }
-            // All three fixture services are SFW only, as in the supplied profiles.
+            // All three fixture services are SFW only under blacklist routing.
+            dispatch = dispatch.copy(routing = ImageRoutingSettings(sfwOnlyPresetIds = setOf("a", "b", "c")))
             val blockedTask = task.copy(id = "nsfw")
             assertTrue(runCatching { repository.submit(listOf(GenerationPlanItem(blockedTask, draft.copy(taskId = "nsfw", nsfw = true))), true) }.isFailure)
             assertTrue(runCatching { media.generateIllustration(7, null, null, "", "scene", null,
                 recipe = ImageRecipe(nsfw = true, backend = "xiadeng-image-1"), resolvedClient = clients.imageGeneration("a")) }.isFailure)
             assertEquals(3, received.size)
-            // NSFW candidates must be in BOTH pools, even when the allowlist is nonempty.
+            // Purpose pool and SFW blacklist both apply when dispatch is enabled.
             dispatch = dispatch.copy(routing = ImageRoutingSettings(
-                mapOf(ImagePurpose.BACKGROUND to ImagePurposeRule(true, setOf("b"))), setOf("a")))
+                mapOf(ImagePurpose.BACKGROUND to ImagePurposeRule(true, setOf("b"))),
+                sfwOnlyPresetIds = setOf("a", "b", "c")))
             assertTrue(runCatching { repository.submit(listOf(GenerationPlanItem(blockedTask, draft.copy(taskId = "nsfw", nsfw = true))), true) }.isFailure)
             assertEquals(3, received.size)
             // Fixed history restores its original preset even when another one is active.
@@ -136,11 +138,11 @@ class ImageRoutingIntegrationTest {
             assertTrue(runCatching { media.generateIllustration(7, null, null, "", "landscape", null,
                 recipe = fixed.copy(purpose = ImagePurpose.BACKGROUND, automaticRouting = true)) }.isFailure)
             // A revocation while preparing the request is checked again at the send boundary.
-            dispatch = dispatch.copy(routing = ImageRoutingSettings(nsfwPresetIds = setOf("c")))
+            dispatch = dispatch.copy(routing = ImageRoutingSettings(sfwOnlyPresetIds = emptySet()))
             var checks = 0
             assertTrue(runCatching { media.generateIllustration(7, null, null, "", "ordinary landscape", null,
                 recipe = fixed.copy(nsfw = true), beforePaidRequest = {
-                    if (++checks == 3) dispatch = dispatch.copy(routing = ImageRoutingSettings())
+                    if (++checks == 3) dispatch = dispatch.copy(routing = ImageRoutingSettings(sfwOnlyPresetIds = setOf("c")))
                     true
                 }) }.isFailure)
             assertEquals(4, received.size)
@@ -211,8 +213,8 @@ class ImageRoutingIntegrationTest {
             assertEquals(10, received.size)
             assertEquals(setOf("xiadeng-image-1", null, "gpt-image-2.6-flare"),
                 received.takeLast(3).map { it.second["model"]?.jsonPrimitive?.content }.toSet())
-            // The three supplied profiles are all SFW. A legacy NSFW row has no eligible lane.
-            dispatch = dispatch.copy(routing = dispatch.routing.copy(nsfwPresetIds = emptySet()))
+            // The three supplied profiles are all SFW-only. A legacy NSFW row has no eligible lane.
+            dispatch = dispatch.copy(routing = dispatch.routing.copy(sfwOnlyPresetIds = setOf("a", "b", "c")))
             val blockedLegacyNsfw = task.copy(id = "legacy-nsfw", kind = "BACKGROUND", recipeJson = ImageRecipe(
                 generationChannelPresetId = "a", automaticRouting = true, nsfw = true
             ).encode())

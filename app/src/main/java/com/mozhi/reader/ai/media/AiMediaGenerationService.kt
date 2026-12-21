@@ -212,7 +212,8 @@ class AiMediaGenerationService @Inject constructor(
             seed = plannedRecipe.seed.takeIf { resolved.client.capabilities.seed || !plannedRecipe.seedIsAutomatic }
         )
         check(dispatch.routing.permits(
-            resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, automaticDispatch
+            resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, automaticDispatch,
+            presetSfwOnly = api.isSfwOnly
         )) { context.getString(R.string.image_routing_blocked) }
         imageConsistency.validateRecipe(bookId, actualRecipe, chapterIndex, authorizedScope)
         // 分发到同一模型族的不同中转渠道时，后端 label 不同但请求方言一致；配方仍可按目标能力重新组装。
@@ -269,15 +270,16 @@ class AiMediaGenerationService @Inject constructor(
             check(!automaticDispatch || latestDispatch.enabled) {
                 context.getString(R.string.image_routing_blocked)
             }
+            val latestApi = if (resolved.presetId != null) {
+                imageApiSettings.settingsForPreset(resolved.presetId)
+            } else imageApiSettings.current()
             check(latestDispatch.routing.permits(
-                resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, automaticDispatch
+                resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, automaticDispatch,
+                presetSfwOnly = latestApi?.isSfwOnly ?: api.isSfwOnly
             )) { context.getString(R.string.image_routing_blocked) }
             if (actualRecipe.nsfw) {
-                val latestApi = if (resolved.presetId != null) {
-                    imageApiSettings.settingsForPreset(resolved.presetId)
-                        ?: error(context.getString(R.string.image_routing_blocked))
-                } else imageApiSettings.current()
-                check(!api.isSfwOnly && !latestApi.isSfwOnly) { context.getString(R.string.image_routing_sfw_blocked) }
+                val checkedLatestApi = latestApi ?: error(context.getString(R.string.image_routing_blocked))
+                check(!api.isSfwOnly && !checkedLatestApi.isSfwOnly) { context.getString(R.string.image_routing_sfw_blocked) }
             }
             ImageRequestTrace.request(resolved) {
                 observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Requesting))

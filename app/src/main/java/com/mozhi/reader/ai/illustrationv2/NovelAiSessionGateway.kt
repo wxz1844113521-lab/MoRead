@@ -76,11 +76,9 @@ class NovelAiSessionGateway(
         }
     }
 
-    /**
-     * 统一冻结生成参数（ST/内置多镜与单图导演共用）：绑定授权后的 size、backend、seed 与
-     * generation 采样参数，确保与 [AiMediaGenerationService] 计算出的实际请求配方逐字段一致。
-     */
-    private suspend fun ImageRecipe.bindGenerationParameters(
+    /** 统一冻结生成参数（ST/内置多镜与单图导演共用）：绑定授权后的 size、backend、seed 与
+     * generation 采样参数，确保与 [AiMediaGenerationService] 计算出的实际请求配方逐字段一致。 */
+    internal suspend fun ImageRecipe.bindGenerationParameters(
         input: GenerationSessionInput,
         resolved: ResolvedImageGeneration
     ): ImageRecipe {

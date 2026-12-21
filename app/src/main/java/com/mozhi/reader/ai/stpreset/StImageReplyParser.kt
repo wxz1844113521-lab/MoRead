@@ -85,8 +85,17 @@ object StImageReplyParser {
         return StReplyParseResult(images, warnings, extractLedger(cleaned))
     }
 
+    /** Parses one standalone `<image>...</image>` block during streaming without waiting for `</images>`. */
+    fun parseSingleImageBlock(order: Int, block: String): Pair<StParsedImage, List<String>> {
+        val cleaned = com.mozhi.reader.ai.client.ThinkingBlockStripper.strip(block)
+        val match = Regex("<image\\b[^>]*>(.*?)</image\\s*>", OPTIONS).find(cleaned)
+        val body = match?.groupValues?.get(1) ?: cleaned
+        val warnings = mutableListOf<String>()
+        return parseImage(order, body, warnings) to warnings
+    }
+
     /** 提取回复中可选的 `<ledger>...</ledger>`；未闭合或缺失时返回空串，不影响 `<images>` 解析。 */
-    private fun extractLedger(raw: String): String {
+    fun extractLedger(raw: String): String {
         val open = Regex("<ledger\\b[^>]*>", OPTIONS).find(raw) ?: return ""
         val close = Regex("</ledger\\s*>", OPTIONS).find(raw, open.range.last + 1) ?: return ""
         return raw.substring(open.range.last + 1, close.range.first).trim()

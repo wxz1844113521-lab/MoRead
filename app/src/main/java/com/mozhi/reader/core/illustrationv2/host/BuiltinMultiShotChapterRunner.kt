@@ -24,6 +24,9 @@ import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.ai.stpreset.StDirectorCharacter
 import com.mozhi.reader.ai.stpreset.StDirectorImage
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Default (no ST preset) single-call-per-floor multi-shot chapter pipeline built on
@@ -34,6 +37,13 @@ internal object BuiltinMultiShotChapterRunner {
     private const val BUILTIN_PRESET_ID = "builtin-multi-shot"
     private const val BUILTIN_PRESET_NAME = "内置单次多镜规划"
     private const val STREAM_IDLE_TIMEOUT_MS = ChatStreamSupport.DEFAULT_STREAM_IDLE_TIMEOUT_MS
+
+    data class StreamingResult(
+        val shots: List<CompiledBuiltinShot>,
+        val loreHits: List<FrozenLoreHit>,
+        val readableEnd: Int,
+        val body: String
+    )
 
     suspend fun run(
         runtime: NovelAiIllustrationRuntime,
@@ -51,64 +61,26 @@ internal object BuiltinMultiShotChapterRunner {
         val current = runtime.context(bookId, chapterIndex, fullChapterAuthorized, includeSoftCharacters = true)
         val readableEnd = current.readableEnd
         if (readableEnd <= 0 || readableEnd > current.body.length) return null
-        // 画风元数据已本地确定性并入导演快照的 qualityPrefix/negativePrompt，这里只把常驻与命中世界书
-        // 传给分镜规划模型，并把命中的条目写入 StDirectorSnapshot.loreHits 供镜头详情审计展示。
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
         val matchedLore = LoreMatcher.match(loreSnapshot.entries, current.body.substring(0, readableEnd), "")
         val visualEntries = (matchedLore.constant + matchedLore.triggered)
             .filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
-        val visualLore = formatVisualLore(visualEntries)
         val loreHits = visualEntries.map { entry ->
             FrozenLoreHit(entry.id, entry.title, entry.constant, entry.matchedKeys, entry.content.take(200))
         }
-        val capabilities = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities }
-            .getOrElse { ImageCapabilities(tags = true) }
-        val cast = buildCast(current, selections, capabilities)
-        val floors = ChapterFloorSplitter.split(
-            body = current.body,
-            maxFloorChars = maxFloorChars,
-            readableEnd = readableEnd
-        )
-        if (floors.isEmpty()) return null
-        val totalLimit = imageLimit.coerceIn(1, BuiltinMultiShotPlanner.MAX_IMAGES)
-        val planned = ArrayList<BuiltinPlannedShot>()
-        var rollingSummary = previousChapterSummary.trim()
-        for ((index, floor) in floors.withIndex()) {
-            val floorLimit = allocateFloorLimit(totalLimit, floors.size, index)
-            val request = BuiltinPlanRequest(
-                text = floor.text,
-                imageLimit = floorLimit,
-                chapterTitle = current.chapterTitle,
-                characters = cast,
-                previousChapterSummary = rollingSummary,
-                instruction = instruction,
-                visualLore = visualLore,
-                useTags = capabilities.tags
-            )
-            val messages = BuiltinMultiShotPlanner.buildMessages(request)
-            val options = chat.options.copy(reasoning = null)
-            val floorShots = requestFloorShots(chat, messages, options, STREAM_IDLE_TIMEOUT_MS)
-            if (floorShots.isEmpty()) continue
-            val accepted = floorShots.take(floorLimit)
-            planned += accepted
-            val titles = accepted.map { it.title.ifBlank { it.moment } }.filter(String::isNotBlank)
-            if (titles.isNotEmpty()) {
-                val previousFloor = "上一段镜头：" + titles.joinToString("; ")
-                rollingSummary = listOf(rollingSummary, previousFloor).filter(String::isNotBlank).joinToString("\n")
-            }
-        }
-        if (planned.isEmpty()) return null
-        val capped = planned.take(totalLimit)
-        val compiled = BuiltinShotCompiler.compile(
-            body = current.body,
+        val compiled = planAndCompileStreaming(
+            runtime = runtime,
+            chat = chat,
+            current = current,
+            bookId = bookId,
             chapterIndex = chapterIndex,
-            readableEnd = readableEnd,
-            shots = capped,
-            cast = cast,
-            stableAnchor = "",
-            startOrder = 0,
-            useTags = capabilities.tags,
-            requireEnglish = !capabilities.multilingual
+            selections = selections,
+            schemeId = schemeId,
+            instruction = instruction,
+            imageLimit = imageLimit,
+            maxFloorChars = maxFloorChars,
+            previousChapterSummary = previousChapterSummary,
+            visualLore = formatVisualLore(visualEntries)
         )
         if (compiled.isEmpty()) return null
         val passages = compiled.map { it.passage }
@@ -130,41 +102,253 @@ internal object BuiltinMultiShotChapterRunner {
         return runtime.sessions.create(input, compiled.map { listOf(it.passage.id) }, proposals, windows)
     }
 
+    /**
+     * Streams multi-shot planning across chapter floors, compiling and anchoring each closed shot
+     * immediately via [onShotCompiled] so downstream generation can start on shot #1 right away.
+     */
+    suspend fun runStreaming(
+        runtime: NovelAiIllustrationRuntime,
+        chat: ResolvedChatClient,
+        bookId: Long,
+        chapterIndex: Int,
+        selections: List<HostCharacterSelection>,
+        schemeId: String,
+        instruction: String = "",
+        fullChapterAuthorized: Boolean = false,
+        imageLimit: Int = 4,
+        maxFloorChars: Int = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS,
+        previousChapterSummary: String = "",
+        isNsfw: Boolean = false,
+        onShotCompiled: suspend (CompiledBuiltinShot, List<FrozenLoreHit>, Int) -> Unit
+    ): StreamingResult? {
+        val current = runtime.context(bookId, chapterIndex, fullChapterAuthorized, includeSoftCharacters = true)
+        val readableEnd = current.readableEnd
+        if (readableEnd <= 0 || readableEnd > current.body.length) return null
+        val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
+        val matchedLore = LoreMatcher.match(loreSnapshot.entries, current.body.substring(0, readableEnd), "")
+        val visualEntries = (matchedLore.constant + matchedLore.triggered)
+            .filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
+        val loreHits = visualEntries.map { entry ->
+            FrozenLoreHit(entry.id, entry.title, entry.constant, entry.matchedKeys, entry.content.take(200))
+        }
+        val totalLimit = imageLimit.coerceIn(1, BuiltinMultiShotPlanner.MAX_IMAGES)
+        val compiled = planAndCompileStreaming(
+            runtime = runtime,
+            chat = chat,
+            current = current,
+            bookId = bookId,
+            chapterIndex = chapterIndex,
+            selections = selections,
+            schemeId = schemeId,
+            instruction = instruction,
+            imageLimit = totalLimit,
+            maxFloorChars = maxFloorChars,
+            previousChapterSummary = previousChapterSummary,
+            visualLore = formatVisualLore(visualEntries),
+            isNsfw = isNsfw,
+            onShotCompiled = { shot -> onShotCompiled(shot, loreHits, totalLimit) }
+        )
+        return if (compiled.isEmpty()) null else StreamingResult(compiled, loreHits, readableEnd, current.body)
+    }
+
+    private suspend fun planAndCompileStreaming(
+        runtime: NovelAiIllustrationRuntime,
+        chat: ResolvedChatClient,
+        current: HostChapterContext,
+        bookId: Long,
+        chapterIndex: Int,
+        selections: List<HostCharacterSelection>,
+        schemeId: String,
+        instruction: String,
+        imageLimit: Int,
+        maxFloorChars: Int,
+        previousChapterSummary: String,
+        visualLore: String,
+        isNsfw: Boolean = false,
+        onShotCompiled: (suspend (CompiledBuiltinShot) -> Unit)? = null
+    ): List<CompiledBuiltinShot> {
+        val readableEnd = current.readableEnd
+        val capabilities = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities }
+            .getOrElse { ImageCapabilities(tags = true) }
+        val cast = buildCast(current, selections, capabilities)
+        val floors = ChapterFloorSplitter.split(
+            body = current.body,
+            maxFloorChars = maxFloorChars,
+            readableEnd = readableEnd
+        )
+        if (floors.isEmpty()) return emptyList()
+        val totalLimit = imageLimit.coerceIn(1, BuiltinMultiShotPlanner.MAX_IMAGES)
+        val allCompiled = ArrayList<CompiledBuiltinShot>()
+        var rollingSummary = previousChapterSummary.trim()
+        var nextOrder = 0
+        for ((index, floor) in floors.withIndex()) {
+            val remaining = totalLimit - allCompiled.size
+            if (remaining <= 0) break
+            val floorLimit = minOf(remaining, allocateFloorLimit(totalLimit, floors.size, index))
+            val request = BuiltinPlanRequest(
+                text = floor.text,
+                imageLimit = floorLimit,
+                chapterTitle = current.chapterTitle,
+                characters = cast,
+                previousChapterSummary = rollingSummary,
+                instruction = instruction,
+                visualLore = visualLore,
+                useTags = capabilities.tags
+            )
+            val messages = BuiltinMultiShotPlanner.buildMessages(request)
+            val options = chat.options.copy(reasoning = null)
+            var floorAcceptedCount = 0
+            val floorShots = requestFloorShots(
+                chat = chat,
+                messages = messages,
+                options = options,
+                idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS,
+                onShotClosed = if (onShotCompiled == null) null else { shot ->
+                    if (floorAcceptedCount >= floorLimit || allCompiled.size >= totalLimit) return@requestFloorShots
+                    val compiled = BuiltinShotCompiler.compile(
+                        body = current.body,
+                        chapterIndex = chapterIndex,
+                        readableEnd = readableEnd,
+                        shots = listOf(shot),
+                        cast = cast,
+                        stableAnchor = "",
+                        startOrder = nextOrder,
+                        useTags = capabilities.tags,
+                        requireEnglish = !capabilities.multilingual,
+                        isNsfw = isNsfw
+                    ).firstOrNull() ?: return@requestFloorShots
+                    floorAcceptedCount++
+                    nextOrder++
+                    allCompiled += compiled
+                    onShotCompiled(compiled)
+                }
+            )
+            if (onShotCompiled == null) {
+                val accepted = floorShots.take(floorLimit)
+                if (accepted.isNotEmpty()) {
+                    val compiledBatch = BuiltinShotCompiler.compile(
+                        body = current.body,
+                        chapterIndex = chapterIndex,
+                        readableEnd = readableEnd,
+                        shots = accepted,
+                        cast = cast,
+                        stableAnchor = "",
+                        startOrder = nextOrder,
+                        useTags = capabilities.tags,
+                        requireEnglish = !capabilities.multilingual,
+                        isNsfw = isNsfw
+                    )
+                    nextOrder += compiledBatch.size
+                    allCompiled += compiledBatch
+                }
+            } else if (floorAcceptedCount == 0 && floorShots.isNotEmpty()) {
+                val compiledBatch = BuiltinShotCompiler.compile(
+                    body = current.body,
+                    chapterIndex = chapterIndex,
+                    readableEnd = readableEnd,
+                    shots = floorShots.take(floorLimit),
+                    cast = cast,
+                    stableAnchor = "",
+                    startOrder = nextOrder,
+                    useTags = capabilities.tags,
+                    requireEnglish = !capabilities.multilingual,
+                    isNsfw = isNsfw
+                )
+                for (shot in compiledBatch) {
+                    if (allCompiled.size >= totalLimit) break
+                    nextOrder++
+                    allCompiled += shot
+                    onShotCompiled(shot)
+                }
+            }
+            val acceptedForSummary = floorShots.take(floorLimit)
+            val titles = acceptedForSummary.map { it.title.ifBlank { it.moment } }.filter(String::isNotBlank)
+            if (titles.isNotEmpty()) {
+                val previousFloor = "上一段镜头：" + titles.joinToString("; ")
+                rollingSummary = listOf(rollingSummary, previousFloor).filter(String::isNotBlank).joinToString("\n")
+            }
+        }
+        return allCompiled
+    }
+
     private suspend fun requestFloorShots(
         chat: ResolvedChatClient,
         messages: List<ChatMessage>,
         options: ChatOptions,
-        idleTimeoutMs: Long
+        idleTimeoutMs: Long,
+        onShotClosed: (suspend (BuiltinPlannedShot) -> Unit)? = null
     ): List<BuiltinPlannedShot> {
         val streamed = ArrayList<BuiltinPlannedShot>()
-        var parser = StreamingMultiShotParser { }
-        val reply = ChatStreamSupport.chatStreamingWithRetry(
-            client = chat.client,
-            messages = messages,
-            options = options,
-            idleTimeoutMs = idleTimeoutMs,
-            onAttemptStart = {
-                synchronized(streamed) { streamed.clear() }
-                parser = StreamingMultiShotParser { block ->
-                    BuiltinMultiShotPlanner.parseShot(block)?.let { shot ->
-                        synchronized(streamed) { streamed += shot }
-                    }
+        var emittedCount = 0
+        val emitQueue = Channel<BuiltinPlannedShot>(Channel.UNLIMITED)
+        return coroutineScope {
+            val emitterJob = if (onShotClosed != null) {
+                launch {
+                    for (shot in emitQueue) onShotClosed(shot)
                 }
-            },
-            onTextDelta = { delta -> parser.feed(delta) },
-            isTruncatedReply = { candidate ->
-                parser.finish()
-                val hasStreamed = synchronized(streamed) { streamed.isNotEmpty() }
-                !hasStreamed &&
-                    BuiltinMultiShotPlanner.parse(candidate).isEmpty() &&
-                    !EMPTY_IMAGES_ARRAY.containsMatchIn(candidate)
-            }
-        )
-        parser.finish()
-        val streamedShots = synchronized(streamed) { streamed.toList() }
-        if (streamedShots.isNotEmpty()) return streamedShots
-        return BuiltinMultiShotPlanner.parse(reply)
+            } else null
+            var parser = StreamingMultiShotParser { }
+            val reply = ChatStreamSupport.chatStreamingWithRetry(
+                client = chat.client,
+                messages = messages,
+                options = options,
+                idleTimeoutMs = idleTimeoutMs,
+                onAttemptStart = {
+                    synchronized(streamed) { streamed.clear() }
+                    parser = StreamingMultiShotParser { block ->
+                        BuiltinMultiShotPlanner.parseShot(block)?.let { shot ->
+                            val shouldEmit = synchronized(streamed) {
+                                streamed += shot
+                                streamed.size > emittedCount
+                            }
+                            if (shouldEmit && onShotClosed != null) {
+                                synchronized(streamed) { emittedCount = streamed.size }
+                                emitQueue.trySend(shot)
+                            }
+                        }
+                    }
+                },
+                onTextDelta = { delta -> parser.feed(delta) },
+                isTruncatedReply = { candidate ->
+                    parser.finish()
+                    val hasStreamed = synchronized(streamed) { streamed.isNotEmpty() }
+                    !hasStreamed &&
+                        BuiltinMultiShotPlanner.parse(candidate).isEmpty() &&
+                        !EMPTY_IMAGES_ARRAY.containsMatchIn(candidate)
+                }
+            )
+            parser.finish()
+            emitQueue.close()
+            emitterJob?.join()
+            val streamedShots = synchronized(streamed) { streamed.toList() }
+            if (streamedShots.isNotEmpty()) streamedShots else BuiltinMultiShotPlanner.parse(reply)
+        }
     }
+
+    internal fun buildSnapshot(compiled: List<CompiledBuiltinShot>, loreHits: List<FrozenLoreHit>): StDirectorSnapshot = StDirectorSnapshot(
+        presetId = BUILTIN_PRESET_ID,
+        presetName = BUILTIN_PRESET_NAME,
+        loreHits = loreHits,
+        images = compiled.map { shot -> toStDirectorImage(shot) }
+    )
+
+    internal fun toStDirectorImage(shot: CompiledBuiltinShot): StDirectorImage = StDirectorImage(
+        order = shot.order,
+        regex = shot.anchorText,
+        titleStyled = shot.title,
+        size = shot.size,
+        sceneComposition = shot.positive,
+        characters = shot.characterPrompts.mapIndexed { index, prompt ->
+            StDirectorCharacter(
+                index = index,
+                prompt = prompt,
+                centers = shot.characterCenters.getOrElse(index) { "0.5,0.5" },
+                uc = ""
+            )
+        },
+        characterKeys = shot.characterKeys,
+        characterKeysResolved = true
+    )
 
     private val EMPTY_IMAGES_ARRAY = Regex(""""images"\s*:\s*\[\s*\]""")
 
@@ -173,31 +357,6 @@ internal object BuiltinMultiShotChapterRunner {
             val title = entry.title.ifBlank { entry.id }
             "- $title: ${entry.content.trim()}"
         }
-
-    private fun buildSnapshot(compiled: List<CompiledBuiltinShot>, loreHits: List<FrozenLoreHit>): StDirectorSnapshot = StDirectorSnapshot(
-        presetId = BUILTIN_PRESET_ID,
-        presetName = BUILTIN_PRESET_NAME,
-        loreHits = loreHits,
-        images = compiled.map { shot ->
-            StDirectorImage(
-                order = shot.order,
-                regex = shot.anchorText,
-                titleStyled = shot.title,
-                size = shot.size,
-                sceneComposition = shot.positive,
-                characters = shot.characterPrompts.mapIndexed { index, prompt ->
-                    StDirectorCharacter(
-                        index = index,
-                        prompt = prompt,
-                        centers = shot.characterCenters.getOrElse(index) { "0.5,0.5" },
-                        uc = ""
-                    )
-                },
-                characterKeys = shot.characterKeys,
-                characterKeysResolved = true
-            )
-        }
-    )
 
     private fun buildCast(
         current: HostChapterContext,

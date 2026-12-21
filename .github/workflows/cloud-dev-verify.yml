@@ -1,0 +1,232 @@
+name: Cloud Dev Verify & UI Preview
+
+on:
+  push:
+    branches:
+      - "feature/**"
+      - "cloud/**"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "云端执行模式"
+        type: choice
+        default: changed-and-preview
+        options:
+          - changed-and-preview
+          - ui-preview-only
+          - filtered-tests
+          - full-unit-tests
+      test_filter:
+        description: "可选 Gradle --tests 筛选（多个用逗号分隔，如 *Uncensored*,*Nsfw*）"
+        required: false
+        type: string
+        default: ""
+      preview_test:
+        description: "UI 离屏真渲染测试类名（留空自动匹配所有 *Ui*PreviewTest）"
+        required: false
+        type: string
+        default: ""
+      build_apk:
+        description: "是否顺带在云端构建 Performance APK"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-dev-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      BEFORE_SHA: ${{ github.event.before || '' }}
+      INPUT_MODE: ${{ inputs.mode || 'changed-and-preview' }}
+      INPUT_TEST_FILTER: ${{ inputs.test_filter || '' }}
+      INPUT_PREVIEW_TEST: ${{ inputs.preview_test || '' }}
+      INPUT_BUILD_APK: ${{ inputs.build_apk || false }}
+      COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
+
+      - name: Check repository governance
+        run: python3 scripts/check_governance.py
+
+      - name: Install CJK fonts for Robolectric native UI rendering
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          fc-cache -f
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run cloud unit tests and Robolectric UI preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODE="$INPUT_MODE"
+          if [[ "$EVENT_NAME" == "push" && "$COMMIT_MESSAGE" == *"[full-test]"* ]]; then
+            MODE="full-unit-tests"
+          fi
+          echo "Resolved cloud verify mode: $MODE"
+
+          declare -a TEST_ARGS=()
+          add_csv_filters() {
+            local raw="$1"
+            IFS=',' read -ra parts <<< "$raw"
+            for item in "${parts[@]}"; do
+              item="$(echo "$item" | xargs)"
+              if [[ -n "$item" ]]; then
+                TEST_ARGS+=(--tests "$item")
+              fi
+            done
+          }
+
+          if [[ "$MODE" == "full-unit-tests" ]]; then
+            ./gradlew :app:testDebugUnitTest -PmoreadTestForks=2 --console=plain
+          elif [[ "$MODE" == "ui-preview-only" ]]; then
+            if [[ -n "$INPUT_PREVIEW_TEST" ]]; then
+              add_csv_filters "$INPUT_PREVIEW_TEST"
+            else
+              TEST_ARGS+=(--tests "*Ui*PreviewTest")
+            fi
+            ./gradlew :app:testDebugUnitTest "${TEST_ARGS[@]}" -PmoreadTestForks=2 --console=plain
+          elif [[ "$MODE" == "filtered-tests" ]]; then
+            if [[ -n "$INPUT_TEST_FILTER" ]]; then
+              add_csv_filters "$INPUT_TEST_FILTER"
+              ./gradlew :app:testDebugUnitTest "${TEST_ARGS[@]}" -PmoreadTestForks=2 --console=plain
+            else
+              ./gradlew :app:testDebugUnitTest -PmoreadTestForks=2 --console=plain
+            fi
+          else
+            # changed-and-preview: 改动过的测试类 + 所有 UI 预览测试 + 硬编码文案门禁
+            if [[ -n "$INPUT_TEST_FILTER" ]]; then
+              add_csv_filters "$INPUT_TEST_FILTER"
+            fi
+            if [[ -n "$INPUT_PREVIEW_TEST" ]]; then
+              add_csv_filters "$INPUT_PREVIEW_TEST"
+            else
+              while IFS= read -r preview_file; do
+                cls="$(basename "$preview_file" .kt)"
+                TEST_ARGS+=(--tests "*${cls}")
+              done < <(find app/src/test -type f -name '*Ui*PreviewTest.kt' | sort)
+            fi
+            DIFF_BASE=""
+            if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              DIFF_BASE="$BEFORE_SHA"
+            elif git rev-parse HEAD~1 >/dev/null 2>&1; then
+              DIFF_BASE="HEAD~1"
+            fi
+            if [[ -n "$DIFF_BASE" ]]; then
+              while IFS= read -r changed_test; do
+                [[ "$changed_test" == app/src/test/*Test.kt ]] || continue
+                [[ -f "$changed_test" ]] || continue
+                cls="$(basename "$changed_test" .kt)"
+                TEST_ARGS+=(--tests "*${cls}")
+              done < <(git diff --name-only "$DIFF_BASE" HEAD)
+            fi
+            TEST_ARGS+=(--tests "*HardcodedTextRatchetTest")
+            if [[ ${#TEST_ARGS[@]} -eq 0 ]]; then
+              ./gradlew :app:testDebugUnitTest -PmoreadTestForks=2 --console=plain
+            else
+              echo "Running Gradle filters: ${TEST_ARGS[*]}"
+              ./gradlew :app:testDebugUnitTest "${TEST_ARGS[@]}" -PmoreadTestForks=2 --console=plain
+            fi
+          fi
+
+      - name: Build Performance APK (optional)
+        if: ${{ inputs.build_apk == true }}
+        run: ./gradlew :app:assemblePerformance --console=plain
+
+      - name: Write verification summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not summary:
+              raise SystemExit(0)
+
+          total = failures = errors = skipped = 0
+          failed_cases = []
+          for path in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              total += int(root.attrib.get("tests", 0))
+              failures += int(root.attrib.get("failures", 0))
+              errors += int(root.attrib.get("errors", 0))
+              skipped += int(root.attrib.get("skipped", 0))
+              for case in root.findall("testcase"):
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      failed_cases.append(f"{case.attrib.get('classname', '')}.{case.attrib.get('name', '')}")
+
+          pngs = sorted(glob.glob("app/build/outputs/ui-preview/**/*.png", recursive=True))
+          htmls = sorted(glob.glob("app/build/outputs/ui-preview/**/*.html", recursive=True))
+
+          lines = [
+              "## MoRead 云端验证摘要",
+              "",
+              f"- **单元测试**：总计 `{total}` · 通过 `{total - failures - errors - skipped}` · 失败 `{failures}` · 错误 `{errors}` · 跳过 `{skipped}`",
+              f"- **UI 离屏真渲染**：产出 `{len(pngs)}` 张 PNG，`{len(htmls)}` 份 HTML 画廊",
+          ]
+          if failed_cases:
+              lines.append("")
+              lines.append("### 失败用例（前 20 条）")
+              for item in failed_cases[:20]:
+                  lines.append(f"- `{item}`")
+          if pngs:
+              lines.append("")
+              lines.append("### 已渲染 UI 截图")
+              for p in pngs:
+                  lines.append(f"- `{p}` ({os.path.getsize(p):,} bytes)")
+
+          with open(summary, "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload UI Preview Gallery
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-ui-preview
+          path: app/build/outputs/ui-preview/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Test Reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-test-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload Performance APK
+        if: ${{ inputs.build_apk == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-performance-apk
+          path: app/build/outputs/apk/performance/app-performance.apk
+          if-no-files-found: ignore
+          retention-days: 7

@@ -5,8 +5,10 @@ import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.ChatStreamSupport
+import com.mozhi.reader.ai.client.IllustrationPromptClientResolver
 import com.mozhi.reader.ai.client.ImageClientSupport
 import com.mozhi.reader.ai.client.ResolvedChatClient
+import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.director.DirectorModelType
 import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.director.DirectorPromptBuilder
@@ -15,6 +17,7 @@ import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImagePromptQuality
 import com.mozhi.reader.ai.media.ImageRecipe
+import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.ai.media.ShotSpec
 import com.mozhi.reader.core.database.entity.ModelRole
 import java.security.MessageDigest
@@ -120,7 +123,10 @@ interface SessionPlanner {
  * (preset → constant lore → triggered lore → user context/excerpt → assistant prefill), calls the
  * text model once and returns the cleaned scene description + matched lorebook entries.
  */
-class VisualDirectorPlanner(private val clients: AiClientFactory) : SessionPlanner {
+class VisualDirectorPlanner(
+    private val clients: AiClientFactory,
+    private val promptResolver: IllustrationPromptClientResolver? = null
+) : SessionPlanner {
     override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): DirectorPlan {
         require(inputIssues(input).none { it.code != "STAGE_UNSUPPORTED" }) {
             inputIssues(input).joinToString("；") { it.message }
@@ -134,19 +140,35 @@ class VisualDirectorPlanner(private val clients: AiClientFactory) : SessionPlann
         }
         val hits = LoreMatcher.match(visibleLore, selection, window)
         val characterNotes = input.characterSnapshot.map { snapshot ->
-            snapshot.name.ifBlank { snapshot.key } to listOf(snapshot.appearance, snapshot.wardrobe)
-                .filter(String::isNotBlank).joinToString(", ")
+            val note = if (input.recipe.nsfw) {
+                NsfwPromptSanitizer.stripWardrobeTokens(snapshot.appearance, tags = !snapshot.appearance.containsHan())
+            } else {
+                listOf(snapshot.appearance, snapshot.wardrobe).filter(String::isNotBlank).joinToString(", ")
+            }
+            snapshot.name.ifBlank { snapshot.key } to note
         }
         val messages = DirectorPromptBuilder.build(input.director, hits.constant, hits.triggered,
             characterNotes, window, selection, input.recipe.taskInstruction)
-        val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
-        val options = chat.options.copy(
-            temperature = input.director.temperature ?: chat.options.temperature,
-            topP = input.director.topP ?: chat.options.topP,
-            maxTokens = input.director.maxTokens ?: chat.options.maxTokens,
-            reasoning = null
-        )
-        val raw = callDirector(chat, messages, options, input.director)
+        val raw = if (promptResolver != null) {
+            promptResolver.runWithContentFilterFallback(isNsfw = input.recipe.nsfw) { chat ->
+                val options = chat.options.copy(
+                    temperature = input.director.temperature ?: chat.options.temperature,
+                    topP = input.director.topP ?: chat.options.topP,
+                    maxTokens = input.director.maxTokens ?: chat.options.maxTokens,
+                    reasoning = null
+                )
+                callDirector(chat, messages, options, input.director)
+            }
+        } else {
+            val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
+            val options = chat.options.copy(
+                temperature = input.director.temperature ?: chat.options.temperature,
+                topP = input.director.topP ?: chat.options.topP,
+                maxTokens = input.director.maxTokens ?: chat.options.maxTokens,
+                reasoning = null
+            )
+            callDirector(chat, messages, options, input.director)
+        }
         val scene = DirectorPromptBuilder.cleanOutput(input.director, raw)
         AsyncStatusReplyGuard.requireNotStatusReply(scene, "画面描述")
         require(scene.isNotBlank()) { "导演层未返回可用的画面描述，请重试或调整导演预设。" }
@@ -237,6 +259,9 @@ internal suspend fun freezeDirectedPrompt(
     fun attempt(scene: String, allowDraft: Boolean): FrozenPrompt {
         var positive = DirectorPromptBuilder.composePositive(preset, scene)
         var negative = DirectorPromptBuilder.composeNegative(preset, capabilities)
+        if (input.recipe.nsfw || NsfwPromptSanitizer.containsNsfwSignal(scene)) {
+            negative = NsfwPromptSanitizer.sanitizeNegativePrompt(negative)
+        }
         if (preset.ambientTriggersEnabled || preset.promptTriggerRules.isNotEmpty()) {
             val triggered = com.mozhi.reader.ai.director.PromptTriggerEngine.apply(
                 positive = positive,

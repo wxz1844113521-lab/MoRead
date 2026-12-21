@@ -120,7 +120,10 @@ class ImageGenerationChannelResolver @Inject constructor(
         if (!dispatch.enabled || !requirements.automatic) {
             val fixedRequirements = requirements.copy(automatic = false)
             return listOfNotNull(resolveOne(fixedRequirements.preferredPresetId, fixedRequirements)).filter {
-                dispatch.routing.permits(it.presetId, requirements.purpose, requirements.nsfw, automatic = false)
+                dispatch.routing.permits(
+                    it.presetId, requirements.purpose, requirements.nsfw,
+                    automatic = false, presetSfwOnly = it.resolved.settings?.isSfwOnly
+                )
             }
         }
         val savedPresets = settingsStore.presets.first()
@@ -153,7 +156,10 @@ class ImageGenerationChannelResolver @Inject constructor(
         }
 
         return compatibleGenerationChannels(candidates.filter {
-            dispatch.routing.permits(it.presetId, requirements.purpose, requirements.nsfw, requirements.automatic)
+            dispatch.routing.permits(
+                it.presetId, requirements.purpose, requirements.nsfw, requirements.automatic,
+                presetSfwOnly = it.resolved.settings?.isSfwOnly
+            )
         }, requirements)
     }
 
@@ -165,14 +171,22 @@ class ImageGenerationChannelResolver @Inject constructor(
         if (presetId != null) {
             val saved = settingsStore.presets.first()
             resolvePreset(presetId, saved.firstOrNull { it.id == presetId }?.name)?.let { channel ->
-                if (routing?.permits(channel.presetId, requirements.purpose, requirements.nsfw, automatic = false) == false) return null
+                if (routing?.permits(
+                        channel.presetId, requirements.purpose, requirements.nsfw,
+                        automatic = false, presetSfwOnly = channel.resolved.settings?.isSfwOnly
+                    ) == false
+                ) return null
                 return compatibleGenerationChannels(listOf(channel), requirements).firstOrNull()
             }
             // An explicitly bound job must never silently move to whichever preset is active now.
             return null
         }
         return resolveCurrentChannel()?.let { resolved ->
-            if (routing?.permits(resolved.presetId, requirements.purpose, requirements.nsfw, automatic = false) == false) return null
+            if (routing?.permits(
+                    resolved.presetId, requirements.purpose, requirements.nsfw,
+                    automatic = false, presetSfwOnly = resolved.settings?.isSfwOnly
+                ) == false
+            ) return null
             compatibleGenerationChannels(
                 listOf(ImageGenerationChannel(resolved.label, resolved.presetId, resolved)),
                 requirements

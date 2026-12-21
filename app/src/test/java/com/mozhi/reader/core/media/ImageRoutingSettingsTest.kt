@@ -6,23 +6,44 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ImageRoutingSettingsTest {
-    @Test fun purposeAndNsfwIntersectAndFixedRequestsStillRequireNsfwPermission() {
-        val rules = ImageRoutingSettings(mapOf(ImagePurpose.BACKGROUND to ImagePurposeRule(true, setOf("a", "b"))), setOf("b", "c"))
-        assertTrue(rules.permits("a", ImagePurpose.BACKGROUND, false, true))
-        assertFalse(rules.permits("a", ImagePurpose.BACKGROUND, true, true))
-        assertTrue(rules.permits("b", ImagePurpose.BACKGROUND, true, true))
-        assertFalse(rules.permits("c", ImagePurpose.BACKGROUND, true, true))
-        assertTrue(rules.permits("c", ImagePurpose.BACKGROUND, true, false))
-        assertFalse(rules.permits(null, ImagePurpose.BACKGROUND, true, false))
-        assertFalse(ImageRoutingSettings().permits("a", ImagePurpose.GENERAL, true, false))
+    @Test fun blacklistPermitsNormalPresetsForNsfwUnlessMarkedSfwOnly() {
+        val rules = ImageRoutingSettings(
+            purposes = mapOf(ImagePurpose.BACKGROUND to ImagePurposeRule(true, setOf("a", "b"))),
+            sfwOnlyPresetIds = setOf("a")
+        )
+        // SFW permits anything in the purpose pool
+        assertTrue(rules.permits("a", ImagePurpose.BACKGROUND, nsfw = false, automatic = true))
+        // NSFW blocks explicitly SFW-only preset "a", permits normal preset "b" even when nsfwPresetIds is empty
+        assertFalse(rules.permits("a", ImagePurpose.BACKGROUND, nsfw = true, automatic = true))
+        assertTrue(rules.permits("b", ImagePurpose.BACKGROUND, nsfw = true, automatic = true))
+        assertFalse(rules.permits("b", ImagePurpose.BACKGROUND, nsfw = true, automatic = true, presetSfwOnly = true))
+        // Purpose pool still constrains automatic dispatch
+        assertFalse(rules.permits("c", ImagePurpose.BACKGROUND, nsfw = true, automatic = true))
+        assertTrue(rules.permits("c", ImagePurpose.BACKGROUND, nsfw = true, automatic = false))
+        // Unlisted / empty routing permits normal channels like NovelAI for NSFW
+        assertTrue(ImageRoutingSettings().permits("novelai", ImagePurpose.GENERAL, nsfw = true, automatic = false))
+        assertFalse(ImageRoutingSettings().permits("novelai", ImagePurpose.GENERAL, nsfw = true, automatic = false, presetSfwOnly = true))
     }
+
+    @Test fun legacyNsfwPresetIdsJsonDeserializesSafelyWithoutBlockingNormalChannels() {
+        val decoded = ImageRecipeCodec.json.decodeFromString<ImageRoutingSettings>(
+            """{"purposes":{},"nsfwPresetIds":["legacy-id"],"invalid":false}"""
+        )
+        assertEquals(setOf("legacy-id"), decoded.nsfwPresetIds)
+        assertTrue(decoded.permits("novelai", ImagePurpose.GENERAL, nsfw = true, automatic = false))
+    }
+
     @Test fun deletingLastPresetAndCorruptSettingsNeverWidenPool() {
-        val rules = ImageRoutingSettings(mapOf(ImagePurpose.SPRITE to ImagePurposeRule(true, setOf("a"))), setOf("a")).remove("a")
+        val rules = ImageRoutingSettings(
+            purposes = mapOf(ImagePurpose.SPRITE to ImagePurposeRule(true, setOf("a"))),
+            sfwOnlyPresetIds = setOf("a")
+        ).remove("a")
         assertTrue(rules.purposes.getValue(ImagePurpose.SPRITE).enabled)
         assertFalse(rules.permits("b", ImagePurpose.SPRITE, false, true))
-        assertFalse(rules.permits("a", ImagePurpose.SPRITE, true, false))
+        assertTrue(rules.sfwOnlyPresetIds.isEmpty())
         assertFalse(ImageRoutingSettings(invalid = true).permits("a", ImagePurpose.GENERAL, false, false))
     }
+
     @Test fun oldDraftIsDistinguishableFromExplicitFixedAndOldRecipeRemainsFixed() {
         val legacy = ImageRecipeCodec.json.decodeFromString<GenerationDraft>("""{"taskId":"x","positive":"scene"}""")
         assertNull(legacy.automaticRouting)

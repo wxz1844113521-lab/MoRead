@@ -10,6 +10,7 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolic
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
+import com.mozhi.reader.core.illustrationv2.host.StreamingChapterIllustrationPipeline
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationOutcome.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -17,10 +18,23 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class NovelAiIllustrationAutomationProcessor @Inject constructor(
+class NovelAiIllustrationAutomationProcessor private constructor(
     private val runtime: NovelAiIllustrationRuntime,
-    private val throttle: IllustrationPlanningThrottle
+    private val throttle: IllustrationPlanningThrottle,
+    private val streamingPipeline: StreamingChapterIllustrationPipeline?,
+    @Suppress("UNUSED_PARAMETER") marker: Boolean
 ) : IllustrationAutomationProcessor {
+    @Inject
+    constructor(
+        runtime: NovelAiIllustrationRuntime,
+        throttle: IllustrationPlanningThrottle,
+        streamingPipeline: StreamingChapterIllustrationPipeline
+    ) : this(runtime, throttle, streamingPipeline, false)
+
+    constructor(
+        runtime: NovelAiIllustrationRuntime,
+        throttle: IllustrationPlanningThrottle
+    ) : this(runtime, throttle, null, true)
     /** Test seam for the inter-shot image cooldown; production waits with [delay]. */
     internal var interShotCooldownSleeper: suspend (Long) -> Unit = { delay(it) }
 
@@ -35,8 +49,68 @@ class NovelAiIllustrationAutomationProcessor @Inject constructor(
             return FAILED
         }
 
+        if (streamingPipeline != null && task.sessionId.isBlank() &&
+            policy.mode in setOf(IllustrationAutomationMode.AUTO_ILLUSTRATION, IllustrationAutomationMode.IMMERSIVE)
+        ) {
+            val streamedOutcome = try {
+                streamingPipeline.processChapter(
+                    task = task,
+                    policy = policy,
+                    progress = progress,
+                    interShotCooldownMillis = DEFAULT_IMAGE_COOLDOWN_MILLIS,
+                    interShotCooldown = interShotCooldownSleeper
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (runtime.activeStDirectorPreset() != null) throw error
+                val updatedTask = runtime.sessions.let { null }
+                @Suppress("UNUSED_VARIABLE") val ignored = updatedTask
+                // Builtin streaming failed before emitting shots: fall back via pickChapter below,
+                // preserving transient 429/5xx if fallback also yields nothing.
+                runCatching {
+                    val chapter = runtime.context(task.bookId, task.chapterIndex, fullChapterAuthorized = true, includeSoftCharacters = true)
+                    val builtinLimit = illustrationDensityLimit(policy, chapter.body.length)
+                    val passages = throttle.plan {
+                        runtime.pickChapter(
+                            task.bookId, task.chapterIndex, builtinLimit, fullChapterAuthorized = true,
+                            beforeAnalysis = { progress.beforeTextAnalysis() },
+                            afterAnalysis = { progress.analysisPrepared("", 0) }
+                        )
+                    }
+                    if (passages.isEmpty()) throw error
+                    val selectedCharacters = chapter.characters.mapNotNull { ch ->
+                        ch.appearances.firstOrNull()?.let { HostCharacterSelection(ch.key, it.id) }
+                    }
+                    val schemeId = runtime.activeNovelAiSchemeId(chapter.schemes)
+                    val input = runtime.snapshot(task.bookId, task.chapterIndex, passages, selectedCharacters, schemeId, fullChapterAuthorized = true)
+                    val groups = passages.map { listOf(it.id) }
+                    val proposals = passages.map { p ->
+                        ProposedShot(listOf(p.id), summary = com.mozhi.reader.ai.stpreset.StShotAnchorMapper.truncateSummary(p.text, 160))
+                    }
+                    runtime.create(input, groups, selectedCharacters, proposals).also {
+                        progress.analysisPrepared(it.id, it.shots.size)
+                    }
+                }.getOrElse { fallbackFailure ->
+                    throw (error.takeIf(::isTransientPlanningError) ?: fallbackFailure)
+                }.let { fallbackSession ->
+                    return processExistingSession(task, fallbackSession, policy, progress)
+                }
+            }
+            if (streamedOutcome != null) return streamedOutcome
+        }
+
         val session = if (task.sessionId.isBlank()) createSession(task, policy, progress)
             else runtime.sessions.get(task.sessionId)
+        return processExistingSession(task, session, policy, progress)
+    }
+
+    private suspend fun processExistingSession(
+        task: IllustrationAutomationTask,
+        session: GenerationSession,
+        policy: IllustrationAutomationPolicy,
+        progress: IllustrationAutomationProgress
+    ): IllustrationAutomationOutcome {
         require(session.input.bookId == task.bookId && session.input.chapterIndex == task.chapterIndex)
         require(session.input.fullChapterAuthorized) { "CHAPTER_AUTHORIZATION_MISSING" }
 
