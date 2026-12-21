@@ -51,11 +51,8 @@ class IllustrationAutomationCancelAndGuardTest {
     )
 
     @Test fun cancelTaskDaoQueryCoversActiveFailedAndUnknownStatuses() {
-        val method = IllustrationAutomationDao::class.java.getDeclaredMethod(
-            "cancelTask",
-            String::class.java,
-            Long::class.javaPrimitiveType
-        )
+        val method = IllustrationAutomationDao::class.java.declaredMethods
+            .first { it.name == "cancelTask" }
         val sql = checkNotNull(method.getAnnotation(Query::class.java)).value
         listOf(
             "QUEUED", "ANALYZING", "PLANNED", "GENERATING",
