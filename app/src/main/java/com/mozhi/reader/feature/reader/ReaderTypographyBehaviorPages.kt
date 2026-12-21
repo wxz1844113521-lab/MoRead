@@ -26,6 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.mozhi.reader.R
+import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
+import com.mozhi.reader.ui.components.MoReadWheelSettingRow
+import com.mozhi.reader.ui.components.chapterCountWheelOptions
+import com.mozhi.reader.ui.components.steppedIntWheelOptions
 import com.mozhi.reader.ai.novel.NovelMarkDirector
 import com.mozhi.reader.ai.novel.NovelPendingOutfit
 import com.mozhi.reader.ai.novel.NovelStageArtItem
@@ -384,18 +390,22 @@ internal fun NovelStageSettingsPage(
         actions.onNovelMarkingChange
     )
     NovelStageChoiceRow(
-        title = "提前整理",
-        summary = "整理当前章之后几章",
+        title = stringResource(R.string.pb_wheel_novel_ahead_title),
+        summary = stringResource(R.string.pb_wheel_novel_ahead_desc),
         value = stageSettings.novelAhead,
-        palette = palette
+        palette = palette,
+        from = 0,
+        to = 3,
+        isChapterCount = true
     ) { actions.onNovelAheadChange(it) }
     NovelStageChoiceRow(
-        title = "同时整理",
-        summary = "最多同时跑几章",
+        title = stringResource(R.string.pb_wheel_novel_parallel_title),
+        summary = stringResource(R.string.pb_wheel_novel_parallel_desc),
         value = stageSettings.novelParallel,
         palette = palette,
         from = 1,
-        to = 4
+        to = 4,
+        isChapterCount = false
     ) { actions.onNovelParallelChange(it) }
     TypographySwitchRow(
         "正文轻量叠加层",
@@ -612,42 +622,6 @@ private fun NovelBatchMarkDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
-}
-
-@Composable
-private fun NovelStageChoiceRow(
-    title: String,
-    summary: String,
-    value: Int,
-    palette: ReaderPalette,
-    from: Int = 0,
-    to: Int = 3,
-    onChange: (Int) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyMedium)
-                Text(summary, style = MaterialTheme.typography.labelSmall, color = palette.muted)
-            }
-            Text(
-                value.toString(),
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.accent
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            (from..to).forEach { choice ->
-                SegChip(
-                    text = choice.toString(),
-                    selected = value == choice,
-                    palette = palette,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onChange(choice) }
-                )
-            }
-        }
-    }
 }
 
 @Composable

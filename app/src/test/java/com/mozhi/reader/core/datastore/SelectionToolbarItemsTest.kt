@@ -7,27 +7,27 @@ import org.junit.Test
 class SelectionToolbarItemsTest {
     @Test fun `common actions stay first and the rest go under more`() {
         val (primary, overflow) = SelectionToolbarItems.split(SelectionToolbarItems.PRIMARY.toSet(), editable = true)
-        assertEquals(listOf("annotate", "copy", "dictionary", "translate", "ask"), primary)
-        assertEquals(listOf("analyze", "paragraph", "speak", "image", "edit", "lore_extract"), overflow)
+        assertEquals(listOf("image", "speak", "copy", "dictionary", "translate"), primary)
+        assertEquals(listOf("annotate", "ask", "analyze", "paragraph", "edit", "lore_extract"), overflow)
     }
 
     @Test fun `chosen actions join the first row in a stable order`() {
         val (primary, overflow) = SelectionToolbarItems.split(
-            SelectionToolbarItems.PRIMARY.toSet() + setOf("image", "speak", "lore_extract"), editable = true)
-        assertEquals(listOf("annotate", "copy", "dictionary", "translate", "ask", "speak", "image", "lore_extract"), primary)
+            SelectionToolbarItems.PRIMARY.toSet() + setOf("annotate", "ask", "lore_extract"), editable = true)
+        assertEquals(listOf("image", "speak", "copy", "dictionary", "translate", "annotate", "ask", "lore_extract"), primary)
         assertEquals(listOf("analyze", "paragraph", "edit"), overflow)
     }
 
     @Test fun `default actions can be moved under more`() {
         val (primary, overflow) = SelectionToolbarItems.split(setOf("copy", "image"), editable = true)
-        assertEquals(listOf("copy", "image"), primary)
-        assertEquals(listOf("annotate", "dictionary", "translate", "ask", "analyze", "paragraph", "speak", "edit", "lore_extract"), overflow)
+        assertEquals(listOf("image", "copy"), primary)
+        assertEquals(listOf("speak", "dictionary", "translate", "annotate", "ask", "analyze", "paragraph", "edit", "lore_extract"), overflow)
     }
 
     @Test fun `edit disappears when the text cannot be edited`() {
         val (primary, overflow) = SelectionToolbarItems.split(SelectionToolbarItems.PRIMARY.toSet() + "edit", editable = false)
         assertEquals(SelectionToolbarItems.PRIMARY, primary)
-        assertEquals(listOf("analyze", "paragraph", "speak", "image", "lore_extract"), overflow)
+        assertEquals(listOf("annotate", "ask", "analyze", "paragraph", "lore_extract"), overflow)
     }
 
     @Test fun `lore extraction is an optional selectable action`() {

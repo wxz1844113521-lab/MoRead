@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Priority B: Reader menu & companion entry folding -->
+    <string name="pb_reader_menu_companion">AI Companion</string>
+    <string name="pb_reader_tablet_menu_contents">Contents</string>
+    <string name="pb_reader_tablet_menu_bookmarks">Bookmarks</string>
+    <string name="pb_reader_tablet_menu_layout">Layout</string>
+    <string name="pb_reader_tablet_menu_tts">Listen</string>
+    <string name="pb_reader_tablet_menu_search">Search</string>
+    <string name="pb_reader_notes_fold_summary">%1$d total · Tap to expand</string>
+    <string name="pb_reader_notes_fold_empty">No notes yet. Tap Write to add one.</string>
+    <string name="pb_reader_notes_title">Summaries &amp; Notes</string>
+    <string name="pb_reader_notes_write">Write</string>
+    <string name="pb_reader_notes_view_all">View all %1$d</string>
+
+    <!-- Priority B: Shared wheel picker row & units -->
+    <string name="pb_wheel_chapters_value">%1$d ch</string>
+    <string name="pb_wheel_chapters_zero">Off</string>
+    <string name="pb_wheel_chapters_zero_desc">Only prepare when opening a chapter</string>
+    <string name="pb_wheel_chapters_desc">Prepare %1$d upcoming chapters</string>
+    <string name="pb_wheel_prefetch_title">Prefetch chapters</string>
+    <string name="pb_wheel_custom_count_title">Custom images per chapter</string>
+    <string name="pb_wheel_custom_count_value">%1$d images</string>
+    <string name="pb_wheel_custom_count_desc">Up to %1$d illustrations per chapter</string>
+    <string name="pb_wheel_candidate_count_title">Candidates per shot</string>
+    <string name="pb_wheel_candidate_count_value">×%1$d</string>
+    <string name="pb_wheel_candidate_count_desc">Generate %1$d candidate images per shot</string>
+    <string name="pb_wheel_novel_ahead_title">Prepare ahead</string>
+    <string name="pb_wheel_novel_ahead_desc">Upcoming chapters to analyze in advance</string>
+    <string name="pb_wheel_novel_parallel_title">Parallel chapters</string>
+    <string name="pb_wheel_novel_parallel_desc">Maximum chapters analyzed concurrently</string>
+
+    <!-- Priority B: Auto-read wheel controls -->
+    <string name="pb_autoread_title">Auto-read</string>
+    <string name="pb_autoread_hint">Touch to pause</string>
+    <string name="pb_autoread_mode_scroll">Smooth scroll</string>
+    <string name="pb_autoread_mode_paginated">Timed page turn</string>
+    <string name="pb_autoread_scroll_speed">Scroll speed</string>
+    <string name="pb_autoread_scroll_speed_value">%1$s×</string>
+    <string name="pb_autoread_scroll_speed_desc">Higher values scroll faster</string>
+    <string name="pb_autoread_guide_line">Reading guide line</string>
+    <string name="pb_autoread_page_interval">Page interval</string>
+    <string name="pb_autoread_page_interval_value">%1$d s</string>
+    <string name="pb_autoread_page_interval_desc">Turn page automatically every %1$d s</string>
+    <string name="pb_autoread_pause_tts_first">Pause TTS playback first</string>
+    <string name="pb_autoread_close_companion_first">Close the companion pane first</string>
+    <string name="pb_autoread_close">Close</string>
+    <string name="pb_autoread_start">Start reading</string>
+    <string name="pb_autoread_running">Auto-reading</string>
+    <string name="pb_autoread_preparing">Preparing…</string>
+    <string name="pb_autoread_paused">Auto-read paused</string>
+    <string name="pb_autoread_action_pause_settings">Pause / Settings</string>
+    <string name="pb_autoread_action_resume_settings">Resume / Settings</string>
+    <string name="pb_autoread_exit">Exit</string>
+
+    <!-- Priority B: Sleep timer wheel sheet -->
+    <string name="pb_sleep_title">Sleep timer</string>
+    <string name="pb_sleep_subtitle">Pick by duration or chapter count with the wheel.</string>
+    <string name="pb_sleep_status_idle">Not active</string>
+    <string name="pb_sleep_status_active">Timer running</string>
+    <string name="pb_sleep_status_idle_desc">Playback continues until stopped manually.</string>
+    <string name="pb_sleep_turn_off">Turn off</string>
+    <string name="pb_sleep_mode_time">By time</string>
+    <string name="pb_sleep_mode_chapter">By chapters</string>
+    <string name="pb_sleep_time_label">Duration</string>
+    <string name="pb_sleep_time_desc">Counts down only while playing; pauses when paused.</string>
+    <string name="pb_sleep_chapter_label">Stop after chapters</string>
+    <string name="pb_sleep_chapter_desc">Stops naturally at chapter ends without cutting mid-chapter.</string>
+    <string name="pb_sleep_minute_option">%1$d min</string>
+    <string name="pb_sleep_end_of_chapter">End of chapter</string>
+    <string name="pb_sleep_end_of_chapter_desc">Stop once the current chapter finishes</string>
+    <string name="pb_sleep_chapter_option">%1$d ch</string>
+    <string name="pb_sleep_chapter_option_desc">Stop after %1$d chapters</string>
+    <string name="pb_sleep_start">Start timer</string>
+
+    <!-- Priority B: TTS tuning wheel controls -->
+    <string name="pb_tts_section_engine">Engine &amp; Voice</string>
+    <string name="pb_tts_engine_system">System TTS</string>
+    <string name="pb_tts_engine_ai">AI TTS</string>
+    <string name="pb_tts_voice_id">Voice ID</string>
+    <string name="pb_tts_open_voice_library">Open voice library</string>
+    <string name="pb_tts_section_reading">Playback</string>
+    <string name="pb_tts_rate">Speed</string>
+    <string name="pb_tts_volume">Volume</string>
+    <string name="pb_tts_pitch">Pitch</string>
+    <string name="pb_tts_rate_value">%1$s×</string>
+    <string name="pb_tts_pitch_semitone">%1$+d</string>
+    <string name="pb_tts_mix_audio">Mix with other audio</string>
+    <string name="pb_tts_mix_audio_desc">Do not request exclusive audio focus</string>
+    <string name="pb_tts_trim_silence">Trim silence</string>
+    <string name="pb_tts_trim_silence_desc">Kept for speech engines that support it</string>
+    <string name="pb_tts_section_synthesis">Synthesis</string>
+    <string name="pb_tts_granularity_sentence">Sentence</string>
+    <string name="pb_tts_granularity_paragraph">Paragraph</string>
+    <string name="pb_tts_granularity_chapter">Chapter</string>
+    <string name="pb_tts_max_chars">Max chars per request</string>
+    <string name="pb_tts_max_chars_value">%1$d chars</string>
+    <string name="pb_tts_concurrency">Pre-synthesis concurrency</string>
+    <string name="pb_tts_concurrency_value">%1$d workers</string>
+    <string name="pb_tts_retry">Retry count</string>
+    <string name="pb_tts_retry_value">%1$d tries</string>
+    <string name="pb_tts_section_cache">Cache</string>
+    <string name="pb_tts_prefetch">Prefetch segments</string>
+    <string name="pb_tts_prefetch_value">%1$d segs</string>
+    <string name="pb_tts_clear_book_cache">Clear book speech cache</string>
+
+    <!-- Priority B: VN playback wheel controls -->
+    <string name="pb_vn_text_size_title">Text size</string>
+    <string name="pb_vn_text_size_value">%1$d sp</string>
+    <string name="pb_vn_speed_picker_hint">Scroll to choose speed tier</string>
+
+    <!-- Priority B: Provider selector & book style switch -->
+    <string name="pb_provider_row_title">Active provider</string>
+    <string name="pb_provider_picker_title">Choose provider</string>
+    <string name="pb_provider_picker_hint">Expand Connection below to review host and model after switching.</string>
+    <string name="pb_book_style_override_title">Custom style for this book</string>
+    <string name="pb_book_style_override_on">Using a book-specific style preset</string>
+    <string name="pb_book_style_override_off">Following global default style</string>
+
+    <!-- Priority B: GenerateConfirmDialog preset selector -->
+    <string name="pb_confirm_preset_row_title">Prompt preset</string>
+    <string name="pb_confirm_preset_picker_hint">Tap to switch the prompt preset for this shot</string>
+</resources>

@@ -83,6 +83,7 @@ internal fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGen
     val provider = settings.provider
     val providerName = stringResource(providerNameRes(provider))
     var showProviderChooser by remember { mutableStateOf(false) }
+    var showProviderPicker by remember { mutableStateOf(false) }
     var showDeleteKeyConfirm by remember { mutableStateOf(false) }
     var connectionExpanded by rememberSaveable { mutableStateOf(false) }
     var baseUrl by remember(settings.activePresetId, provider) { mutableStateOf(settings.baseUrl) }
@@ -175,23 +176,12 @@ internal fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGen
             icon = Icons.Outlined.Tune,
             tone = SemanticSlot.AI
         ) {
-            MoReadBlock {
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    providerChoices.forEach { option ->
-                        ProviderChoiceCard(
-                            provider = option,
-                            selected = provider == option,
-                            tag = "center-provider-${option.name.lowercase()}",
-                            onClick = { if (provider != option) viewModel.setProvider(option) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
+            MoReadRow(
+                title = stringResource(R.string.pb_provider_row_title),
+                subtitle = providerName,
+                onClick = { showProviderPicker = true },
+                modifier = Modifier.testTag("center-provider-row")
+            )
         }
 
         MoReadSection(
@@ -371,6 +361,16 @@ internal fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGen
         }
     }
 
+    if (showProviderPicker) {
+        ProviderPickerDialog(
+            selected = provider,
+            onDismiss = { showProviderPicker = false },
+            onSelect = { chosen ->
+                showProviderPicker = false
+                if (provider != chosen) viewModel.setProvider(chosen)
+            }
+        )
+    }
     if (showProviderChooser) {
         ProviderChooserDialog(
             presets = state.presets,

@@ -224,7 +224,7 @@ class SettingsViewModel @Inject constructor(
 
     /** 阅读页伴读悬浮球；同 [genUiSettings] 独立成流。 */
     val companionOrbVisible: StateFlow<Boolean> =
-        readerSettingsRepository.companionOrbVisible.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        readerSettingsRepository.companionOrbVisible.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun setCompanionOrbVisible(visible: Boolean) {
         viewModelScope.launch { readerSettingsRepository.setCompanionOrbVisible(visible) }

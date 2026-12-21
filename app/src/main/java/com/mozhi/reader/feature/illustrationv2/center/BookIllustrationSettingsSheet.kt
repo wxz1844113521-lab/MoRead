@@ -386,46 +386,33 @@ private fun BookStyleSection(
         icon = Icons.Outlined.Palette,
         tone = SemanticSlot.KNOWLEDGE
     ) {
-        MoReadBlock {
-            Text(
-                stringResource(
-                    R.string.v134_book_settings_style_summary,
-                    activeName,
-                    stringResource(
-                        if (hasOverride) R.string.v134_book_settings_style_book
-                        else R.string.v134_book_settings_style_follow
-                    )
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("book-settings-style-summary")
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                FilterChip(
-                    selected = !hasOverride,
-                    enabled = canEdit,
-                    onClick = { if (hasOverride) mutate { store.clearBookStyle(bookId) } },
-                    label = { Text(stringResource(R.string.v134_book_settings_style_follow), maxLines = 1) },
-                    modifier = Modifier.testTag("book-settings-style-follow")
+        MoReadSwitchRow(
+            title = stringResource(R.string.pb_book_style_override_title),
+            subtitle = stringResource(
+                if (hasOverride) R.string.pb_book_style_override_on
+                else R.string.pb_book_style_override_off
+            ),
+            checked = hasOverride,
+            enabled = canEdit,
+            onCheckedChange = { enabledOverride ->
+                if (enabledOverride && !hasOverride) {
+                    val target = activeStyle?.id ?: state.globalStyleId ?: fallbackId
+                    if (target != null) mutate { store.setBookStyle(bookId, target) }
+                } else if (!enabledOverride && hasOverride) {
+                    mutate { store.clearBookStyle(bookId) }
+                }
+            },
+            modifier = Modifier.testTag("book-settings-style-toggle")
+        )
+        if (hasOverride && state.presets.isNotEmpty()) {
+            MoReadRowDivider()
+            MoReadBlock {
+                Text(
+                    stringResource(R.string.v134_book_settings_style_summary, activeName, stringResource(R.string.v134_book_settings_style_book)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("book-settings-style-summary")
                 )
-                FilterChip(
-                    selected = hasOverride,
-                    enabled = canEdit,
-                    onClick = {
-                        if (!hasOverride) {
-                            val target = activeStyle?.id ?: state.globalStyleId ?: fallbackId
-                            if (target != null) mutate { store.setBookStyle(bookId, target) }
-                        }
-                    },
-                    label = { Text(stringResource(R.string.v134_book_settings_style_book), maxLines = 1) },
-                    modifier = Modifier.testTag("book-settings-style-book")
-                )
-            }
-            if (hasOverride && state.presets.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

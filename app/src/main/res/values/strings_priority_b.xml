@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Priority B: Reader menu & companion entry folding -->
+    <string name="pb_reader_menu_companion">AI 伴读</string>
+    <string name="pb_reader_tablet_menu_contents">目录</string>
+    <string name="pb_reader_tablet_menu_bookmarks">书签</string>
+    <string name="pb_reader_tablet_menu_layout">排版</string>
+    <string name="pb_reader_tablet_menu_tts">听书</string>
+    <string name="pb_reader_tablet_menu_search">书内搜索</string>
+    <string name="pb_reader_notes_fold_summary">全部 %1$d 条 · 点击展开</string>
+    <string name="pb_reader_notes_fold_empty">暂无笔记，点右侧写笔记</string>
+    <string name="pb_reader_notes_title">剧情梗概与读书笔记</string>
+    <string name="pb_reader_notes_write">写笔记</string>
+    <string name="pb_reader_notes_view_all">查看全部 %1$d 条</string>
+
+    <!-- Priority B: Shared wheel picker row & units -->
+    <string name="pb_wheel_chapters_value">%1$d 章</string>
+    <string name="pb_wheel_chapters_zero">不预画</string>
+    <string name="pb_wheel_chapters_zero_desc">仅在翻到当章时开始</string>
+    <string name="pb_wheel_chapters_desc">提前准备后续 %1$d 章</string>
+    <string name="pb_wheel_prefetch_title">提前准备章节</string>
+    <string name="pb_wheel_custom_count_title">自定义每章张数</string>
+    <string name="pb_wheel_custom_count_value">%1$d 张</string>
+    <string name="pb_wheel_custom_count_desc">每章最多生成 %1$d 张插图</string>
+    <string name="pb_wheel_candidate_count_title">每镜候选张数</string>
+    <string name="pb_wheel_candidate_count_value">×%1$d</string>
+    <string name="pb_wheel_candidate_count_desc">每次生成 %1$d 张候选图供挑选</string>
+    <string name="pb_wheel_novel_ahead_title">提前整理</string>
+    <string name="pb_wheel_novel_ahead_desc">整理当前章之后的章节数</string>
+    <string name="pb_wheel_novel_parallel_title">同时整理</string>
+    <string name="pb_wheel_novel_parallel_desc">最多同时处理的章节数</string>
+
+    <!-- Priority B: Auto-read wheel controls -->
+    <string name="pb_autoread_title">自动阅读</string>
+    <string name="pb_autoread_hint">触摸即暂停</string>
+    <string name="pb_autoread_mode_scroll">匀速滚动</string>
+    <string name="pb_autoread_mode_paginated">定时翻页</string>
+    <string name="pb_autoread_scroll_speed">滚动速度</string>
+    <string name="pb_autoread_scroll_speed_value">%1$s×</string>
+    <string name="pb_autoread_scroll_speed_desc">数值越大，自动滚动越快</string>
+    <string name="pb_autoread_guide_line">导读线</string>
+    <string name="pb_autoread_page_interval">翻页间隔</string>
+    <string name="pb_autoread_page_interval_value">%1$d 秒</string>
+    <string name="pb_autoread_page_interval_desc">每 %1$d 秒自动翻一页</string>
+    <string name="pb_autoread_pause_tts_first">请先暂停听书</string>
+    <string name="pb_autoread_close_companion_first">请先收起伴读面板</string>
+    <string name="pb_autoread_close">关闭</string>
+    <string name="pb_autoread_start">开始阅读</string>
+    <string name="pb_autoread_running">自动阅读中</string>
+    <string name="pb_autoread_preparing">正在准备…</string>
+    <string name="pb_autoread_paused">自动阅读已暂停</string>
+    <string name="pb_autoread_action_pause_settings">暂停 / 设置</string>
+    <string name="pb_autoread_action_resume_settings">继续 / 设置</string>
+    <string name="pb_autoread_exit">退出</string>
+
+    <!-- Priority B: Sleep timer wheel sheet -->
+    <string name="pb_sleep_title">睡眠定时</string>
+    <string name="pb_sleep_subtitle">按时间或按章节二选一，滑动滚轮即可设定。</string>
+    <string name="pb_sleep_status_idle">当前未开启</string>
+    <string name="pb_sleep_status_active">定时进行中</string>
+    <string name="pb_sleep_status_idle_desc">听书会一直播放，直到手动停止。</string>
+    <string name="pb_sleep_turn_off">关闭</string>
+    <string name="pb_sleep_mode_time">按时间</string>
+    <string name="pb_sleep_mode_chapter">按章节</string>
+    <string name="pb_sleep_time_label">朗读时长</string>
+    <string name="pb_sleep_time_desc">只在正在播放时倒计时，暂停后计时也会暂停。</string>
+    <string name="pb_sleep_chapter_label">读完再停</string>
+    <string name="pb_sleep_chapter_desc">按章节自然结束计数，不会在一章中间突然停下。</string>
+    <string name="pb_sleep_minute_option">%1$d 分钟</string>
+    <string name="pb_sleep_end_of_chapter">本章结束</string>
+    <string name="pb_sleep_end_of_chapter_desc">读完当前这一章后自动停止</string>
+    <string name="pb_sleep_chapter_option">%1$d 章</string>
+    <string name="pb_sleep_chapter_option_desc">继续读完 %1$d 章后停止</string>
+    <string name="pb_sleep_start">开始定时</string>
+
+    <!-- Priority B: TTS tuning wheel controls -->
+    <string name="pb_tts_section_engine">引擎与音色</string>
+    <string name="pb_tts_engine_system">系统 TTS</string>
+    <string name="pb_tts_engine_ai">AI TTS</string>
+    <string name="pb_tts_voice_id">音色 ID</string>
+    <string name="pb_tts_open_voice_library">打开音色库</string>
+    <string name="pb_tts_section_reading">朗读</string>
+    <string name="pb_tts_rate">语速</string>
+    <string name="pb_tts_volume">音量</string>
+    <string name="pb_tts_pitch">音调</string>
+    <string name="pb_tts_rate_value">%1$s×</string>
+    <string name="pb_tts_pitch_semitone">%1$+d</string>
+    <string name="pb_tts_mix_audio">与其他音频同时播放</string>
+    <string name="pb_tts_mix_audio_desc">开启后不请求独占音频焦点</string>
+    <string name="pb_tts_trim_silence">减少句间静音</string>
+    <string name="pb_tts_trim_silence_desc">为支持该能力的语音引擎保留设置</string>
+    <string name="pb_tts_section_synthesis">合成</string>
+    <string name="pb_tts_granularity_sentence">逐句</string>
+    <string name="pb_tts_granularity_paragraph">逐段</string>
+    <string name="pb_tts_granularity_chapter">整章</string>
+    <string name="pb_tts_max_chars">单次最大字数</string>
+    <string name="pb_tts_max_chars_value">%1$d 字</string>
+    <string name="pb_tts_concurrency">预合成并发</string>
+    <string name="pb_tts_concurrency_value">%1$d 路</string>
+    <string name="pb_tts_retry">失败重试</string>
+    <string name="pb_tts_retry_value">%1$d 次</string>
+    <string name="pb_tts_section_cache">缓存</string>
+    <string name="pb_tts_prefetch">预合成段数</string>
+    <string name="pb_tts_prefetch_value">%1$d 段</string>
+    <string name="pb_tts_clear_book_cache">清理本书语音缓存</string>
+
+    <!-- Priority B: VN playback wheel controls -->
+    <string name="pb_vn_text_size_title">正文字号</string>
+    <string name="pb_vn_text_size_value">%1$d sp</string>
+    <string name="pb_vn_speed_picker_hint">滑动切换速度挡位</string>
+
+    <!-- Priority B: Provider selector & book style switch -->
+    <string name="pb_provider_row_title">当前服务商</string>
+    <string name="pb_provider_picker_title">选择服务商</string>
+    <string name="pb_provider_picker_hint">切换服务商后，可展开下方连接参数核对地址与模型。</string>
+    <string name="pb_book_style_override_title">本书单独指定画风</string>
+    <string name="pb_book_style_override_on">正在使用本书专属画风</string>
+    <string name="pb_book_style_override_off">跟随全局默认画风</string>
+
+    <!-- Priority B: GenerateConfirmDialog preset selector -->
+    <string name="pb_confirm_preset_row_title">提示词预设</string>
+    <string name="pb_confirm_preset_picker_hint">点选切换当前镜头的提示词预设</string>
+</resources>

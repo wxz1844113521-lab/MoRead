@@ -51,6 +51,9 @@ import com.mozhi.reader.feature.illustrationv2.center.IllustrationRecipeBar
 import com.mozhi.reader.feature.illustrationv2.center.IllustrationRecipeBarState
 import com.mozhi.reader.feature.illustrationv2.center.stylePresetName
 import com.mozhi.reader.ui.components.MoReadBottomSheet
+import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
+import com.mozhi.reader.ui.components.MoReadWheelSettingRow
+import com.mozhi.reader.ui.components.chapterCountWheelOptions
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -173,6 +176,7 @@ internal fun ReaderIllustrationQuickPanelContent(
 ) {
     var batchCount by remember { mutableStateOf(1) }
     var showStyleRow by remember { mutableStateOf(false) }
+    var showPrefetchPicker by remember { mutableStateOf(false) }
     val simple = policy.toSimpleState()
     val groupColor = if (palette != null) palette.onBackground.copy(alpha = 0.05f)
     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
@@ -357,21 +361,17 @@ internal fun ReaderIllustrationQuickPanelContent(
                                 }
                             )
                         }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(stringResource(R.string.v139_quick_prefetch_chapters), style = MaterialTheme.typography.labelMedium, color = muted)
-                            listOf(1, 2, 3, 5).forEach { count ->
-                                ReaderSelectableChip(
-                                    label = "$count",
-                                    selected = policy.preGenerateChapters == count,
-                                    tag = "quick-prefetch-$count",
-                                    onClick = { onPolicyChange(policy.copy(preGenerateChapters = count)) }
-                                )
-                            }
-                        }
+                        MoReadWheelSettingRow(
+                            title = stringResource(R.string.v139_quick_prefetch_chapters),
+                            valueText = stringResource(R.string.pb_wheel_chapters_value, policy.preGenerateChapters),
+                            onClick = { showPrefetchPicker = true },
+                            valueTestTag = "quick-prefetch-value",
+                            containerColor = pillIdle,
+                            borderColor = hairline,
+                            inkColor = ink,
+                            mutedColor = muted,
+                            modifier = Modifier.testTag("quick-prefetch-row")
+                        )
                     }
                 }
             }
@@ -443,5 +443,17 @@ internal fun ReaderIllustrationQuickPanelContent(
                 IllustrationDisplayModeChips(illustrationDisplayMode, onIllustrationDisplayModeChange)
             }
         }
+    }
+    if (showPrefetchPicker) {
+        MoReadWheelPickerSheet(
+            title = stringResource(R.string.pb_wheel_prefetch_title),
+            options = chapterCountWheelOptions(1..10),
+            selectedValue = policy.preGenerateChapters.coerceIn(1, 10),
+            onDismiss = { showPrefetchPicker = false },
+            onConfirm = { picked ->
+                showPrefetchPicker = false
+                onPolicyChange(policy.copy(preGenerateChapters = picked))
+            }
+        )
     }
 }

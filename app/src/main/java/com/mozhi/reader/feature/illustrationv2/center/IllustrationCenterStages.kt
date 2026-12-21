@@ -30,7 +30,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
+import com.mozhi.reader.ui.components.MoReadWheelSettingRow
+import com.mozhi.reader.ui.components.candidateCountWheelOptions
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -170,18 +177,19 @@ internal fun GenerateStage(
     val plan = centerGenerationPlan(state.session, shots, state.candidateCount)
     val effective = plan?.selected(selectedIds)
     val hasCandidates = shots.any { it.status == ShotStatus.CANDIDATE || it.status == ShotStatus.ADOPTED }
+    var showCandidateWheel by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text(stringResource(R.string.iv2_candidate_count_label), style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(1, 2, 4).forEach { count ->
-                        FilterChip(selected = state.candidateCount == count, enabled = !running && !state.busy,
-                            onClick = { onCount(count) }, label = { Text("×$count") },
-                            modifier = Modifier.testTag("iv2-candidate-count-$count"))
-                    }
-                }
+                MoReadWheelSettingRow(
+                    title = stringResource(R.string.iv2_candidate_count_label),
+                    valueText = stringResource(R.string.pb_wheel_candidate_count_value, state.candidateCount),
+                    enabled = !running && !state.busy,
+                    onClick = { showCandidateWheel = true },
+                    valueTestTag = "iv2-candidate-count-value",
+                    modifier = Modifier.testTag("iv2-candidate-count-row")
+                )
             }
             if (running) item {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -245,6 +253,18 @@ internal fun GenerateStage(
                 }
             }
         }
+    }
+    if (showCandidateWheel) {
+        MoReadWheelPickerSheet(
+            title = stringResource(R.string.pb_wheel_candidate_count_title),
+            options = candidateCountWheelOptions(),
+            selectedValue = state.candidateCount.coerceIn(1, 4),
+            onDismiss = { showCandidateWheel = false },
+            onConfirm = { picked ->
+                showCandidateWheel = false
+                onCount(picked)
+            }
+        )
     }
 }
 

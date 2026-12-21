@@ -2,14 +2,30 @@ package com.mozhi.reader.feature.reader.novelvn
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.ui.components.MoReadSwitchRow
+import com.mozhi.reader.ui.components.MoReadWheelOption
+import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
+import com.mozhi.reader.ui.components.MoReadWheelSettingRow
+import com.mozhi.reader.ui.components.floatToHundredths
+import com.mozhi.reader.ui.components.nearestWheelValue
+import com.mozhi.reader.ui.components.steppedIntWheelOptions
+import kotlin.math.roundToInt
+
+private enum class VnWheelKind { TEXT_SIZE, TYPING_SPEED, AUTO_SPEED }
 
 @Composable
 internal fun VnPlaybackSettings(
@@ -22,14 +38,52 @@ internal fun VnPlaybackSettings(
     onEnsembleChange: (Boolean) -> Unit = {},
     onTextSizeChange: (Float) -> Unit = {}
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var activeWheel by remember { mutableStateOf<VnWheelKind?>(null) }
+    val typingOptions = listOf(
+        MoReadWheelOption(70, stringResource(R.string.stage_speed_slow)),
+        MoReadWheelOption(100, stringResource(R.string.stage_speed_normal)),
+        MoReadWheelOption(160, stringResource(R.string.stage_speed_fast))
+    )
+    val autoOptions = listOf(
+        MoReadWheelOption(75, stringResource(R.string.stage_speed_slow)),
+        MoReadWheelOption(100, stringResource(R.string.stage_speed_normal)),
+        MoReadWheelOption(150, stringResource(R.string.stage_speed_fast))
+    )
+    val selectedTyping = nearestWheelValue(typingOptions, floatToHundredths(settings.typingSpeed))
+    val selectedAuto = nearestWheelValue(autoOptions, floatToHundredths(settings.autoSpeed))
+    val currentSize = settings.novelTextSize.roundToInt().coerceIn(14, 26)
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         HorizontalDivider()
-        Text(stringResource(R.string.vn_playback), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        MoReadSwitchRow(title = stringResource(R.string.vn_fullscreen), subtitle = stringResource(R.string.vn_fullscreen_hint), checked = settings.novelFullscreen, onCheckedChange = onFullscreenChange)
-        MoReadSwitchRow(title = stringResource(R.string.vn_motion), subtitle = stringResource(R.string.vn_motion_hint), checked = settings.novelMotion, onCheckedChange = onMotionChange)
-        MoReadSwitchRow(title = stringResource(R.string.vn_ensemble), subtitle = stringResource(R.string.vn_ensemble_hint), checked = settings.novelEnsemble, onCheckedChange = onEnsembleChange)
-        Text(stringResource(R.string.vn_text_size, settings.novelTextSize.toInt()), style = MaterialTheme.typography.bodyMedium)
-        Slider(value = settings.novelTextSize, onValueChange = onTextSizeChange, valueRange = 14f..26f, steps = 11)
+        Text(
+            stringResource(R.string.vn_playback),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        MoReadSwitchRow(
+            title = stringResource(R.string.vn_fullscreen),
+            subtitle = stringResource(R.string.vn_fullscreen_hint),
+            checked = settings.novelFullscreen,
+            onCheckedChange = onFullscreenChange
+        )
+        MoReadSwitchRow(
+            title = stringResource(R.string.vn_motion),
+            subtitle = stringResource(R.string.vn_motion_hint),
+            checked = settings.novelMotion,
+            onCheckedChange = onMotionChange
+        )
+        MoReadSwitchRow(
+            title = stringResource(R.string.vn_ensemble),
+            subtitle = stringResource(R.string.vn_ensemble_hint),
+            checked = settings.novelEnsemble,
+            onCheckedChange = onEnsembleChange
+        )
+        MoReadWheelSettingRow(
+            title = stringResource(R.string.pb_vn_text_size_title),
+            valueText = stringResource(R.string.pb_vn_text_size_value, currentSize),
+            onClick = { activeWheel = VnWheelKind.TEXT_SIZE },
+            modifier = Modifier.testTag("vn-text-size-row")
+        )
         MoReadSwitchRow(
             title = stringResource(R.string.vn_typewriter),
             subtitle = stringResource(R.string.vn_typewriter_hint),
@@ -37,42 +91,61 @@ internal fun VnPlaybackSettings(
             onCheckedChange = onTypewriterChange
         )
         if (settings.novelTypewriter) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.stage_settings_typing), style = MaterialTheme.typography.bodyMedium)
-                val typingOptions = listOf(
-                    0.7f to stringResource(R.string.stage_speed_slow),
-                    1f to stringResource(R.string.stage_speed_normal),
-                    1.6f to stringResource(R.string.stage_speed_fast)
-                )
-                val selectedSpeed = typingOptions.minBy { kotlin.math.abs(settings.typingSpeed - it.first) }.first
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    typingOptions.forEach { (speed, label) ->
-                        FilterChip(
-                            selected = selectedSpeed == speed,
-                            onClick = { onTypingSpeedChange(speed) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.stage_settings_auto_speed), style = MaterialTheme.typography.bodyMedium)
-            val autoOptions = listOf(
-                0.75f to stringResource(R.string.stage_speed_slow),
-                1f to stringResource(R.string.stage_speed_normal),
-                1.5f to stringResource(R.string.stage_speed_fast)
+            MoReadWheelSettingRow(
+                title = stringResource(R.string.stage_settings_typing),
+                valueText = typingOptions.first { it.value == selectedTyping }.label,
+                onClick = { activeWheel = VnWheelKind.TYPING_SPEED },
+                modifier = Modifier.testTag("vn-typing-speed-row")
             )
-            val selectedSpeed = autoOptions.minBy { kotlin.math.abs(settings.autoSpeed - it.first) }.first
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                autoOptions.forEach { (speed, label) ->
-                    FilterChip(
-                        selected = selectedSpeed == speed,
-                        onClick = { onAutoSpeedChange(speed) },
-                        label = { Text(label) }
-                    )
-                }
-            }
         }
+        MoReadWheelSettingRow(
+            title = stringResource(R.string.stage_settings_auto_speed),
+            valueText = autoOptions.first { it.value == selectedAuto }.label,
+            onClick = { activeWheel = VnWheelKind.AUTO_SPEED },
+            modifier = Modifier.testTag("vn-auto-speed-row")
+        )
+    }
+
+    when (activeWheel) {
+        VnWheelKind.TEXT_SIZE -> {
+            val opts = steppedIntWheelOptions(14, 26, 1, label = { stringResource(R.string.pb_vn_text_size_value, it) })
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.pb_vn_text_size_title),
+                options = opts,
+                selectedValue = currentSize,
+                onDismiss = { activeWheel = null },
+                onConfirm = { picked ->
+                    activeWheel = null
+                    onTextSizeChange(picked.toFloat())
+                }
+            )
+        }
+        VnWheelKind.TYPING_SPEED -> {
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.stage_settings_typing),
+                options = typingOptions,
+                selectedValue = selectedTyping,
+                hint = stringResource(R.string.pb_vn_speed_picker_hint),
+                onDismiss = { activeWheel = null },
+                onConfirm = { picked ->
+                    activeWheel = null
+                    onTypingSpeedChange(picked / 100f)
+                }
+            )
+        }
+        VnWheelKind.AUTO_SPEED -> {
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.stage_settings_auto_speed),
+                options = autoOptions,
+                selectedValue = selectedAuto,
+                hint = stringResource(R.string.pb_vn_speed_picker_hint),
+                onDismiss = { activeWheel = null },
+                onConfirm = { picked ->
+                    activeWheel = null
+                    onAutoSpeedChange(picked / 100f)
+                }
+            )
+        }
+        null -> Unit
     }
 }

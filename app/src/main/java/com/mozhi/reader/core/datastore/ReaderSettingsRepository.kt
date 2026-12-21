@@ -1066,7 +1066,7 @@ class ReaderSettingsRepository @Inject constructor(
     }
     /** 阅读页伴读悬浮球：关闭后只隐藏球，阅读页菜单栏的「伴读」入口照常可用。默认开。 */
     val companionOrbVisible: Flow<Boolean> =
-        dataStore.data.map { it[Keys.CompanionOrbVisible] ?: true }
+        dataStore.data.map { it[Keys.CompanionOrbVisible] ?: false }
     suspend fun setCompanionOrbVisible(value: Boolean) {
         dataStore.edit { it[Keys.CompanionOrbVisible] = value }
     }

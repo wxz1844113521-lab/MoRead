@@ -78,6 +78,7 @@ class ImageGenSettingsApiCardTest {
         compose.onNodeWithTag("center-preset-p2").assertIsNotSelected().performClick()
         verify(exactly = 1) { viewModel.applyPreset("p2") }
 
+        compose.onNodeWithTag("center-provider-row").assertIsDisplayed().performClick()
         compose.onNodeWithTag("center-provider-novelai").assertIsSelected()
         compose.onNodeWithTag("center-provider-openai_images").assertIsNotSelected().performClick()
         verify(exactly = 1) { viewModel.setProvider(ImageApiProvider.OPENAI_IMAGES) }

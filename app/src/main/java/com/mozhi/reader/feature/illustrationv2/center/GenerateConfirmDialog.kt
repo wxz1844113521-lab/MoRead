@@ -26,8 +26,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.RadioButton
+import com.mozhi.reader.ui.components.MoReadWheelSettingRow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -136,7 +142,7 @@ internal fun GenerateConfirmDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     state.active?.let { shot ->
-                        PresetSection(state, shot, busy, coordinator)
+                        GenerateConfirmPresetSection(state, shot, busy, coordinator)
                         PromptSection(shot, busy, coordinator)
                         LoreSection(shot, busy, coordinator)
                     }
@@ -213,56 +219,6 @@ internal fun GenerateConfirmDialog(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PresetSection(
-    state: GenerateConfirmState,
-    shot: GenerateConfirmShotState,
-    busy: Boolean,
-    coordinator: GenerateConfirmCoordinator
-) {
-    Text(
-        text = stringResource(R.string.generate_confirm_preset_title),
-        style = MaterialTheme.typography.titleSmall
-    )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        state.presets.forEach { preset ->
-            FilterChip(
-                selected = shot.presetId == preset.id,
-                enabled = !busy,
-                onClick = { coordinator.selectPreset(preset.id) },
-                label = { Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.testTag("generate-confirm-preset-${preset.id}")
-            )
-        }
-    }
-    if (shot.needsRepolish) {
-        Surface(
-            color = MaterialTheme.colorScheme.tertiaryContainer,
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = stringResource(R.string.generate_confirm_repolish_needed),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier
-                    .padding(8.dp)
-                    .testTag("generate-confirm-dirty-hint")
-            )
-        }
-    } else if (shot.repolished) {
-        Text(
-            text = stringResource(R.string.generate_confirm_repolished),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.tertiary,
-            modifier = Modifier.testTag("generate-confirm-repolished-hint")
-        )
     }
 }
 

@@ -4,18 +4,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.mozhi.reader.R
 import com.mozhi.reader.core.speech.TtsEngineMode
 import com.mozhi.reader.core.speech.TtsSettings
 import com.mozhi.reader.core.speech.TtsSynthesisGranularity
@@ -41,6 +45,18 @@ data class TtsTuningActions(
     val onClearBookCache: (() -> Unit)? = null
 )
 
+private enum class TtsWheelKind {
+    SYSTEM_RATE,
+    SYSTEM_PITCH,
+    AI_SPEED,
+    AI_VOLUME,
+    AI_PITCH,
+    MAX_CHARS,
+    CONCURRENCY,
+    RETRY,
+    PREFETCH
+}
+
 @Composable
 fun TtsTuningSections(
     settings: TtsSettings,
@@ -49,107 +65,252 @@ fun TtsTuningSections(
     includeEngineSection: Boolean = true,
     includeRateControls: Boolean = true
 ) {
+    var activeWheel by remember { mutableStateOf<TtsWheelKind?>(null) }
+
     if (includeEngineSection) {
-        TuningSection("引擎与音色") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = settings.engineMode == TtsEngineMode.SYSTEM,
-                    onClick = { actions.onEngineModeChange(TtsEngineMode.SYSTEM) },
-                    label = { Text("系统 TTS") }
-                )
-                FilterChip(
-                    selected = settings.engineMode == TtsEngineMode.AI,
-                    onClick = { actions.onEngineModeChange(TtsEngineMode.AI) },
-                    label = { Text("AI TTS") }
-                )
-            }
+        TuningSection(stringResource(R.string.pb_tts_section_engine)) {
+            MoReadSegmented(
+                options = listOf(TtsEngineMode.SYSTEM, TtsEngineMode.AI),
+                selected = settings.engineMode,
+                onSelect = actions.onEngineModeChange,
+                label = { mode ->
+                    stringResource(
+                        if (mode == TtsEngineMode.SYSTEM) R.string.pb_tts_engine_system
+                        else R.string.pb_tts_engine_ai
+                    )
+                }
+            )
             if (settings.engineMode == TtsEngineMode.AI) {
                 OutlinedTextField(
                     value = settings.aiVoiceId,
                     onValueChange = actions.onAiVoiceChange,
-                    label = { Text("音色 ID") },
+                    label = { Text(stringResource(R.string.pb_tts_voice_id)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
             actions.onOpenVoiceLibrary?.let { open ->
-                TextButton(onClick = open) { Text("打开音色库") }
+                TextButton(onClick = open) {
+                    Text(stringResource(R.string.pb_tts_open_voice_library))
+                }
             }
         }
     }
 
-    TuningSection("朗读") {
+    TuningSection(stringResource(R.string.pb_tts_section_reading)) {
         if (includeRateControls) {
             if (settings.engineMode == TtsEngineMode.SYSTEM) {
-                TuningSlider("语速", settings.systemRate, 0.5f..2f, actions.onSystemRateChange)
-                TuningSlider("音调", settings.systemPitch, 0.5f..2f, actions.onSystemPitchChange)
-            } else {
-                if (settings.aiSupportsSpeed) TuningSlider("语速", settings.aiSpeed, settings.aiSpeedRange, actions.onAiSpeedChange)
-                if (settings.aiSupportsVolume) TuningSlider("音量", settings.aiVolume, 0.5f..2f, actions.onAiVolumeChange)
-                if (settings.aiSupportsPitch) TuningSlider(
-                    "音调",
-                    settings.aiPitch.toFloat(),
-                    -12f..12f,
-                    { actions.onAiPitchChange(it.roundToInt()) }
+                MoReadWheelSettingRow(
+                    title = stringResource(R.string.pb_tts_rate),
+                    valueText = stringResource(R.string.pb_tts_rate_value, formatDecimalFactor(floatToHundredths(settings.systemRate))),
+                    onClick = { activeWheel = TtsWheelKind.SYSTEM_RATE },
+                    modifier = Modifier.testTag("tts-system-rate-row")
                 )
+                MoReadWheelSettingRow(
+                    title = stringResource(R.string.pb_tts_pitch),
+                    valueText = formatDecimalFactor(floatToHundredths(settings.systemPitch)),
+                    onClick = { activeWheel = TtsWheelKind.SYSTEM_PITCH },
+                    modifier = Modifier.testTag("tts-system-pitch-row")
+                )
+            } else {
+                if (settings.aiSupportsSpeed) {
+                    MoReadWheelSettingRow(
+                        title = stringResource(R.string.pb_tts_rate),
+                        valueText = stringResource(R.string.pb_tts_rate_value, formatDecimalFactor(floatToHundredths(settings.aiSpeed))),
+                        onClick = { activeWheel = TtsWheelKind.AI_SPEED },
+                        modifier = Modifier.testTag("tts-ai-speed-row")
+                    )
+                }
+                if (settings.aiSupportsVolume) {
+                    MoReadWheelSettingRow(
+                        title = stringResource(R.string.pb_tts_volume),
+                        valueText = stringResource(R.string.pb_tts_rate_value, formatDecimalFactor(floatToHundredths(settings.aiVolume))),
+                        onClick = { activeWheel = TtsWheelKind.AI_VOLUME },
+                        modifier = Modifier.testTag("tts-ai-volume-row")
+                    )
+                }
+                if (settings.aiSupportsPitch) {
+                    MoReadWheelSettingRow(
+                        title = stringResource(R.string.pb_tts_pitch),
+                        valueText = stringResource(R.string.pb_tts_pitch_semitone, settings.aiPitch),
+                        onClick = { activeWheel = TtsWheelKind.AI_PITCH },
+                        modifier = Modifier.testTag("tts-ai-pitch-row")
+                    )
+                }
             }
         }
         TuningSwitch(
-            title = "与其他音频同时播放",
-            supporting = "开启后不请求独占音频焦点",
+            title = stringResource(R.string.pb_tts_mix_audio),
+            supporting = stringResource(R.string.pb_tts_mix_audio_desc),
             checked = settings.allowAudioMixing,
             onCheckedChange = actions.onAllowAudioMixingChange
         )
         TuningSwitch(
-            title = "减少句间静音",
-            supporting = "为支持该能力的语音引擎保留设置",
+            title = stringResource(R.string.pb_tts_trim_silence),
+            supporting = stringResource(R.string.pb_tts_trim_silence_desc),
             checked = settings.trimSilence,
             onCheckedChange = actions.onTrimSilenceChange
         )
     }
 
-    TuningSection("合成") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TtsSynthesisGranularity.entries.forEach { granularity ->
-                FilterChip(
-                    selected = settings.synthesisGranularity == granularity,
-                    onClick = { actions.onGranularityChange(granularity) },
-                    label = { Text(granularity.label()) }
+    TuningSection(stringResource(R.string.pb_tts_section_synthesis)) {
+        MoReadSegmented(
+            options = TtsSynthesisGranularity.entries,
+            selected = settings.synthesisGranularity,
+            onSelect = actions.onGranularityChange,
+            label = { granularity ->
+                stringResource(
+                    when (granularity) {
+                        TtsSynthesisGranularity.SENTENCE -> R.string.pb_tts_granularity_sentence
+                        TtsSynthesisGranularity.PARAGRAPH -> R.string.pb_tts_granularity_paragraph
+                        TtsSynthesisGranularity.CHAPTER -> R.string.pb_tts_granularity_chapter
+                    }
                 )
             }
-        }
-        TuningSlider(
-            label = "单次最大字数 ${settings.maxSynthesisChars}",
-            value = settings.maxSynthesisChars.toFloat(),
-            range = 80f..2_000f,
-            onChange = { actions.onMaxCharsChange((it / 20).roundToInt() * 20) }
         )
-        TuningSlider(
-            label = "预合成并发 ${settings.synthesisConcurrency}",
-            value = settings.synthesisConcurrency.toFloat(),
-            range = 1f..4f,
-            onChange = { actions.onConcurrencyChange(it.roundToInt()) }
+        MoReadWheelSettingRow(
+            title = stringResource(R.string.pb_tts_max_chars),
+            valueText = stringResource(R.string.pb_tts_max_chars_value, settings.maxSynthesisChars),
+            onClick = { activeWheel = TtsWheelKind.MAX_CHARS },
+            modifier = Modifier.testTag("tts-max-chars-row")
         )
-        TuningSlider(
-            label = "失败重试 ${settings.retryCount} 次",
-            value = settings.retryCount.toFloat(),
-            range = 0f..5f,
-            onChange = { actions.onRetryCountChange(it.roundToInt()) }
+        MoReadWheelSettingRow(
+            title = stringResource(R.string.pb_tts_concurrency),
+            valueText = stringResource(R.string.pb_tts_concurrency_value, settings.synthesisConcurrency),
+            onClick = { activeWheel = TtsWheelKind.CONCURRENCY },
+            modifier = Modifier.testTag("tts-concurrency-row")
+        )
+        MoReadWheelSettingRow(
+            title = stringResource(R.string.pb_tts_retry),
+            valueText = stringResource(R.string.pb_tts_retry_value, settings.retryCount),
+            onClick = { activeWheel = TtsWheelKind.RETRY },
+            modifier = Modifier.testTag("tts-retry-row")
         )
     }
 
-    TuningSection("缓存") {
-        TuningSlider(
-            label = "预合成 ${settings.prefetchCount} 段",
-            value = settings.prefetchCount.toFloat(),
-            range = 0f..10f,
-            onChange = { actions.onPrefetchCountChange(it.roundToInt()) }
+    TuningSection(stringResource(R.string.pb_tts_section_cache)) {
+        MoReadWheelSettingRow(
+            title = stringResource(R.string.pb_tts_prefetch),
+            valueText = stringResource(R.string.pb_tts_prefetch_value, settings.prefetchCount),
+            onClick = { activeWheel = TtsWheelKind.PREFETCH },
+            modifier = Modifier.testTag("tts-prefetch-row")
         )
         cacheSummary?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         actions.onClearBookCache?.let { clear ->
-            TextButton(onClick = clear) { Text("清理本书语音缓存") }
+            TextButton(onClick = clear) {
+                Text(stringResource(R.string.pb_tts_clear_book_cache))
+            }
+        }
+    }
+
+    activeWheel?.let { kind ->
+        TtsWheelHost(kind, settings, actions) { activeWheel = null }
+    }
+}
+
+@Composable
+private fun TtsWheelHost(
+    kind: TtsWheelKind,
+    settings: TtsSettings,
+    actions: TtsTuningActions,
+    onDismiss: () -> Unit
+) {
+    when (kind) {
+        TtsWheelKind.SYSTEM_RATE -> {
+            val opts = factorWheelOptions((50..200 step 10).toList(), { stringResource(R.string.pb_tts_rate_value, it) })
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.pb_tts_rate),
+                options = opts,
+                selectedValue = nearestWheelValue(opts, floatToHundredths(settings.systemRate)),
+                onDismiss = onDismiss,
+                onConfirm = { onDismiss(); actions.onSystemRateChange(it / 100f) }
+            )
+        }
+        TtsWheelKind.SYSTEM_PITCH -> {
+            val opts = factorWheelOptions((50..200 step 10).toList(), { it })
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.pb_tts_pitch),
+                options = opts,
+                selectedValue = nearestWheelValue(opts, floatToHundredths(settings.systemPitch)),
+                onDismiss = onDismiss,
+                onConfirm = { onDismiss(); actions.onSystemPitchChange(it / 100f) }
+            )
+        }
+        TtsWheelKind.AI_SPEED -> {
+            val start = (settings.aiSpeedRange.start * 100f).roundToInt()
+            val end = (settings.aiSpeedRange.endInclusive * 100f).roundToInt().coerceAtLeast(start)
+            val values = (start..end step 10).toList().ifEmpty { listOf(start) }
+            val opts = factorWheelOptions(values, { stringResource(R.string.pb_tts_rate_value, it) })
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.pb_tts_rate),
+                options = opts,
+                selectedValue = nearestWheelValue(opts, floatToHundredths(settings.aiSpeed)),
+                onDismiss = onDismiss,
+                onConfirm = { onDismiss(); actions.onAiSpeedChange(it / 100f) }
+            )
+        }
+        TtsWheelKind.AI_VOLUME -> {
+            val opts = factorWheelOptions((50..200 step 10).toList(), { stringResource(R.string.pb_tts_rate_value, it) })
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.pb_tts_volume),
+                options = opts,
+                selectedValue = nearestWheelValue(opts, floatToHundredths(settings.aiVolume)),
+                onDismiss = onDismiss,
+                onConfirm = { onDismiss(); actions.onAiVolumeChange(it / 100f) }
+            )
+        }
+        TtsWheelKind.AI_PITCH -> {
+            val opts = steppedIntWheelOptions(-12, 12, 1, label = { stringResource(R.string.pb_tts_pitch_semitone, it) })
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.pb_tts_pitch),
+                options = opts,
+                selectedValue = settings.aiPitch.coerceIn(-12, 12),
+                onDismiss = onDismiss,
+                onConfirm = { onDismiss(); actions.onAiPitchChange(it) }
+            )
+        }
+        TtsWheelKind.MAX_CHARS -> {
+            val values = listOf(80, 120, 160, 200, 260, 320, 400, 500, 600, 800, 1000, 1200, 1500, 1800, 2000)
+            val opts = values.map { MoReadWheelOption(it, stringResource(R.string.pb_tts_max_chars_value, it)) }
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.pb_tts_max_chars),
+                options = opts,
+                selectedValue = nearestWheelValue(opts, settings.maxSynthesisChars),
+                onDismiss = onDismiss,
+                onConfirm = { onDismiss(); actions.onMaxCharsChange(it) }
+            )
+        }
+        TtsWheelKind.CONCURRENCY -> {
+            val opts = steppedIntWheelOptions(1, 4, 1, label = { stringResource(R.string.pb_tts_concurrency_value, it) })
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.pb_tts_concurrency),
+                options = opts,
+                selectedValue = settings.synthesisConcurrency.coerceIn(1, 4),
+                onDismiss = onDismiss,
+                onConfirm = { onDismiss(); actions.onConcurrencyChange(it) }
+            )
+        }
+        TtsWheelKind.RETRY -> {
+            val opts = steppedIntWheelOptions(0, 5, 1, label = { stringResource(R.string.pb_tts_retry_value, it) })
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.pb_tts_retry),
+                options = opts,
+                selectedValue = settings.retryCount.coerceIn(0, 5),
+                onDismiss = onDismiss,
+                onConfirm = { onDismiss(); actions.onRetryCountChange(it) }
+            )
+        }
+        TtsWheelKind.PREFETCH -> {
+            val opts = steppedIntWheelOptions(0, 10, 1, label = { stringResource(R.string.pb_tts_prefetch_value, it) })
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.pb_tts_prefetch),
+                options = opts,
+                selectedValue = settings.prefetchCount.coerceIn(0, 10),
+                onDismiss = onDismiss,
+                onConfirm = { onDismiss(); actions.onPrefetchCountChange(it) }
+            )
         }
     }
 }
@@ -181,23 +342,4 @@ private fun TuningSwitch(
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
-}
-
-@Composable
-private fun TuningSlider(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit
-) {
-    Column {
-        Text("$label · ${"%.2f".format(value)}", style = MaterialTheme.typography.bodySmall)
-        Slider(value = value.coerceIn(range), onValueChange = onChange, valueRange = range)
-    }
-}
-
-private fun TtsSynthesisGranularity.label(): String = when (this) {
-    TtsSynthesisGranularity.SENTENCE -> "逐句"
-    TtsSynthesisGranularity.PARAGRAPH -> "逐段"
-    TtsSynthesisGranularity.CHAPTER -> "整章"
 }

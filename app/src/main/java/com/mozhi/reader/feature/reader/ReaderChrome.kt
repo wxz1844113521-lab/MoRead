@@ -332,12 +332,11 @@ internal fun ReaderChrome(
                 tablet = tablet,
                 showTabletTitle = maxWidth >= 840.dp,
                 tabletActions = {
-                    TabletReaderAction(Icons.AutoMirrored.Outlined.MenuBook, "目录", palette, onContents)
-                    TabletReaderAction(Icons.Outlined.Bookmarks, "书签", palette, onBookmarks)
-                    TabletReaderAction(Icons.Outlined.FormatSize, "排版", palette, onSettings)
-                    TabletReaderAction(Icons.Outlined.Headphones, "听书", palette, onTts)
-                    TabletReaderAction(Icons.Outlined.AutoAwesome, "伴读", palette, onCompanion)
-                    TabletReaderAction(Icons.Outlined.Search, "书内搜索", palette, onSearch)
+                    TabletReaderAction(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.pb_reader_tablet_menu_contents), palette, onContents)
+                    TabletReaderAction(Icons.Outlined.Bookmarks, stringResource(R.string.pb_reader_tablet_menu_bookmarks), palette, onBookmarks)
+                    TabletReaderAction(Icons.Outlined.FormatSize, stringResource(R.string.pb_reader_tablet_menu_layout), palette, onSettings)
+                    TabletReaderAction(Icons.Outlined.Headphones, stringResource(R.string.pb_reader_tablet_menu_tts), palette, onTts)
+                    TabletReaderAction(Icons.Outlined.Search, stringResource(R.string.pb_reader_tablet_menu_search), palette, onSearch)
                 },
                 bookTitle = bookTitle,
                 chapterTitle = chapterTitle,
@@ -347,6 +346,7 @@ internal fun ReaderChrome(
                 isCurrentPositionBookmarked = isCurrentPositionBookmarked,
                 onToggleBookmark = onToggleBookmark,
                 onSearch = onSearch,
+                onCompanion = onCompanion,
                 onAutoRead = onAutoRead,
                 onStageMode = onStageMode,
                 onVisualNovelMode = onVisualNovelMode,
@@ -415,6 +415,7 @@ private fun ReaderTopBar(
     isCurrentPositionBookmarked: Boolean,
     onToggleBookmark: () -> Unit,
     onSearch: () -> Unit,
+    onCompanion: () -> Unit = {},
     onAutoRead: () -> Unit,
     onStageMode: () -> Unit,
     onVisualNovelMode: () -> Unit,
@@ -530,6 +531,8 @@ private fun ReaderTopBar(
                             onClick = { menuExpanded = false; onTextReplacementRules() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_reidentify), icon = Icons.AutoMirrored.Outlined.MenuBook,
                             onClick = { menuExpanded = false; onReidentifyChapters() })
+                        MoReadMenuItem(text = stringResource(R.string.pb_reader_menu_companion), icon = Icons.Outlined.AutoAwesome,
+                            onClick = { menuExpanded = false; onCompanion() })
                     } else {
                         MoReadMenuItem(text = stringResource(if (isCurrentPositionBookmarked) R.string.reader_menu_remove_bookmark else R.string.reader_menu_add_bookmark),
                             icon = if (isCurrentPositionBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkAdd,

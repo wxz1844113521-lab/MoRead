@@ -1,6 +1,5 @@
 package com.mozhi.reader.feature.reader
 
-import com.mozhi.reader.ui.components.MoReadBottomSheet
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,15 +12,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.Slider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,10 +30,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.mozhi.reader.R
 import com.mozhi.reader.core.datastore.AutoReadSettings
 import com.mozhi.reader.core.datastore.PageMode
-import kotlin.math.roundToInt
+import com.mozhi.reader.ui.components.MoReadBottomSheet
+import com.mozhi.reader.ui.components.MoReadSegmented
+import com.mozhi.reader.ui.components.MoReadWheelOption
+import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
+import com.mozhi.reader.ui.components.MoReadWheelSettingRow
+import com.mozhi.reader.ui.components.factorWheelOptions
+import com.mozhi.reader.ui.components.floatToHundredths
+import com.mozhi.reader.ui.components.formatDecimalFactor
+import com.mozhi.reader.ui.components.nearestWheelValue
 
 /** Observe rather than consume: the same touch still selects text or opens the intended menu. */
 internal fun Modifier.pauseAutoReadOnTouch(session: AutoReadSession): Modifier = pointerInput(session) {
@@ -79,39 +87,124 @@ internal fun AutoReadSettingsSheet(
     companionPaneVisible: Boolean = false
 ) {
     var draft by remember { mutableStateOf(initial.normalized()) }
+    var showSpeedWheel by remember { mutableStateOf(false) }
+    var showIntervalWheel by remember { mutableStateOf(false) }
+    val scrollSpeedValues = listOf(40, 60, 80, 100, 120, 150, 180, 200, 250, 300, 350, 400)
+    val intervalValues = listOf(3, 5, 8, 10, 12, 15, 20, 25, 30, 40, 45, 60, 90, 120)
+
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("自动阅读", style = MaterialTheme.typography.titleMedium)
-            Text("触摸即暂停", style = MaterialTheme.typography.labelSmall)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(stringResource(R.string.pb_autoread_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.pb_autoread_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = draft.mode == PageMode.SCROLL, onClick = { draft = draft.copy(mode = PageMode.SCROLL) }, label = { Text("匀速滚动") })
-            FilterChip(selected = draft.mode == PageMode.PAGINATED, onClick = { draft = draft.copy(mode = PageMode.PAGINATED) }, label = { Text("定时翻页") })
-        }
-        if (draft.mode == PageMode.SCROLL) {
-            Text("滚动速度 · ${String.format(java.util.Locale.ROOT, "%.1f", draft.scrollDpPerSecond / 24f)}×")
-            Slider(value = draft.scrollDpPerSecond, onValueChange = { draft = draft.copy(scrollDpPerSecond = it) }, valueRange = 8f..96f)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("慢", style = MaterialTheme.typography.labelSmall)
-                Text("快", style = MaterialTheme.typography.labelSmall)
+        MoReadSegmented(
+            options = listOf(PageMode.SCROLL, PageMode.PAGINATED),
+            selected = draft.mode,
+            onSelect = { draft = draft.copy(mode = it) },
+            label = { mode ->
+                stringResource(
+                    if (mode == PageMode.SCROLL) R.string.pb_autoread_mode_scroll
+                    else R.string.pb_autoread_mode_paginated
+                )
             }
+        )
+        if (draft.mode == PageMode.SCROLL) {
+            val speedFactor = draft.scrollDpPerSecond / 24f
+            MoReadWheelSettingRow(
+                title = stringResource(R.string.pb_autoread_scroll_speed),
+                valueText = stringResource(
+                    R.string.pb_autoread_scroll_speed_value,
+                    formatDecimalFactor(floatToHundredths(speedFactor))
+                ),
+                onClick = { showSpeedWheel = true },
+                modifier = Modifier.testTag("autoread-speed-row")
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("导读线", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.pb_autoread_guide_line),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 Switch(checked = draft.showGuide, onCheckedChange = { draft = draft.copy(showGuide = it) })
             }
         } else {
-            Text("每 ${draft.pageIntervalSeconds} 秒翻一页")
-            Slider(value = draft.pageIntervalSeconds.toFloat(), onValueChange = { draft = draft.copy(pageIntervalSeconds = it.roundToInt()) }, valueRange = 3f..120f)
+            MoReadWheelSettingRow(
+                title = stringResource(R.string.pb_autoread_page_interval),
+                valueText = stringResource(R.string.pb_autoread_page_interval_value, draft.pageIntervalSeconds),
+                onClick = { showIntervalWheel = true },
+                modifier = Modifier.testTag("autoread-interval-row")
+            )
         }
-        if (speechActive) Text("请先暂停听书", color = MaterialTheme.colorScheme.error)
-        if (companionPaneVisible) Text("请先收起伴读面板", color = MaterialTheme.colorScheme.error)
+        if (speechActive) {
+            Text(stringResource(R.string.pb_autoread_pause_tts_first), color = MaterialTheme.colorScheme.error)
+        }
+        if (companionPaneVisible) {
+            Text(stringResource(R.string.pb_autoread_close_companion_first), color = MaterialTheme.colorScheme.error)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onStop) { Text("关闭") }
-            Button(enabled = !speechActive && !companionPaneVisible, onClick = { onStart(draft.normalized()) }) { Text("开始阅读") }
+            TextButton(onClick = onStop) {
+                Text(stringResource(R.string.pb_autoread_close))
+            }
+            Button(
+                enabled = !speechActive && !companionPaneVisible,
+                onClick = { onStart(draft.normalized()) }
+            ) {
+                Text(stringResource(R.string.pb_autoread_start))
+            }
         }
+    }
+
+    if (showSpeedWheel) {
+        val opts = factorWheelOptions(
+            valuesHundredths = scrollSpeedValues,
+            formatLabel = { stringResource(R.string.pb_autoread_scroll_speed_value, it) },
+            subtitle = stringResource(R.string.pb_autoread_scroll_speed_desc)
+        )
+        MoReadWheelPickerSheet(
+            title = stringResource(R.string.pb_autoread_scroll_speed),
+            options = opts,
+            selectedValue = nearestWheelValue(opts, floatToHundredths(draft.scrollDpPerSecond / 24f)),
+            onDismiss = { showSpeedWheel = false },
+            onConfirm = { scaled ->
+                showSpeedWheel = false
+                draft = draft.copy(scrollDpPerSecond = (scaled / 100f) * 24f)
+            }
+        )
+    }
+
+    if (showIntervalWheel) {
+        val opts = intervalValues.map { sec ->
+            MoReadWheelOption(
+                value = sec,
+                label = stringResource(R.string.pb_autoread_page_interval_value, sec),
+                subtitle = stringResource(R.string.pb_autoread_page_interval_desc, sec)
+            )
+        }
+        MoReadWheelPickerSheet(
+            title = stringResource(R.string.pb_autoread_page_interval),
+            options = opts,
+            selectedValue = nearestWheelValue(opts, draft.pageIntervalSeconds),
+            onDismiss = { showIntervalWheel = false },
+            onConfirm = { sec ->
+                showIntervalWheel = false
+                draft = draft.copy(pageIntervalSeconds = sec)
+            }
+        )
     }
 }
 
@@ -126,15 +219,25 @@ internal fun AutoReadControls(
         Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when (session.phase) {
-                    AutoReadPhase.RUNNING -> "自动阅读中"
-                    AutoReadPhase.PREPARING -> "正在准备…"
-                    else -> session.reason?.label ?: "自动阅读已暂停"
+                    AutoReadPhase.RUNNING -> stringResource(R.string.pb_autoread_running)
+                    AutoReadPhase.PREPARING -> stringResource(R.string.pb_autoread_preparing)
+                    else -> session.reason?.label ?: stringResource(R.string.pb_autoread_paused)
                 },
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp)
             )
-            TextButton(onClick = onConfigure) { Text(if (session.engaged) "暂停 / 设置" else "继续 / 设置", color = palette.accent) }
-            TextButton(onClick = session::stop) { Text("退出", color = palette.muted) }
+            TextButton(onClick = onConfigure) {
+                Text(
+                    stringResource(
+                        if (session.engaged) R.string.pb_autoread_action_pause_settings
+                        else R.string.pb_autoread_action_resume_settings
+                    ),
+                    color = palette.accent
+                )
+            }
+            TextButton(onClick = session::stop) {
+                Text(stringResource(R.string.pb_autoread_exit), color = palette.muted)
+            }
         }
     }
 }

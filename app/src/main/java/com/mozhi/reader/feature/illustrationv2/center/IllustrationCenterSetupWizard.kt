@@ -25,6 +25,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
+import com.mozhi.reader.ui.components.MoReadWheelSettingRow
+import com.mozhi.reader.ui.components.chapterCountWheelOptions
+import com.mozhi.reader.ui.components.customShotCountWheelOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,6 +84,8 @@ internal fun IllustrationCenterSetupWizard(
     var density by remember(initial) { mutableStateOf(initial.density) }
     var customCount by remember(initial) { mutableStateOf(initial.customImageCount.toString()) }
     var pregen by remember(initial) { mutableStateOf(initial.preGenerateChapters) }
+    var showPregenWheel by remember { mutableStateOf(false) }
+    var showCustomCountWheel by remember { mutableStateOf(false) }
     var immersiveAuthorized by remember(initial) { mutableStateOf(initial.immersiveAuthorized) }
     var followModel by remember(state.directorFollowModel, state.directorPresets) {
         mutableStateOf(state.directorFollowModel || state.directorPresets.isEmpty())
@@ -163,10 +169,14 @@ internal fun IllustrationCenterSetupWizard(
                         Text(stringResource(R.string.vision_wizard_density_note), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (density == IllustrationDensity.CUSTOM) {
-                            OutlinedTextField(customCount, { customCount = it.filter(Char::isDigit).take(2) },
-                                label = { Text(stringResource(R.string.vision_wizard_custom_count)) },
-                                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth().testTag("vision-wizard-custom-count"))
+                            val currentCustom = (customValue ?: 4).coerceIn(1, 20)
+                            MoReadWheelSettingRow(
+                                title = stringResource(R.string.pb_wheel_custom_count_title),
+                                valueText = stringResource(R.string.pb_wheel_custom_count_value, currentCustom),
+                                onClick = { showCustomCountWheel = true },
+                                valueTestTag = "vision-wizard-custom-count-value",
+                                modifier = Modifier.testTag("vision-wizard-custom-count")
+                            )
                         }
 
                         WizardSection(stringResource(R.string.vision_wizard_consistency_title))
@@ -201,19 +211,15 @@ internal fun IllustrationCenterSetupWizard(
                         }
 
                         WizardSection(stringResource(R.string.vision_wizard_quota_title))
-                        Text(stringResource(R.string.illustration_automation_prefetch_title) + stringResource(R.string.i18n_cleanup_chapter_count_paren, pregen),
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(0, 1, 3, 5, 10).forEach { value ->
-                                FilterChip(selected = pregen == value, onClick = { pregen = value },
-                                    label = { Text(stringResource(R.string.i18n_cleanup_chapters_value_suffix, value)) },
-                                    modifier = Modifier.testTag("vision-wizard-pregen-$value"))
-                            }
-                        }
-                        Text(stringResource(R.string.illustration_automation_prefetch_detail),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        MoReadWheelSettingRow(
+                            title = stringResource(R.string.illustration_automation_prefetch_title),
+                            subtitle = stringResource(R.string.illustration_automation_prefetch_detail),
+                            valueText = if (pregen <= 0) stringResource(R.string.pb_wheel_chapters_zero)
+                            else stringResource(R.string.pb_wheel_chapters_value, pregen),
+                            onClick = { showPregenWheel = true },
+                            valueTestTag = "vision-wizard-pregen-value",
+                            modifier = Modifier.testTag("vision-wizard-pregen-row")
+                        )
                     }
 
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error,
@@ -246,162 +252,28 @@ internal fun IllustrationCenterSetupWizard(
             }
         }
     }
-}
-
-@Composable
-private fun WizardStep(step: Int, title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-        modifier = Modifier.fillMaxWidth().testTag("vision-wizard-step-$step")
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ) {
-                    Text(
-                        step.toString(),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    if (showPregenWheel) {
+        MoReadWheelPickerSheet(
+            title = stringResource(R.string.illustration_automation_prefetch_title),
+            options = chapterCountWheelOptions(0..10),
+            selectedValue = pregen.coerceIn(0, 10),
+            onDismiss = { showPregenWheel = false },
+            onConfirm = { picked ->
+                showPregenWheel = false
+                pregen = picked
             }
-            content()
-        }
+        )
     }
-}
-
-@Composable
-private fun StyleSummaryCard(onAdjust: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth().testTag("vision-wizard-style-summary")
-    ) {
-        Column(Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                stringResource(R.string.v133_wizard_style_active_label),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                stringResource(R.string.v133_wizard_style_active_summary),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                stringResource(R.string.vision_wizard_style_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(
-                    onClick = onAdjust,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier.testTag("vision-wizard-open-settings")
-                ) {
-                    Text(stringResource(R.string.v133_wizard_style_adjust_action),
-                        style = MaterialTheme.typography.labelMedium)
-                }
+    if (showCustomCountWheel) {
+        MoReadWheelPickerSheet(
+            title = stringResource(R.string.pb_wheel_custom_count_title),
+            options = customShotCountWheelOptions(1..20),
+            selectedValue = (customValue ?: 4).coerceIn(1, 20),
+            onDismiss = { showCustomCountWheel = false },
+            onConfirm = { picked ->
+                showCustomCountWheel = false
+                customCount = picked.toString()
             }
-        }
+        )
     }
-}
-
-@Composable
-private fun PresetOptionRow(
-    title: String,
-    description: String,
-    selected: Boolean,
-    recommended: Boolean,
-    tag: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-        ),
-        modifier = Modifier.fillMaxWidth().testTag(tag).semantics { this.selected = selected }
-    ) {
-        Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RadioButton(selected = selected, onClick = null)
-            Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    )
-                    if (recommended) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ) {
-                            Text(
-                                stringResource(R.string.v133_wizard_recommended),
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-                }
-                Text(
-                    description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LoreEntryRow(count: Int, onManage: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth().testTag("vision-wizard-lore-row")
-    ) {
-        Row(
-            Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                stringResource(R.string.vision_wizard_lore, count),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                onClick = onManage,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                modifier = Modifier.testTag("vision-wizard-lore-action")
-            ) {
-                Text(stringResource(R.string.vision_wizard_lore_action), style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
-
-@Composable
-private fun WizardSection(title: String) {
-    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
 }

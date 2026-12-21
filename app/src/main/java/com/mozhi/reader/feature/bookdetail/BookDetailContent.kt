@@ -777,7 +777,7 @@ internal fun AssetEntryCell(
     }
 }
 
-/** 剧情梗概排在普通笔记前；点卡片直接展开 Markdown 全文回顾。 */
+/** 剧情梗概与读书笔记默认折叠让位，保持详情页清爽；展开后可查看全部或新建。 */
 @Composable
 internal fun NotesSection(
     notes: List<NoteEntity>,
@@ -787,31 +787,29 @@ internal fun NotesSection(
     modifier: Modifier = Modifier
 ) {
     val ordered = notes.sortedForReview()
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .clickable(enabled = ordered.isNotEmpty()) { expanded = !expanded }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             SectionLabel(
-                title = "剧情梗概与读书笔记",
-                trailing = "全部 ${notes.size} 条",
+                title = stringResource(R.string.pb_reader_notes_title),
+                trailing = if (ordered.isEmpty()) stringResource(R.string.pb_reader_notes_fold_empty)
+                else stringResource(R.string.pb_reader_notes_fold_summary, notes.size),
                 modifier = Modifier.weight(1f)
             )
             TextButton(onClick = onCreate) {
                 Icon(Icons.Outlined.EditNote, contentDescription = null, modifier = Modifier.size(17.dp))
-                Text("写笔记", modifier = Modifier.padding(start = 4.dp))
+                Text(stringResource(R.string.pb_reader_notes_write), modifier = Modifier.padding(start = 4.dp))
             }
         }
-        if (ordered.isEmpty()) {
-            Text(
-                text = "点击“写笔记”记录想法，也可让伴读角色保存剧情梗概。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            ordered.take(5).forEach { note ->
-                NoteCard(note = note, onClick = { onNoteClick(note) })
-            }
+        if (expanded && ordered.isNotEmpty()) {
+            ordered.take(5).forEach { note -> NoteCard(note = note, onClick = { onNoteClick(note) }) }
             if (ordered.size > 5) {
                 TextButton(onClick = onShowAll, modifier = Modifier.align(Alignment.End)) {
-                    Text("查看全部 ${ordered.size} 条")
+                    Text(stringResource(R.string.pb_reader_notes_view_all, ordered.size))
                 }
             }
         }
