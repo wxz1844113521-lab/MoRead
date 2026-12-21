@@ -2,7 +2,7 @@
 feature/bookdetail/AnnotationIndex.kt	21
 feature/bookdetail/BookDescriptionExtractor.kt	12
 feature/bookdetail/BookDetailAssets.kt	26
-feature/bookdetail/BookDetailContent.kt	37
+feature/bookdetail/BookDetailContent.kt	30
 feature/bookdetail/BookDetailCover.kt	42
 feature/bookdetail/BookDetailMetadata.kt	20
 feature/bookdetail/BookDetailScreen.kt	29
@@ -89,9 +89,8 @@ feature/reader/NovelStageArtBoard.kt	57
 feature/reader/ReaderAiSheet.kt	6
 feature/reader/ReaderAiViewModel.kt	4
 feature/reader/ReaderAnnotationNoticeCapsule.kt	1
-feature/reader/ReaderAutoReadControls.kt	20
 feature/reader/ReaderBookDetail.kt	21
-feature/reader/ReaderChrome.kt	11
+feature/reader/ReaderChrome.kt	5
 feature/reader/ReaderCompanion.kt	37
 feature/reader/ReaderCompanionViewModel.kt	14
 feature/reader/ReaderComposerBar.kt	2
@@ -119,7 +118,7 @@ feature/reader/ReaderTitleStyleEditor.kt	42
 feature/reader/ReaderTitleStyleSheet.kt	26
 feature/reader/ReaderToolPage.kt	2
 feature/reader/ReaderTransientOverlays.kt	16
-feature/reader/ReaderTypographyBehaviorPages.kt	98
+feature/reader/ReaderTypographyBehaviorPages.kt	94
 feature/reader/ReaderTypographyCard.kt	38
 feature/reader/ReaderTypographyControls.kt	6
 feature/reader/ReaderTypographyFontPage.kt	8
@@ -209,7 +208,5 @@ ui/components/PersonaAvatar.kt	1
 ui/components/ReadingHeatmap.kt	2
 ui/components/RemoveBookDialog.kt	8
 ui/components/SemanticPalettes.kt	4
-ui/components/SleepTimerSheet.kt	26
-ui/components/TtsTuningSections.kt	26
 ui/components/VoiceChoiceDialog.kt	3
 ui/theme/AppTheme.kt	16
