@@ -2,8 +2,8 @@ package com.mozhi.reader.feature.illustrationautomation
 
 import android.app.Application
 import android.content.Context
-import androidx.room.Query
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import com.mozhi.reader.core.database.dao.IllustrationAutomationDao
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
@@ -51,9 +51,10 @@ class IllustrationAutomationCancelAndGuardTest {
     )
 
     @Test fun cancelTaskDaoQueryCoversActiveFailedAndUnknownStatuses() {
-        val method = IllustrationAutomationDao::class.java.declaredMethods
-            .first { it.name == "cancelTask" }
-        val sql = checkNotNull(method.getAnnotation(Query::class.java)).value
+        val daoSource = File("src/main/java/com/mozhi/reader/core/database/dao/IllustrationAutomationDao.kt")
+            .readText(Charsets.UTF_8)
+        val match = Regex("""@Query\("([^"]+)"\)\s*suspend fun cancelTask\(""").find(daoSource)
+        val sql = checkNotNull(match?.groupValues?.get(1)) { "cancelTask @Query not found" }
         listOf(
             "QUEUED", "ANALYZING", "PLANNED", "GENERATING",
             "PAUSED", "WAITING_FOR_READER", "UNKNOWN_RESULT", "FAILED"
