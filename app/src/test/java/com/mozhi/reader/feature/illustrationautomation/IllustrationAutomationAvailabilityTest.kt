@@ -94,7 +94,7 @@ class IllustrationAutomationAvailabilityTest {
         ), plan)
     }
 
-    @Test fun queuePlanPrioritizesNextChaptersPastMidpointAndSkipsCurrent() {
+    @Test fun queuePlanAlwaysKeepsCurrentFirstPastMidpoint() {
         val plan = automationQueuePlan(
             chapterIndex = 2,
             chapterCount = 10,
@@ -104,12 +104,13 @@ class IllustrationAutomationAvailabilityTest {
         )
 
         assertEquals(listOf(
+            AutomationQueueTarget(2, IllustrationAutomationTask.Origin.CURRENT),
             AutomationQueueTarget(3, IllustrationAutomationTask.Origin.PREGENERATE),
             AutomationQueueTarget(4, IllustrationAutomationTask.Origin.PREGENERATE)
         ), plan)
     }
 
-    @Test fun queuePlanHonorsExplicitNextChapterPriorityThenQueuesCurrent() {
+    @Test fun queuePlanAlwaysKeepsCurrentFirstEvenWhenNextChapterRequested() {
         val plan = automationQueuePlan(
             chapterIndex = 2,
             chapterCount = 10,
@@ -119,9 +120,28 @@ class IllustrationAutomationAvailabilityTest {
         )
 
         assertEquals(listOf(
-            AutomationQueueTarget(3, IllustrationAutomationTask.Origin.PREGENERATE),
-            AutomationQueueTarget(2, IllustrationAutomationTask.Origin.CURRENT)
+            AutomationQueueTarget(2, IllustrationAutomationTask.Origin.CURRENT),
+            AutomationQueueTarget(3, IllustrationAutomationTask.Origin.PREGENERATE)
         ), plan)
+    }
+
+    @Test fun orderedAutomationTasksPrioritizesCurrentThenAscendingChapterIndex() {
+        val ch4PregenEarly = task("t4", chapterIndex = 4, status = IllustrationAutomationTask.Status.QUEUED)
+            .copy(origin = IllustrationAutomationTask.Origin.PREGENERATE, createdAt = 1L, updatedAt = 1L)
+        val ch2CurrentLate = task("t2", chapterIndex = 2, status = IllustrationAutomationTask.Status.QUEUED)
+            .copy(origin = IllustrationAutomationTask.Origin.CURRENT, createdAt = 10L, updatedAt = 10L)
+        val ch3Pregen = task("t3", chapterIndex = 3, status = IllustrationAutomationTask.Status.QUEUED)
+            .copy(origin = IllustrationAutomationTask.Origin.PREGENERATE, createdAt = 5L, updatedAt = 5L)
+        val ch1Done = task("t1", chapterIndex = 1, status = IllustrationAutomationTask.Status.COMPLETED)
+        val ch0Cancelled = task("t0", chapterIndex = 0, status = IllustrationAutomationTask.Status.CANCELLED)
+
+        val ordered = orderedAutomationTasks(listOf(ch4PregenEarly, ch3Pregen, ch2CurrentLate, ch1Done, ch0Cancelled))
+        assertEquals(listOf(2, 3, 4), ordered.map { it.chapterIndex })
+
+        // Even when both are PREGENERATE, chapter 4 created earlier must NOT jump ahead of chapter 2.
+        val ch2PregenLate = ch2CurrentLate.copy(origin = IllustrationAutomationTask.Origin.PREGENERATE)
+        val pregenOrdered = orderedAutomationTasks(listOf(ch4PregenEarly, ch2PregenLate))
+        assertEquals(listOf(2, 4), pregenOrdered.map { it.chapterIndex })
     }
 
     @Test fun queuePlanStillHandlesLastChapterAndDisabledPreGeneration() {
@@ -171,7 +191,7 @@ class IllustrationAutomationAvailabilityTest {
             ),
             fixture.enqueueCalls
         )
-        assertEquals(listOf("task-1", "task-2"), fixture.enqueuedWork)
+        assertEquals(listOf(12L), fixture.enqueuedWork)
     }
 
     @Test fun retryChapterUnfinishedRequeuesFailedTaskAndKeepsExistingSession() = runBlocking {
@@ -197,7 +217,7 @@ class IllustrationAutomationAvailabilityTest {
         coVerify(exactly = 1) {
             fixture.repository.requeue(match { it.id == "failed-0" && it.sessionId == "session-9" }, any(), any())
         }
-        assertEquals(listOf("failed-0"), fixture.enqueuedWork)
+        assertEquals(listOf(12L), fixture.enqueuedWork)
     }
 
     @Test fun retryChapterUnfinishedReturnsFalseWhenLatestTaskAlreadyCompleted() = runBlocking {
@@ -220,7 +240,7 @@ class IllustrationAutomationAvailabilityTest {
         val gateway = mockk<NovelAiSessionGateway>(relaxed = true)
         var savedPolicy = IllustrationAutomationPolicy(mode = IllustrationAutomationMode.MANUAL)
         val enqueueCalls = mutableListOf<Triple<Int, IllustrationAutomationMode, IllustrationAutomationTask.Origin>>()
-        val enqueuedWork = mutableListOf<String>()
+        val enqueuedWork = mutableListOf<Long>()
         val failedTasks = mutableMapOf<Int, IllustrationAutomationTask>()
         val taskById = mutableMapOf<String, IllustrationAutomationTask>()
         val chapters = (0 until chapterCount).map {

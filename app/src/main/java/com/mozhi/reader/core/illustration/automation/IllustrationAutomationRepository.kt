@@ -63,6 +63,9 @@ class IllustrationAutomationRepository @Inject constructor(
                 updatedAt = now
             )
         )
+        if (origin == IllustrationAutomationTask.Origin.CURRENT) {
+            dao.demoteOtherCurrentTasks(bookId, chapterIndex, sourceFingerprint)
+        }
         return requireNotNull(dao.task(bookId, chapterIndex, sourceFingerprint)) {
             "Inserted automation task could not be read back"
         }.toDomain()
@@ -100,6 +103,9 @@ class IllustrationAutomationRepository @Inject constructor(
                 updatedAt = now
             )
         )
+        if (origin == IllustrationAutomationTask.Origin.CURRENT) {
+            dao.demoteOtherCurrentTasks(bookId, chapterIndex, sourceFingerprint)
+        }
         val stored = requireNotNull(dao.task(bookId, chapterIndex, sourceFingerprint)) {
             "Inserted automation task could not be read back"
         }
@@ -142,6 +148,9 @@ class IllustrationAutomationRepository @Inject constructor(
     suspend fun pending(bookId: Long): List<IllustrationAutomationTask> =
         dao.pendingTasks(bookId).map(IllustrationAutomationTaskEntity::toDomain)
             .filter { it.status.isResumable() }
+
+    suspend fun scheduledTasks(bookId: Long): List<IllustrationAutomationTask> =
+        dao.scheduledTasks(bookId).map(IllustrationAutomationTaskEntity::toDomain)
 
     fun observeTasks(bookId: Long): Flow<List<IllustrationAutomationTask>> =
         dao.observeTasks(bookId).map { tasks -> tasks.map(IllustrationAutomationTaskEntity::toDomain) }

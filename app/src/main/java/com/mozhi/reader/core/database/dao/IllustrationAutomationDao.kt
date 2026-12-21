@@ -30,11 +30,17 @@ interface IllustrationAutomationDao {
     @Query("UPDATE illustration_automation_tasks SET origin = 'CURRENT', mode = :mode, status = CASE WHEN status = 'WAITING_FOR_READER' THEN 'QUEUED' ELSE status END, updatedAt = :now WHERE bookId = :bookId AND chapterIndex = :chapterIndex AND sourceFingerprint = :fingerprint AND origin = 'PREGENERATE'")
     suspend fun promotePregeneratedTask(bookId: Long, chapterIndex: Int, fingerprint: String, mode: String, now: Long): Int
 
+    @Query("UPDATE illustration_automation_tasks SET origin = 'PREGENERATE' WHERE bookId = :bookId AND origin = 'CURRENT' AND NOT (chapterIndex = :chapterIndex AND sourceFingerprint = :fingerprint)")
+    suspend fun demoteOtherCurrentTasks(bookId: Long, chapterIndex: Int, fingerprint: String)
+
     @Query("SELECT * FROM illustration_automation_tasks WHERE id = :id")
     suspend fun task(id: String): IllustrationAutomationTaskEntity?
 
     @Query("SELECT * FROM illustration_automation_tasks WHERE bookId = :bookId AND chapterIndex = :chapterIndex ORDER BY createdAt, updatedAt")
     suspend fun tasksForChapter(bookId: Long, chapterIndex: Int): List<IllustrationAutomationTaskEntity>
+
+    @Query("SELECT * FROM illustration_automation_tasks WHERE bookId = :bookId ORDER BY createdAt, updatedAt")
+    suspend fun scheduledTasks(bookId: Long): List<IllustrationAutomationTaskEntity>
 
     @Query("SELECT * FROM illustration_automation_tasks WHERE bookId = :bookId AND status IN ('QUEUED','ANALYZING','PLANNED','GENERATING','PAUSED','WAITING_FOR_READER','UNKNOWN_RESULT') ORDER BY createdAt, chapterIndex")
     suspend fun pendingTasks(bookId: Long): List<IllustrationAutomationTaskEntity>

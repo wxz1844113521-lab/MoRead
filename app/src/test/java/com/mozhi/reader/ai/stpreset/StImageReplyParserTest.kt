@@ -155,8 +155,27 @@ class StImageReplyParserTest {
     }
 
     @Test
-    fun `超过图片数量上限抛异常`() {
-        assertThrowsIllegal { StImageReplyParser.parse(happyReply, maxImages = 1) }
+    fun `超过图片数量上限只保留前 N 个镜头并记录警告`() {
+        val result = StImageReplyParser.parse(happyReply, maxImages = 1)
+        assertEquals(1, result.images.size)
+        assertEquals("夕阳落在江面上", result.images.single().regex)
+        assertTrue(result.warnings.any { it.contains("超过上限") })
+    }
+
+    @Test
+    fun `十一个 image 在上限四时硬截断为前四个`() {
+        val raw = buildString {
+            append("<images>")
+            repeat(11) { index ->
+                append("<image><regex>锚点$index</regex><title_styled>第${index + 1}镜</title_styled>")
+                append("<prompts><scene_composition>场景$index</scene_composition></prompts></image>")
+            }
+            append("</images>")
+        }
+        val result = StImageReplyParser.parse(raw, maxImages = 4)
+        assertEquals(listOf("锚点0", "锚点1", "锚点2", "锚点3"), result.images.map { it.regex })
+        assertEquals(listOf(0, 1, 2, 3), result.images.map { it.order })
+        assertTrue(result.warnings.any { it.contains("11") && it.contains("4") })
     }
 
     @Test

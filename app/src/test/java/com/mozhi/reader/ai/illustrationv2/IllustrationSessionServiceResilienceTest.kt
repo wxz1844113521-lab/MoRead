@@ -1,7 +1,12 @@
 package com.mozhi.reader.ai.illustrationv2
 
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -180,5 +185,48 @@ class IllustrationSessionServiceResilienceTest {
         assertEquals(ShotStatus.UNKNOWN, after.shots.first { it.id == first.id }.status)
         assertEquals(ShotStatus.CANDIDATE, after.shots.first { it.id == second.id }.status)
         assertEquals(listOf(first.id, second.id), fixture.gateway.sends)
+    }
+
+    @Test fun generateApprovedDispatchesByStartOffsetAscendingAndRunsConcurrentlyWhenEnabled() = runBlocking {
+        val dir = temporary.newFolder()
+        val fixture = SessionFixture(dir)
+        val input = fixture.live.copy(
+            passages = listOf(
+                SelectedPassage("one", 2, 10, 13, "雨停了", "a1"),
+                SelectedPassage("two", 2, 20, 23, "风起了", "a2"),
+                SelectedPassage("three", 2, 30, 33, "灯亮了", "a3")
+            )
+        )
+        fixture.live = input
+        val session = fixture.repository.create(input, listOf(listOf("three"), listOf("two"), listOf("one")))
+        session.shots.forEach { fixture.approve(session, it) }
+        val byPassage = fixture.repository.get(session.id).shots.associateBy { it.passageIds.single() }
+        val expectedOrder = listOf(byPassage.getValue("one").id, byPassage.getValue("two").id, byPassage.getValue("three").id)
+        val active = AtomicInteger()
+        val peak = AtomicInteger()
+        val allThree = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val started = CopyOnWriteArrayList<String>()
+        fixture.gateway.sending = { id ->
+            started += id
+            val current = active.incrementAndGet()
+            peak.accumulateAndGet(current, ::maxOf)
+            if (current == 3) allThree.complete(Unit)
+            release.await()
+            active.decrementAndGet()
+        }
+        val job = async {
+            fixture.service.generateApproved(
+                session.id,
+                listOf(expectedOrder[2], expectedOrder[0], expectedOrder[1]),
+                concurrency = 3
+            )
+        }
+        withTimeout(3_000) { allThree.await() }
+        assertEquals(3, peak.get())
+        assertEquals(expectedOrder, started.toList())
+        release.complete(Unit)
+        job.await()
+        assertEquals(SessionStatus.COMPLETE, fixture.repository.get(session.id).status)
     }
 }

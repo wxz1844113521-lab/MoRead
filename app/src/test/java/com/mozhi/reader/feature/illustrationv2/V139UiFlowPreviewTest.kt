@@ -57,10 +57,13 @@ import com.mozhi.reader.feature.illustrationv2.center.StoryboardPrimaryActionKin
 import com.mozhi.reader.feature.reader.QuickPanelShotItem
 import com.mozhi.reader.feature.reader.QuickPanelShotStatus
 import com.mozhi.reader.feature.reader.ReaderIllustrationQuickPanelContent
+import com.mozhi.reader.feature.reader.ReaderIllustrationStatusStripHost
 import com.mozhi.reader.feature.reader.ReaderSelectionDirectContent
 import com.mozhi.reader.feature.reader.SelectionDirectCharacterChip
 import com.mozhi.reader.feature.reader.SelectionDirectSheetState
 import com.mozhi.reader.feature.reader.readerPalette
+import com.mozhi.reader.feature.reader.render.ReaderPageStyle
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.feature.settings.ImageGenGlobalState
 import com.mozhi.reader.feature.settings.ImageGenPromptModelSection
 import com.mozhi.reader.feature.settings.ImageGenSettingsContent
@@ -204,7 +207,8 @@ class V139UiFlowPreviewTest {
                         activeStyleId = "anime",
                         palette = palette,
                         recipeState = recipeFixture(isNsfw = false),
-                        liveShots = shots
+                        liveShots = shots,
+                        maxShotsPerChapter = 4
                     )
                 }
             }
@@ -369,12 +373,13 @@ class V139UiFlowPreviewTest {
                 global = ImageGenGlobalState(
                     loaded = true,
                     configuredPolicy = IllustrationAutomationPolicy(mode = IllustrationAutomationMode.IMMERSIVE, preGenerateChapters = 3, immersiveAuthorized = true),
-                    directorFile = directorFile
+                    directorFile = directorFile,
+                    imageConcurrency = 2,
+                    maxShotsPerChapter = 4
                 ),
                 loaded = true,
                 onBack = {},
                 apiSection = {},
-                onSaveDefault = {},
                 onAnalysisEnabled = {},
                 schemeSummary = "NovelAI4.5 · nai-diffusion-4-5-full · 832x1216",
                 promptModelSection = {
@@ -406,17 +411,47 @@ class V139UiFlowPreviewTest {
     @Test fun render06CharacterQuickEditLight() = renderCharacterQuickEdit(false)
     @Test fun render06CharacterQuickEditDark() = renderCharacterQuickEdit(true)
     @Test fun render07SettingsUncensoredLight() = renderSettingsUncensored(false)
+    private fun renderReaderTopStrip(dark: Boolean) {
+        val m = IllustrationAutomationMode.IMMERSIVE
+        val o = IllustrationAutomationTask.Origin.PREGENERATE
+        val tasks = listOf(
+            IllustrationAutomationTask("t1", 1L, 12, "fp", m, IllustrationAutomationTask.Origin.CURRENT,
+                IllustrationAutomationTask.Status.GENERATING, generatedImages = 2, expectedImages = 4, createdAt = 1L, updatedAt = 2L),
+            IllustrationAutomationTask("t2", 1L, 13, "fp2", m, o, IllustrationAutomationTask.Status.QUEUED, createdAt = 2L, updatedAt = 2L),
+            IllustrationAutomationTask("t3", 1L, 14, "fp3", m, o, IllustrationAutomationTask.Status.QUEUED, createdAt = 3L, updatedAt = 3L)
+        )
+        themed(dark) {
+            val palette = readerPalette(if (dark) ReaderTheme.DARK else ReaderTheme.PAPER, dark)
+            Box(Modifier.fillMaxSize().background(palette.background)) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
+                    Text("第13章 不要走", fontSize = ReaderPageStyle.TIP_SP.sp, color = palette.muted,
+                        modifier = Modifier.padding(top = ReaderPageStyle.HEADER_PADDING_DP.dp, bottom = 6.dp))
+                    Text("　　雨点细密地敲打在窗棂上，屋内只有一盏暖黄色的床头灯亮着。纱雾低下头，银白发丝滑过微微泛红的脸颊。",
+                        fontSize = 18.sp, lineHeight = 30.sp, color = palette.onBackground)
+                    Spacer(Modifier.height(14.dp))
+                    Text("　　姬七停在门廊下，看着妹妹低头抿紧了唇，声音比平时放得更轻。",
+                        fontSize = 18.sp, lineHeight = 30.sp, color = palette.onBackground)
+                }
+                ReaderIllustrationStatusStripHost(tasks, 12, true, palette, false, {}, {}, {})
+            }
+        }
+        capture(if (dark) "08-reader-top-strip-slim-dark" else "08-reader-top-strip-slim-light")
+    }
+
     @Test fun render07SettingsUncensoredDark() = renderSettingsUncensored(true)
+    @Test fun render08ReaderTopStripLight() = renderReaderTopStrip(false)
+    @Test fun render08ReaderTopStripDark() = renderReaderTopStrip(true)
     companion object {
         private val OUT_DIR = File("build/outputs/ui-preview/v139")
         private val SCREENS = listOf(
             "01-selection-direct-sfw" to "01 · 阅读页「选段直出卡」常规态",
             "02-selection-direct-nsfw-edit" to "02 · 阅读页「选段直出卡」NSFW + 提示词编辑态",
-            "03-reader-quick-panel-live" to "03 · 阅读页「精简配图抽屉」实时分镜列表",
+            "03-reader-quick-panel-live" to "03 · 阅读页「精简配图抽屉」实时分镜列表与镜头上限",
             "04-reader-inline-placeholder" to "04 · 阅读页正文内联占位与插图混排",
             "05-studio-storyboard-feed" to "05 · 智绘工作台「单页分镜卡片流」",
             "06-studio-character-quick-edit" to "06 · 角色胶囊「原地微调外貌/服装」抽屉",
-            "07-settings-uncensored-model" to "07 · 生图设置「常规 + 无审查提示词模型」"
+            "07-settings-uncensored-model" to "07 · 生图设置「生图速度与数量 + 无审查模型」",
+            "08-reader-top-strip-slim" to "08 · 阅读页「纤细页眉状态胶囊」无遮挡效果"
         )
         @JvmStatic @AfterClass fun writeHtmlGallery() {
             OUT_DIR.mkdirs()

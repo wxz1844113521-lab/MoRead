@@ -80,7 +80,9 @@ internal fun ReaderIllustrationQuickPanel(
     onJumpToShot: (QuickPanelShotItem) -> Unit = {},
     onRetryShot: (QuickPanelShotItem) -> Unit = { onRetryUnfinished() },
     onSwitchBuiltinAndRetry: (QuickPanelShotItem) -> Unit = { onIllustrateChapter() },
-    onToggleDirectorMode: () -> Unit = {}
+    onToggleDirectorMode: () -> Unit = {},
+    maxShotsPerChapter: Int = 0,
+    onMaxShotsPerChapterChange: (Int) -> Unit = {}
 ) {
     val ink = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface
     val muted = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
@@ -122,6 +124,8 @@ internal fun ReaderIllustrationQuickPanel(
             onRetryShot = onRetryShot,
             onSwitchBuiltinAndRetry = onSwitchBuiltinAndRetry,
             onToggleDirectorMode = onToggleDirectorMode,
+            maxShotsPerChapter = maxShotsPerChapter,
+            onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
             ink = ink,
             muted = muted,
             accent = accent,
@@ -159,6 +163,8 @@ internal fun ReaderIllustrationQuickPanelContent(
     onRetryShot: (QuickPanelShotItem) -> Unit = {},
     onSwitchBuiltinAndRetry: (QuickPanelShotItem) -> Unit = {},
     onToggleDirectorMode: () -> Unit = {},
+    maxShotsPerChapter: Int = 0,
+    onMaxShotsPerChapterChange: (Int) -> Unit = {},
     ink: androidx.compose.ui.graphics.Color = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface,
     muted: androidx.compose.ui.graphics.Color = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
     accent: androidx.compose.ui.graphics.Color = palette?.accent ?: MaterialTheme.colorScheme.primary,
@@ -370,6 +376,13 @@ internal fun ReaderIllustrationQuickPanelContent(
                 }
             }
         }
+
+        ReaderIllustrationShotLimitRow(
+            maxShotsPerChapter = maxShotsPerChapter,
+            onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
+            ink = ink,
+            muted = muted
+        )
 
         // Layer 3: Live Chapter Shot List
         ReaderQuickPanelShotList(

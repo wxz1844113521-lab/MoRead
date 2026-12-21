@@ -89,12 +89,14 @@ object StPresetDirector {
         chapterIndex: Int,
         readableEnd: Int,
         loreHits: List<com.mozhi.reader.ai.illustrationv2.FrozenLoreHit> = emptyList(),
-        flexibleAnchors: Boolean = false
+        flexibleAnchors: Boolean = false,
+        maxImages: Int = StImageReplyParser.MAX_IMAGES
     ): StDirectorOutcome {
-        val parsed = StImageReplyParser.parse(raw)
-        val mapped = StShotAnchorMapper.map(
-            body, chapterIndex, readableEnd, parsed.images, flexible = flexibleAnchors
-        )
+        val parsed = StImageReplyParser.parse(raw, maxImages)
+        val mapped = StShotAnchorMapper.mapWithCursor(
+            body, chapterIndex, readableEnd, parsed.images,
+            flexible = flexibleAnchors, streamingOrder = true
+        ).shots
         val proposals = StShotAnchorMapper.proposedShots(mapped)
         val snapshot = StDirectorSnapshot(
             presetId = document.id,
@@ -104,5 +106,13 @@ object StPresetDirector {
             loreHits = loreHits
         )
         return StDirectorOutcome(snapshot, mapped.map { it.passage }, proposals, parsed.warnings, parsed.ledger)
+    }
+
+    fun withShotLimit(instruction: String, limit: Int?): String {
+        if (limit == null) return instruction
+        val constraint = "【镜头数与顺序要求】本章最多生成 $limit 个 <image> 镜头，" +
+            "严格按正文从前到后顺序挑选最具画面感的场景，不要超过 $limit 个。"
+        return listOf(instruction.trim().takeIf(String::isNotBlank), constraint)
+            .filterNotNull().joinToString("\n\n")
     }
 }

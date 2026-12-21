@@ -8,35 +8,18 @@ import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
-import com.mozhi.reader.core.illustration.vision.ChapterLedgerStore
-import com.mozhi.reader.core.illustration.vision.StoryLookAutoUpdater
-import com.mozhi.reader.core.illustration.vision.StoryLookChapterText
-import com.mozhi.reader.core.illustration.vision.StoryLookCharacterInput
-import com.mozhi.reader.core.illustration.vision.StoryLookStore
-import com.mozhi.reader.core.illustration.vision.StoryLookUpdateResult
-import com.mozhi.reader.core.illustration.vision.StylePresetStore
+import com.mozhi.reader.core.illustration.vision.*
 import com.mozhi.reader.core.illustration.vision.StylePreset as ArtStylePreset
-import com.mozhi.reader.core.illustration.vision.composeStyleNegative
-import com.mozhi.reader.core.illustration.vision.composeStylePrompt
-import com.mozhi.reader.core.illustration.vision.effectivePixelSize
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.library.effectiveLookForChapter
 import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.IllustrationExecutionSettingsStore
 import com.mozhi.reader.core.media.MaterialParts
 import com.mozhi.reader.core.retrieval.ReadingScope
-import com.mozhi.reader.ai.director.DirectorPresetSnapshot
-import com.mozhi.reader.ai.director.PromptLayer
-import com.mozhi.reader.ai.director.PromptLayerInput
-import com.mozhi.reader.ai.director.PromptLayerPreview
-import com.mozhi.reader.ai.director.PromptRuleEngine
-import com.mozhi.reader.ai.director.PromptVariables
-import com.mozhi.reader.ai.lorebook.LoreEntry
-import com.mozhi.reader.ai.lorebook.LoreMatcher
-import com.mozhi.reader.ai.lorebook.LoreScope
-import com.mozhi.reader.ai.lorebook.LoreSnapshot
-import com.mozhi.reader.ai.lorebook.LoreSource
+import com.mozhi.reader.ai.director.*
+import com.mozhi.reader.ai.lorebook.*
 import com.mozhi.reader.core.director.DirectorPresetStore
 import com.mozhi.reader.core.lorebook.LoreRepository
 import kotlinx.serialization.json.JsonPrimitive
@@ -62,7 +45,8 @@ class NovelAiIllustrationRuntime @Inject constructor(
     media: AiMediaGenerationService,
     illustrations: IllustrationRepository,
     val promptResolver: com.mozhi.reader.ai.client.IllustrationPromptClientResolver =
-        com.mozhi.reader.ai.client.IllustrationPromptClientResolver.forTesting(clients)
+        com.mozhi.reader.ai.client.IllustrationPromptClientResolver.forTesting(clients),
+    internal val executionSettings: IllustrationExecutionSettingsStore = IllustrationExecutionSettingsStore.inMemory()
 ) {
     val lore = LoreRepository.privateStorage(context)
     val visionMemory = com.mozhi.reader.core.illustration.vision.VisionMemoryStore(

@@ -21,6 +21,7 @@ import com.mozhi.reader.core.illustration.vision.StylePresetState
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.media.UncensoredPromptSettings
 import com.mozhi.reader.core.media.UncensoredPromptSettingsStore
+import com.mozhi.reader.core.media.IllustrationExecutionSettingsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
@@ -50,7 +51,9 @@ data class ImageGenGlobalState(
     val libraryNoticeIsError: Boolean = false,
     val regularPromptModelLabel: String = "",
     val uncensoredSettings: UncensoredPromptSettings = UncensoredPromptSettings(),
-    val availablePromptModels: List<PromptModelOption> = emptyList()
+    val availablePromptModels: List<PromptModelOption> = emptyList(),
+    val imageConcurrency: Int = 1,
+    val maxShotsPerChapter: Int = 0
 )
 
 private data class ImageGenGlobalSnapshot(
@@ -62,7 +65,9 @@ private data class ImageGenGlobalSnapshot(
     val globalLore: List<LoreEntry>,
     val regularPromptModelLabel: String,
     val uncensoredSettings: UncensoredPromptSettings,
-    val availablePromptModels: List<PromptModelOption>
+    val availablePromptModels: List<PromptModelOption>,
+    val imageConcurrency: Int,
+    val maxShotsPerChapter: Int
 )
 
 @HiltViewModel
@@ -70,6 +75,7 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
     private val defaults: IllustrationAutomationDefaultsStore,
     private val runtime: NovelAiIllustrationRuntime,
     private val uncensoredSettings: UncensoredPromptSettingsStore,
+    private val executionSettings: IllustrationExecutionSettingsStore,
     private val providerDao: AiProviderDao,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -90,7 +96,9 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                         globalLore = loadGlobalLore(),
                         regularPromptModelLabel = loadRegularPromptLabel(),
                         uncensoredSettings = uncensoredSettings.current(),
-                        availablePromptModels = loadAvailablePromptModels()
+                        availablePromptModels = loadAvailablePromptModels(),
+                        imageConcurrency = executionSettings.current().imageConcurrency,
+                        maxShotsPerChapter = executionSettings.current().maxShotsPerChapter
                     )
                 }.getOrNull()
             }
@@ -104,7 +112,9 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                     globalLore = loaded.globalLore,
                     regularPromptModelLabel = loaded.regularPromptModelLabel,
                     uncensoredSettings = loaded.uncensoredSettings,
-                    availablePromptModels = loaded.availablePromptModels
+                    availablePromptModels = loaded.availablePromptModels,
+                    imageConcurrency = loaded.imageConcurrency,
+                    maxShotsPerChapter = loaded.maxShotsPerChapter
                 )
             } ?: mutable.value).copy(loaded = true)
         }
@@ -131,6 +141,31 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
             uncensoredSettings.setNsfwDirectorPresetId(presetId)
             val updated = uncensoredSettings.current()
             mutable.value = mutable.value.copy(uncensoredSettings = updated)
+        }
+    }
+
+    fun setImageConcurrency(value: Int) {
+        val normalized = value.coerceIn(1, 4)
+        val previous = mutable.value.imageConcurrency
+        mutable.value = mutable.value.copy(imageConcurrency = normalized)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { executionSettings.setImageConcurrency(normalized) }
+                .onFailure { mutable.value = mutable.value.copy(imageConcurrency = previous) }
+        }
+    }
+
+    fun setMaxShotsPerChapter(value: Int) {
+        val previous = mutable.value.maxShotsPerChapter
+        mutable.value = mutable.value.copy(maxShotsPerChapter = value)
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { executionSettings.setMaxShotsPerChapter(value) }
+            if (result.isSuccess) {
+                mutable.value = mutable.value.copy(
+                    maxShotsPerChapter = executionSettings.current().maxShotsPerChapter
+                )
+            } else {
+                mutable.value = mutable.value.copy(maxShotsPerChapter = previous)
+            }
         }
     }
 

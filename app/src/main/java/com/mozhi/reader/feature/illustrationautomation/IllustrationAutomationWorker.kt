@@ -38,71 +38,79 @@ class IllustrationAutomationWorker(
     }
 
     override suspend fun doWork(): Result {
-        val taskId = inputData.getString(INPUT_TASK_ID)?.takeIf(String::isNotBlank)
-            ?: return Result.failure()
         val repository = dependencies.automationRepository()
-        var task = repository.task(taskId) ?: return Result.success()
+        val taskId = inputData.getString(INPUT_TASK_ID)?.takeIf(String::isNotBlank)
+        val bookId = inputData.getLong(INPUT_BOOK_ID, 0L).takeIf { it > 0L }
+            ?: taskId?.let { repository.task(it)?.bookId }
+            ?: return Result.success()
 
-        when (task.status) {
-            IllustrationAutomationTask.Status.ANALYZING,
-            IllustrationAutomationTask.Status.GENERATING,
-            IllustrationAutomationTask.Status.UNKNOWN_RESULT -> {
-                task = task.copy(
+        while (true) {
+            val task = orderedAutomationTasks(repository.scheduledTasks(bookId)).firstOrNull()
+                ?: return Result.success()
+            if (task.status in AUTOMATION_BARRIER_STATUSES) return Result.success()
+            val needsReset = task.status in setOf(
+                IllustrationAutomationTask.Status.ANALYZING,
+                IllustrationAutomationTask.Status.GENERATING,
+                IllustrationAutomationTask.Status.UNKNOWN_RESULT
+            )
+            val runnableTask = if (needsReset) {
+                task.copy(
                     status = if (task.sessionId.isBlank()) IllustrationAutomationTask.Status.QUEUED
                     else IllustrationAutomationTask.Status.PLANNED,
-                    error = "Retrying as a new attempt; previous versions remain in session history",
+                    error = "",
                     updatedAt = System.currentTimeMillis()
                 )
-                repository.saveProgress(task)
+            } else task
+            if (needsReset) {
+                repository.saveProgress(runnableTask.copy(
+                    error = "Retrying as a new attempt; previous versions remain in session history"
+                ))
             }
-            IllustrationAutomationTask.Status.WAITING_FOR_READER,
-            IllustrationAutomationTask.Status.COMPLETED,
-            IllustrationAutomationTask.Status.CANCELLED,
-            IllustrationAutomationTask.Status.FAILED -> return Result.success()
-            else -> Unit
-        }
 
-        val policy = repository.policy(task.bookId)
-        if (!policy.isEnabled()) {
-            if (task.status == IllustrationAutomationTask.Status.QUEUED) {
-                repository.disable(task.bookId, System.currentTimeMillis())
+            val policy = repository.policy(runnableTask.bookId)
+            if (!policy.isEnabled()) {
+                if (runnableTask.status == IllustrationAutomationTask.Status.QUEUED) {
+                    repository.disable(runnableTask.bookId, System.currentTimeMillis())
+                }
+                return Result.success()
             }
-            return Result.success()
-        }
-        refreshForeground(AutomationForegroundState(task.chapterIndex, AutomationForegroundStage.PREPARING))
-        val reporter = ProgressReporter(task, policy, repository, applicationContext) { state ->
-            refreshForeground(state)
-        }
-        return try {
-            val outcome = dependencies.automationProcessor().process(task, policy, reporter)
-            reporter.finish(outcome)
+            refreshForeground(AutomationForegroundState(runnableTask.chapterIndex, AutomationForegroundStage.PREPARING))
+            val reporter = ProgressReporter(runnableTask, policy, repository, applicationContext) { state ->
+                refreshForeground(state)
+            }
+            val outcome = try {
+                val outcome = dependencies.automationProcessor().process(runnableTask, policy, reporter)
+                reporter.finish(outcome)
+                outcome
+            } catch (stopped: AutomationStoppedException) {
+                withContext(NonCancellable) { reporter.ensureStoppedOutOfActiveState() }
+                return Result.success()
+            } catch (deferred: AutomationDeferredException) {
+                return Result.success()
+            } catch (cancelled: CancellationException) {
+                withContext(NonCancellable) { reporter.markUnknownIfRequestMayBeInFlight() }
+                throw cancelled
+            } catch (failure: Exception) {
+                val reason = automationFailureReason(applicationContext, failure)
+                if (shouldRetryAutomationFailure(failure, runAttemptCount)) {
+                    reporter.markUnknownIfRequestMayBeInFlight()
+                    reporter.recordFailure(reason)
+                    return Result.retry()
+                } else {
+                    reporter.markFailed(reason)
+                    return Result.success()
+                }
+            }
             when {
-                outcome != IllustrationAutomationOutcome.UNKNOWN_RESULT -> Result.success()
-                runAttemptCount < AUTOMATION_MAX_RETRY_ATTEMPTS -> Result.retry()
+                outcome == IllustrationAutomationOutcome.COMPLETED -> continue
+                outcome != IllustrationAutomationOutcome.UNKNOWN_RESULT -> return Result.success()
+                runAttemptCount < AUTOMATION_MAX_RETRY_ATTEMPTS -> return Result.retry()
                 else -> {
                     reporter.markFailed(reporter.lastError().ifBlank {
                         applicationContext.getString(R.string.v134_engine_error_unknown)
                     })
-                    Result.success()
+                    return Result.success()
                 }
-            }
-        } catch (stopped: AutomationStoppedException) {
-            withContext(NonCancellable) { reporter.ensureStoppedOutOfActiveState() }
-            Result.success()
-        } catch (deferred: AutomationDeferredException) {
-            Result.success()
-        } catch (cancelled: CancellationException) {
-            withContext(NonCancellable) { reporter.markUnknownIfRequestMayBeInFlight() }
-            throw cancelled
-        } catch (failure: Exception) {
-            val reason = automationFailureReason(applicationContext, failure)
-            if (shouldRetryAutomationFailure(failure, runAttemptCount)) {
-                reporter.markUnknownIfRequestMayBeInFlight()
-                reporter.recordFailure(reason)
-                Result.retry()
-            } else {
-                reporter.markFailed(reason)
-                Result.success()
             }
         }
     }
@@ -114,7 +122,13 @@ class IllustrationAutomationWorker(
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val taskId = inputData.getString(INPUT_TASK_ID)?.takeIf(String::isNotBlank)
         val task = runCatching {
-            taskId?.let { dependencies.automationRepository().task(it) }
+            val repository = dependencies.automationRepository()
+            val bookId = inputData.getLong(INPUT_BOOK_ID, 0L).takeIf { it > 0L }
+            if (bookId != null) {
+                orderedAutomationTasks(repository.scheduledTasks(bookId)).firstOrNull()
+            } else {
+                taskId?.let { repository.task(it) }
+            }
         }.getOrNull()
         val chapterIndex = task?.chapterIndex ?: 0
         val stage = when (task?.status) {
@@ -152,7 +166,7 @@ class IllustrationAutomationWorker(
     ) : IllustrationAutomationProgress {
         private var latest = originalTask
         private var currentPolicy = initialPolicy
-        private var requestMayBeInFlight = false
+        private var activeRequests = 0
         private var authorizedAdoptionPrepared = false
 
         override suspend fun beforeTextAnalysis(sessionId: String) {
@@ -170,7 +184,7 @@ class IllustrationAutomationWorker(
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveProgress(latest)
-            requestMayBeInFlight = false
+            activeRequests = (activeRequests - 1).coerceAtLeast(0)
         }
 
         override suspend fun beforeImageRequest(requestKey: String, count: Int) {
@@ -215,7 +229,12 @@ class IllustrationAutomationWorker(
                 generated = latest.generatedImages,
                 expected = latest.expectedImages.coerceAtLeast(latest.generatedImages)
             ))
-            requestMayBeInFlight = false
+        }
+
+        override suspend fun imageRequestFinished(requestKey: String) {
+            if (requestKey.isNotBlank()) {
+                activeRequests = (activeRequests - 1).coerceAtLeast(0)
+            }
         }
 
         override suspend fun imagesAdopted(sessionId: String, adoptedImages: Int) {
@@ -238,13 +257,10 @@ class IllustrationAutomationWorker(
             if (currentPolicy.mode != IllustrationAutomationMode.IMMERSIVE ||
                 !currentPolicy.immersiveAuthorized
             ) {
-                if (!requestMayBeInFlight && latest.status in ACTIVE_STATUSES) {
+                if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) {
                     pauseBeforeRequest()
                 }
                 throw AutomationStoppedException()
-            }
-            if (requestMayBeInFlight) {
-                throw IllegalStateException("Cannot adopt before the active generation request is settled")
             }
             if (latest.status !in setOf(
                     IllustrationAutomationTask.Status.PLANNED,
@@ -259,7 +275,7 @@ class IllustrationAutomationWorker(
         suspend fun finish(outcome: IllustrationAutomationOutcome) {
             latest = requireNotNull(repository.task(latest.id))
             if (latest.status == IllustrationAutomationTask.Status.CANCELLED) {
-                requestMayBeInFlight = false
+                activeRequests = 0
                 return
             }
             currentPolicy = repository.policy(latest.bookId)
@@ -283,7 +299,7 @@ class IllustrationAutomationWorker(
             ) context.getString(R.string.v134_engine_error_generation_failed) else latest.error
             latest = latest.copy(status = finalStatus, error = fallbackError, updatedAt = System.currentTimeMillis())
             repository.saveProgress(latest)
-            requestMayBeInFlight = finalStatus in ACTIVE_STATUSES
+            activeRequests = 0
         }
 
         /** Persists a readable failure reason without changing the task's status. */
@@ -310,19 +326,19 @@ class IllustrationAutomationWorker(
             )
             repository.saveProgress(updated)
             latest = updated
-            requestMayBeInFlight = false
+            activeRequests = 0
         }
 
         suspend fun markUnknownIfRequestMayBeInFlight(): Boolean {
             val stored = repository.task(latest.id) ?: return false
-            if (stored.status !in ACTIVE_STATUSES && !requestMayBeInFlight) return false
+            if (stored.status !in ACTIVE_STATUSES && activeRequests == 0) return false
             repository.saveProgress(stored.copy(
                 status = IllustrationAutomationTask.Status.UNKNOWN_RESULT,
                 error = "Request outcome is unknown; a retry will create another preserved session version",
                 updatedAt = System.currentTimeMillis()
             ))
             latest = stored.copy(status = IllustrationAutomationTask.Status.UNKNOWN_RESULT)
-            requestMayBeInFlight = false
+            activeRequests = 0
             return true
         }
 
@@ -338,13 +354,13 @@ class IllustrationAutomationWorker(
             if (!currentPolicy.isEnabled()) {
                 if (latest.status == IllustrationAutomationTask.Status.QUEUED) {
                     repository.disable(latest.bookId, System.currentTimeMillis())
-                } else if (!requestMayBeInFlight && latest.status in ACTIVE_STATUSES) {
+                } else if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) {
                     pauseBeforeRequest()
                 }
                 throw AutomationStoppedException()
             }
             if (currentPolicy.mode != initialPolicy.mode) {
-                if (!requestMayBeInFlight && latest.status in ACTIVE_STATUSES) {
+                if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) {
                     pauseBeforeRequest()
                 }
                 throw AutomationStoppedException()
@@ -376,7 +392,7 @@ class IllustrationAutomationWorker(
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveProgress(latest)
-            requestMayBeInFlight = true
+            activeRequests += 1
         }
 
         suspend fun ensureStoppedOutOfActiveState() {
@@ -387,7 +403,7 @@ class IllustrationAutomationWorker(
                     updatedAt = System.currentTimeMillis()
                 ))
             }
-            requestMayBeInFlight = false
+            activeRequests = 0
         }
 
         private suspend fun pauseBeforeRequest() {
@@ -396,7 +412,7 @@ class IllustrationAutomationWorker(
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveProgress(latest)
-            requestMayBeInFlight = false
+            activeRequests = 0
         }
 
         private fun IllustrationAutomationPolicy.isEnabled() =
@@ -415,5 +431,6 @@ class IllustrationAutomationWorker(
     private class AutomationDeferredException : Exception()
     companion object {
         const val INPUT_TASK_ID = "illustration-automation-task-id"
+        const val INPUT_BOOK_ID = "illustration-automation-book-id"
     }
 }

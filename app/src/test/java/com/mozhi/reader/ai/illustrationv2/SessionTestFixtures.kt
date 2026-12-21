@@ -11,6 +11,8 @@ import com.mozhi.reader.ai.media.StyleSpec
 import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 
 internal val sessionCaps = ImageCapabilities(tags = true, perCharacterPrompt = true, seed = true)
 internal val sessionDirector = DirectorPresetSnapshot.from(DirectorPresets.defaultPreset())
@@ -26,7 +28,8 @@ internal fun sessionInput() = GenerationSessionInput(7, 2, "anchor-one",
 
 internal class TestSessionGateway(private val directory: File) : SessionGateway {
     var analyses = 0
-    val sends = mutableListOf<String>()
+    val sends: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    private val assetCounter = AtomicInteger()
     var sending: suspend (String) -> Unit = {}
     var preparing: suspend () -> Unit = {}
     var failPreparingFor: Set<String> = emptySet()
@@ -58,7 +61,7 @@ internal class TestSessionGateway(private val directory: File) : SessionGateway 
         sends += shot.id
         sending(shot.id)
         if (failAfterSend) error("transport interrupted")
-        val file = File(directory, "candidate-${sends.size}.png").apply { writeText("test asset") }
+        val file = File(directory, "candidate-${assetCounter.incrementAndGet()}.png").apply { writeText("test asset") }
         return SessionAsset(file.absolutePath, recipeJson = prompt.recipe.encode(), createdAt = 1)
     }
 

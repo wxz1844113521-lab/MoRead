@@ -7,11 +7,18 @@ import com.mozhi.reader.feature.illustration.dispatchGenerationSlots
 import io.mockk.mockk
 import kotlinx.coroutines.*
 import org.junit.Assert.*
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 class ImageGenerationLanesTest {
     private fun lane(id: String) = ResolvedImageGeneration(mockk(), id, settings = ImageApiSettings(baseUrl = "https://$id.example/v1"))
+
+    @Before fun resetBefore() = runBlocking { ImageGenerationLanes.resetForTests() }
+
+    @After fun resetAfter() = runBlocking { ImageGenerationLanes.resetForTests() }
+
     @Test fun fullGenerationsUrlAndVersionedBaseShareOneLaneIdentity() {
         val versionedBase = ResolvedImageGeneration(mockk(), "provider-a", settings = ImageApiSettings(
             provider = ImageApiProvider.OPENAI_IMAGES, baseUrl = "https://images.example/draw/api/v1"
@@ -23,7 +30,7 @@ class ImageGenerationLanesTest {
         assertEquals(ImageGenerationLanes.identity(versionedBase), ImageGenerationLanes.identity(fullEndpoint))
     }
 
-    @Test fun threeEndpointsOverlapButFourthWaitsAndSameEndpointSerializes() = runBlocking {
+    @Test fun threeEndpointsOverlapAndSameEndpointSerializesByDefault() = runBlocking {
         withTimeout(5_000) {
             val started = AtomicInteger()
             val threeStarted = CompletableDeferred<Unit>()
@@ -47,6 +54,50 @@ class ImageGenerationLanesTest {
                 }
             } }.awaitAll()
             assertEquals(1, peak.get())
+        }
+    }
+
+    @Test fun concurrencyThreeSendsThreeSameEndpointRequestsSimultaneously() = runBlocking {
+        withTimeout(5_000) {
+            ImageGenerationLanes.setConcurrency(3)
+            val started = AtomicInteger()
+            val peak = AtomicInteger()
+            val allThreeStarted = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val jobs = (0 until 3).map {
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    ImageGenerationLanes.withLane(lane("same")) {
+                        peak.accumulateAndGet(started.incrementAndGet(), ::maxOf)
+                        if (started.get() == 3) allThreeStarted.complete(Unit)
+                        release.await()
+                    }
+                }
+            }
+            withTimeout(2_000) { allThreeStarted.await() }
+            assertEquals(3, peak.get())
+            release.complete(Unit)
+            jobs.awaitAll()
+        }
+    }
+
+    @Test fun raisingConcurrencyAtRuntimeReleasesQueuedSameEndpointWaiters() = runBlocking {
+        withTimeout(5_000) {
+            val started = AtomicInteger()
+            val release = CompletableDeferred<Unit>()
+            val jobs = (0 until 3).map {
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    ImageGenerationLanes.withLane(lane("same")) {
+                        started.incrementAndGet()
+                        release.await()
+                    }
+                }
+            }
+            assertEquals("默认并发 1 时同 endpoint 只允许一张在途", 1, started.get())
+            ImageGenerationLanes.setConcurrency(3)
+            yield()
+            assertEquals("运行时调到 3 后应唤醒等待中的请求", 3, started.get())
+            release.complete(Unit)
+            jobs.awaitAll()
         }
     }
     @Test fun queuedRequestsForOneEndpointDoNotOccupyOtherEndpointsWorkerPermits() = runBlocking {

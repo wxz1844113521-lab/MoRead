@@ -25,6 +25,8 @@ interface IllustrationAutomationProgress {
 
     suspend fun beforeImageRequest(requestKey: String, count: Int)
 
+    suspend fun imageRequestFinished(requestKey: String) = Unit
+
     suspend fun imageGenerated(sessionId: String, expectedImages: Int, generatedImages: Int)
 
     suspend fun imagesAdopted(sessionId: String, adoptedImages: Int)

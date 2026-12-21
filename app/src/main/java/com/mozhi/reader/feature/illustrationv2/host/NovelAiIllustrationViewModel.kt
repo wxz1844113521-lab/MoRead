@@ -385,7 +385,8 @@ class NovelAiIllustrationViewModel @Inject constructor(
             ids,
             mutable.value.candidateCount,
             continueOnShotFailure = true,
-            interShotCooldownMillis = 1_200L
+            interShotCooldownMillis = 0L,
+            concurrency = runtime.executionSettings.current().imageConcurrency
         )
         refresh()
     }

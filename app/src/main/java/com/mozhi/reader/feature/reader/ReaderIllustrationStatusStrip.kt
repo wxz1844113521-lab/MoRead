@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,9 +40,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.isResumable
+import com.mozhi.reader.feature.reader.render.ReaderPageStyle
 import com.mozhi.reader.ui.components.MoReadBottomSheet
 
 internal enum class ReaderArtStripCurrentKind { PLANNING, DRAWING, FAILED, INCOMPLETE, REDRAWING }
@@ -93,9 +97,20 @@ internal fun buildReaderArtStripModel(
     return if (current == null && queue == null) null else ReaderArtStripModel(current, queue)
 }
 
-/** 顶部状态条距屏幕顶端的安全留白（px -> dp 并额外让出 4dp）。 */
-internal fun readerArtStripTopPadding(topSafePx: Float, density: Density): Dp =
-    with(density) { topSafePx.toDp() } + 4.dp
+/** 纤细状态条固定高度；整个浮层只能落在页眉带内，不能越过正文起点。 */
+internal val READER_ART_STRIP_HEIGHT = 18.dp
+internal val READER_ART_STRIP_MAX_WIDTH = 190.dp
+
+/** 页眉文字随系统字号缩放；细条同步上移，始终在页眉底边之前留出 2dp。 */
+internal fun readerArtStripTopPadding(topSafePx: Float, density: Density): Dp {
+    val safe = with(density) { topSafePx.toDp() }
+    val tipPx = with(density) { ReaderPageStyle.TIP_SP.sp.toPx() }
+    val headerExtent = with(density) {
+        (ReaderPageStyle.HEADER_PADDING_DP.dp + tipPx.toDp() * 1.6f)
+    }
+    val offset = (headerExtent - READER_ART_STRIP_HEIGHT - 2.dp).coerceIn(0.dp, 8.dp)
+    return safe + offset
+}
 
 @Composable
 internal fun ReaderIllustrationStatusStripHost(
@@ -114,11 +129,9 @@ internal fun ReaderIllustrationStatusStripHost(
     // 沉浸阅读会隐藏状态栏，statusBarsPadding() 因此归零并撞进挖孔；固定取状态栏与切口的安全值。
     val safeInsets = readerSafeInsets()
     val topPadding = readerArtStripTopPadding(safeInsets.topPx, LocalDensity.current)
-    val compact = model.current?.kind == ReaderArtStripCurrentKind.FAILED ||
-        model.current?.kind == ReaderArtStripCurrentKind.INCOMPLETE
     Box(
         Modifier.fillMaxWidth()
-            .padding(top = topPadding, start = 16.dp, end = 16.dp, bottom = 4.dp)
+            .padding(top = topPadding, start = 16.dp, end = 16.dp, bottom = 2.dp)
             .testTag("reader-illustration-status-strip-host"),
         contentAlignment = Alignment.TopEnd
     ) {
@@ -129,12 +142,15 @@ internal fun ReaderIllustrationStatusStripHost(
             contentColor = palette.onBackground,
             border = BorderStroke(1.dp, palette.glassBorder),
             shadowElevation = 1.dp,
-            modifier = Modifier.testTag("reader-illustration-status-strip")
+            modifier = Modifier
+                .widthIn(max = READER_ART_STRIP_MAX_WIDTH)
+                .heightIn(max = READER_ART_STRIP_HEIGHT)
+                .testTag("reader-illustration-status-strip")
         ) {
             Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val dotColor = when (model.current?.kind) {
                     ReaderArtStripCurrentKind.FAILED,
@@ -144,19 +160,20 @@ internal fun ReaderIllustrationStatusStripHost(
                 if (model.current?.kind == ReaderArtStripCurrentKind.REDRAWING) {
                     ReaderBreathingDot(
                         color = dotColor,
-                        modifier = Modifier.size(7.dp).testTag("reader-illustration-status-dot")
+                        modifier = Modifier.size(5.dp).testTag("reader-illustration-status-dot")
                     )
                 } else {
                     Box(
-                        Modifier.size(6.dp).clip(CircleShape).background(dotColor)
+                        Modifier.size(5.dp).clip(CircleShape).background(dotColor)
                             .testTag("reader-illustration-status-dot")
                     )
                 }
                 model.current?.let { current ->
                     Text(
-                        if (compact) stringResource(R.string.v134_reader_strip_incomplete_short)
-                        else currentStripLabel(current),
+                        currentStripLabel(current),
                         style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -174,25 +191,24 @@ internal fun ReaderIllustrationStatusStripHost(
                             Text(
                                 stringResource(R.string.v132_reader_strip_retry_inline),
                                 style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp)
                             )
                         }
                     }
                 }
-                if (model.current != null && model.queue != null && !compact) {
-                    Text("·", style = MaterialTheme.typography.labelSmall, color = palette.muted)
+                if (model.current != null && model.queue != null) {
+                    Text("·", style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = palette.muted)
                 }
                 model.queue?.let { queue ->
                     Text(
-                        if (compact) stringResource(R.string.v134_reader_strip_queue_compact, queue.remainingChapters)
-                        else stringResource(
-                            R.string.reader_illustration_strip_queue,
-                            queue.nextChapterIndex + 1,
-                            queue.remainingChapters
-                        ),
+                        stringResource(R.string.v139_reader_strip_remaining, queue.remainingChapters),
                         style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
                         color = palette.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -314,15 +330,15 @@ private fun ReaderIllustrationQueueSheet(
 
 @Composable
 private fun currentStripLabel(current: ReaderArtStripCurrent): String = when (current.kind) {
-    ReaderArtStripCurrentKind.PLANNING -> stringResource(R.string.reader_illustration_strip_planning)
+    ReaderArtStripCurrentKind.PLANNING -> stringResource(R.string.v139_reader_strip_planning_short)
     ReaderArtStripCurrentKind.DRAWING -> if (current.expected > 0) {
-        stringResource(R.string.reader_illustration_strip_drawing, current.generated, current.expected)
+        stringResource(R.string.v139_reader_strip_drawing_short, current.generated, current.expected)
     } else {
-        stringResource(R.string.reader_illustration_strip_drawing_indeterminate)
+        stringResource(R.string.v139_reader_strip_drawing_indeterminate)
     }
-    ReaderArtStripCurrentKind.FAILED -> stringResource(R.string.reader_illustration_strip_failed)
-    ReaderArtStripCurrentKind.INCOMPLETE -> stringResource(R.string.reader_illustration_strip_incomplete)
-    ReaderArtStripCurrentKind.REDRAWING -> stringResource(R.string.v132_reader_strip_redrawing_keep_old)
+    ReaderArtStripCurrentKind.FAILED -> stringResource(R.string.v139_reader_strip_failed_short)
+    ReaderArtStripCurrentKind.INCOMPLETE -> stringResource(R.string.v139_reader_strip_incomplete_short)
+    ReaderArtStripCurrentKind.REDRAWING -> stringResource(R.string.v139_reader_strip_redrawing_short)
 }
 
 @Composable

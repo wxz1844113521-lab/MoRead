@@ -174,9 +174,10 @@ class Wave1HostAndAutomationTest {
         coEvery { repo.task("task-1") } returns t1
         coEvery { repo.task("task-3") } returns t3
         coEvery { repo.cancelTask(any(), any()) } returns true
+        coEvery { repo.scheduledTasks(7L) } returnsMany listOf(listOf(t3), emptyList())
         every { repo.observeTasks(7L) } returns flowOf(listOf(t1, t2, t3))
 
-        val cancelledWork = mutableListOf<String>()
+        val cancelledWork = mutableListOf<Long>()
         val scheduler = IllustrationAutomationScheduler(
             ApplicationProvider.getApplicationContext(),
             repo,
@@ -185,7 +186,7 @@ class Wave1HostAndAutomationTest {
 
         val count = scheduler.cancelAll(7L, now = 999L)
         assertEquals(2, count)
-        assertEquals(listOf("task-1", "task-3"), cancelledWork)
+        assertEquals(listOf(7L), cancelledWork)
         coVerify(exactly = 1) { repo.cancelTask("task-1", 999L) }
         coVerify(exactly = 1) { repo.cancelTask("task-3", 999L) }
         coVerify(exactly = 0) { repo.cancelTask("task-2", any()) }
@@ -378,22 +379,24 @@ class Wave1HostAndAutomationTest {
                 runtime.startBuiltinMultiShotChapter(7L, 2, any(), "scheme", any(), any(), 3, any(), any())
             }
 
-            // 4. Manual generate enables continueOnShotFailure = true and interShotCooldownMillis = 1200L.
+            // 4. Manual generate enables continueOnShotFailure = true and interShotCooldownMillis = 0L.
             val mockService = mockk<IllustrationSessionService>(relaxed = true)
             every { runtime.service } returns mockService
             viewModel.generate(listOf(builtinSession.shots.first().id))
             viewModel.state.first { !it.busy }
             coVerify {
                 mockService.generateApproved(
-                    builtinSession.id,
-                    listOf(builtinSession.shots.first().id),
-                    any(),
-                    any(),
-                    any(),
+                    sessionId = builtinSession.id,
+                    shotIds = listOf(builtinSession.shots.first().id),
+                    candidatesPerShot = any(),
+                    beforeImageRequest = any(),
+                    onImageRequestSettled = any(),
+                    onImageGenerated = any(),
                     continueOnShotFailure = true,
-                    any(),
-                    interShotCooldownMillis = 1_200L,
-                    any()
+                    onShotCandidateReady = any(),
+                    interShotCooldownMillis = 0L,
+                    interShotCooldown = any(),
+                    concurrency = any()
                 )
             }
         } finally {

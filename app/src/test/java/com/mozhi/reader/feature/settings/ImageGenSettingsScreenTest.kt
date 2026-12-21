@@ -5,8 +5,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -89,8 +88,9 @@ class ImageGenSettingsScreenTest {
         global: ImageGenGlobalState = ImageGenGlobalState(loaded = true),
         loaded: Boolean = true,
         schemeSummary: String = "墨色方案 · nai-diffusion-4-5-full · 832x1216",
-        onSaveDefault: (IllustrationAutomationPolicy) -> Unit = {},
         onAnalysisEnabled: (Boolean) -> Unit = {},
+        onImageConcurrencyChange: (Int) -> Unit = {},
+        onMaxShotsPerChapterChange: (Int) -> Unit = {},
         stylePage: @Composable () -> Unit = { Text("style-page-marker") },
         directorPage: @Composable () -> Unit = { Text("director-page-marker") },
         lorePage: @Composable () -> Unit = { Text("lore-page-marker") }
@@ -103,8 +103,9 @@ class ImageGenSettingsScreenTest {
                         loaded = loaded,
                         onBack = {},
                         apiSection = { Text("api-card") },
-                        onSaveDefault = onSaveDefault,
                         onAnalysisEnabled = onAnalysisEnabled,
+                        onImageConcurrencyChange = onImageConcurrencyChange,
+                        onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
                         schemeSummary = schemeSummary,
                         stylePage = stylePage,
                         directorPage = directorPage,
@@ -124,9 +125,10 @@ class ImageGenSettingsScreenTest {
 
         compose.onNodeWithTag("image-gen-settings-scheme").assertIsDisplayed()
         compose.onNodeWithText("墨色方案 · nai-diffusion-4-5-full · 832x1216").assertIsDisplayed()
-        compose.onNodeWithTag("image-gen-settings-policy").assertIsDisplayed()
-        compose.onNodeWithText("智能辅助 · 丰富 · 提前 3 章").assertIsDisplayed()
         compose.onNodeWithTag("image-gen-analysis-enabled").assertIsDisplayed()
+        compose.onNodeWithTag("image-gen-execution-card").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.v139_exec_card_title)).assertIsDisplayed()
+        compose.onNodeWithTag("image-gen-settings-policy").assertDoesNotExist()
 
         compose.onNodeWithTag("image-gen-settings-style").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("雨夜水墨 · 832×1216").performScrollTo().assertIsDisplayed()
@@ -138,15 +140,14 @@ class ImageGenSettingsScreenTest {
         compose.onNodeWithText("已启用 1 条 · 共 2 条").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("image-gen-settings-diag").performScrollTo().assertIsDisplayed()
 
-        // 一级主页不再堆叠策略胶囊与保存按钮。
+        // 新书默认策略页已彻底移除，主页只保留即点即存的「生图速度与数量」。
+        compose.onNodeWithTag("image-gen-policy-sheet").assertDoesNotExist()
         compose.onNodeWithTag("image-gen-defaults-save").assertDoesNotExist()
-        compose.onNodeWithTag("image-gen-defaults-mode-auto_illustration").assertDoesNotExist()
     }
 
-    @Test fun unsetPolicyAndEmptyGlobalPresetsFallBackToConciseSummaries() {
+    @Test fun emptyGlobalPresetsFallBackToConciseSummaries() {
         setContent(global = ImageGenGlobalState(loaded = true))
 
-        compose.onNodeWithText(context.getString(R.string.v134_settings_policy_summary_unset)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.v134_settings_style_summary_unset))
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("已启用 0 条 · 共 0 条").performScrollTo().assertIsDisplayed()
@@ -180,35 +181,30 @@ class ImageGenSettingsScreenTest {
         compose.onNodeWithTag("image-gen-settings-screen").assertIsDisplayed()
     }
 
-    @Test fun policyRowOpensBottomSheetAndSavesChosenDefaults() {
-        var saved: IllustrationAutomationPolicy? = null
-        setContent(onSaveDefault = { saved = it })
+    @Test fun executionCardAppliesConcurrencyAndShotLimitImmediately() {
+        var concurrency: Int? = null
+        var shotLimit: Int? = null
+        setContent(
+            global = ImageGenGlobalState(loaded = true, imageConcurrency = 2, maxShotsPerChapter = 4),
+            onImageConcurrencyChange = { concurrency = it },
+            onMaxShotsPerChapterChange = { shotLimit = it }
+        )
 
-        compose.onNodeWithTag("image-gen-settings-policy").performScrollTo().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("image-gen-policy-sheet").assertIsDisplayed()
+        compose.onNodeWithTag("image-gen-execution-card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("image-gen-concurrency-2").assertIsSelected()
+        compose.onNodeWithTag("image-gen-concurrency-3").performClick()
+        compose.onNodeWithTag("image-gen-shot-limit-4").assertIsSelected()
+        compose.onNodeWithTag("image-gen-shot-limit-auto").performClick()
+        compose.onNodeWithTag("image-gen-shot-limit-unlimited").performClick()
 
-        compose.onNodeWithTag("image-gen-defaults-mode-auto_illustration").performClick()
-        compose.onNodeWithTag("image-gen-defaults-density-rich").performClick()
-        compose.onNodeWithTag("image-gen-defaults-pregen-3").performClick()
-        compose.onNodeWithTag("image-gen-defaults-save").performClick()
-
-        val actual = checkNotNull(saved)
-        assertEquals(IllustrationAutomationMode.AUTO_ILLUSTRATION, actual.mode)
-        assertEquals(IllustrationDensity.RICH, actual.density)
-        assertEquals(3, actual.preGenerateChapters)
-    }
-
-    @Test fun immersiveDefaultNeedsExplicitAuthorizationBeforeSaving() {
-        setContent()
-
-        compose.onNodeWithTag("image-gen-settings-policy").performScrollTo().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("image-gen-defaults-mode-immersive").performClick()
-        compose.onNodeWithTag("image-gen-defaults-immersive-auth").assertIsDisplayed()
-        compose.onNodeWithTag("image-gen-defaults-save").assertIsNotEnabled()
-        compose.onNodeWithTag("image-gen-defaults-immersive-auth").performClick()
-        compose.onNodeWithTag("image-gen-defaults-save").assertIsEnabled()
+        compose.runOnIdle {
+            assertEquals(3, concurrency)
+            assertEquals(-1, shotLimit)
+        }
+        compose.onNodeWithText(context.getString(R.string.v139_exec_shot_auto)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.v139_exec_shot_unlimited)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.v139_exec_concurrency_hint)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.v139_exec_shots_hint)).assertExists()
     }
 
     @Test fun analysisSwitchReportsTheInvertedValue() {

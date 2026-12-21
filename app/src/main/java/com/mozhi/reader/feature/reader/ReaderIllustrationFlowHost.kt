@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
@@ -219,10 +220,12 @@ internal fun ReaderIllustrationFlowHost(
     visibleIllustrationsCount: Int,
     palette: ReaderPalette?,
     snackbarHostState: SnackbarHostState,
-    directViewModel: ReaderSelectionDirectViewModel
+    directViewModel: ReaderSelectionDirectViewModel,
+    executionViewModel: IllustrationExecutionSettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val execution by executionViewModel.state.collectAsStateWithLifecycle()
     var liveSnapshot by remember(bookId, chapterIndex) { mutableStateOf(QuickPanelLiveSnapshot()) }
     var refreshNonce by remember { mutableIntStateOf(0) }
 
@@ -288,7 +291,9 @@ internal fun ReaderIllustrationFlowHost(
                         onOpenStudio()
                     }
                 }
-            }
+            },
+            maxShotsPerChapter = execution.maxShotsPerChapter,
+            onMaxShotsPerChapterChange = executionViewModel::setMaxShotsPerChapter
         )
     }
 

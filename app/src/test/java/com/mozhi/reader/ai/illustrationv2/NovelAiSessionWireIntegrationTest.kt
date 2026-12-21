@@ -96,7 +96,10 @@ class NovelAiSessionWireIntegrationTest {
             val illustrations = IllustrationRepository(context, database.illustrationDao(), reader)
             val storage = mockk<ImageStorageSettingsStore>()
             coEvery { storage.current() } returns ImageStorageSettings(ImageStorageQuality.PNG, writeParameters = true)
-            val media = AiMediaGenerationService(context, clients, composer, illustrations, mockk(), consistency, storage, settings, scope)
+            val media = AiMediaGenerationService(
+                context, clients, composer, illustrations, mockk(), consistency, storage, settings,
+                IllustrationExecutionSettingsStore.inMemory(), scope
+            )
             var analyses = 0
             val planner = object : SessionPlanner {
                 override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): DirectorPlan {

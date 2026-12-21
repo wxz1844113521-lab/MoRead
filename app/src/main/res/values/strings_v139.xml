@@ -62,6 +62,14 @@
     <string name="v139_quick_draw_batch">连画 %1$d 章</string>
     <string name="v139_quick_fold_display">显示与排版设置</string>
     <string name="v139_quick_switched_builtin_toast">已切回内置多镜并重新规划本章</string>
+    <string name="v139_quick_shot_limit_hint">画几张由你定，修改后下一批请求立即生效</string>
+    <string name="v139_reader_strip_planning_short">规划中</string>
+    <string name="v139_reader_strip_drawing_short">绘图中 %1$d/%2$d</string>
+    <string name="v139_reader_strip_drawing_indeterminate">绘图中</string>
+    <string name="v139_reader_strip_failed_short">未完成</string>
+    <string name="v139_reader_strip_incomplete_short">待补画</string>
+    <string name="v139_reader_strip_redrawing_short">重画中</string>
+    <string name="v139_reader_strip_remaining">余%1$d章</string>
 
     <!-- Reader Inline Placeholder -->
     <string name="v139_inline_generating_title">AI 配图绘制中…</string>
@@ -113,4 +121,15 @@
     <string name="v139_settings_routing_note">路由已改为「黑名单制」：NovelAI 等正常方案默认放行非全年龄请求，仅拦截明确勾选 sfwOnly 的方案。</string>
     <string name="v139_settings_pick_model_title">选择无审查提示词模型</string>
     <string name="v139_settings_clear_model">清空（暂不使用）</string>
+    <string name="v139_director_execution_hint">点击预设可编辑内部提示词条目；每章镜头数上限可在生图设置或配图抽屉一键调整</string>
+
+    <!-- Execution Settings -->
+    <string name="v139_exec_card_title">生图速度与数量</string>
+    <string name="v139_exec_concurrency_title">生图并发数</string>
+    <string name="v139_exec_concurrency_hint">NovelAI 官方直连建议 1，中转或自建接口可开 2~4</string>
+    <string name="v139_exec_shots_title">每章最大镜头数</string>
+    <string name="v139_exec_shots_hint">同时作用于内置多镜与 ST 多图预设；选「不限」则完全按 ST 预设提示词生成</string>
+    <string name="v139_exec_shot_auto">自动 (3~5张)</string>
+    <string name="v139_exec_shot_count">%1$d 张</string>
+    <string name="v139_exec_shot_unlimited">不限</string>
 </resources>

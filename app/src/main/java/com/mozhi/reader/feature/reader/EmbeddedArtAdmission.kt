@@ -59,6 +59,6 @@ internal class EmbeddedArtAdmission {
 
     companion object {
         /** 「前方」的门槛：比一屏（双页时两页）正文的字数宽裕一些，插在这之后不会碰到眼前的页。 */
-        const val PAGE_GUARD_CHARS = 1_600
+        const val PAGE_GUARD_CHARS = 350
     }
 }

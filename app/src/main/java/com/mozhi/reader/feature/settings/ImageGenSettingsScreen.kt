@@ -53,14 +53,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
 import com.mozhi.reader.core.director.DirectorPresetFile
 import com.mozhi.reader.core.director.StDirectorPresetFile
-import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
-import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
-import com.mozhi.reader.core.illustration.automation.IllustrationDensity
 import com.mozhi.reader.core.illustration.vision.effectivePixelSize
 import com.mozhi.reader.feature.illustrationv2.center.ApiSettingsCard
 import com.mozhi.reader.feature.illustrationv2.center.IllustrationDiagnosticCard
-import com.mozhi.reader.feature.illustrationv2.center.densityLabel
-import com.mozhi.reader.feature.illustrationv2.center.modeLabel
 import com.mozhi.reader.feature.illustrationv2.center.stylePixelSizeDisplay
 import com.mozhi.reader.feature.illustrationv2.center.stylePresetName
 import com.mozhi.reader.ui.components.MoReadBlock
@@ -102,8 +97,9 @@ fun ImageGenSettingsScreen(
         loaded = state.isLoaded,
         onBack = onBack,
         apiSection = { ApiSettingsCard(state, settingsViewModel) },
-        onSaveDefault = globalViewModel::saveDefaultPolicy,
         onAnalysisEnabled = globalViewModel::setAnalysisEnabled,
+        onImageConcurrencyChange = globalViewModel::setImageConcurrency,
+        onMaxShotsPerChapterChange = globalViewModel::setMaxShotsPerChapter,
         schemeSummary = schemeSummary,
         stylePage = {
             GlobalStylePresetPageContent(
@@ -171,8 +167,9 @@ internal fun ImageGenSettingsContent(
     loaded: Boolean,
     onBack: () -> Unit,
     apiSection: @Composable () -> Unit,
-    onSaveDefault: (IllustrationAutomationPolicy) -> Unit,
     onAnalysisEnabled: (Boolean) -> Unit,
+    onImageConcurrencyChange: (Int) -> Unit = {},
+    onMaxShotsPerChapterChange: (Int) -> Unit = {},
     schemeSummary: String = "",
     stylePage: @Composable () -> Unit = {},
     directorPage: @Composable () -> Unit = {},
@@ -180,7 +177,6 @@ internal fun ImageGenSettingsContent(
     promptModelSection: @Composable () -> Unit = {}
 ) {
     var pageName by rememberSaveable { mutableStateOf(ImageGenSettingsPage.HOME.name) }
-    var showPolicySheet by rememberSaveable { mutableStateOf(false) }
     var showDiagSheet by rememberSaveable { mutableStateOf(false) }
     val page = ImageGenSettingsPage.valueOf(pageName)
     val go: (ImageGenSettingsPage) -> Unit = { pageName = it.name }
@@ -206,9 +202,10 @@ internal fun ImageGenSettingsContent(
                         global = global,
                         schemeSummary = schemeSummary,
                         onOpenPage = go,
-                        onOpenPolicy = { showPolicySheet = true },
                         onOpenDiagnostics = { showDiagSheet = true },
                         onAnalysisEnabled = onAnalysisEnabled,
+                        onImageConcurrencyChange = onImageConcurrencyChange,
+                        onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
                         promptModelSection = promptModelSection
                     )
                 }
@@ -251,13 +248,6 @@ internal fun ImageGenSettingsContent(
         }
     }
 
-    if (page == ImageGenSettingsPage.HOME && showPolicySheet) {
-        NewBookDefaultPolicySheet(
-            global = global,
-            onSaveDefault = onSaveDefault,
-            onDismiss = { showPolicySheet = false }
-        )
-    }
     if (page == ImageGenSettingsPage.HOME && showDiagSheet) {
         DiagnosticsSheet(onDismiss = { showDiagSheet = false })
     }
@@ -268,9 +258,10 @@ private fun ImageGenSettingsHome(
     global: ImageGenGlobalState,
     schemeSummary: String,
     onOpenPage: (ImageGenSettingsPage) -> Unit,
-    onOpenPolicy: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onAnalysisEnabled: (Boolean) -> Unit,
+    onImageConcurrencyChange: (Int) -> Unit,
+    onMaxShotsPerChapterChange: (Int) -> Unit,
     promptModelSection: @Composable () -> Unit = {}
 ) {
     Column(
@@ -290,14 +281,6 @@ private fun ImageGenSettingsHome(
                 modifier = Modifier.testTag("image-gen-settings-scheme")
             )
             MoReadRowDivider()
-            MoReadRow(
-                icon = Icons.Outlined.Tune,
-                title = stringResource(R.string.v134_settings_policy_title),
-                subtitle = defaultPolicySummary(global.configuredPolicy),
-                onClick = onOpenPolicy,
-                modifier = Modifier.testTag("image-gen-settings-policy")
-            )
-            MoReadRowDivider()
             MoReadSwitchRow(
                 icon = Icons.Outlined.AutoAwesome,
                 title = stringResource(R.string.v134_settings_analysis_title),
@@ -308,6 +291,13 @@ private fun ImageGenSettingsHome(
                 modifier = Modifier.testTag("image-gen-analysis-enabled")
             )
         }
+
+        ImageGenExecutionSettingsCard(
+            imageConcurrency = global.imageConcurrency,
+            maxShotsPerChapter = global.maxShotsPerChapter,
+            onImageConcurrencyChange = onImageConcurrencyChange,
+            onMaxShotsPerChapterChange = onMaxShotsPerChapterChange
+        )
 
         promptModelSection()
 
@@ -358,17 +348,6 @@ private fun ImageGenSettingsHome(
             )
         }
     }
-}
-
-@Composable
-private fun defaultPolicySummary(policy: IllustrationAutomationPolicy?): String {
-    if (policy == null) return stringResource(R.string.v134_settings_policy_summary_unset)
-    return stringResource(
-        R.string.v134_settings_policy_summary,
-        modeLabel(policy.mode),
-        densityLabel(policy.density),
-        policy.preGenerateChapters
-    )
 }
 
 @Composable

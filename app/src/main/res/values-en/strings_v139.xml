@@ -62,6 +62,14 @@
     <string name="v139_quick_draw_batch">Draw %1$d Ch.</string>
     <string name="v139_quick_fold_display">Display &amp; Layout</string>
     <string name="v139_quick_switched_builtin_toast">Switched to built-in multi-shot and replanning</string>
+    <string name="v139_quick_shot_limit_hint">Choose how many to draw; changes apply to the next batch</string>
+    <string name="v139_reader_strip_planning_short">Planning</string>
+    <string name="v139_reader_strip_drawing_short">Drawing %1$d/%2$d</string>
+    <string name="v139_reader_strip_drawing_indeterminate">Drawing</string>
+    <string name="v139_reader_strip_failed_short">Unfinished</string>
+    <string name="v139_reader_strip_incomplete_short">Needs more</string>
+    <string name="v139_reader_strip_redrawing_short">Redrawing</string>
+    <string name="v139_reader_strip_remaining">%1$d left</string>
 
     <!-- Reader Inline Placeholder -->
     <string name="v139_inline_generating_title">Drawing AI illustration…</string>
@@ -113,4 +121,15 @@
     <string name="v139_settings_routing_note">Routing uses a blacklist: NovelAI and normal schemes allow NSFW unless marked sfwOnly.</string>
     <string name="v139_settings_pick_model_title">Pick Uncensored Model</string>
     <string name="v139_settings_clear_model">Clear (Disable)</string>
+    <string name="v139_director_execution_hint">Tap a preset to edit its prompt entries. Change the per-chapter shot limit from Image Gen Settings or the illustration drawer.</string>
+
+    <!-- Execution Settings -->
+    <string name="v139_exec_card_title">Image Speed &amp; Count</string>
+    <string name="v139_exec_concurrency_title">Generation Concurrency</string>
+    <string name="v139_exec_concurrency_hint">Use 1 for direct NovelAI; proxies or self-hosted APIs can use 2–4</string>
+    <string name="v139_exec_shots_title">Max Shots per Chapter</string>
+    <string name="v139_exec_shots_hint">Applies to built-in multi-shot and ST presets; Unlimited follows ST prompts without a cap</string>
+    <string name="v139_exec_shot_auto">Auto (3–5)</string>
+    <string name="v139_exec_shot_count">%1$d</string>
+    <string name="v139_exec_shot_unlimited">Unlimited</string>
 </resources>

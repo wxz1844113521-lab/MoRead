@@ -83,7 +83,10 @@ class WorkbenchGenerationIntegrationTest {
             val illustrations = IllustrationRepository(context, db.illustrationDao(), readerSettings)
             val storage = mockk<ImageStorageSettingsStore>()
             coEvery { storage.current() } returns ImageStorageSettings(ImageStorageQuality.PNG, writeParameters = writeParameters)
-            val media = AiMediaGenerationService(context, clients, composer, illustrations, mockk(), consistency, storage, imageSettings, scope)
+            val media = AiMediaGenerationService(
+                context, clients, composer, illustrations, mockk(), consistency, storage, imageSettings,
+                IllustrationExecutionSettingsStore.inMemory(), scope
+            )
             val repository = NovelWorkbenchRepository(context, db, library, mockk<NovelMarkDirector>(), illustrations, consistency,
                 mockk<AudiobookRepository>(), media, imageSettings, ImageGenerationChannelResolver(clients, imageSettings), mockk<TtsSettingsStore>())
             val task = NovelWorkbenchTaskEntity("wire", 7, 11, "INLINE", "selection-4", "Selected scene",

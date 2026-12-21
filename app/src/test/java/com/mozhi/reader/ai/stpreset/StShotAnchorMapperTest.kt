@@ -253,6 +253,28 @@ class StShotAnchorMapperTest {
         assertEquals("她🍃站在桥头", mapped[0].passage.text)
     }
 
+    @Test
+    fun `mapWithCursor 在流式单镜连续调用时游标单调递增不归零`() {
+        val body = "第一段是雨夜玄关的暖灯。\n第二段是廊下低声安慰。\n第三段是窗外渐渐停下的雨声。\n第四段是书桌上摊开的速写本。"
+        val first = StShotAnchorMapper.mapWithCursor(
+            body, 0, body.length, listOf(image(0, "完全不存在甲")),
+            flexible = true, initialLastStart = -1, streamingOrder = true
+        )
+        assertTrue(first.lastStart >= 0)
+        val second = StShotAnchorMapper.mapWithCursor(
+            body, 0, body.length, listOf(image(1, "完全不存在乙")),
+            flexible = true, initialLastStart = first.lastStart, streamingOrder = true
+        )
+        assertTrue(second.lastStart > first.lastStart)
+        val third = StShotAnchorMapper.mapWithCursor(
+            body, 0, body.length, listOf(image(2, "完全不存在丙")),
+            flexible = true, initialLastStart = second.lastStart, streamingOrder = true
+        )
+        assertTrue(third.lastStart > second.lastStart)
+        assertTrue(first.shots.single().passage.startOffset < second.shots.single().passage.startOffset)
+        assertTrue(second.shots.single().passage.startOffset < third.shots.single().passage.startOffset)
+    }
+
     private fun assertThrowsIllegal(block: () -> Unit) {
         var thrown: IllegalArgumentException? = null
         try {

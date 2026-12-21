@@ -88,7 +88,10 @@ class ImageRoutingIntegrationTest {
             val images = IllustrationRepository(context, db.illustrationDao(), readerSettings)
             val storage = mockk<ImageStorageSettingsStore>()
             coEvery { storage.current() } returns ImageStorageSettings(ImageStorageQuality.PNG)
-            val media = AiMediaGenerationService(context, clients, composer, images, mockk(), consistency, storage, settings, scope)
+            val media = AiMediaGenerationService(
+                context, clients, composer, images, mockk(), consistency, storage, settings,
+                IllustrationExecutionSettingsStore.inMemory(), scope
+            )
             val repository = NovelWorkbenchRepository(context, db, library, mockk(), images, consistency,
                 mockk(), media, settings, ImageGenerationChannelResolver(clients, settings), mockk())
             val task = NovelWorkbenchTaskEntity("routing", 7, 0, "BACKGROUND", "place", "Landscape",

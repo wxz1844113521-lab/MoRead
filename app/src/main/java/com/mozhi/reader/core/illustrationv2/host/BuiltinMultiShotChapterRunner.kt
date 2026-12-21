@@ -181,6 +181,7 @@ internal object BuiltinMultiShotChapterRunner {
         val allCompiled = ArrayList<CompiledBuiltinShot>()
         var rollingSummary = previousChapterSummary.trim()
         var nextOrder = 0
+        var lastAnchorStart = -1
         for ((index, floor) in floors.withIndex()) {
             val remaining = totalLimit - allCompiled.size
             if (remaining <= 0) break
@@ -205,7 +206,7 @@ internal object BuiltinMultiShotChapterRunner {
                 idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS,
                 onShotClosed = if (onShotCompiled == null) null else { shot ->
                     if (floorAcceptedCount >= floorLimit || allCompiled.size >= totalLimit) return@requestFloorShots
-                    val compiled = BuiltinShotCompiler.compile(
+                    val compiledBatch = BuiltinShotCompiler.compileWithCursor(
                         body = current.body,
                         chapterIndex = chapterIndex,
                         readableEnd = readableEnd,
@@ -215,8 +216,12 @@ internal object BuiltinMultiShotChapterRunner {
                         startOrder = nextOrder,
                         useTags = capabilities.tags,
                         requireEnglish = !capabilities.multilingual,
-                        isNsfw = isNsfw
-                    ).firstOrNull() ?: return@requestFloorShots
+                        isNsfw = isNsfw,
+                        initialLastStart = lastAnchorStart,
+                        streamingOrder = true
+                    )
+                    lastAnchorStart = compiledBatch.lastStart
+                    val compiled = compiledBatch.shots.firstOrNull() ?: return@requestFloorShots
                     floorAcceptedCount++
                     nextOrder++
                     allCompiled += compiled
@@ -226,7 +231,7 @@ internal object BuiltinMultiShotChapterRunner {
             if (onShotCompiled == null) {
                 val accepted = floorShots.take(floorLimit)
                 if (accepted.isNotEmpty()) {
-                    val compiledBatch = BuiltinShotCompiler.compile(
+                    val compiledBatch = BuiltinShotCompiler.compileWithCursor(
                         body = current.body,
                         chapterIndex = chapterIndex,
                         readableEnd = readableEnd,
@@ -236,13 +241,16 @@ internal object BuiltinMultiShotChapterRunner {
                         startOrder = nextOrder,
                         useTags = capabilities.tags,
                         requireEnglish = !capabilities.multilingual,
-                        isNsfw = isNsfw
+                        isNsfw = isNsfw,
+                        initialLastStart = lastAnchorStart,
+                        streamingOrder = true
                     )
-                    nextOrder += compiledBatch.size
-                    allCompiled += compiledBatch
+                    lastAnchorStart = compiledBatch.lastStart
+                    nextOrder += compiledBatch.shots.size
+                    allCompiled += compiledBatch.shots
                 }
             } else if (floorAcceptedCount == 0 && floorShots.isNotEmpty()) {
-                val compiledBatch = BuiltinShotCompiler.compile(
+                val compiledBatch = BuiltinShotCompiler.compileWithCursor(
                     body = current.body,
                     chapterIndex = chapterIndex,
                     readableEnd = readableEnd,
@@ -252,9 +260,12 @@ internal object BuiltinMultiShotChapterRunner {
                     startOrder = nextOrder,
                     useTags = capabilities.tags,
                     requireEnglish = !capabilities.multilingual,
-                    isNsfw = isNsfw
+                    isNsfw = isNsfw,
+                    initialLastStart = lastAnchorStart,
+                    streamingOrder = true
                 )
-                for (shot in compiledBatch) {
+                lastAnchorStart = compiledBatch.lastStart
+                for (shot in compiledBatch.shots) {
                     if (allCompiled.size >= totalLimit) break
                     nextOrder++
                     allCompiled += shot

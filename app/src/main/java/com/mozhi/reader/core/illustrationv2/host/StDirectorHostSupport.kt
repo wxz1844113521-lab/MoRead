@@ -18,6 +18,8 @@ import com.mozhi.reader.ai.stpreset.StShotAnchorMapper
 import com.mozhi.reader.ai.stpreset.StreamingStImageParser
 import com.mozhi.reader.ai.stpreset.toDirectorImage
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -62,6 +64,12 @@ internal object StDirectorHostSupport {
         val (prevLedger, prevPrevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
         val body = current.body
         val readableEnd = current.readableEnd
+        val shotLimit = resolveChapterShotLimit(
+            runtime.executionSettings.current().maxShotsPerChapter,
+            body.length,
+            IllustrationAutomationPolicy()
+        )
+        val parserLimit = shotLimit ?: StImageReplyParser.MAX_IMAGES
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
         val rawHits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
         val constantHits = rawHits.constant.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
@@ -90,7 +98,8 @@ internal object StDirectorHostSupport {
             characters = enabledCharacters,
             genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe),
             genericOutfits = current.outfits.map { "${it.name}: ${it.detail}" },
-            loreText = loreText, userRequest = instruction,
+            loreText = loreText,
+            userRequest = StPresetDirector.withShotLimit(instruction, shotLimit),
             constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText,
             prevLedger = prevLedger, prevPrevLedger = prevPrevLedger
         )
@@ -107,8 +116,16 @@ internal object StDirectorHostSupport {
         val emitQueue = Channel<StImageReplyParser.StParsedImage>(Channel.UNLIMITED)
         coroutineScope {
             val consumer = launch {
+                var lastAnchorStart = -1
                 for (parsed in emitQueue) {
-                    val mapped = StShotAnchorMapper.map(body, chapterIndex, readableEnd, listOf(parsed), flexible = flexibleAnchors)
+                    val mappedBatch = StShotAnchorMapper.mapWithCursor(
+                        body, chapterIndex, readableEnd, listOf(parsed),
+                        flexible = flexibleAnchors,
+                        initialLastStart = lastAnchorStart,
+                        streamingOrder = true
+                    )
+                    lastAnchorStart = mappedBatch.lastStart
+                    val mapped = mappedBatch.shots
                     val mappedShot = mapped.firstOrNull() ?: continue
                     val proposal = StShotAnchorMapper.proposedShots(mapped).firstOrNull() ?: continue
                     val rawSnap = StDirectorSnapshot(document.id, document.name, listOf(parsed.toDirectorImage()), loreHits = frozenLoreHits)
@@ -118,17 +135,17 @@ internal object StDirectorHostSupport {
                     onShotReady(streamed)
                 }
             }
-            var parser = StreamingStImageParser { _, _ -> }
+            var parser = StreamingStImageParser(maxImages = parserLimit) { _, _ -> }
             val raw = ChatStreamSupport.chatStreamingWithRetry(
                 client = chat.client,
                 messages = rendered.messages,
                 options = chat.options.copy(reasoning = null),
                 onAttemptStart = {
                     var seenInAttempt = 0
-                    parser = StreamingStImageParser { image, _ ->
+                    parser = StreamingStImageParser(maxImages = parserLimit) { image, _ ->
                         val key = normalizedStreamShotKey(image.regex, image.sceneComposition, seenInAttempt)
                         seenInAttempt++
-                        if (emittedKeys.add(key)) {
+                        if (emittedCount < parserLimit && emittedKeys.add(key)) {
                             emittedCount++
                             emitQueue.trySend(image)
                         }
@@ -140,10 +157,10 @@ internal object StDirectorHostSupport {
             parser.finish()
             if (emittedCount == 0) {
                 AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
-                val parsed = StImageReplyParser.parse(raw)
+                val parsed = StImageReplyParser.parse(raw, parserLimit)
                 parsed.images.forEachIndexed { idx, image ->
                     val key = normalizedStreamShotKey(image.regex, image.sceneComposition, idx)
-                    if (emittedKeys.add(key)) {
+                    if (emittedCount < parserLimit && emittedKeys.add(key)) {
                         emittedCount++
                         emitQueue.trySend(image)
                     }
@@ -185,6 +202,11 @@ internal object StDirectorHostSupport {
         val (prevLedger, prevPrevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
         val body = current.body
         val readableEnd = current.readableEnd
+        val shotLimit = resolveChapterShotLimit(
+            runtime.executionSettings.current().maxShotsPerChapter,
+            body.length,
+            IllustrationAutomationPolicy()
+        )
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
         val rawHits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
         val constantHits = rawHits.constant.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
@@ -214,7 +236,8 @@ internal object StDirectorHostSupport {
             characters = enabledCharacters,
             genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe),
             genericOutfits = current.outfits.map { "${it.name}: ${it.detail}" },
-            loreText = loreText, userRequest = instruction,
+            loreText = loreText,
+            userRequest = StPresetDirector.withShotLimit(instruction, shotLimit),
             constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText,
             prevLedger = prevLedger, prevPrevLedger = prevPrevLedger
         )
@@ -231,7 +254,8 @@ internal object StDirectorHostSupport {
         )
         AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
         val outcome = StPresetDirector.parseOutcome(
-            document, raw, body, chapterIndex, readableEnd, frozenLoreHits, flexibleAnchors
+            document, raw, body, chapterIndex, readableEnd, frozenLoreHits, flexibleAnchors,
+            maxImages = shotLimit ?: StImageReplyParser.MAX_IMAGES
         )
         runtime.chapterLedgers.save(bookId, chapterIndex, outcome.ledger)
         val multilingual = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities.multilingual }

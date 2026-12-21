@@ -20,9 +20,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.feature.reader.render.ReaderPageStyle
 import com.mozhi.reader.ui.theme.MoReadTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,8 +114,9 @@ class ReaderIllustrationStatusStripTest {
             )
         }
         compose.onNodeWithTag("reader-illustration-status-strip").assertIsDisplayed()
-        compose.onNodeWithText("本章未完成").assertIsDisplayed()
-        compose.onNodeWithText("· 余1章").assertIsDisplayed()
+        compose.onNodeWithText("未完成").assertIsDisplayed()
+        compose.onNodeWithText("·").assertIsDisplayed()
+        compose.onNodeWithText("余1章").assertIsDisplayed()
         compose.onNodeWithText("补画").assertIsDisplayed()
         compose.onNodeWithText("本章配图失败 · 点击重试").assertDoesNotExist()
         compose.onNodeWithText("本章配图未完成 · 点击补画").assertDoesNotExist()
@@ -177,7 +180,7 @@ class ReaderIllustrationStatusStripTest {
                 inPlaceRedrawing = true, onRetryChapter = {}, onCancelTask = {}, onStopAll = {}
             )
         }
-        compose.onNodeWithText("正在原地重画，旧图保持可见…").assertIsDisplayed()
+        compose.onNodeWithText("重画中").assertIsDisplayed()
         compose.onNodeWithTag("reader-illustration-status-dot", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("reader-illustration-status-retry-inline").assertDoesNotExist()
     }
@@ -204,14 +207,38 @@ class ReaderIllustrationStatusStripTest {
         val endGap = root.right - strip.right
         assertEquals("状态条应贴右对齐并保留 16dp 右边距", 16f * density, endGap, 1.5f)
         assertTrue("状态条不应居中撞进挖孔", strip.left > root.left + 16f * density)
-        assertTrue("顶部应至少让出 4dp 安全留白", strip.top >= 4f * density - 1f)
+        assertTrue("纤细胶囊高度必须不超过 20dp", strip.height <= 20f * density + 0.5f)
+        assertTrue("纤细胶囊最大宽度必须不超过 190dp", strip.width <= 190f * density + 0.5f)
+        assertTrue("顶部必须落在状态栏下方安全区内", strip.top >= 0f)
         assertTrue("当前章文案必须完整落在胶囊内", current.right <= strip.right + 0.5f)
         assertTrue("队列文案必须完整落在胶囊内", queue.right <= strip.right + 0.5f)
     }
 
-    @Test fun stripTopPaddingAddsSafeInsetAndFourDp() {
-        assertEquals(54.dp, readerArtStripTopPadding(topSafePx = 100f, density = Density(2f)))
-        assertEquals(4.dp, readerArtStripTopPadding(topSafePx = 0f, density = Density(2f)))
+    @Test fun stripTopPaddingAddsSafeInset() {
+        val density = Density(2f)
+        val withInset = readerArtStripTopPadding(topSafePx = 100f, density = density)
+        val withoutInset = readerArtStripTopPadding(topSafePx = 0f, density = density)
+        assertEquals(50.dp, withInset - withoutInset)
+        assertTrue(withoutInset >= 0.dp)
+    }
+
+    @Test fun stripNeverCrossesHeaderBottomOrBodyStartAtAnyFontScale() {
+        listOf(0.7f, 0.85f, 1f, 1.3f, 1.6f, 2f).forEach { fontScale ->
+            val density = Density(2f, fontScale)
+            val safePx = 96f
+            val top = readerArtStripTopPadding(safePx, density)
+            val headerBottom = with(density) {
+                safePx.toDp() + ReaderPageStyle.HEADER_PADDING_DP.dp +
+                    ReaderPageStyle.TIP_SP.sp.toDp() * 1.6f
+            }
+            val bodyTop = headerBottom + 0.dp
+            val stripBottom = top + READER_ART_STRIP_HEIGHT
+            assertTrue(
+                "fontScale=$fontScale 时胶囊底部 $stripBottom 越过页眉底边 $headerBottom",
+                stripBottom < headerBottom - 1.9.dp
+            )
+            assertTrue("胶囊底部不得侵入正文首行", stripBottom < bodyTop)
+        }
     }
 
     @Test fun queueSheetShowsTaskErrorMessageUnderStatusLine() {

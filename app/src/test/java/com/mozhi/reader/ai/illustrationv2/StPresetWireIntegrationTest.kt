@@ -36,6 +36,7 @@ import com.mozhi.reader.core.media.ImageGenerationDispatchSettings
 import com.mozhi.reader.core.media.ImageStorageQuality
 import com.mozhi.reader.core.media.ImageStorageSettings
 import com.mozhi.reader.core.media.ImageStorageSettingsStore
+import com.mozhi.reader.core.media.IllustrationExecutionSettingsStore
 import com.mozhi.reader.core.security.ApiKeyStore
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -185,7 +186,10 @@ class StPresetWireIntegrationTest {
             val illustrations = IllustrationRepository(context, database.illustrationDao(), reader)
             val storage = mockk<ImageStorageSettingsStore>()
             coEvery { storage.current() } returns ImageStorageSettings(ImageStorageQuality.PNG, writeParameters = true)
-            val media = AiMediaGenerationService(context, clients, composer, illustrations, mockk(), consistency, storage, settings, scope)
+            val media = AiMediaGenerationService(
+                context, clients, composer, illustrations, mockk(), consistency, storage, settings,
+                IllustrationExecutionSettingsStore.inMemory(), scope
+            )
             val planner = object : SessionPlanner {
                 override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): DirectorPlan =
                     error("ST 路由不应调用单图导演")

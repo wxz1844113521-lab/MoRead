@@ -22,6 +22,11 @@ object StShotAnchorMapper {
         val passage: SelectedPassage
     )
 
+    data class StMappedBatch(
+        val shots: List<StMappedShot>,
+        val lastStart: Int
+    )
+
     /**
      * Resolves each image's `<regex>` anchor against `chapterBody.substring(0, readableEnd)`.
      *
@@ -43,19 +48,33 @@ object StShotAnchorMapper {
         images: List<StParsedImage>,
         stableAnchor: String = "",
         flexible: Boolean = false
-    ): List<StMappedShot> {
+    ): List<StMappedShot> = mapWithCursor(
+        chapterBody, chapterIndex, readableEnd, images, stableAnchor, flexible
+    ).shots
+
+    fun mapWithCursor(
+        chapterBody: String,
+        chapterIndex: Int,
+        readableEnd: Int,
+        images: List<StParsedImage>,
+        stableAnchor: String = "",
+        flexible: Boolean = false,
+        initialLastStart: Int = -1,
+        streamingOrder: Boolean = false
+    ): StMappedBatch {
         require(chapterIndex >= 0) { "章节序号必须 >= 0" }
         require(readableEnd in 0..chapterBody.length) {
             "readableEnd 必须在 0..${chapterBody.length} 范围内"
         }
+        require(initialLastStart in -1 until readableEnd) { "initialLastStart 超出已读范围" }
         if (images.isEmpty()) {
             throw IllegalArgumentException("待映射的图片列表为空")
         }
 
         val prefix = chapterBody.substring(0, readableEnd)
         val normalizedPrefix = if (flexible) normalizeWithMap(prefix) else null
-        var lastStart = -1
-        return images.mapIndexed { index, image ->
+        var lastStart = initialLastStart
+        val mapped = images.mapIndexed { index, image ->
             val n = image.order + 1
             val literal = image.regex
 
@@ -63,7 +82,7 @@ object StShotAnchorMapper {
             val (start, end) = when {
                 strict != null -> strict
                 flexible -> resolveFlexibleRange(
-                    prefix, normalizedPrefix!!, literal, lastStart, index, images.size
+                    prefix, normalizedPrefix!!, literal, lastStart, index, images.size, streamingOrder
                 ) ?: throw IllegalArgumentException(
                     "第 $n 张图的插入锚点未在正文已读范围内找到：" + literal.take(40)
                 )
@@ -94,6 +113,7 @@ object StShotAnchorMapper {
             )
             StMappedShot(image, passage)
         }
+        return StMappedBatch(mapped, lastStart)
     }
 
     private fun resolveStrictRange(
@@ -119,14 +139,27 @@ object StShotAnchorMapper {
         literal: String,
         lastStart: Int,
         imageIndex: Int,
-        totalImages: Int
+        totalImages: Int,
+        streamingOrder: Boolean
     ): Pair<Int, Int>? {
         val normalizedAnchor = normalizeWithMap(literal)
         if (normalizedAnchor.text.isNotEmpty()) {
             findNormalizedMatch(prefix, normalizedPrefix, normalizedAnchor.text, lastStart)?.let { return it }
             findSimilarWindow(prefix, normalizedPrefix, normalizedAnchor.text, lastStart)?.let { return it }
         }
+        if (streamingOrder) return findNextParagraphRange(prefix, lastStart)
         return findUniformParagraphRange(prefix, lastStart, imageIndex, totalImages)
+    }
+
+    private fun findNextParagraphRange(prefix: String, lastStart: Int): Pair<Int, Int>? {
+        var first = (lastStart + 1).coerceAtLeast(0)
+        while (first < prefix.length && prefix[first].isWhitespace()) first++
+        if (first >= prefix.length) return null
+        val lastExclusive = prefix.indexOfLast { !it.isWhitespace() } + 1
+        val spans = paragraphSpans(prefix, first, lastExclusive)
+        val chosen = spans.firstOrNull { it.second > first } ?: (first to lastExclusive)
+        val rangeStart = max(chosen.first, first).coerceAtMost(chosen.second - 1)
+        return validRange(prefix, rangeStart, min(chosen.second, rangeStart + 80))
     }
 
     private fun findNormalizedMatch(

@@ -75,11 +75,12 @@ object StImageReplyParser {
         if (imageBlocks.isEmpty()) {
             throw IllegalArgumentException("<images> 内未找到 <image> 标签")
         }
-        if (imageBlocks.size > maxImages) {
-            throw IllegalArgumentException("图片数量 ${imageBlocks.size} 超过上限 $maxImages，请精简预设或降低单次图数")
+        val effectiveLimit = maxImages.coerceIn(1, MAX_IMAGES)
+        if (imageBlocks.size > effectiveLimit) {
+            warnings.add("图片数量 ${imageBlocks.size} 超过上限 $effectiveLimit，已保留前 $effectiveLimit 个镜头")
         }
 
-        val images = imageBlocks.mapIndexed { index, match ->
+        val images = imageBlocks.take(effectiveLimit).mapIndexed { index, match ->
             parseImage(index, match.groupValues[1], warnings)
         }
         return StReplyParseResult(images, warnings, extractLedger(cleaned))

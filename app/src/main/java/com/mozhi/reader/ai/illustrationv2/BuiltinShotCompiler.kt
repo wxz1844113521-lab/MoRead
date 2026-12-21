@@ -34,6 +34,11 @@ data class CompiledBuiltinShot(
     val planned: BuiltinPlannedShot
 )
 
+data class CompiledBuiltinBatch(
+    val shots: List<CompiledBuiltinShot>,
+    val lastStart: Int
+)
+
 /**
  * Zero-cost local compiler turning [BuiltinPlannedShot]s into NovelAI-ready scene/character prompts:
  * count words, rating prefix, snapped 5x5 positions, registered-cast appearance/outfit injection,
@@ -197,8 +202,28 @@ object BuiltinShotCompiler {
         useTags: Boolean = true,
         requireEnglish: Boolean = true,
         isNsfw: Boolean = false
-    ): List<CompiledBuiltinShot> {
-        if (shots.isEmpty()) return emptyList()
+    ): List<CompiledBuiltinShot> = compileWithCursor(
+        body, chapterIndex, readableEnd, shots, cast, stableAnchor, startOrder,
+        defaultRating, defaultSize, useTags, requireEnglish, isNsfw
+    ).shots
+
+    fun compileWithCursor(
+        body: String,
+        chapterIndex: Int,
+        readableEnd: Int,
+        shots: List<BuiltinPlannedShot>,
+        cast: List<BuiltinCastMember> = emptyList(),
+        stableAnchor: String = "builtin-multi",
+        startOrder: Int = 0,
+        defaultRating: String = DEFAULT_RATING,
+        defaultSize: String? = null,
+        useTags: Boolean = true,
+        requireEnglish: Boolean = true,
+        isNsfw: Boolean = false,
+        initialLastStart: Int = -1,
+        streamingOrder: Boolean = false
+    ): CompiledBuiltinBatch {
+        if (shots.isEmpty()) return CompiledBuiltinBatch(emptyList(), initialLastStart)
         val prompts = shots.map {
             compilePrompt(
                 shot = it,
@@ -230,15 +255,17 @@ object BuiltinShotCompiler {
                 }
             )
         }
-        val mapped = StShotAnchorMapper.map(
+        val mapped = StShotAnchorMapper.mapWithCursor(
             chapterBody = body,
             chapterIndex = chapterIndex,
             readableEnd = readableEnd,
             images = images,
             stableAnchor = stableAnchor,
-            flexible = true
+            flexible = true,
+            initialLastStart = initialLastStart,
+            streamingOrder = streamingOrder
         )
-        return mapped.mapIndexed { index, mappedShot ->
+        val compiled = mapped.shots.mapIndexed { index, mappedShot ->
             val prompt = prompts[index]
             val planned = shots[index]
             CompiledBuiltinShot(
@@ -256,6 +283,7 @@ object BuiltinShotCompiler {
                 planned = planned
             )
         }
+        return CompiledBuiltinBatch(compiled, mapped.lastStart)
     }
 
     private fun compileCharacter(

@@ -173,6 +173,7 @@ internal suspend fun approveAndGenerateShots(
         shotIds = distinctIds,
         candidatesPerShot = candidateCount,
         continueOnShotFailure = true,
-        interShotCooldownMillis = 1_200L
+        interShotCooldownMillis = 0L,
+        concurrency = runtime.executionSettings.current().imageConcurrency
     )
 }

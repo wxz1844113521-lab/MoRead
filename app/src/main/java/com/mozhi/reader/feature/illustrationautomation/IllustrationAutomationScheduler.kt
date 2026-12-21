@@ -31,9 +31,9 @@ class IllustrationAutomationScheduler @Inject constructor(
     private val runtime: NovelAiIllustrationRuntime
 ) {
     /** 测试可替换；生产环境使用 WorkManager 入队。 */
-    internal var workEnqueuer: (String) -> Unit = { enqueue(it) }
+    internal var workEnqueuer: (Long) -> Unit = { enqueueBook(it) }
     /** 测试可替换；生产环境取消 WorkManager 唯一任务。 */
-    internal var workCanceller: (String) -> Unit = { cancelUniqueWork(it) }
+    internal var workCanceller: (Long) -> Unit = { cancelBookWork(it) }
 
     internal suspend fun availabilityIssue(bookId: Long, chapterIndex: Int): AutomationConfigurationIssue? =
         runtime.automationAvailabilityIssue(bookId, chapterIndex)
@@ -64,6 +64,7 @@ class IllustrationAutomationScheduler @Inject constructor(
             preferNextChapter = preferNextChapter
         )
         var now = System.currentTimeMillis()
+        var scheduled = false
         for (target in targets) {
             val chapter = runtime.library.getChapter(bookId, target.chapterIndex) ?: continue
             val body = runtime.library.readChapterTextStrict(bookId, chapter)
@@ -76,8 +77,9 @@ class IllustrationAutomationScheduler @Inject constructor(
                 now = now
             )
             now += 1
-            scheduleTask(task.id)
+            scheduled = scheduled || task.status.isResumable()
         }
+        if (scheduled) workEnqueuer(bookId)
         return null
     }
 
@@ -111,6 +113,7 @@ class IllustrationAutomationScheduler @Inject constructor(
         if (!policy.isEnabled()) return BatchEnqueueResult()
         val queued = mutableListOf<Int>()
         val skipped = mutableListOf<Int>()
+        var scheduled = false
         var now = System.currentTimeMillis()
         for (index in batchChapterRange(startChapterIndex, chapterCount, chapters.size)) {
             val chapter = runtime.library.getChapter(bookId, index)
@@ -133,11 +136,12 @@ class IllustrationAutomationScheduler @Inject constructor(
             )
             if (task.status.isResumable()) {
                 queued += index
-                scheduleTask(task.id)
+                scheduled = true
             } else {
                 skipped += index
             }
         }
+        if (scheduled) workEnqueuer(bookId)
         return BatchEnqueueResult(queuedChapters = queued, skippedChapters = skipped)
     }
 
@@ -187,19 +191,21 @@ class IllustrationAutomationScheduler @Inject constructor(
         if (policy.mode == IllustrationAutomationMode.MANUAL ||
             (policy.mode == IllustrationAutomationMode.IMMERSIVE && !policy.immersiveAuthorized)
         ) {
-            val pending = repository.pending(bookId)
             repository.disable(bookId, System.currentTimeMillis())
-            pending.forEach { workCanceller(it.id) }
+            workCanceller(bookId)
             return
         }
-        val pending = repository.pending(bookId)
-        val firstChapter = pending.firstOrNull()?.chapterIndex ?: return
+        val scheduled = orderedAutomationTasks(repository.scheduledTasks(bookId))
+        val first = scheduled.firstOrNull() ?: return
+        if (first.status in AUTOMATION_BARRIER_STATUSES) return
+        val firstChapter = first.chapterIndex
         val issue = availabilityIssue(bookId, firstChapter)
         if (issue != null) {
-            pending.forEach { pauseForConfiguration(it, issue) }
+            scheduled.filter { it.status.isResumable() }.forEach { pauseForConfiguration(it, issue) }
+            workCanceller(bookId)
             return
         }
-        pending.forEach { workEnqueuer(it.id) }
+        workEnqueuer(bookId)
     }
 
     suspend fun scheduleTask(taskId: String) {
@@ -209,7 +215,7 @@ class IllustrationAutomationScheduler @Inject constructor(
             (policy.mode == IllustrationAutomationMode.IMMERSIVE && !policy.immersiveAuthorized)
         ) {
             repository.disable(task.bookId, System.currentTimeMillis())
-            workCanceller(task.id)
+            workCanceller(task.bookId)
             return
         }
         if (task.status.isResumable()) {
@@ -218,7 +224,7 @@ class IllustrationAutomationScheduler @Inject constructor(
                 pauseForConfiguration(task, issue)
                 return
             }
-            workEnqueuer(task.id)
+            workEnqueuer(task.bookId)
         }
     }
 
@@ -237,10 +243,13 @@ class IllustrationAutomationScheduler @Inject constructor(
     suspend fun cancelTask(taskId: String, now: Long = System.currentTimeMillis()): Boolean {
         val existing = repository.task(taskId)
         val cancelled = repository.cancelTask(taskId, now)
-        workCanceller(taskId)
         val sessionId = existing?.sessionId.orEmpty()
         if (sessionId.isNotBlank()) {
             runCatching { runtime.service.pause(sessionId) }
+        }
+        if (cancelled && existing != null) {
+            val remaining = orderedAutomationTasks(repository.scheduledTasks(existing.bookId))
+            if (remaining.isEmpty()) workCanceller(existing.bookId)
         }
         return cancelled
     }
@@ -258,13 +267,13 @@ class IllustrationAutomationScheduler @Inject constructor(
         return count
     }
 
-    private fun cancelUniqueWork(taskId: String) {
-        WorkManager.getInstance(context).cancelUniqueWork(workName(taskId))
+    private fun cancelBookWork(bookId: Long) {
+        WorkManager.getInstance(context).cancelUniqueWork(workName(bookId))
     }
 
-    private fun enqueue(taskId: String) {
+    private fun enqueueBook(bookId: Long) {
         val request = OneTimeWorkRequestBuilder<IllustrationAutomationWorker>()
-            .setInputData(workDataOf(IllustrationAutomationWorker.INPUT_TASK_ID to taskId))
+            .setInputData(workDataOf(IllustrationAutomationWorker.INPUT_BOOK_ID to bookId))
             .setConstraints(
                 // 只要求有可用网络；不再限制 Wi-Fi 或低电量暂停。
                 Constraints.Builder()
@@ -275,15 +284,15 @@ class IllustrationAutomationScheduler @Inject constructor(
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
-            workName(taskId),
+            workName(bookId),
             ExistingWorkPolicy.KEEP,
             request
         )
     }
 
     private companion object {
-        /** 每个任务/章节独立入队，避免单条串行链阻塞后续章节的分析预热；生图仍由串行闸门统一节流。 */
-        fun workName(taskId: String): String = "illustration-automation-$taskId"
+        /** 同一本书只有一个串行队列，章节之间绝不并发抢占通道。 */
+        fun workName(bookId: Long): String = "illustration-automation-book-$bookId"
     }
 }
 
@@ -307,11 +316,7 @@ internal data class AutomationQueueTarget(
     val origin: IllustrationAutomationTask.Origin
 )
 
-/**
- * Pre-generates upcoming chapters before the current chapter when the reader is already past the
- * midpoint (or explicitly asked for next-chapter priority). A nearly finished current chapter is
- * skipped so fast page turns do not wait on it.
- */
+/** 当前章永远第一，后续章节只在当前章完成后按章号升序预生成。 */
 internal fun automationQueuePlan(
     chapterIndex: Int,
     chapterCount: Int,
@@ -321,27 +326,43 @@ internal fun automationQueuePlan(
 ): List<AutomationQueueTarget> {
     if (chapterIndex < 0 || chapterCount <= 0 || chapterIndex >= chapterCount) return emptyList()
     val pregen = preGenerateChapters.coerceAtLeast(0)
-    val prioritizeNext = preferNextChapter || (chapterProgress >= 0.5f && pregen > 0)
-    val skipCurrent = chapterProgress >= 0.5f && pregen > 0
-    val targets = mutableListOf<AutomationQueueTarget>()
-    if (prioritizeNext) {
+    return buildList {
+        add(AutomationQueueTarget(chapterIndex, IllustrationAutomationTask.Origin.CURRENT))
         for (ahead in 1..pregen) {
             val target = chapterIndex + ahead
             if (target >= chapterCount) break
-            targets += AutomationQueueTarget(target, IllustrationAutomationTask.Origin.PREGENERATE)
+            add(AutomationQueueTarget(target, IllustrationAutomationTask.Origin.PREGENERATE))
         }
     }
-    if (!skipCurrent) {
-        targets += AutomationQueueTarget(chapterIndex, IllustrationAutomationTask.Origin.CURRENT)
+}
+
+internal val AUTOMATION_BARRIER_STATUSES = setOf(
+    IllustrationAutomationTask.Status.FAILED,
+    IllustrationAutomationTask.Status.WAITING_FOR_READER
+)
+
+/**
+ * Only one current reading position may lead a book. Older content versions for a chapter are
+ * ignored, terminal chapters leave the queue, and blocked chapters remain as barriers.
+ */
+internal fun orderedAutomationTasks(
+    tasks: List<IllustrationAutomationTask>
+): List<IllustrationAutomationTask> {
+    val latestByChapter = tasks.groupBy { it.chapterIndex }.values.mapNotNull { versions ->
+        versions.maxWithOrNull(
+            compareBy<IllustrationAutomationTask> { it.updatedAt }.thenBy { it.createdAt }
+        )
     }
-    if (!prioritizeNext) {
-        for (ahead in 1..pregen) {
-            val target = chapterIndex + ahead
-            if (target >= chapterCount) break
-            targets += AutomationQueueTarget(target, IllustrationAutomationTask.Origin.PREGENERATE)
-        }
-    }
-    return targets
+    return latestByChapter
+        .filter { it.status != IllustrationAutomationTask.Status.COMPLETED &&
+            it.status != IllustrationAutomationTask.Status.CANCELLED }
+        .sortedWith(
+            compareBy<IllustrationAutomationTask> {
+                if (it.origin == IllustrationAutomationTask.Origin.CURRENT) 0 else 1
+            }.thenBy { it.chapterIndex }
+                .thenBy { it.createdAt }
+                .thenBy { it.updatedAt }
+        )
 }
 
 internal suspend fun NovelAiIllustrationRuntime.automationAvailabilityIssue(

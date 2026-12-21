@@ -8,6 +8,7 @@ import com.mozhi.reader.ai.illustrationv2.reviewApprovalCandidates
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
 import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.illustrationv2.host.StreamingChapterIllustrationPipeline
@@ -68,7 +69,11 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 // Builtin streaming failed before emitting shots: fall back via pickChapter below.
                 runCatching {
                     val chapter = runtime.context(task.bookId, task.chapterIndex, fullChapterAuthorized = true, includeSoftCharacters = true)
-                    val builtinLimit = illustrationDensityLimit(policy, chapter.body.length)
+                    val builtinLimit = resolveChapterShotLimit(
+                        runtime.executionSettings.current().maxShotsPerChapter,
+                        chapter.body.length,
+                        policy
+                    ) ?: illustrationDensityLimit(policy, chapter.body.length)
                     val passages = throttle.plan {
                         runtime.pickChapter(
                             task.bookId, task.chapterIndex, builtinLimit, fullChapterAuthorized = true,
@@ -184,6 +189,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 sendableIds,
                 candidatesPerShot = 1,
                 beforeImageRequest = progress::beforeImageRequest,
+                onImageRequestSettled = progress::imageRequestFinished,
                 onImageGenerated = { expected, generated ->
                     progress.imageGenerated(session.id, expected, generated)
                 },
@@ -197,7 +203,8 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                     }
                 },
                 interShotCooldownMillis = DEFAULT_IMAGE_COOLDOWN_MILLIS,
-                interShotCooldown = { millis -> interShotCooldownSleeper(millis) }
+                interShotCooldown = { millis -> interShotCooldownSleeper(millis) },
+                concurrency = runtime.executionSettings.current().imageConcurrency
             )
         }
         current = runtime.sessions.get(session.id)
@@ -249,7 +256,11 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             return session
         }
         // 未导入 ST 预设的默认用户：优先走内置单次（流式）多镜规划；失败或无结果时安全回退旧链路。
-        val builtinLimit = illustrationDensityLimit(policy, chapter.body.length)
+        val builtinLimit = resolveChapterShotLimit(
+            runtime.executionSettings.current().maxShotsPerChapter,
+            chapter.body.length,
+            policy
+        ) ?: illustrationDensityLimit(policy, chapter.body.length)
         progress.beforeTextAnalysis()
         var builtinFailure: Exception? = null
         val builtinSession = try {
@@ -335,7 +346,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
     }
 }
 
-internal const val DEFAULT_IMAGE_COOLDOWN_MILLIS = 1_200L
+internal const val DEFAULT_IMAGE_COOLDOWN_MILLIS = 0L
 
 internal fun illustrationDensityLimit(policy: IllustrationAutomationPolicy, chapterLength: Int): Int = when (policy.density) {
     com.mozhi.reader.core.illustration.automation.IllustrationDensity.MINIMAL -> 2

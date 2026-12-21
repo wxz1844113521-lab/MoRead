@@ -14,6 +14,7 @@ import com.mozhi.reader.core.media.ImageBillingDecision
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.ImageGenerationParameters
+import com.mozhi.reader.core.media.IllustrationExecutionSettingsStore
 import com.mozhi.reader.core.media.ImageMetadataWriter
 import com.mozhi.reader.core.media.ImageStorageSettingsStore
 import com.mozhi.reader.core.media.ImageStorageTranscoder
@@ -41,6 +42,7 @@ class AiMediaGenerationService @Inject constructor(
     private val imageConsistency: com.mozhi.reader.core.library.ImageConsistencyRepository,
     private val storageSettings: ImageStorageSettingsStore,
     private val imageApiSettings: ImageApiSettingsStore,
+    private val executionSettings: IllustrationExecutionSettingsStore,
     @ApplicationScope applicationScope: CoroutineScope
 ) {
     private val sharedSpeechGenerations =
@@ -261,10 +263,8 @@ class AiMediaGenerationService @Inject constructor(
         var sent = audit
         val generatedPrompt = request.prompt
         check(beforePaidRequest()) { "生成条件已改变" }
-        val pacingMillis = if (resolved.client is com.mozhi.reader.ai.client.NovelAiImageClient &&
-            isNovelAiDialectModel(resolved.settings?.model.orEmpty())
-        ) NOVELAI_GENERATION_PACING_MS else 0L
-        val bytes = ImageGenerationSerialGate.withPermit(pacingMillis) { ImageGenerationLanes.withLane(resolved) {
+        ImageGenerationLanes.setConcurrency(executionSettings.current().imageConcurrency)
+        val bytes = ImageGenerationLanes.withLane(resolved) {
             check(beforePaidRequest()) { "生成条件已改变" }
             val latestDispatch = imageApiSettings.currentGenerationDispatchSettings()
             check(!automaticDispatch || latestDispatch.enabled) {
@@ -287,7 +287,7 @@ class AiMediaGenerationService @Inject constructor(
                     wireProvider = wire.provider, wireFields = wire.fields) }) { resolved.client.generateImages(request).first() }
                 resolved.client.materializeImage(generated)
             }
-        } }
+        }
         require(bytes.size <= MAX_MEDIA_BYTES) { "生成图片超过 30 MB，已取消保存" }
         val storage = storageSettings.current()
         observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Persisting))
@@ -481,7 +481,7 @@ class AiMediaGenerationService @Inject constructor(
         const val MAX_MEDIA_BYTES = 30 * 1024 * 1024
         /** Fish 冷启动实测可超过 30 秒；留足余量，但绝不无限停留在“正在合成”。 */
         const val TTS_SYNTHESIS_TIMEOUT_MS = 120_000L
-        /** 同一账号连续发起 NovelAI 请求容易触发 429；在串行闸门里补足节拍冷却。 */
-        const val NOVELAI_GENERATION_PACING_MS = 1_200L
+        /** 默认不再人为等待；遇到 429 时由客户端按 Retry-After 退避。 */
+        const val NOVELAI_GENERATION_PACING_MS = 0L
     }
 }

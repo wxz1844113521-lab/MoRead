@@ -93,7 +93,10 @@ class ImageRoutingRegressionTest {
         val images = IllustrationRepository(context, db.illustrationDao(), reader)
         val storage = mockk<ImageStorageSettingsStore>()
         coEvery { storage.current() } returns ImageStorageSettings(ImageStorageQuality.PNG)
-        media = AiMediaGenerationService(context, clients, composer, images, mockk(), consistency, storage, settings, scope)
+        media = AiMediaGenerationService(
+            context, clients, composer, images, mockk(), consistency, storage, settings,
+            IllustrationExecutionSettingsStore.inMemory(), scope
+        )
         repository = NovelWorkbenchRepository(context, db, library, mockk(), images, consistency,
             mockk(), media, settings, ImageGenerationChannelResolver(clients, settings), mockk())
         queue = IllustrationQueue(db, library, consistency, media, settings,
