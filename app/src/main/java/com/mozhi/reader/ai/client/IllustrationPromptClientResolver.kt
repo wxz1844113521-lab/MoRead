@@ -8,6 +8,10 @@ import com.mozhi.reader.core.media.UncensoredPromptSettingsStore
 import javax.inject.Inject
 import javax.inject.Singleton
 
+class UncensoredModelUnavailableException(
+    message: String = "当前未配置或无审查模型已失效，请先在生图设置中绑定无审查模型"
+) : IllegalStateException(message)
+
 /**
  * Shared prompt-model resolver for illustration planning (single-shot director, direct selection,
  * built-in multi-shot and ST director). Routes NSFW requests to the user's configured uncensored
@@ -43,15 +47,20 @@ class IllustrationPromptClientResolver private constructor(
     }
 
     /**
-     * Resolves the prompt-planning client. When [isNsfw] or [preferUncensored] is true and a valid
-     * uncensored model is configured, that model is used directly; otherwise falls back to [role].
+     * Resolves the prompt-planning client. When [isNsfw] and [preferUncensored] are true, strictly
+     * requires a valid configured uncensored model and throws [UncensoredModelUnavailableException]
+     * rather than silently falling back to a censored model.
      */
     suspend fun resolvePromptClient(
         isNsfw: Boolean,
         role: ModelRole = ModelRole.IMAGE_PROMPT,
         preferUncensored: Boolean = isNsfw
     ): ResolvedChatClient {
-        if (isNsfw || preferUncensored) {
+        if (isNsfw && preferUncensored) {
+            return resolveUncensoredClientOrNull()
+                ?: throw UncensoredModelUnavailableException()
+        }
+        if (preferUncensored) {
             resolveUncensoredClientOrNull()?.let { return it }
         }
         return clients.forRole(role)

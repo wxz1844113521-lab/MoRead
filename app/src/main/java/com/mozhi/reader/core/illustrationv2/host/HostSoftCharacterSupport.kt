@@ -81,9 +81,8 @@ internal fun buildHostCharacters(
             val rawAppearance = applyStoryLookPatch(character.appearance, patch, false, isNsfw)
             val appearance = if (isNsfw) {
                 NsfwPromptSanitizer.stripWardrobeTokens(rawAppearance, tags = !rawAppearance.containsHan())
-                    .ifBlank { rawAppearance }
             } else rawAppearance
-            if (appearance.isBlank()) return@mapNotNull null
+            if (!isNsfw && appearance.isBlank()) return@mapNotNull null
             val englishBase = resolveEnglishTags(character.characterKey, character.name, "", character.appearance)
             val rawEnglishTags = when {
                 englishBase.isNotBlank() -> applyStoryLookPatch(englishBase, patch, false, isNsfw)

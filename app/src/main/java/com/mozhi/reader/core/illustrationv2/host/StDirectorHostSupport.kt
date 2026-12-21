@@ -102,6 +102,7 @@ internal object StDirectorHostSupport {
             .getOrDefault(false)
         val chat = runtime.promptResolver.resolvePromptClient(isNsfw = false, role = ModelRole.ST_MULTI_DIRECTOR)
         val emittedShots = ArrayList<StreamedStShot>()
+        val emittedKeys = LinkedHashSet<String>()
         var emittedCount = 0
         val emitQueue = Channel<StImageReplyParser.StParsedImage>(Channel.UNLIMITED)
         coroutineScope {
@@ -125,9 +126,10 @@ internal object StDirectorHostSupport {
                 onAttemptStart = {
                     var seenInAttempt = 0
                     parser = StreamingStImageParser { image, _ ->
+                        val key = normalizedStreamShotKey(image.regex, image.sceneComposition, seenInAttempt)
                         seenInAttempt++
-                        if (seenInAttempt > emittedCount) {
-                            emittedCount = seenInAttempt
+                        if (emittedKeys.add(key)) {
+                            emittedCount++
                             emitQueue.trySend(image)
                         }
                     }
@@ -139,7 +141,13 @@ internal object StDirectorHostSupport {
             if (emittedCount == 0) {
                 AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
                 val parsed = StImageReplyParser.parse(raw)
-                parsed.images.forEach { emitQueue.trySend(it) }
+                parsed.images.forEachIndexed { idx, image ->
+                    val key = normalizedStreamShotKey(image.regex, image.sceneComposition, idx)
+                    if (emittedKeys.add(key)) {
+                        emittedCount++
+                        emitQueue.trySend(image)
+                    }
+                }
                 runtime.chapterLedgers.save(bookId, chapterIndex, parsed.ledger)
             } else {
                 val ledger = parser.extractLedger()
@@ -150,6 +158,16 @@ internal object StDirectorHostSupport {
         }
         emittedShots
     }
+
+    internal fun normalizedStreamShotKey(anchor: String, scene: String, fallbackIndex: Int): String {
+        val normAnchor = normalizeStreamKeyPart(anchor)
+        val normScene = normalizeStreamKeyPart(scene)
+        return if (normAnchor.isBlank() && normScene.isBlank()) "idx:$fallbackIndex"
+        else "$normAnchor|$normScene"
+    }
+
+    private fun normalizeStreamKeyPart(raw: String): String =
+        raw.lowercase().replace(Regex("[\\s\\p{Punct}\\p{IsPunctuation}]+"), " ").trim()
 
     suspend fun startStDirectorChapter(
         runtime: NovelAiIllustrationRuntime,

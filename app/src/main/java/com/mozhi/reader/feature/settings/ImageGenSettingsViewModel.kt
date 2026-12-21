@@ -343,9 +343,8 @@ class ImageGenSettingsViewModel @Inject constructor(
         val eligible = store.settingsForPreset(id)?.isSfwOnly == false
         store.updateGenerationDispatchSettings { current ->
             val routing = current.routing
-            current.copy(routing = routing.copy(nsfwPresetIds =
-                if (id in routing.nsfwPresetIds || !eligible) routing.nsfwPresetIds - id else routing.nsfwPresetIds + id,
-                invalid = false))
+            val next = if (id in routing.sfwOnlyPresetIds && eligible) routing.sfwOnlyPresetIds - id else routing.sfwOnlyPresetIds + id
+            current.copy(routing = routing.copy(sfwOnlyPresetIds = next, invalid = false))
         }
     }
     private fun updateRouting(transform: (com.mozhi.reader.core.media.ImageRoutingSettings) -> com.mozhi.reader.core.media.ImageRoutingSettings) =

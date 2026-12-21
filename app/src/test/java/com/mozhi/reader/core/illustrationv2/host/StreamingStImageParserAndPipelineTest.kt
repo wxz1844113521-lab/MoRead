@@ -191,4 +191,12 @@ class StreamingStImageParserAndPipelineTest {
         assertEquals(1, sessions.size)
         assertTrue(sessions.single().shots.all { it.status == ShotStatus.ADOPTED })
     }
+
+    @Test fun normalizedStreamShotKeyDedupsReorderedRetries() {
+        val k1 = StDirectorHostSupport.normalizedStreamShotKey("第一幕，雨夜长街。", "rainy street, 1girl", 0)
+        val k1Reordered = StDirectorHostSupport.normalizedStreamShotKey("第一幕 雨夜长街", "rainy street 1girl", 1)
+        val k2 = StDirectorHostSupport.normalizedStreamShotKey("第二幕，暖黄灯光。", "warm lamp, doorway", 1)
+        assertEquals(k1, k1Reordered)
+        assertTrue(k1 != k2)
+    }
 }

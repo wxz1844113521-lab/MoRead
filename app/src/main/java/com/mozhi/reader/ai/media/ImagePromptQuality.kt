@@ -153,8 +153,9 @@ object ImagePromptQuality {
     }
 
     fun isWardrobeToken(token: String): Boolean {
-        val lower = token.lowercase()
-        return wardrobeKeywords.any { lower.contains(it) }
+        if (token.isBlank()) return false
+        return englishWardrobeRegex.containsMatchIn(token) ||
+            cjkWardrobeKeywords.any { token.contains(it) }
     }
 
     private fun isHairStateToken(token: String): Boolean {
@@ -185,16 +186,25 @@ object ImagePromptQuality {
         "from below", "from behind", "from side", "全身", "半身", "特写", "肖像", "远景", "近景"
     )
 
-    private val wardrobeKeywords = listOf(
+    private val englishWardrobeKeywords = listOf(
         "dress", "gown", "skirt", "shirt", "blouse", "coat", "jacket", "cloak", "cape",
         "robe", "kimono", "hanfu", "yukata", "uniform", "suit", "armor", "armour",
         "sweater", "hoodie", "vest", "pants", "trousers", "jeans", "shorts", "pajamas",
         "nightgown", "bikini", "swimsuit", "apron", "scarf", "gloves", "stockings",
         "tights", "socks", "boots", "shoes", "heels", "hat", "hood", "veil", "outfit",
-        "clothes", "clothing", "attire", "wearing", "长裙", "连衣裙", "短裙", "衬衫",
-        "外套", "大衣", "斗篷", "披风", "长袍", "和服", "汉服", "制服", "校服", "西装",
-        "铠甲", "毛衣", "卫衣", "长裤", "短裤", "睡衣", "泳装", "围巾", "手套", "丝袜",
-        "长靴", "鞋子", "帽子", "兜帽", "服装", "穿着"
+        "clothes", "clothing", "attire", "wearing"
+    )
+
+    private val cjkWardrobeKeywords = listOf(
+        "长裙", "连衣裙", "短裙", "衬衫", "外套", "大衣", "斗篷", "披风", "长袍",
+        "和服", "汉服", "制服", "校服", "西装", "铠甲", "毛衣", "卫衣", "长裤",
+        "短裤", "睡衣", "泳装", "围巾", "手套", "丝袜", "长靴", "鞋子", "帽子",
+        "兜帽", "服装", "穿着"
+    )
+
+    private val englishWardrobeRegex = Regex(
+        """(?<![A-Za-z0-9])(?:${englishWardrobeKeywords.joinToString("|") { Regex.escape(it) }})(?![A-Za-z0-9])""",
+        RegexOption.IGNORE_CASE
     )
 
     private val hairStateHints = listOf(

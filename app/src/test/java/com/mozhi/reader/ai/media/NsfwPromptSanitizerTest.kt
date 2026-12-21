@@ -160,4 +160,58 @@ class NsfwPromptSanitizerTest {
         assertFalse(frozen.characterNegativePrompts.single().contains("explicit"))
         assertTrue(frozen.characterNegativePrompts.single().contains("extra digits"))
     }
+
+    @Test fun wordBoundaryPreventsFalsePositivesAndProsePreservesHairEyes() {
+        val safeTags = NsfwPromptSanitizer.stripWardrobeTokens(
+            "what, that, landscape, suitable, childhood, address, escape, harvest, white_dress, school_uniform",
+            tags = true
+        )
+        listOf("what", "that", "landscape", "suitable", "childhood", "address", "escape", "harvest").forEach { word ->
+            assertTrue("Expected '$word' to be preserved in '$safeTags'", safeTags.contains(word))
+        }
+        assertFalse(safeTags.contains("white_dress"))
+        assertFalse(safeTags.contains("school_uniform"))
+
+        val cleanedProse = NsfwPromptSanitizer.stripWardrobeTokens(
+            "银色长发蓝色眼睛的少女穿着白色连衣裙和黑色丝袜",
+            tags = false
+        )
+        assertTrue("Expected hair/eyes preserved, got: $cleanedProse", cleanedProse.contains("银色长发蓝色眼睛的少女"))
+        assertFalse(cleanedProse.contains("白色连衣裙"))
+        assertFalse(cleanedProse.contains("黑色丝袜"))
+
+        assertEquals("", NsfwPromptSanitizer.stripWardrobeTokens("穿着白色连衣裙", tags = false))
+    }
+
+    @Test fun builtinNsfwCompilerPreservesShotPlanClothingWhileStrippingArchiveWardrobe() {
+        val compiled = BuiltinShotCompiler.compilePrompt(
+            shot = BuiltinPlannedShot(
+                rating = "nsfw",
+                scene = "dim bedroom",
+                characters = listOf(
+                    BuiltinCharacterPlan(
+                        name = "纱雾",
+                        gender = "girl",
+                        appearance = "silver hair, lace lingerie, black stockings",
+                        outfit = "bikini"
+                    )
+                )
+            ),
+            cast = listOf(
+                BuiltinCastMember(
+                    key = "sagiri",
+                    name = "纱雾",
+                    appearance = "silver hair, blue eyes, white dress, school uniform",
+                    outfit = "school uniform"
+                )
+            ),
+            isNsfw = true
+        )
+        val prompt = compiled.characterPrompts.single()
+        assertFalse(prompt.contains("white dress"))
+        assertFalse(prompt.contains("school uniform"))
+        assertTrue(prompt.contains("lace lingerie"))
+        assertTrue(prompt.contains("black stockings"))
+        assertTrue(prompt.contains("bikini"))
+    }
 }

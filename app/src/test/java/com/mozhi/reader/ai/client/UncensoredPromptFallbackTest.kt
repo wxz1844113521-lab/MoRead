@@ -10,6 +10,7 @@ import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.media.UncensoredPromptSettings
 import com.mozhi.reader.core.media.UncensoredPromptSettingsStore
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
@@ -102,5 +103,23 @@ class UncensoredPromptFallbackTest {
         assertEquals("nsfw-dir", emptyStore.current().nsfwDirectorPresetId)
         emptyStore.setUncensoredModel(null, "")
         assertNull(emptyStore.current().uncensoredProviderId)
+    }
+
+    @Test fun nsfwModeThrowsExplicitlyWhenUncensoredModelMissingOrDeletedWithoutFallingBackToCensored() = runBlocking {
+        val store = UncensoredPromptSettingsStore.inMemory(
+            UncensoredPromptSettings(uncensoredProviderId = 99L, uncensoredModelName = "deleted-model")
+        )
+        val dao = mockk<AiProviderDao>(relaxed = true)
+        coEvery { dao.getProvider(99L) } returns null
+        val safeResolved = ResolvedChatClient(mockk(relaxed = true), ChatOptions.Default, safeProvider, safeModel.modelName)
+        val factory = mockk<AiClientFactory>(relaxed = true)
+        coEvery { factory.forRole(ModelRole.IMAGE_PROMPT) } returns safeResolved
+        val resolver = IllustrationPromptClientResolver(factory, store, dao)
+
+        val thrown = runCatching {
+            resolver.runWithContentFilterFallback(isNsfw = true) { "should-not-run" }
+        }.exceptionOrNull()
+        assertTrue(thrown is UncensoredModelUnavailableException)
+        coVerify(exactly = 0) { factory.forRole(ModelRole.IMAGE_PROMPT) }
     }
 }

@@ -34,10 +34,12 @@ import com.mozhi.reader.core.illustration.automation.toSimpleState
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.ai.client.UncensoredModelUnavailableException
 import com.mozhi.reader.core.media.ImageApiPreset
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.ImageGenerationDispatchSettings
 import com.mozhi.reader.core.media.ImageProviderProfile
 import com.mozhi.reader.core.media.UncensoredPromptSettings
 import com.mozhi.reader.core.media.UncensoredPromptSettingsStore
@@ -111,6 +113,7 @@ class SelectionDirectAndSimpleModeTest {
         val apiSettings = mockk<ImageApiSettingsStore>()
         every { apiSettings.presets } returns flowOf(presets)
         every { apiSettings.activePresetId } returns flowOf("sfw-relay")
+        every { apiSettings.generationDispatchSettings } returns flowOf(ImageGenerationDispatchSettings())
         coEvery { apiSettings.current() } returns ImageApiSettings(provider = ImageApiProvider.OPENAI_IMAGES, activePresetId = "sfw-relay", sfwOnly = true)
 
         val uncensoredProvider = AiProviderEntity(2L, "无审查模型", "https://uncensored.test/v1", "k2", AiProviderType.CHAT, createdAt = 2L)
@@ -190,5 +193,13 @@ class SelectionDirectAndSimpleModeTest {
         assertEquals(1, persisted.size)
         val savedShot = runtime.sessions.get(draft.sessionId).shots.single()
         assertEquals(ShotStatus.ADOPTED, savedShot.status)
+
+        // Missing uncensored model in NSFW mode fails explicitly instead of falling back to regular model
+        val emptyResolver = IllustrationPromptClientResolver.forTesting(clients, UncensoredPromptSettingsStore.inMemory())
+        val unconfiguredEngine = SelectionDirectIllustrationEngine(runtime, apiSettings, UncensoredPromptSettingsStore.inMemory(), emptyResolver)
+        val missingError = runCatching {
+            unconfiguredEngine.draftPrompt(7L, 0, listOf(passage), SelectionDirectOverrides(isNsfw = true))
+        }.exceptionOrNull()
+        assertTrue(missingError is UncensoredModelUnavailableException)
     }
 }

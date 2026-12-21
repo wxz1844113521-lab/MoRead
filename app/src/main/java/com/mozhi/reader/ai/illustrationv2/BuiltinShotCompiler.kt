@@ -286,9 +286,7 @@ object BuiltinShotCompiler {
                 if (baseApp.isNotBlank()) appearanceParts += baseApp
             }
             if (plan.appearance.isNotBlank()) {
-                val planApp = if (nude) NsfwPromptSanitizer.stripWardrobeTokens(plan.appearance, tags = useTags)
-                else plan.appearance
-                if (planApp.isNotBlank()) appearanceParts += planApp
+                appearanceParts += plan.appearance
             }
             if (!nude) {
                 if (usableBaseline(match.outfit)) outfitParts += match.outfit
@@ -298,9 +296,7 @@ object BuiltinShotCompiler {
             }
         } else {
             if (plan.appearance.isNotBlank()) {
-                val planApp = if (nude) NsfwPromptSanitizer.stripWardrobeTokens(plan.appearance, tags = useTags)
-                else plan.appearance
-                if (planApp.isNotBlank()) appearanceParts += planApp
+                appearanceParts += plan.appearance
             }
             if (plan.outfit.isNotBlank()) outfitParts += plan.outfit
         }

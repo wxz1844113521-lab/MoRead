@@ -21,6 +21,21 @@ object NsfwPromptSanitizer {
 
     private val WEIGHT_WRAPPER_REGEX = Regex("""^\s*(?:\d+(?:\.\d+)?\s*::\s*)?(.*?)(?:\s*::)?\s*$""")
 
+    private val CJK_CLOTHING_NOUN =
+        "(?:连衣裙|长裙|短裙|裙子|衬衫|外套|大衣|斗篷|披风|长袍|和服|汉服|制服|校服|西装|铠甲|毛衣|卫衣|长裤|短裤|睡衣|泳装|围巾|手套|丝袜|长靴|鞋子|帽子|兜帽|服装|服饰|衣裙)"
+
+    private val CJK_WARDROBE_PHRASE_REGEX = Regex(
+        """(?:身着|身穿|穿着|披着|戴着|脚踩|脚穿)[^，,;；。！？\n]*?$CJK_CLOTHING_NOUN(?:(?:与|和|及|、|配)[^，,;；。！？\n]*?(?:$CJK_CLOTHING_NOUN|袜|靴|鞋))*的?"""
+    )
+
+    private val ENGLISH_CLOTHING_NOUN =
+        "(?:dress|gown|skirt|shirt|blouse|coat|jacket|cloak|cape|robe|kimono|hanfu|yukata|uniform|suit|armor|armour|sweater|hoodie|vest|pants|trousers|jeans|shorts|pajamas|nightgown|bikini|swimsuit|apron|scarf|gloves|stockings|tights|socks|boots|shoes|heels|hat|hood|veil|outfit|clothes|clothing|attire)"
+
+    private val ENGLISH_WARDROBE_PHRASE_REGEX = Regex(
+        """\b(?:wearing|dressed\s+in)\s+(?:(?:a|an|the)\s+)?[^,.;\n]*?\b$ENGLISH_CLOTHING_NOUN\b(?:\s*(?:and|with)\s+(?:(?:a|an|the)\s+)?[^,.;\n]*?\b$ENGLISH_CLOTHING_NOUN\b)*""",
+        RegexOption.IGNORE_CASE
+    )
+
     fun containsNsfwSignal(text: String): Boolean =
         text.isNotBlank() && NSFW_SIGNAL_REGEX.containsMatchIn(text)
 
@@ -35,10 +50,23 @@ object NsfwPromptSanitizer {
                 .joinToString(", ")
         } else {
             raw.split(',', '，', ';', '；', '\n', '\r')
-                .map { it.trim() }
-                .filter { clause -> clause.isNotEmpty() && !ImagePromptQuality.isWardrobeToken(clause) }
+                .mapNotNull { clause -> cleanProseClause(clause) }
                 .joinToString(", ")
         }
+    }
+
+    private fun cleanProseClause(clause: String): String? {
+        val trimmed = clause.trim()
+        if (trimmed.isEmpty()) return null
+        if (!ImagePromptQuality.isWardrobeToken(trimmed)) return trimmed
+        val stripped = CJK_WARDROBE_PHRASE_REGEX.replace(trimmed, "")
+            .let { ENGLISH_WARDROBE_PHRASE_REGEX.replace(it, "") }
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+            .trim('的', '与', '和', '及', '、', ',', '，', ';', '；', ' ')
+            .trim()
+        if (stripped.isEmpty()) return null
+        return stripped.takeUnless { ImagePromptQuality.isWardrobeToken(it) }
     }
 
     /** Removes NSFW-blocking tokens from [negative] while preserving quality and anatomy negatives. */

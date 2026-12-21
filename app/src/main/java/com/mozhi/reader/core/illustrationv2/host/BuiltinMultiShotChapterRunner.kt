@@ -279,7 +279,7 @@ internal object BuiltinMultiShotChapterRunner {
         onShotClosed: (suspend (BuiltinPlannedShot) -> Unit)? = null
     ): List<BuiltinPlannedShot> {
         val streamed = ArrayList<BuiltinPlannedShot>()
-        var emittedCount = 0
+        val emittedKeys = LinkedHashSet<String>()
         val emitQueue = Channel<BuiltinPlannedShot>(Channel.UNLIMITED)
         return coroutineScope {
             val emitterJob = if (onShotClosed != null) {
@@ -294,15 +294,22 @@ internal object BuiltinMultiShotChapterRunner {
                 options = options,
                 idleTimeoutMs = idleTimeoutMs,
                 onAttemptStart = {
-                    synchronized(streamed) { streamed.clear() }
+                    var seenInAttempt = 0
                     parser = StreamingMultiShotParser { block ->
                         BuiltinMultiShotPlanner.parseShot(block)?.let { shot ->
+                            val key = StDirectorHostSupport.normalizedStreamShotKey(
+                                anchor = shot.source,
+                                scene = listOf(shot.scene, shot.title, shot.moment).filter(String::isNotBlank).joinToString("|"),
+                                fallbackIndex = seenInAttempt
+                            )
+                            seenInAttempt++
                             val shouldEmit = synchronized(streamed) {
-                                streamed += shot
-                                streamed.size > emittedCount
+                                if (emittedKeys.add(key)) {
+                                    streamed += shot
+                                    true
+                                } else false
                             }
                             if (shouldEmit && onShotClosed != null) {
-                                synchronized(streamed) { emittedCount = streamed.size }
                                 emitQueue.trySend(shot)
                             }
                         }

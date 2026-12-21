@@ -3,11 +3,14 @@ package com.mozhi.reader.core.illustrationv2.host
 import com.mozhi.reader.ai.client.IllustrationPromptClientResolver
 import com.mozhi.reader.ai.illustrationv2.ChapterFloorSplitter
 import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
+import com.mozhi.reader.ai.illustrationv2.FrozenPrompt
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.PlannedShot
 import com.mozhi.reader.ai.illustrationv2.ProposedShot
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
+import com.mozhi.reader.ai.illustrationv2.ShotVersion
+import com.mozhi.reader.ai.illustrationv2.fingerprint
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.stpreset.StDirectorImage
@@ -248,15 +251,42 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                     }
                 } catch (err: Exception) {
                     if (err is CancellationException) throw err
+                    val detail = err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName
                     runCatching {
                         runtime.sessions.update(session.id) { cur ->
                             cur.copy(shots = cur.shots.map { s ->
-                                if (s.id != shotId) s else s.copy(
-                                    status = ShotStatus.FAILED,
-                                    versions = s.versions.map { v ->
-                                        if (v.id == s.activeVersionId) v.copy(status = ShotStatus.FAILED, error = err.message.orEmpty()) else v
+                                if (s.id != shotId) s else {
+                                    val activeId = s.activeVersionId
+                                    val updatedVersions = if (activeId != null && s.versions.any { it.id == activeId }) {
+                                        s.versions.map { v ->
+                                            if (v.id == activeId) v.copy(status = ShotStatus.FAILED, error = detail) else v
+                                        }
+                                    } else {
+                                        s.versions + ShotVersion(
+                                            id = UUID.randomUUID().toString(),
+                                            frozenPrompt = FrozenPrompt(
+                                                recipe = cur.input.recipe,
+                                                positive = s.summary,
+                                                negative = "",
+                                                character = emptyList(),
+                                                loreFingerprint = cur.input.lore.fingerprint,
+                                                configFingerprint = cur.input.configFingerprint,
+                                                bodyHash = cur.input.bodyHash,
+                                                fingerprint = "",
+                                                approvedInputFingerprint = sessionFingerprint(cur.input),
+                                                baseRecipe = cur.input.recipe
+                                            ),
+                                            status = ShotStatus.FAILED,
+                                            createdAt = System.currentTimeMillis(),
+                                            error = detail
+                                        )
                                     }
-                                )
+                                    s.copy(
+                                        status = ShotStatus.FAILED,
+                                        versions = updatedVersions,
+                                        activeVersionId = activeId ?: updatedVersions.last().id
+                                    )
+                                }
                             })
                         }
                     }
@@ -311,10 +341,13 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         schemeId: String,
         first: StreamedShotEnvelope
     ): GenerationSession {
+        val normalizedPassage = first.passage.copy(id = "st-img-0")
+        val normalizedImage = first.stImage.copy(order = 0)
+        val normalizedProposal = first.proposal.copy(passageIds = listOf(normalizedPassage.id))
         val base = runtime.snapshot(
             bookId = bookId,
             chapterIndex = chapterIndex,
-            passages = listOf(first.passage),
+            passages = listOf(normalizedPassage),
             selections = selections,
             schemeId = schemeId,
             instruction = "",
@@ -324,15 +357,15 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             stDirector = StDirectorSnapshot(
                 presetId = first.presetId,
                 presetName = first.presetName,
-                images = listOf(first.stImage),
+                images = listOf(normalizedImage),
                 loreHits = first.loreHits
             )
         )
-        val window = LoreMatcher.windowBefore(body, first.passage.startOffset, readableEnd)
+        val window = LoreMatcher.windowBefore(body, normalizedPassage.startOffset, readableEnd)
         return runtime.sessions.create(
             input = input,
-            groups = listOf(listOf(first.passage.id)),
-            proposals = listOf(first.proposal),
+            groups = listOf(listOf(normalizedPassage.id)),
+            proposals = listOf(normalizedProposal),
             windows = listOf(window)
         )
     }
@@ -346,7 +379,16 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         val addedIds = ArrayList<String>(batch.size)
         runtime.sessions.update(sessionId) { current ->
             val startOrder = current.shots.size
-            val newPassages = current.input.passages + batch.map { it.passage }
+            val preparedPassages = batch.mapIndexed { idx, item ->
+                item.passage.copy(id = "st-img-${startOrder + idx}", stableAnchor = "")
+            }
+            val verifiedPassages = validateHostPassages(
+                body = body,
+                readableEnd = readableEnd,
+                chapterIndex = current.input.chapterIndex,
+                passages = preparedPassages
+            )
+            val newPassages = current.input.passages + verifiedPassages
             val existingSnap = current.input.stDirector
             val newSnap = existingSnap?.copy(
                 images = existingSnap.images + batch.mapIndexed { i, item ->
@@ -358,21 +400,27 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             val updatedExistingShots = current.shots.map { shot ->
                 shot.copy(
                     versions = shot.versions.map { v ->
-                        v.copy(frozenPrompt = v.frozenPrompt.copy(approvedInputFingerprint = newFingerprint))
+                        v.copy(
+                            frozenPrompt = v.frozenPrompt.copy(
+                                approvedInputFingerprint = newFingerprint,
+                                fingerprint = fingerprint(newFingerprint + v.frozenPrompt.recipe.encode())
+                            )
+                        )
                     }
                 )
             }
             val newShots = batch.mapIndexed { idx, item ->
                 val id = UUID.randomUUID().toString()
                 addedIds += id
+                val passage = verifiedPassages[idx]
                 PlannedShot(
                     id = id,
                     order = startOrder + idx,
-                    passageIds = listOf(item.passage.id),
+                    passageIds = listOf(passage.id),
                     summary = item.proposal.summary,
                     suggestedFraming = item.proposal.suggestedFraming,
                     characterKeys = item.proposal.characterKeys,
-                    loreWindow = LoreMatcher.windowBefore(body, item.passage.startOffset, readableEnd)
+                    loreWindow = LoreMatcher.windowBefore(body, passage.startOffset, readableEnd)
                 )
             }
             current.copy(input = newInput, shots = updatedExistingShots + newShots)

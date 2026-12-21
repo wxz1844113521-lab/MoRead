@@ -64,10 +64,8 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 throw cancelled
             } catch (error: Exception) {
                 if (runtime.activeStDirectorPreset() != null) throw error
-                val updatedTask = runtime.sessions.let { null }
-                @Suppress("UNUSED_VARIABLE") val ignored = updatedTask
-                // Builtin streaming failed before emitting shots: fall back via pickChapter below,
-                // preserving transient 429/5xx if fallback also yields nothing.
+                if (isTransientPlanningError(error)) throw error
+                // Builtin streaming failed before emitting shots: fall back via pickChapter below.
                 runCatching {
                     val chapter = runtime.context(task.bookId, task.chapterIndex, fullChapterAuthorized = true, includeSoftCharacters = true)
                     val builtinLimit = illustrationDensityLimit(policy, chapter.body.length)

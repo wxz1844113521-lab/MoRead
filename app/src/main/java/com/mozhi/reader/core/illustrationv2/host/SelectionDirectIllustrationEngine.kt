@@ -2,6 +2,7 @@ package com.mozhi.reader.core.illustrationv2.host
 
 import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.IllustrationPromptClientResolver
+import com.mozhi.reader.ai.client.UncensoredModelUnavailableException
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.director.DirectorPromptBuilder
@@ -45,6 +46,7 @@ data class SelectionDirectOverrides(
     val useUncensoredModel: Boolean = isNsfw,
     val schemeId: String? = null,
     val stylePresetId: String? = null,
+    val directorPresetId: String? = null,
     val selectedCharacterKeys: Set<String>? = null,
     val extraInstruction: String = ""
 )
@@ -138,6 +140,10 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         overrides: SelectionDirectOverrides = SelectionDirectOverrides()
     ): SelectionDirectDraft = withContext(Dispatchers.IO) {
         require(passages.isNotEmpty()) { "请先选择正文选段。" }
+        if (overrides.isNsfw && overrides.useUncensoredModel) {
+            promptResolver.resolveUncensoredClientOrNull()
+                ?: throw UncensoredModelUnavailableException()
+        }
         val presets = apiSettings.presets.first()
         val effectiveSchemeId = resolveSchemeId(overrides, presets)
         val schemeName = presets.firstOrNull { it.id == effectiveSchemeId }?.name ?: effectiveSchemeId
@@ -165,8 +171,11 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             runtime.stylePresets.load().presets.firstOrNull { it.id == id }
         } ?: runtime.stylePresets.activeStyleForBook(bookId)
         val uncensoredConfig = uncensoredSettings.current()
-        val directorPreset = if (overrides.isNsfw && !uncensoredConfig.nsfwDirectorPresetId.isNullOrBlank()) {
-            runtime.directorPresets.load().presets.firstOrNull { it.id == uncensoredConfig.nsfwDirectorPresetId }
+        val allDirectors = runtime.directorPresets.load().presets
+        val directorPreset = overrides.directorPresetId?.takeIf(String::isNotBlank)?.let { id ->
+            allDirectors.firstOrNull { it.id == id }
+        } ?: if (overrides.isNsfw && !uncensoredConfig.nsfwDirectorPresetId.isNullOrBlank()) {
+            allDirectors.firstOrNull { it.id == uncensoredConfig.nsfwDirectorPresetId }
                 ?: runtime.directorPresets.resolveCurrent(resolvedImage.client.capabilities.tags)
         } else {
             runtime.directorPresets.resolveCurrent(resolvedImage.client.capabilities.tags)
@@ -175,8 +184,7 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         val overriddenCharacters = if (overrides.isNsfw) {
             baseInput.characterSnapshot.map { ch ->
                 ch.copy(
-                    appearance = NsfwPromptSanitizer.stripWardrobeTokens(ch.appearance, tags = !ch.appearance.containsHan())
-                        .ifBlank { ch.appearance },
+                    appearance = NsfwPromptSanitizer.stripWardrobeTokens(ch.appearance, tags = !ch.appearance.containsHan()),
                     wardrobe = ""
                 )
             }
@@ -369,6 +377,9 @@ class SelectionDirectIllustrationEngine @Inject constructor(
 
     internal suspend fun resolveSchemeId(overrides: SelectionDirectOverrides, presets: List<ImageApiPreset>): String {
         val current = apiSettings.current()
+        val sfwOnlyIds = runCatching {
+            apiSettings.generationDispatchSettings.first().routing.sfwOnlyPresetIds
+        }.getOrDefault(emptySet())
         val requestedId = overrides.schemeId ?: current.activePresetId
         val requestedPreset = requestedId?.let { id -> presets.firstOrNull { it.id == id } }
         if (!overrides.isNsfw) {
@@ -376,12 +387,13 @@ class SelectionDirectIllustrationEngine @Inject constructor(
                 ?: presets.firstOrNull()?.id
                 ?: throw NoActiveImageSchemeException("请先在设置中保存一个生图方案。")
         }
-        if (requestedPreset != null && !requestedPreset.profile.isSfwOnly) {
+        fun allowsNsfw(preset: ImageApiPreset) = !preset.profile.isSfwOnly && preset.id !in sfwOnlyIds
+        if (requestedPreset != null && allowsNsfw(requestedPreset)) {
             return requestedPreset.id
         }
         val nsfwCapable = presets.firstOrNull {
-            !it.profile.isSfwOnly && it.provider == ImageApiProvider.NOVELAI
-        } ?: presets.firstOrNull { !it.profile.isSfwOnly }
+            allowsNsfw(it) && it.provider == ImageApiProvider.NOVELAI
+        } ?: presets.firstOrNull(::allowsNsfw)
         return nsfwCapable?.id
             ?: throw IllegalStateException("当前生图方案仅限全年龄（sfwOnly），请新增或切换非全年龄方案（如 NovelAI）。")
     }
