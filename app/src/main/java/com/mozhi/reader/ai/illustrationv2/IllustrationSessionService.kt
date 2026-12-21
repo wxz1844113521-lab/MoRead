@@ -100,6 +100,24 @@ class IllustrationSessionService(
         })
     }
 
+    suspend fun generateApproved(
+        sessionId: String,
+        shotIds: List<String>,
+        candidatesPerShot: Int = 1,
+        beforeImageRequest: suspend (requestKey: String, count: Int) -> Unit = { _, _ -> },
+        onImageRequestSettled: suspend (requestKey: String) -> Unit = {},
+        onImageGenerated: suspend (expectedImages: Int, generatedImages: Int) -> Unit = { _, _ -> },
+        continueOnShotFailure: Boolean = false,
+        onShotCandidateReady: suspend (shotId: String) -> Unit = {},
+        interShotCooldownMillis: Long = 0L,
+        interShotCooldown: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+        concurrency: Int = 1
+    ) = runGenerateApproved(
+        sessionId, shotIds, candidatesPerShot, beforeImageRequest, onImageRequestSettled,
+        onImageGenerated, continueOnShotFailure, onShotCandidateReady,
+        interShotCooldownMillis, interShotCooldown, concurrency
+    )
+
     internal suspend fun prepareNextCandidateStep(sessionId: String, shotId: String): ShotCandidateStep =
         sessionLock(sessionId).withLock {
             val session = repository.get(sessionId)

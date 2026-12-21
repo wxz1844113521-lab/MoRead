@@ -9,6 +9,7 @@ import com.mozhi.reader.ai.illustrationv2.ProposedShot
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.fingerprint
+import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.stpreset.StDirectorImage
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
@@ -357,7 +358,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
 
     private fun PlannedShot.activeVersionOrNull() = versions.firstOrNull { it.id == activeVersionId }
 
-    private fun sortShotIdsByStartOffset(
+    private suspend fun sortShotIdsByStartOffset(
         runtime: NovelAiIllustrationRuntime,
         sessionId: String,
         shotIds: List<String>

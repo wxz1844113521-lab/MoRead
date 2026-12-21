@@ -111,7 +111,7 @@ internal fun GlobalDirectorPresetPageContent(
     ) {
         notice?.takeIf(String::isNotBlank)?.let { CenterBanner(it, error = noticeIsError) }
         importError?.let { CenterBanner(it, error = true) }
-        CenterBanner(stringResource(R.string.v139_director_execution_hint))
+        CenterBanner(stringResource(R.string.v139_director_execution_hint), error = false)
 
         MoReadSection(
             title = stringResource(R.string.v134_director_import_title),

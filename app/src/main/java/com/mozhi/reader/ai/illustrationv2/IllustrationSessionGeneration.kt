@@ -19,7 +19,7 @@ private data class ShotRunResult(
     val aborted: Boolean = false
 )
 
-internal suspend fun IllustrationSessionService.generateApproved(
+internal suspend fun IllustrationSessionService.runGenerateApproved(
     sessionId: String,
     shotIds: List<String>,
     candidatesPerShot: Int = 1,
