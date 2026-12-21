@@ -9,7 +9,6 @@ import androidx.compose.ui.test.performClick
 import com.mozhi.reader.ai.illustrationv2.FrozenPrompt
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.GenerationSessionInput
-import com.mozhi.reader.ai.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.ai.illustrationv2.PlannedShot
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import com.mozhi.reader.ai.illustrationv2.SessionAsset
@@ -18,6 +17,7 @@ import com.mozhi.reader.ai.illustrationv2.ShotVersion
 import com.mozhi.reader.ai.lorebook.LoreSnapshot
 import com.mozhi.reader.ai.media.ImageRecipe
 import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.library.IllustrationRepository
