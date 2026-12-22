@@ -223,7 +223,7 @@ internal fun ReaderIllustrationQuickPanelContent(
                 modifier = Modifier.testTag("reader-illustration-open-studio")
             ) {
                 Text(
-                    stringResource(R.string.i18n_cleanup_illustration_center_entry) + " ›",
+                    stringResource(R.string.i18n_cleanup_illustration_center_entry),
                     style = MaterialTheme.typography.labelLarge,
                     color = accent
                 )

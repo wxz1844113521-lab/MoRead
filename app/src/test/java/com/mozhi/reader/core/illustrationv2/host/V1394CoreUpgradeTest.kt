@@ -203,7 +203,7 @@ class V1394CoreUpgradeTest {
                 id = "st-floor-test",
                 name = "ST测试",
                 entries = listOf(
-                    StPresetEntry(identifier = "sys", name = "sys", role = "system", content = "LEDGER={{前章台账}} CTX={{上下文}} BODY={{正文}}")
+                    StPresetEntry(identifier = "sys", name = "sys", role = "system", content = "LEDGER={{分镜账本}} CTX={{上下文}} BODY={{正文}}")
                 )
             )
         )

@@ -139,7 +139,7 @@ internal fun ReaderPromptDetailDialogContent(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 400.dp)
                     .verticalScroll(rememberScrollState())
                     .testTag("prompt-detail-dialog"),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
