@@ -80,7 +80,6 @@ import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun ReaderIllustrationViewer(
@@ -279,7 +278,7 @@ internal fun ReaderIllustrationViewerContent(
                                 else if (totalDragX >= 80f) goTo(index - 1)
                             } else if (!movedPastSlop && (lastUptime - startUptime) < 300L) {
                                 val now = lastUptime
-                                if (now - lastTapUpTime in 1L..260L) {
+                                if (lastTapUpTime > 0L && now - lastTapUpTime in 1L..260L) {
                                     pendingSingleTapJob?.cancel()
                                     pendingSingleTapJob = null
                                     lastTapUpTime = 0L
