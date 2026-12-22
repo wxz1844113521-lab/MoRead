@@ -1,21 +1,22 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-22 12:41 +08:00 · v1.39.5 流式并发闭环根治 + 画本章 P0 修复 + 5 项 Review 打磨云端全绿发包）
+## 当前快照（2026-12-22 14:36 +08:00 · v1.39.6 恢复正文实时规划占位 UI + 根治旧版本章节重规划失败云端全绿发包）
 
 - **活跃分支与远端**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。
-- **最新关键提交**：v1.39.5 主提交 `2ba9b2c` → 占位间距/能力声明与弹窗提示置顶修正 `b25f80f`（APK 对应）→ 本次交接账本同步（`[skip ci]`）；前序 v1.39.4 为 `040fcc7` / `36acc52`。
-- **云端验收与 APK**：GitHub Actions run `#50972200482` 全绿（`2026-12-22T04:27:51Z` → `04:40:50Z`，12m59s；**14 套件，76/76 单测全过**，0 失败/错误/跳过：含 `V1395FlowPipelineTest` 5/5、`V1395ReviewFixesTest` 3/3、`V1394CoreUpgradeTest` 4/4、`V1394UiRedesignPreviewTest` 8/8、`V139UiFlowPreviewTest` 16/16、`NovelAiIllustrationAutomationProcessorTest` 8/8、`Wave3ReaderExperienceTest` 7/7、`ChapterPlanDialogTest` 5/5、`CharacterSectionArchitectureTest` 5/5、`EmbeddedArtAdmissionTest` 5/5、`ReaderIllustrationViewerTest` 3/3、`StreamingStImageParserAndPipelineTest` 3/3、`SelectionDirectAndSimpleModeTest` 2/2、`HardcodedTextRatchetTest` 2/2）；已覆盖发布预发布 tag `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.16 MB / 29,526,947 字节**，更新于 `2026-12-22T04:40:45Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
-- **本轮完成（v1.39.5 · 2 项 P0 根治 + 3 项 P1 修复 + 2 项 P2 打磨）**：
-  - **P0-1 画本章误跳旧弹窗**：`ReaderIllustrationQuickPanel` 顶栏改回 `onStartBatch(1)`、`ReaderScreen.illustrateChapter` 统一原地流式直出（不跳智绘旧弹窗）；`ChapterPlanDialog` 移除旧版 `2/5/10 镜` 胶囊并改为统一纸墨数字滚轮（`1..20 镜`），阻断提示置顶。
-  - **P0-2 流式闭环根治**：① `AUTO_ILLUSTRATION` 与 `IMMERSIVE` 在流式管线/Processor/Worker 中统一自动采用上屏；② `NovelAiSessionGateway.adopt()` 写入当前时间戳确保刚采用图在当前页立即放行；③ `EmbeddedArtPlaceholder` 仅读最新/活跃会话、无活跃任务时不渲染陈旧进行中占位且放宽附近 `<=80` 字符正式图互斥；④ `StreamingChapterIllustrationPipeline` + `StreamingShotBatchExecutor` + `IllustrationSessionGeneration` 改造成真异步生产者-并发消费者（`Semaphore(1..4)` + `sessionLock` + 指纹同步）；⑤ `StPresetFrozenPrompt.repairDraftPrompt` 先做确定性清洗复验、不可修明确标 `FAILED`；`ChatStreamSupport.DEFAULT_STREAM_IDLE_TIMEOUT_MS` 收紧至 `90_000L`。
-  - **P1/P2 Review 打磨**：`PromptBreakdownSupport` 权重块感知分词 + 传入画风/导演/方案前缀 + `[ke-ta]`/`year_20xx` 剥离；`PromptTranslationService` 去 `<think>`、NSFW 直达无审查、拦截中英文软拒答且自动切无审查重试不入缓存；`ReaderIllustrationViewer` 合并为统一 `awaitEachGesture` 状态机（未放大滑屏切图/捏合缩放/放大带边界平移）；`StDirectorHostSupport` 多片容错隔离；`GenericCharacterNames`（`core/`）+ `CharacterGroupPartition` 自动折叠泛称路人。
-  - **门禁**：`check_governance.py` PASS（1971 源码文件，0 违规）；未改 Room 版本/表结构；双语 XML 无新增缺键；`HardcodedTextRatchetTest` 2/2 通过。
+- **最新关键提交**：v1.39.6 主提交 `6a0a7cb` → 新单测导入与参数对齐 `b217abd`（APK 对应）→ 本次交接账本同步（`[skip ci]`）；前序 v1.39.5 为 `b25f80f` / `8946044`。
+- **云端验收与 APK**：GitHub Actions run `#50989641526` 全绿（`2026-12-22T06:22:39Z` → `06:36:12Z`，13m33s；**11 套件，71/71 单测全过**，0 失败/错误/跳过：含 `V1396PlaceholderAndReplanTest` 6/6、`V1395FlowPipelineTest` 5/5、`V1395ReviewFixesTest` 3/3、`IllustrationAutomationAvailabilityTest` 16/16、`IllustrationAutomationRepositoryTest` 13/13、`NovelAiIllustrationAutomationProcessorTest` 8/8、`Wave3ReaderExperienceTest` 7/7、`EmbeddedArtAdmissionTest` 5/5、`IllustrationStoryboardDeleteTest` 3/3、`StreamingStImageParserAndPipelineTest` 3/3、`HardcodedTextRatchetTest` 2/2）；已覆盖发布预发布 tag `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.16 MB / 29,526,947 字节**，更新于 `2026-12-22T06:36:07Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **本轮完成（v1.39.6 · 实时占位 UI 恢复 + 旧版本章节重规划根治）**：
+  - **正文实时规划占位 UI**：`GenerationSessionStore` 新增按 `file.canonicalPath` 共享的 `revisions: StateFlow<Long>`，每次 `write()` 原子递增；`ReaderArtPlaceholderFeed` 订阅 `revisions` 并透传 `resolveOffset`；`StreamingChapterIllustrationPipeline` 建好初始会话即标 `SessionStatus.RUNNING`（`finally` 异常安全收敛为 `INTERRUPTED` 不留死框）；`ReaderScreen` 的 `adoptedChapterOffsets` 合并显示/原始坐标以兼容简繁转换互斥。
+  - **旧版本章节重规划与孤儿 `sessionId` 根治**：`NovelAiIllustrationAutomationProcessor` 遇孤儿/错章/未授权 `sessionId` 或跨版本 `SessionInvalidException` 时自动丢弃旧会话并最多 1 次走最新流式管线重规划（保留已采用正式插图）；`IllustrationAutomationRepository.enqueueOrRequeue` 支持 `forceReplan`（单章「画本章」强制重置历史 `COMPLETED/PLANNED` 等非进行中任务并清 `sessionId` 与计数；批量连画保持跳过已完成章）；`retryChapterUnfinished` 检测缺失会话时一并清 `sessionId`；`IllustrationAutomationDao` 新增 `clearChapterTaskSessions`（无 schema/版本变更），`clearChapterSessionsAndAdopted` 清空章节会话时同步清理任务引用。
+  - **门禁**：`check_governance.py` PASS（1972 源码文件，0 违规）；未改 Room 版本/表结构；`HardcodedTextRatchetTest` 2/2 通过。
 - **本地遗留 / 已知边界**：未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/` 完整保留；`ReaderIllustrationQuickPanelTest.kt` 为历史未对齐旧测试未改动。
-- **待办与下一步**：① 真机安装最新 `v1.39-preview` APK 复测（原地「画本章」、自动边读边画并发出图秒插正文、无幽灵虚线框、提示词剥离与翻译无软拒答、查看器手势切图缩放、泛称路人折叠、ST 长章单片容错）；② 视情况对齐其余历史未对齐旧测试。
+- **待办与下一步**：① 真机安装最新 `v1.39-preview` APK 复测（规划/生图期间正文实时出现「正在规划此幕… / 正在绘制此幕…」并秒级换图、重规划旧版本已完成/已规划章节不报错、清空会话后立刻重画）；② 视情况对齐其余历史未对齐旧测试。
 
 ---
 
 ## 历史记录
+
+### 快照（2026-12-22 12:41 +08:00 · v1.39.5 流式并发闭环根治 + 画本章 P0 修复 + 5 项 Review 打磨云端全绿发包）
 
 ### 快照（2026-12-22 11:05 +08:00 · v1.39.4 真机 7 项修复与体验重构云端全绿发包）
 
