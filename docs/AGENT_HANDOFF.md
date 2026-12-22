@@ -1,6 +1,23 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-22 00:22 +08:00 · Priority B 全 App 界面大扫除云端全绿发包）
+## 当前快照（2026-12-22 10:27 +08:00 · v1.39.3 整章无缝 NSFW + 构图多样化 + 按需高还原精画云端全绿发包）
+
+- **活跃分支与远端**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。
+- **最新关键提交**：v1.39.3 主提交 `b86125c`（APK 对应）→ 本次交接账本同步（`[skip ci]`）；前序 Priority B 为 `4c94abe`。
+- **云端验收与 APK**：GitHub Actions run `#50951741661` 全绿（13m53s；**21 套件，109/109 单测全过**，0 失败/错误/跳过，含 `V139UiFlowPreviewTest` 16/16、`HardcodedTextRatchetTest` 2/2、`ChapterNsfwAndCompositionUpgradeTest` 5/5、`ChapterNsfwAndHighFidelityPipelineTest` 3/3）；已覆盖发布预发布 tag `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.11 MB / 29,479,339 字节**，更新于 `2026-12-22T02:26:28Z`；Release `target_commitish` 元数据仍显示旧 `ce0dada`，附件本身为 `b86125c`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **本轮完成（v1.39.3 · 核心生图能力升级）**：
+  - 整章自动配图无缝 NSFW 路由：新增 `ChapterNsfwDetector.kt`（零 LLM 轻量词信号检测）与 `ChapterNsfwRoutingSupport.kt`（共享章节 NSFW 解析、避开 `sfwOnly` 方案与 blacklist、提示词与常服剥离、负面词清洗）；扩展 `UncensoredPromptSettingsStore` 新增 `ChapterNsfwMode`（默认 `AUTO_DETECT` / `ALWAYS_ON` / `OFF`），接线 `NovelAiIllustrationRuntime`、`StDirectorHostSupport`、`BuiltinMultiShotChapterRunner`、`StreamingChapterIllustrationPipeline`、`NovelAiIllustrationAutomationProcessor` 与生图设置页，遇 NSFW 章节未配无审查模型时显式抛 `UncensoredModelUnavailableException` 严禁静默回落审查模型。
+  - 分镜构图多样化：更新 `BuiltinMultiShotPlanner.kt` 与 `DirectorModels.kt`，引入景别/机位多样性硬约束与跨 floor `previousCompositions` 去重，避免重复正面站姿。
+  - 按需高还原精画档：新增 `HighFidelityPromptSupport.kt`（扩大前文语境至 1200 字/8 段、注入精画指令、安全提升采样步数且不改全局配置）；在选段直出卡顶栏新增「精画」胶囊开关（`ReaderSelectionDirectSheet`）并在长按插图快捷菜单新增「高还原精画」（`ReaderArtQuickSheet`）。
+  - 验收与门禁：`strings_v139.xml` 中英双语 `167/167` 对齐、`feature/` 新增硬编码中文 `0` 处、`check_governance.py` PASS（1959 源码文件）；本地预览画廊 `app/build/outputs/ui-preview/v1393-cloud/v139/index.html`（17 文件）。
+- **本地遗留 / 已知边界**：未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/` 完整保留；首轮 `#50942379318` 遇单次云端测试挂起后取消，重跑 `#50951741661` 与精简定位 `#50950848510`（23/23）均全绿。
+- **待办与下一步**：① 真机安装最新 `v1.39-preview` APK 复测整章自动配图无审查模式开关（默认自动识别）、亲密章自动切无审查模型与去常服、选段「精画」开关与长按「高还原精画」；② 复测分镜构图多样化效果；③ 视情况对齐其余历史未对齐旧测试。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-22 00:22 +08:00 · Priority B 全 App 界面大扫除云端全绿发包）
 
 - **活跃分支与远端**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。
 - **最新关键提交**：Priority B 主提交 `bcaf7b1` → 编译修复 `0a19118` → 基线锁与 locale 修复 `4c94abe`（APK 对应）→ 本次交接账本同步（`[skip ci]`）。
@@ -14,8 +31,6 @@
 - **待办与下一步**：① 真机安装最新 `v1.39-preview` APK 复测 Priority B（划词首排生图/朗读、伴读入口收拢、睡眠定时/TTS/自动阅读/VN/向导滚轮、服务商弹窗）；② 推进整章自动配图无缝 NSFW 模式、分镜构图多样化与按需高还原重画档；③ 视情况对齐上述 3 个历史测试。
 
 ---
-
-## 历史记录
 
 ### 快照（2026-12-21 22:56 +08:00 · v1.39.2 云端全绿发包 + 远端预设就位）
 
