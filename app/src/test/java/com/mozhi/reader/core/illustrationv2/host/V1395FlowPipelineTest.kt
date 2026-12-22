@@ -259,11 +259,14 @@ class V1395FlowPipelineTest {
         val active = listOf(oldSession, latestDone).buildChapterArtPlaceholders(
             bookId = 1L, chapterIndex = 2, adoptedOffsets = setOf(130), labelForState = { it.wireKey }, hasActiveTask = true
         )
-        assertEquals(listOf("s3"), active.map { it.placeholderShotId })
+        assertEquals(listOf("s2", "s3"), active.map { it.placeholderShotId })
     }
 
     @Test fun repairDraftPromptCleansMinorDefectsAndRejectsUnrecoverableEmptyPrompt() {
-        val caps = ImageCapabilities(tags = true, multilingual = false, maxPromptChars = 1000, maxNegativePromptChars = 1000, maxCharacterPromptChars = 1000)
+        val caps = ImageCapabilities(
+            tags = true, multilingual = false, perCharacterPrompt = true, maxCharacters = 6,
+            maxPromptChars = 1000, maxNegativePromptChars = 1000, maxCharacterPromptChars = 1000
+        )
         val repaired = StPresetFrozenPrompt.repairDraftPrompt(
             positive = "masterpiece, 1girl, 中文备注残留, 1.2::warm lighting, rain",
             negative = "lowres, 不要模糊",

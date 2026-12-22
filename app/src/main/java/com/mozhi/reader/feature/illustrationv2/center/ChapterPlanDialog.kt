@@ -58,6 +58,8 @@ internal fun ChapterPlanDialog(
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.chapter_plan_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (issue != null) Text(issue, color = MaterialTheme.colorScheme.error,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chapter-plan-issue"))
                 if (chapter != null) {
                     Text(chapter.chapterTitle, style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(if (chapter.readableEnd < chapter.body.length) R.string.chapter_plan_partial
@@ -79,8 +81,6 @@ internal fun ChapterPlanDialog(
                     style = MaterialTheme.typography.bodySmall)
                 if (state.drafts.isNotEmpty()) Text(stringResource(R.string.chapter_plan_replace),
                     color = MaterialTheme.colorScheme.primary)
-                if (issue != null) Text(issue, color = MaterialTheme.colorScheme.error,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chapter-plan-issue"))
             }
         }, confirmButton = {
             Button(enabled = issue == null, onClick = { onStart(normalizedLimit, prepare) }, modifier = Modifier.testTag("chapter-start")) {

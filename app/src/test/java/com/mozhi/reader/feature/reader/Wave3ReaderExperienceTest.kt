@@ -133,8 +133,8 @@ class Wave3ReaderExperienceTest {
             chapterIndex = 3,
             passages = listOf(
                 SelectedPassage("p1", 3, 10, 30, "雪夜归来", "a1"),
-                SelectedPassage("p2", 3, 50, 80, "灯火阑珊", "a2"),
-                SelectedPassage("p3", 3, 120, 150, "剑鸣长空", "a3")
+                SelectedPassage("p2", 3, 120, 150, "灯火阑珊", "a2"),
+                SelectedPassage("p3", 3, 240, 270, "剑鸣长空", "a3")
             )
         )
         val frozen = FrozenPrompt(
@@ -171,7 +171,7 @@ class Wave3ReaderExperienceTest {
             adoptedOffsets = setOf(10) // p1 已有正式图采用 -> 互斥隐藏占位
         )
         assertEquals(1, placeholders.size)
-        assertEquals(50, placeholders[0].anchor)
+        assertEquals(120, placeholders[0].anchor)
         assertEquals(ArtPlaceholderState.FAILED.wireKey, placeholders[0].placeholderKind)
 
         var retriedChapter = -1
