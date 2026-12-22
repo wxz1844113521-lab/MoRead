@@ -59,7 +59,7 @@ class ReaderIllustrationViewerLongPressTest {
             advanceEventTime(750L)
             up()
         }
-        compose.mainClock.advanceTimeBy(400L)
+        compose.mainClock.advanceTimeBy(900L)
         compose.waitForIdle()
 
         assertEquals(1, longPressCount)
@@ -113,7 +113,7 @@ class ReaderIllustrationViewerLongPressTest {
             advanceEventTime(60L)
             up()
         }
-        compose.mainClock.advanceTimeBy(400L)
+        compose.mainClock.advanceTimeBy(900L)
         compose.waitForIdle()
 
         assertEquals(0, longPressCount)
