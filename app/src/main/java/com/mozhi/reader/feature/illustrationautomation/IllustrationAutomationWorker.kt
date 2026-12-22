@@ -5,10 +5,12 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.mozhi.reader.R
+import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.library.LibraryRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -184,6 +186,7 @@ class IllustrationAutomationWorker(
         private var authorizedAdoptionPrepared = false
 
         override suspend fun beforeTextAnalysis(sessionId: String) {
+            IllustrationLiveProgressStore.beginStage(latest.bookId, latest.chapterIndex, ChapterLiveStage.PLANNING)
             onForeground(AutomationForegroundState(
                 latest.chapterIndex, AutomationForegroundStage.ANALYZING, chapterTitle = chapterTitle
             ))
@@ -211,6 +214,7 @@ class IllustrationAutomationWorker(
         override suspend fun beforeImageRequest(requestKey: String, count: Int) {
             require(requestKey.isNotBlank() && count > 0)
             val expected = latest.expectedImages.coerceAtLeast(latest.generatedImages + count)
+            IllustrationLiveProgressStore.imageRequestStarted(latest.bookId, latest.chapterIndex, count, expected)
             onForeground(AutomationForegroundState(
                 chapterIndex = latest.chapterIndex,
                 stage = AutomationForegroundStage.GENERATING,
@@ -261,6 +265,7 @@ class IllustrationAutomationWorker(
 
         override suspend fun imageRequestFinished(requestKey: String) {
             if (requestKey.isNotBlank()) {
+                IllustrationLiveProgressStore.imageRequestFinished(latest.bookId, latest.chapterIndex, 1)
                 activeRequests = (activeRequests - 1).coerceAtLeast(0)
             }
         }
@@ -329,6 +334,7 @@ class IllustrationAutomationWorker(
             ) context.getString(R.string.v134_engine_error_generation_failed) else latest.error
             latest = latest.copy(status = finalStatus, error = fallbackError, updatedAt = System.currentTimeMillis())
             repository.saveProgress(latest)
+            IllustrationLiveProgressStore.clear(latest.bookId, latest.chapterIndex)
             activeRequests = 0
         }
 

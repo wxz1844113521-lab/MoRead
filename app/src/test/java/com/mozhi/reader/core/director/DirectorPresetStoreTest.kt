@@ -84,6 +84,37 @@ class DirectorPresetStoreTest {
         assertEquals(loaded, DirectorPresetStore(directory).load())
     }
 
+    @Test fun hidingBuiltInKeepsAtLeastOneAndRestoreBringsThemBack() {
+        val directory = temporary.newFolder()
+        val store = DirectorPresetStore(directory)
+
+        val initial = store.load()
+        assertEquals(2, initial.presets.size)
+
+        // Manually select TAG preset, then hide it -> should auto-switch activePresetId to remaining preset.
+        store.setActivePreset(DirectorPresets.TAG_ID)
+        val afterHide = store.hideBuiltInPreset(DirectorPresets.TAG_ID)
+        assertEquals(listOf(DirectorPresets.NATURAL_ID), afterHide.presets.map { it.id })
+        assertEquals(DirectorPresets.NATURAL_ID, afterHide.activePresetId)
+        assertTrue(DirectorPresets.TAG_ID in afterHide.hiddenBuiltInIds)
+
+        // Reloading must NOT re-add the hidden built-in preset.
+        val reloaded = DirectorPresetStore(directory).load()
+        assertEquals(listOf(DirectorPresets.NATURAL_ID), reloaded.presets.map { it.id })
+        assertEquals(DirectorPresets.NATURAL_ID, reloaded.activePresetId)
+        // Even with followModelType=true, resolve falls back to the remaining visible preset.
+        store.setFollowModelType(true)
+        assertEquals(DirectorPresets.NATURAL_ID, store.resolveCurrent(imageModelSupportsTags = true).id)
+
+        // Cannot hide the last remaining preset.
+        assertTrue(runCatching { store.hideBuiltInPreset(DirectorPresets.NATURAL_ID) }.isFailure)
+
+        // Restore brings all built-ins back and clears hiddenBuiltInIds.
+        val restored = store.restoreBuiltInPresets()
+        assertEquals(setOf(DirectorPresets.TAG_ID, DirectorPresets.NATURAL_ID), restored.presets.map { it.id }.toSet())
+        assertTrue(restored.hiddenBuiltInIds.isEmpty())
+    }
+
     private fun custom(id: String, name: String) = DirectorPreset(
         id = id,
         name = name,

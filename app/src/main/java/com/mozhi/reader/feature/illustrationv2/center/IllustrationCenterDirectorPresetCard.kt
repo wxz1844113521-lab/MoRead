@@ -47,7 +47,8 @@ internal fun DirectorPresetCard(
     onSelectPreset: (String) -> Unit,
     onEditPreset: (DirectorPreset) -> Unit,
     onDuplicatePreset: (DirectorPreset) -> Unit,
-    onDeletePreset: (DirectorPreset) -> Unit
+    onDeletePreset: (DirectorPreset) -> Unit,
+    onHideBuiltInPreset: ((DirectorPreset) -> Unit)? = null
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -125,11 +126,27 @@ internal fun DirectorPresetCard(
                             onClick = { presetMenu = false; onDuplicatePreset(preset) },
                             modifier = Modifier.testTag("director-preset-duplicate-${preset.id}")
                         )
+                        val canHideBuiltIn = preset.builtIn && onHideBuiltInPreset != null && presets.size > 1
+                        val menuLabel = when {
+                            canHideBuiltIn -> R.string.v1398_director_hide_builtin
+                            preset.builtIn && presets.size <= 1 -> R.string.v1398_director_keep_at_least_one
+                            preset.builtIn -> R.string.i18n_cleanup_builtin_preset_cannot_delete
+                            else -> R.string.i18n_cleanup_delete_preset
+                        }
                         DropdownMenuItem(
-                            text = { Text(stringResource(if (preset.builtIn) R.string.i18n_cleanup_builtin_preset_cannot_delete else R.string.i18n_cleanup_delete_preset), color = if (preset.builtIn)
-                                MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error) },
-                            enabled = !preset.builtIn,
-                            onClick = { presetMenu = false; onDeletePreset(preset) },
+                            text = {
+                                Text(
+                                    stringResource(menuLabel),
+                                    color = if (preset.builtIn && !canHideBuiltIn) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.error
+                                )
+                            },
+                            enabled = !preset.builtIn || canHideBuiltIn,
+                            onClick = {
+                                presetMenu = false
+                                if (canHideBuiltIn) onHideBuiltInPreset?.invoke(preset)
+                                else onDeletePreset(preset)
+                            },
                             modifier = Modifier.testTag("director-preset-delete-${preset.id}")
                         )
                     }

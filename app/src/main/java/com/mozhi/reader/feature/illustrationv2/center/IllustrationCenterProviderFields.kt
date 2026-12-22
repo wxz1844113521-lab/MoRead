@@ -142,68 +142,17 @@ internal fun ProviderChooserDialog(
     )
 }
 
-/** Result dialog for「获取模型列表」: loading, error, empty and selectable model rows. */
+/** Result dialog for「获取模型列表」: paper-ink bottom sheet with search and image-only filter. */
 @Composable
 internal fun ModelCatalogDialog(state: ImageGenSettingsUiState, viewModel: ImageGenSettingsViewModel) {
-    val catalog = state.modelCatalog
-    if (!catalog.visible) return
-    val context = LocalContext.current
-    val localizedError = catalog.localizedError
-    val catalogError = catalog.error
-    AlertDialog(
-        onDismissRequest = { viewModel.dismissModelCatalog() },
-        title = { Text(stringResource(R.string.multiprovider_center_model_dialog_title)) },
-        text = {
-            when {
-                catalog.loading -> Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(Modifier.width(20.dp).height(20.dp), strokeWidth = 2.dp)
-                    Text(
-                        stringResource(R.string.multiprovider_center_model_dialog_loading),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                localizedError != null -> Text(
-                    localizedError.resolve(context),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
-                )
-                catalog.models.isEmpty() -> Text(
-                    when {
-                        !catalogError.isNullOrBlank() ->
-                            stringResource(R.string.multiprovider_center_model_dialog_error, catalogError.orEmpty())
-                        catalogError != null -> stringResource(R.string.multiprovider_center_model_dialog_failed)
-                        else -> stringResource(R.string.multiprovider_center_model_dialog_empty)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (catalogError != null) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                else -> LazyColumn(
-                    Modifier.heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    items(catalog.models) { name ->
-                        TextButton(
-                            onClick = {
-                                viewModel.setModel(name)
-                                viewModel.dismissModelCatalog()
-                            },
-                            modifier = Modifier.fillMaxWidth().testTag("center-model-option-$name")
-                        ) {
-                            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
+    ModelCatalogSheet(
+        catalog = state.modelCatalog,
+        selectedModel = state.settings.model,
+        onSelect = { name ->
+            viewModel.setModel(name)
+            viewModel.dismissModelCatalog()
         },
-        confirmButton = {
-            TextButton(onClick = { viewModel.dismissModelCatalog() }) {
-                Text(stringResource(R.string.multiprovider_center_close))
-            }
-        }
+        onDismiss = { viewModel.dismissModelCatalog() }
     )
 }
 

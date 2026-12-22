@@ -21,6 +21,7 @@ import com.mozhi.reader.ai.stpreset.StreamingStImageParser
 import com.mozhi.reader.ai.stpreset.toDirectorImage
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +104,7 @@ internal object StDirectorHostSupport {
         for ((floorIndex, floor) in floors.withIndex()) {
             val remainingBudget = totalCap - emittedCount
             if (remainingBudget <= 0) break
+            IllustrationLiveProgressStore.updateFloor(bookId, chapterIndex, floorIndex + 1, floors.size, effectiveNsfw)
             val floorShotLimit = StDirectorFloorSupport.allocateFloorShotLimit(
                 shotLimit, floors.size, floorIndex, remainingBudget
             )
@@ -151,7 +153,7 @@ internal object StDirectorHostSupport {
                         }
                     }
                     var parser = StreamingStImageParser(maxImages = parserLimit) { _, _ -> }
-                    val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.ST_MULTI_DIRECTOR) { chat ->
+                    val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.IMAGE_PROMPT) { chat ->
                         ChatStreamSupport.chatStreamingWithRetry(
                             client = chat.client,
                             messages = rendered.messages,
@@ -299,7 +301,7 @@ internal object StDirectorHostSupport {
                 mergeAdjacent = true, mergeSystemUser = document.mergeSystemUser
             )
             try {
-                val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.ST_MULTI_DIRECTOR) { chat ->
+                val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.IMAGE_PROMPT) { chat ->
                     ChatStreamSupport.chatStreamingWithRetry(
                         client = chat.client,
                         messages = rendered.messages,

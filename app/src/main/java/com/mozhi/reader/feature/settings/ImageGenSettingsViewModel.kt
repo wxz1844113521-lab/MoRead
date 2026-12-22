@@ -5,6 +5,7 @@ import com.mozhi.reader.core.di.ApplicationScope
 import kotlinx.coroutines.CoroutineScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mozhi.reader.R
 import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.media.AiMediaGenerationService
@@ -49,6 +50,8 @@ data class ImageGenSettingsUiState(
     val savedProviders: Set<ImageApiProvider> = emptySet(),
     val savedKeyProviders: Set<ImageApiProvider> = emptySet(),
     val hasApiKey: Boolean = false,
+    val keyCountsByPresetId: Map<String, Int> = emptyMap(),
+    val keyPoolByPresetId: Map<String, List<com.mozhi.reader.ai.media.KeyHealthSnapshot>> = emptyMap(),
     val keyRevision: Int = 0,
     val isTesting: Boolean = false,
     val testImagePath: String? = null,
@@ -116,6 +119,7 @@ class ImageGenSettingsViewModel @Inject constructor(
         val configuredProviders = profiles.filterValues { p: ImageProviderProfile ->
             p.baseUrl.isNotBlank() || p.model.isNotBlank()
         }.keys
+        val (keyCounts, keyPools) = buildKeyPoolSnapshots(apiKeyStore, presets)
         ImageGenSettingsUiState(
             isLoaded = true,
             settings = settings,
@@ -123,7 +127,9 @@ class ImageGenSettingsViewModel @Inject constructor(
             dispatchSettings = dispatchSettings.normalized(),
             savedProviders = configuredProviders,
             savedKeyProviders = keyProviders,
-            hasApiKey = !currentKey.isNullOrBlank(),
+            hasApiKey = !currentKey.isNullOrBlank() || (settings.activePresetId?.let { (keyCounts[it] ?: 0) > 0 } == true),
+            keyCountsByPresetId = keyCounts,
+            keyPoolByPresetId = keyPools,
             keyRevision = values[2] as Int,
             isTesting = isTesting,
             testImagePath = imagePath,
@@ -257,15 +263,23 @@ class ImageGenSettingsViewModel @Inject constructor(
         }
     }
 
+    fun addKeysToPool(rawInput: String, presetId: String? = null) = writes.enqueue("keyPoolAdd") {
+        store.migrateCredentials(apiKeyStore)
+        appendPoolKeysAndFormat(context, store, apiKeyStore, presetId, rawInput)?.let { message.value = it }
+        keyRevision.value++
+    }
+    fun removeKeyFromPool(keyHash: String, presetId: String? = null) = writes.enqueue("keyPoolRemove") {
+        store.migrateCredentials(apiKeyStore)
+        message.value = removePoolKeyAndFormat(context, store, apiKeyStore, presetId, keyHash)
+        keyRevision.value++
+    }
     fun clearApiKey(): Deferred<Boolean> {
         modelCatalog.dismiss()
         return writes.enqueue("apiKey") {
-        store.migrateCredentials(apiKeyStore)
-        val config = store.current()
-        apiKeyStore.remove(config.apiKeyAlias)
-        store.notePresetKeySeeded(config.activePresetId)
-        keyRevision.value++
-        message.value = "已删除当前方案的 API Key"
+            store.migrateCredentials(apiKeyStore)
+            clearSchemePoolAndReset(store, apiKeyStore)
+            keyRevision.value++
+            message.value = "已删除当前方案的 API Key"
         }
     }
 
@@ -294,8 +308,43 @@ class ImageGenSettingsViewModel @Inject constructor(
             testImage.value = null
             keyRevision.value++
             if (applied != null) {
-                message.value = "已切换到预设「${applied.name}」"
+                message.value = applyLinkedAndFormatMessage(context, applied)
             }
+        }
+    }
+
+    fun duplicatePreset(presetId: String) {
+        writes.enqueue("duplicatePreset") {
+            store.migrateCredentials(apiKeyStore)
+            val source = store.presets.first().firstOrNull { it.id == presetId } ?: return@enqueue
+            val copy = createPreset(
+                name = context.getString(R.string.v1398_scheme_copy_name, source.name),
+                config = source.toLiveSettings(),
+                copyKey = false
+            )
+            com.mozhi.reader.core.security.ImageApiKeyPoolStore(apiKeyStore).copyPool(
+                ImageApiSettingsStore.presetApiKeyAlias(source.id),
+                ImageApiSettingsStore.presetApiKeyAlias(copy.id)
+            )
+            keyRevision.value++
+            message.value = context.getString(R.string.v1398_scheme_duplicated, copy.name)
+        }
+    }
+
+    /** Unified save for the redesigned scheme editor (settings + optional new/cleared API Key). */
+    fun saveSchemeDraft(
+        presetId: String?,
+        name: String,
+        settings: ImageApiSettings,
+        newApiKey: String?,
+        clearKey: Boolean = false
+    ) {
+        writes.enqueue("saveSchemeDraft") {
+            store.migrateCredentials(apiKeyStore)
+            message.value = saveSchemeDraftWithPool(
+                context, store, apiKeyStore, presetId, name, settings, newApiKey, clearKey, store.presets.first()
+            )
+            keyRevision.value++
         }
     }
 
@@ -303,6 +352,7 @@ class ImageGenSettingsViewModel @Inject constructor(
         writes.enqueue("deletePreset") {
             store.migrateCredentials(apiKeyStore)
             store.deletePreset(presetId)
+            com.mozhi.reader.core.security.ImageApiKeyPoolStore(apiKeyStore).forgetPool(ImageApiSettingsStore.presetApiKeyAlias(presetId))
             store.forgetPresetCredential(apiKeyStore, presetId)
             keyRevision.value++
             testImage.value = null

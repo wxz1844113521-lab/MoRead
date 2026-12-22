@@ -46,7 +46,8 @@ import com.mozhi.reader.ui.theme.SemanticSlot
 data class PromptModelOption(
     val providerId: Long,
     val providerName: String,
-    val modelName: String
+    val modelName: String,
+    val modelId: Long = 0L
 )
 
 /**
@@ -63,8 +64,12 @@ fun ImageGenPromptModelSection(
     onToggleAutoFallback: (Boolean) -> Unit,
     onSelectNsfwDirectorPreset: (String?) -> Unit,
     onSelectChapterNsfwMode: (ChapterNsfwMode) -> Unit = {},
-    onClickRegularModel: () -> Unit = {}
+    onClickRegularModel: () -> Unit = {},
+    regularProviderId: Long? = null,
+    regularModelName: String = "",
+    onSelectRegularModel: ((modelId: Long?, providerId: Long?, modelName: String) -> Unit)? = null
 ) {
+    var showRegularModelPicker by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
     var showDirectorPicker by remember { mutableStateOf(false) }
     var showChapterNsfwPicker by remember { mutableStateOf(false) }
@@ -105,7 +110,11 @@ fun ImageGenPromptModelSection(
                 subtitle = regularModelLabel.ifBlank {
                     stringResource(R.string.v139_settings_prompt_regular_sub)
                 },
-                onClick = onClickRegularModel
+                onClick = {
+                    if (onSelectRegularModel != null) showRegularModelPicker = true
+                    else onClickRegularModel()
+                },
+                modifier = Modifier.testTag("settings-regular-prompt-model-row")
             )
             MoReadRowDivider()
             MoReadRow(
@@ -154,6 +163,52 @@ fun ImageGenPromptModelSection(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             )
         }
+    }
+
+    if (showRegularModelPicker && onSelectRegularModel != null) {
+        AlertDialog(
+            onDismissRequest = { showRegularModelPicker = false },
+            title = { Text(stringResource(R.string.v139_settings_prompt_regular_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    availableModels.forEach { option ->
+                        val selected = option.providerId == regularProviderId && option.modelName == regularModelName
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelectRegularModel(option.modelId.takeIf { it > 0L }, option.providerId, option.modelName)
+                                    showRegularModelPicker = false
+                                }
+                                .padding(vertical = 8.dp)
+                                .testTag("settings-regular-model-option-${option.modelName}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(option.modelName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(option.providerName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (selected) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSelectRegularModel(null, null, "")
+                    showRegularModelPicker = false
+                }) { Text(stringResource(R.string.v139_settings_clear_model)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRegularModelPicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     if (showModelPicker) {

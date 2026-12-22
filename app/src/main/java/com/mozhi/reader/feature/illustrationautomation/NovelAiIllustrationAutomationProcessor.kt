@@ -7,9 +7,11 @@ import com.mozhi.reader.ai.illustrationv2.ProposedShot
 import com.mozhi.reader.ai.illustrationv2.SessionInvalidException
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.reviewApprovalCandidates
+import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
 import com.mozhi.reader.core.illustrationv2.host.ChapterNsfwRoutingSupport
 import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
@@ -52,6 +54,19 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         if (runtime.automationAvailabilityIssue(task.bookId, task.chapterIndex) != null) {
             return FAILED
         }
+        IllustrationLiveProgressStore.beginStage(task.bookId, task.chapterIndex, ChapterLiveStage.PREPARING)
+        try {
+            return processInner(task, policy, progress)
+        } finally {
+            IllustrationLiveProgressStore.clear(task.bookId, task.chapterIndex)
+        }
+    }
+
+    private suspend fun processInner(
+        task: IllustrationAutomationTask,
+        policy: IllustrationAutomationPolicy,
+        progress: IllustrationAutomationProgress
+    ): IllustrationAutomationOutcome {
 
         if (task.sessionId.isNotBlank()) {
             val existing = runCatching { runtime.sessions.get(task.sessionId) }.getOrNull()

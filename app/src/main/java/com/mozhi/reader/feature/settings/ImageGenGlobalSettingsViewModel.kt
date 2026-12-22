@@ -11,6 +11,7 @@ import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.core.characteranalysis.AutoAnalysisSettings
 import com.mozhi.reader.core.database.dao.AiProviderDao
 import com.mozhi.reader.core.database.entity.AiModelType
+import com.mozhi.reader.core.database.entity.ModelAssignmentEntity
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.director.DirectorPresetFile
 import com.mozhi.reader.core.director.StDirectorPresetFile
@@ -51,6 +52,8 @@ data class ImageGenGlobalState(
     val libraryNotice: String? = null,
     val libraryNoticeIsError: Boolean = false,
     val regularPromptModelLabel: String = "",
+    val regularPromptProviderId: Long? = null,
+    val regularPromptModelName: String = "",
     val uncensoredSettings: UncensoredPromptSettings = UncensoredPromptSettings(),
     val availablePromptModels: List<PromptModelOption> = emptyList(),
     val imageConcurrency: Int = 1,
@@ -65,6 +68,8 @@ private data class ImageGenGlobalSnapshot(
     val stFile: StDirectorPresetFile,
     val globalLore: List<LoreEntry>,
     val regularPromptModelLabel: String,
+    val regularPromptProviderId: Long? = null,
+    val regularPromptModelName: String = "",
     val uncensoredSettings: UncensoredPromptSettings,
     val availablePromptModels: List<PromptModelOption>,
     val imageConcurrency: Int,
@@ -95,7 +100,9 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                         directorFile = loadDirectors(),
                         stFile = loadStPresets(),
                         globalLore = loadGlobalLore(),
-                        regularPromptModelLabel = loadRegularPromptLabel(),
+                        regularPromptModelLabel = loadRegularPromptInfo().first,
+                        regularPromptProviderId = loadRegularPromptInfo().second,
+                        regularPromptModelName = loadRegularPromptInfo().third,
                         uncensoredSettings = uncensoredSettings.current(),
                         availablePromptModels = loadAvailablePromptModels(),
                         imageConcurrency = executionSettings.current().imageConcurrency,
@@ -112,12 +119,30 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                     stFile = loaded.stFile,
                     globalLore = loaded.globalLore,
                     regularPromptModelLabel = loaded.regularPromptModelLabel,
+                    regularPromptProviderId = loaded.regularPromptProviderId,
+                    regularPromptModelName = loaded.regularPromptModelName,
                     uncensoredSettings = loaded.uncensoredSettings,
                     availablePromptModels = loaded.availablePromptModels,
                     imageConcurrency = loaded.imageConcurrency,
                     maxShotsPerChapter = loaded.maxShotsPerChapter
                 )
             } ?: mutable.value).copy(loaded = true)
+        }
+    }
+
+    fun setRegularPromptModel(modelId: Long?, providerId: Long?, modelName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val resolvedId = modelId?.takeIf { it > 0L }
+                ?: if (providerId != null && modelName.isNotBlank()) {
+                    providerDao.findModel(providerId, modelName, AiModelType.CHAT)?.id
+                } else null
+            providerDao.upsertAssignment(ModelAssignmentEntity(ModelRole.IMAGE_PROMPT, resolvedId))
+            val info = loadRegularPromptInfo()
+            mutable.value = mutable.value.copy(
+                regularPromptModelLabel = info.first,
+                regularPromptProviderId = info.second,
+                regularPromptModelName = info.third
+            )
         }
     }
 
@@ -271,6 +296,12 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
     fun deleteDirectorPreset(id: String) =
         libraryOp(R.string.v134_director_deleted) { runtime.directorPresets.deletePreset(id) }
 
+    fun hideBuiltInDirectorPreset(id: String) =
+        libraryOp(R.string.v1398_director_hidden_notice) { runtime.directorPresets.hideBuiltInPreset(id) }
+
+    fun restoreBuiltInDirectorPresets() =
+        libraryOp(R.string.v1398_director_restored_notice) { runtime.directorPresets.restoreBuiltInPresets() }
+
     fun selectStDirectorPreset(id: String?) =
         libraryOp(if (id == null) R.string.v134_st_disabled else R.string.v134_st_selected) {
             runtime.stDirectorPresets.setActivePreset(id)
@@ -376,14 +407,16 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
             .sortedWith(compareBy({ it.order }, { it.id }))
     }.getOrDefault(emptyList())
 
-    private suspend fun loadRegularPromptLabel(): String = runCatching {
+    private suspend fun loadRegularPromptInfo(): Triple<String, Long?, String> = runCatching {
         val assignment = providerDao.getAssignment(ModelRole.IMAGE_PROMPT)
             ?: providerDao.getAssignment(ModelRole.CHAT)
-            ?: return@runCatching ""
-        val model = assignment.modelId?.let { providerDao.getModel(it) } ?: return@runCatching ""
-        val provider = providerDao.getProvider(model.providerId) ?: return@runCatching model.modelName
-        "${provider.name} · ${model.modelName}"
-    }.getOrDefault("")
+            ?: return@runCatching Triple("", null, "")
+        val model = assignment.modelId?.let { providerDao.getModel(it) }
+            ?: return@runCatching Triple("", null, "")
+        val provider = providerDao.getProvider(model.providerId)
+        val label = if (provider != null) "${provider.name} · ${model.modelName}" else model.modelName
+        Triple(label, model.providerId, model.modelName)
+    }.getOrDefault(Triple("", null, ""))
 
     private suspend fun loadAvailablePromptModels(): List<PromptModelOption> = runCatching {
         val providers = providerDao.observeProviders().first().associateBy { it.id }
@@ -391,7 +424,7 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
             .filter { it.type == AiModelType.CHAT }
             .mapNotNull { model ->
                 val provider = providers[model.providerId] ?: return@mapNotNull null
-                PromptModelOption(provider.id, provider.name, model.modelName)
+                PromptModelOption(provider.id, provider.name, model.modelName, model.id)
             }
     }.getOrDefault(emptyList())
 }

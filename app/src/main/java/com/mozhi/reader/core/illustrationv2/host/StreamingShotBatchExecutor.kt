@@ -7,6 +7,8 @@ import com.mozhi.reader.ai.illustrationv2.fingerprint
 import com.mozhi.reader.ai.illustrationv2.generateSingleApprovedShot
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt
+import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
+import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationProgress
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -100,19 +102,31 @@ internal suspend fun processSingleStreamingShot(
         false
     }
     if (!approved) return
+    val sessionInput = runtime.sessions.get(sessionId).input
+    val liveBookId = sessionInput.bookId
+    val liveChapterIndex = sessionInput.chapterIndex
     permits.withPermit {
         runtime.service.generateSingleApprovedShot(
             sessionId = sessionId,
             shotId = shotId,
             continueOnShotFailure = true,
-            beforeImageRequest = { key, count -> callbackMutex.withLock { progress.beforeImageRequest(key, count) } },
-            onImageRequestSettled = { key -> callbackMutex.withLock { progress.imageRequestFinished(key) } },
+            beforeImageRequest = { key, count ->
+                IllustrationLiveProgressStore.imageRequestStarted(liveBookId, liveChapterIndex, count)
+                callbackMutex.withLock { progress.beforeImageRequest(key, count) }
+            },
+            onImageRequestSettled = { key ->
+                IllustrationLiveProgressStore.imageRequestFinished(liveBookId, liveChapterIndex, 1)
+                callbackMutex.withLock { progress.imageRequestFinished(key) }
+            },
             onImageGenerated = { expected, generated ->
+                IllustrationLiveProgressStore.updateCounts(
+                    liveBookId, liveChapterIndex, completedImages = generated, totalImages = expected
+                )
                 callbackMutex.withLock { progress.imageGenerated(sessionId, expected, generated) }
             },
             onShotCandidateReady = { readyId ->
                 if (autoAdopt) {
-                    callbackMutex.withLock { adoptStreamedShot(runtime, sessionId, readyId, progress) }
+                    callbackMutex.withLock { adoptStreamedShot(runtime, sessionId, readyId, progress, liveBookId, liveChapterIndex) }
                 }
             }
         )
@@ -123,12 +137,16 @@ private suspend fun adoptStreamedShot(
     runtime: NovelAiIllustrationRuntime,
     sessionId: String,
     shotId: String,
-    progress: IllustrationAutomationProgress
+    progress: IllustrationAutomationProgress,
+    bookId: Long,
+    chapterIndex: Int
 ) {
+    IllustrationLiveProgressStore.updateCounts(bookId, chapterIndex, stage = ChapterLiveStage.ADOPTING)
     progress.beforeAutomaticAdoption()
     val result = runtime.service.adoptSelected(sessionId, listOf(shotId))
     if (result.failed.isEmpty()) {
         val adopted = runtime.sessions.get(sessionId).shots.count { it.status == ShotStatus.ADOPTED }
+        IllustrationLiveProgressStore.updateCounts(bookId, chapterIndex, adoptedImages = adopted, stage = ChapterLiveStage.DRAWING)
         progress.imagesAdopted(sessionId, adopted)
     } else {
         val reason = result.failed.firstOrNull()?.second.orEmpty().ifBlank { "自动采用插图失败。" }

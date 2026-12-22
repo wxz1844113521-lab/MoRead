@@ -158,6 +158,7 @@ class StPresetWireIntegrationTest {
             coEvery { settings.currentGenerationDispatchSettings() } returns ImageGenerationDispatchSettings()
             val keys = mockk<ApiKeyStore>()
             every { keys.get(config.apiKeyAlias) } returns "local-synthetic-key"
+            every { keys.get(match { it.endsWith("#pool") }) } returns null
             val zip = syntheticZip()
             val pngBase64 = Base64.getEncoder().encodeToString(pngBytes())
             val relayJson = """{"created":1,"data":[{"b64_json":"$pngBase64"}]}"""

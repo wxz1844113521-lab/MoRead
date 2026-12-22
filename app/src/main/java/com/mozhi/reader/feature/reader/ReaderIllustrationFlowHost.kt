@@ -36,6 +36,8 @@ import com.mozhi.reader.R
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
+import com.mozhi.reader.core.media.LinkedDirectorModes
 import com.mozhi.reader.feature.illustrationv2.center.CharacterQuickEditSheet
 import com.mozhi.reader.feature.illustrationv2.center.stylePresetName
 import kotlinx.coroutines.launch
@@ -207,6 +209,7 @@ internal fun ReaderIllustrationFlowHost(
     onStartSelectPassage: () -> Unit,
     onIllustrateChapter: () -> Unit,
     onOpenStudio: () -> Unit,
+    onOpenCharacters: () -> Unit = onOpenStudio,
     onOpenImageGenSettings: () -> Unit,
     onArtEmbeddedChange: () -> Unit,
     policy: IllustrationAutomationPolicy,
@@ -228,8 +231,11 @@ internal fun ReaderIllustrationFlowHost(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val execution by executionViewModel.state.collectAsStateWithLifecycle()
+    val liveProgressMap by IllustrationLiveProgressStore.state.collectAsStateWithLifecycle()
     var liveSnapshot by remember(bookId, chapterIndex) { mutableStateOf(QuickPanelLiveSnapshot()) }
     var refreshNonce by remember { mutableIntStateOf(0) }
+    var schemePickerSnapshot by remember { mutableStateOf<ReaderRecipePickerSnapshot?>(null) }
+    var directorPickerSnapshot by remember { mutableStateOf<ReaderRecipePickerSnapshot?>(null) }
 
     val taskKey = remember(tasks, chapterIndex) {
         tasks.filter { it.chapterIndex == chapterIndex }.joinToString("|") { "${it.id}:${it.status}:${it.updatedAt}" }
@@ -296,7 +302,83 @@ internal fun ReaderIllustrationFlowHost(
             },
             maxShotsPerChapter = execution.maxShotsPerChapter,
             onMaxShotsPerChapterChange = executionViewModel::setMaxShotsPerChapter,
-            chapterTitles = chapterTitles
+            chapterTitles = chapterTitles,
+            bookId = bookId,
+            liveProgressMap = liveProgressMap,
+            onClickScheme = {
+                scope.launch {
+                    schemePickerSnapshot = directViewModel.loadRecipePickerSnapshot()
+                }
+            },
+            onClickMode = {
+                scope.launch {
+                    directorPickerSnapshot = directViewModel.loadRecipePickerSnapshot()
+                }
+            },
+            onClickCharacters = {
+                onDismissQuickPanel()
+                onOpenCharacters()
+            }
+        )
+    }
+
+    schemePickerSnapshot?.let { picker ->
+        ReaderSchemePickerSheet(
+            schemes = picker.schemes,
+            activeSchemeId = picker.activeSchemeId,
+            palette = palette,
+            onDismiss = { schemePickerSnapshot = null },
+            onSelectScheme = { chosen ->
+                schemePickerSnapshot = null
+                scope.launch {
+                    val linked = directViewModel.applySchemeInPlace(bookId, chosen.id)
+                    refreshNonce++
+                    val message = buildString {
+                        append(context.getString(R.string.v1398_reader_scheme_switched, chosen.name))
+                        val linkedParts = buildList {
+                            linked.appliedStyleName?.let { add(it) }
+                            linked.appliedDirectorName?.let { raw ->
+                                add(
+                                    if (raw == LinkedDirectorModes.BUILTIN) context.getString(R.string.v139_recipe_mode_builtin)
+                                    else raw
+                                )
+                            }
+                        }
+                        if (linkedParts.isNotEmpty()) {
+                            append(" · ")
+                            append(context.getString(R.string.v1398_reader_scheme_linked_applied, linkedParts.joinToString(" / ")))
+                        }
+                    }
+                    snackbarHostState.showSnackbar(message)
+                }
+            },
+            onManageSchemes = {
+                schemePickerSnapshot = null
+                onDismissQuickPanel()
+                onOpenImageGenSettings()
+            }
+        )
+    }
+
+    directorPickerSnapshot?.let { picker ->
+        ReaderDirectorPickerSheet(
+            snapshot = picker,
+            palette = palette,
+            onDismiss = { directorPickerSnapshot = null },
+            onSelectStPreset = { id ->
+                directorPickerSnapshot = null
+                scope.launch {
+                    directViewModel.selectStDirectorPreset(id)
+                    refreshNonce++
+                }
+            },
+            onSelectSingleDirector = { id, follow ->
+                directorPickerSnapshot = null
+                scope.launch {
+                    directViewModel.selectSingleDirectorPreset(id, follow)
+                    refreshNonce++
+                }
+            }
         )
     }
 

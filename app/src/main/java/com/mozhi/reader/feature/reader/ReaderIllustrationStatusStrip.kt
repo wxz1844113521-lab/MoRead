@@ -25,7 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,11 +44,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mozhi.reader.R
+import com.mozhi.reader.core.illustration.automation.ChapterIllustrationLiveProgress
+import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.illustration.automation.isResumable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.feature.illustrationautomation.localizedAutomationError
 import com.mozhi.reader.feature.reader.render.ReaderPageStyle
 import com.mozhi.reader.ui.components.MoReadBottomSheet
+import kotlinx.coroutines.delay
 
 internal enum class ReaderArtStripCurrentKind { PLANNING, DRAWING, FAILED, INCOMPLETE, REDRAWING }
 
@@ -69,11 +76,20 @@ internal data class ReaderArtStripModel(
 internal fun buildReaderArtStripModel(
     tasks: List<IllustrationAutomationTask>,
     currentChapterIndex: Int,
-    inPlaceRedrawing: Boolean
+    inPlaceRedrawing: Boolean,
+    liveProgress: ChapterIllustrationLiveProgress? = null
 ): ReaderArtStripModel? {
     val currentTask = tasks.filter { it.chapterIndex == currentChapterIndex }.maxByOrNull { it.updatedAt }
     val current = when {
         inPlaceRedrawing -> ReaderArtStripCurrent(ReaderArtStripCurrentKind.REDRAWING, currentChapterIndex)
+        liveProgress != null && (liveProgress.stage == ChapterLiveStage.DRAWING || liveProgress.stage == ChapterLiveStage.ADOPTING) ->
+            ReaderArtStripCurrent(
+                ReaderArtStripCurrentKind.DRAWING, currentChapterIndex,
+                maxOf(liveProgress.completedImages, currentTask?.generatedImages ?: 0),
+                maxOf(liveProgress.totalImages, currentTask?.expectedImages ?: 0)
+            )
+        liveProgress != null ->
+            ReaderArtStripCurrent(ReaderArtStripCurrentKind.PLANNING, currentChapterIndex)
         currentTask == null -> null
         currentTask.status == IllustrationAutomationTask.Status.FAILED ->
             ReaderArtStripCurrent(ReaderArtStripCurrentKind.FAILED, currentChapterIndex, canRetry = true)
@@ -123,11 +139,28 @@ internal fun ReaderIllustrationStatusStripHost(
     onRetryChapter: (Int) -> Unit,
     onCancelTask: (String) -> Unit,
     onStopAll: () -> Unit,
-    chapterTitles: Map<Int, String> = emptyMap()
+    chapterTitles: Map<Int, String> = emptyMap(),
+    bookId: Long = 0L,
+    liveProgress: ChapterIllustrationLiveProgress? = null,
+    nowMsOverride: Long? = null
 ) {
-    val model = buildReaderArtStripModel(tasks, currentChapterIndex, inPlaceRedrawing)
+    val liveMap by IllustrationLiveProgressStore.state.collectAsStateWithLifecycle()
+    val effectiveLive = liveProgress ?: if (bookId > 0L) liveMap[bookId to currentChapterIndex] else null
+    val model = buildReaderArtStripModel(tasks, currentChapterIndex, inPlaceRedrawing, effectiveLive)
     if (!visible || model == null) return
     var showQueue by remember { mutableStateOf(false) }
+    var liveNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val isLiveActive = model.current?.kind == ReaderArtStripCurrentKind.PLANNING ||
+        model.current?.kind == ReaderArtStripCurrentKind.DRAWING ||
+        model.current?.kind == ReaderArtStripCurrentKind.REDRAWING
+    LaunchedEffect(visible, isLiveActive, effectiveLive != null, nowMsOverride) {
+        if (!visible || !isLiveActive || effectiveLive == null || nowMsOverride != null) return@LaunchedEffect
+        while (true) {
+            liveNowMs = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+    val effectiveNow = nowMsOverride ?: liveNowMs
     // 沉浸阅读会隐藏状态栏，statusBarsPadding() 因此归零并撞进挖孔；固定取状态栏与切口的安全值。
     val safeInsets = readerSafeInsets()
     val topPadding = readerArtStripTopPadding(safeInsets.topPx, LocalDensity.current)
@@ -159,7 +192,10 @@ internal fun ReaderIllustrationStatusStripHost(
                     ReaderArtStripCurrentKind.INCOMPLETE -> MaterialTheme.colorScheme.error
                     else -> palette.accent
                 }
-                if (model.current?.kind == ReaderArtStripCurrentKind.REDRAWING) {
+                if (model.current?.kind == ReaderArtStripCurrentKind.REDRAWING ||
+                    model.current?.kind == ReaderArtStripCurrentKind.PLANNING ||
+                    model.current?.kind == ReaderArtStripCurrentKind.DRAWING
+                ) {
                     ReaderBreathingDot(
                         color = dotColor,
                         modifier = Modifier.size(5.dp).testTag("reader-illustration-status-dot")
@@ -172,7 +208,7 @@ internal fun ReaderIllustrationStatusStripHost(
                 }
                 model.current?.let { current ->
                     Text(
-                        currentStripLabel(current),
+                        currentStripLabel(current, effectiveLive, effectiveNow),
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 10.sp,
                         lineHeight = 12.sp,
@@ -346,12 +382,29 @@ private fun ReaderIllustrationQueueSheet(
 }
 
 @Composable
-private fun currentStripLabel(current: ReaderArtStripCurrent): String = when (current.kind) {
-    ReaderArtStripCurrentKind.PLANNING -> stringResource(R.string.v139_reader_strip_planning_short)
-    ReaderArtStripCurrentKind.DRAWING -> if (current.expected > 0) {
-        stringResource(R.string.v139_reader_strip_drawing_short, current.generated, current.expected)
-    } else {
-        stringResource(R.string.v139_reader_strip_drawing_indeterminate)
+private fun currentStripLabel(
+    current: ReaderArtStripCurrent,
+    live: ChapterIllustrationLiveProgress? = null,
+    nowMs: Long = System.currentTimeMillis()
+): String = when (current.kind) {
+    ReaderArtStripCurrentKind.PLANNING -> when {
+        live == null -> stringResource(R.string.v139_reader_strip_planning_short)
+        live.nsfwRouted -> stringResource(R.string.v1398_strip_planning_nsfw, live.elapsedSeconds(nowMs))
+        live.floorTotal > 1 -> stringResource(
+            R.string.v1398_strip_planning_floor, live.floorCurrent, live.floorTotal, live.elapsedSeconds(nowMs)
+        )
+        else -> stringResource(R.string.v1398_strip_planning_elapsed, live.elapsedSeconds(nowMs))
+    }
+    ReaderArtStripCurrentKind.DRAWING -> {
+        val completed = maxOf(live?.completedImages ?: 0, current.generated)
+        val total = maxOf(live?.totalImages ?: 0, current.expected)
+        when {
+            live != null && total > 0 && live.inFlightImages > 0 ->
+                stringResource(R.string.v1398_strip_drawing_live, completed, total, live.inFlightImages)
+            total > 0 ->
+                stringResource(R.string.v139_reader_strip_drawing_short, completed, total)
+            else -> stringResource(R.string.v139_reader_strip_drawing_indeterminate)
+        }
     }
     ReaderArtStripCurrentKind.FAILED -> stringResource(R.string.v139_reader_strip_failed_short)
     ReaderArtStripCurrentKind.INCOMPLETE -> stringResource(R.string.v139_reader_strip_incomplete_short)

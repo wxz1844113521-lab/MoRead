@@ -46,7 +46,9 @@ data class ResolvedImageGeneration(
     val presetId: String? = null,
     val settings: ImageApiSettings? = null,
     /** Runtime-only, non-credential identity for assigned provider/model configuration. */
-    val configurationIdentity: String = ""
+    val configurationIdentity: String = "",
+    /** Runtime-only SHA-256 hash prefix of the active pool key; never a plaintext secret. */
+    val keySlotHash: String = ""
 )
 @Singleton
 class AiClientFactory @Inject constructor(
@@ -184,6 +186,19 @@ class AiClientFactory @Inject constructor(
         return imageGeneration(config)
     }
 
+    fun keyPoolStore() = com.mozhi.reader.core.security.ImageApiKeyPoolStore(apiKeyStore)
+    suspend fun resolveKeyPool(presetId: String?): List<String> =
+        resolvePresetKeyPool(imageApiSettingsStore, apiKeyStore, presetId)
+    suspend fun imageGenerationWithKey(
+        presetId: String?, apiKeyOverride: String, keySlotHash: String, fastFailOnRateLimit: Boolean,
+        request: com.mozhi.reader.ai.novel.GenerationRequestSnapshot? = null,
+        fallbackResolved: ResolvedImageGeneration? = null
+    ): ResolvedImageGeneration = buildImageGenerationWithKey(
+        imageApiSettingsStore, apiKeyStore, presetId, apiKeyOverride, keySlotHash, fastFailOnRateLimit,
+        request, fallbackResolved,
+        { cfg, key, exact, ff -> standaloneImageGeneration(cfg, key, exactPrompts = exact, fastFailOnRateLimit = ff) },
+        { cfg, exact -> imageGenerationFromAssignedModel(cfg, exactPrompts = exact) }
+    )
     /** The caller has already verified the saved configuration hash. Keys remain in encrypted storage. */
     suspend fun imageGenerationForRequest(presetId: String?, request: com.mozhi.reader.ai.novel.GenerationRequestSnapshot): ResolvedImageGeneration {
         imageApiSettingsStore.migrateCredentials(apiKeyStore)
@@ -193,7 +208,7 @@ class AiClientFactory @Inject constructor(
             size = request.recipe.size.orEmpty(), steps = request.steps, sampler = request.sampler, scale = request.scale,
             aspectRatio = request.aspectRatio, resolution = request.resolution)
         if (!config.configured) return imageGenerationFromAssignedModel(config, exactPrompts = true)
-        val key = apiKeyStore.get(config.apiKeyAlias).orEmpty()
+        val key = keyPoolStore().loadKeys(config.apiKeyAlias).firstOrNull().orEmpty()
         if (config.provider.requiresApiKey() && key.isBlank()) throw AiClientException.MissingKey("Image preset")
         return standaloneImageGeneration(config, key, exactPrompts = true)
     }
@@ -247,7 +262,8 @@ class AiClientFactory @Inject constructor(
         config: com.mozhi.reader.core.media.ImageApiSettings,
         apiKey: String,
         exactPrompts: Boolean = false,
-        includeLegacyFixedPrompts: Boolean = false
+        includeLegacyFixedPrompts: Boolean = false,
+        fastFailOnRateLimit: Boolean = false
     ): ResolvedImageGeneration {
         if (config.provider == ImageApiProvider.NOVELAI ||
             isNovelAiDialectModel(config.model)) {
@@ -266,7 +282,8 @@ class AiClientFactory @Inject constructor(
                     scale = config.scale,
                     httpClient = imageHttpClient,
                     maxPixelArea = if (config.freeTierOnly) NovelAiImageClient.FREE_TIER_MAX_PIXEL_AREA else NovelAiImageClient.MAX_PIXEL_AREA,
-                    nativeProtocol = config.novelAiNativeProtocol, freeTierOnly = config.freeTierOnly
+                    nativeProtocol = config.novelAiNativeProtocol, freeTierOnly = config.freeTierOnly,
+                    fastFailOnRateLimit = fastFailOnRateLimit
                 ),
                 label = "NovelAI ${config.model}",
                 billingSummary = config.billingSummary(),
@@ -462,35 +479,13 @@ class AiClientFactory @Inject constructor(
             ?: (if (role == ModelRole.TRANSLATION) providerDao.getAssignment(ModelRole.CHAT)?.modelId else null)
             ?: throw AiClientException.NotConfigured(role.label())
         val model = providerDao.getModel(modelId)
-            ?: throw AiClientException.NotConfigured(role.label())
-        if (model.type != role.requiredType()) {
-            throw AiClientException.NotConfigured(role.label())
+            ?: throw AiClientException.NotConfigured(role.displayRoleLabel())
+        if (model.type != role.requiredModelType()) {
+            throw AiClientException.NotConfigured(role.displayRoleLabel())
         }
         val provider = providerDao.getProvider(model.providerId)
-            ?: throw AiClientException.NotConfigured(role.label())
+            ?: throw AiClientException.NotConfigured(role.displayRoleLabel())
         return provider to model
-    }
-
-    private fun ModelRole.requiredType(): AiModelType = when (this) {
-        ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.IMAGE_PROMPT, ModelRole.ST_MULTI_DIRECTOR, ModelRole.CHEAP, ModelRole.SUGGESTION, ModelRole.PROACTIVE_ANNOTATION -> AiModelType.CHAT
-        ModelRole.EMBEDDING -> AiModelType.EMBEDDING
-        ModelRole.RERANK -> AiModelType.RERANK
-        ModelRole.TTS -> AiModelType.TTS
-        ModelRole.IMAGE -> AiModelType.IMAGE
-    }
-
-    private fun ModelRole.label(): String = when (this) {
-        ModelRole.CHAT -> "对话模型"
-        ModelRole.TRANSLATION -> "阅读翻译模型（或主对话模型）"
-        ModelRole.IMAGE_PROMPT -> "生图提示词模型（或 cheap / 主对话模型）"
-        ModelRole.ST_MULTI_DIRECTOR -> "整章多图导演模型（或生图提示词 / cheap / 主对话模型）"
-        ModelRole.CHEAP -> "廉价批量模型"
-        ModelRole.SUGGESTION -> "建议回复模型"
-        ModelRole.PROACTIVE_ANNOTATION -> "主动段评模型（或批量任务 cheap 模型）"
-        ModelRole.EMBEDDING -> "Embedding 模型"
-        ModelRole.RERANK -> "重排模型"
-        ModelRole.TTS -> "TTS 模型"
-        ModelRole.IMAGE -> "生图模型"
     }
 
     private companion object {

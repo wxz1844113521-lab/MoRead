@@ -133,8 +133,8 @@ internal fun ModelAssignmentCard(providers: List<AiProviderEntity>, models: List
     val providersById = providers.associateBy { it.id }
     val groups = listOf(
         "阅读与伴读" to listOf(ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.PROACTIVE_ANNOTATION, ModelRole.SUGGESTION),
-        stringResource(R.string.model_group_creation) to listOf(ModelRole.IMAGE_PROMPT, ModelRole.ST_MULTI_DIRECTOR),
-        "检索与媒体" to listOf(ModelRole.EMBEDDING, ModelRole.RERANK, ModelRole.TTS, ModelRole.IMAGE)
+        stringResource(R.string.model_group_creation) to listOf(ModelRole.IMAGE_PROMPT),
+        "检索与媒体" to listOf(ModelRole.EMBEDDING, ModelRole.RERANK, ModelRole.TTS)
     )
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         groups.forEach { (title, roles) ->

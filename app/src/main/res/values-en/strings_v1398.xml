@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v1398_director_hidden_notice">Built-in director preset hidden. Restore it from the top-right menu.</string>
+    <string name="v1398_director_hide_builtin">Hide / remove</string>
+    <string name="v1398_director_import_btn">+ Import</string>
+    <string name="v1398_director_keep_at_least_one">Keep at least 1 preset</string>
+    <string name="v1398_director_restore_builtins">Restore built-in presets</string>
+    <string name="v1398_director_restored_notice">All built-in director presets restored</string>
+
+    <string name="v1398_live_badge_nsfw">NSFW</string>
+    <string name="v1398_live_sub_drawing">Drawing (%1$d in flight) · %2$d/%3$d done · %4$d embedded</string>
+    <string name="v1398_live_sub_drawing_simple">Drawing · %1$d/%2$d done · %3$d embedded</string>
+    <string name="v1398_live_sub_planning">Planning shots · %1$ds elapsed</string>
+    <string name="v1398_live_sub_planning_floor">Planning slice %1$d/%2$d · %3$ds elapsed</string>
+    <string name="v1398_live_sub_preparing">Preparing context · %1$ds elapsed</string>
+
+    <string name="v1398_model_picker_filter_all">All (%1$d)</string>
+    <string name="v1398_model_picker_filter_image">Image models only</string>
+    <string name="v1398_model_picker_no_match">No matching models. Try clearing search or filter.</string>
+    <string name="v1398_model_picker_search_hint">Search models…</string>
+    <string name="v1398_model_picker_tag_general">General</string>
+    <string name="v1398_model_picker_tag_image">Image</string>
+
+    <string name="v1398_reader_director_builtin_sub">Auto-plan multi-shot chapters with no template</string>
+    <string name="v1398_reader_director_chapter_group">Chapter multi-shot mode</string>
+    <string name="v1398_reader_director_picker_title">Switch director / ST template</string>
+    <string name="v1398_reader_director_single_group">Single / passage director</string>
+    <string name="v1398_reader_director_st_sub">ST chapter multi-shot template</string>
+    <string name="v1398_reader_scheme_linked_applied">Linked: %1$s</string>
+    <string name="v1398_reader_scheme_manage">Manage schemes</string>
+    <string name="v1398_reader_scheme_picker_empty">No image schemes yet. Tap Manage schemes below.</string>
+    <string name="v1398_reader_scheme_picker_title">Switch image scheme</string>
+    <string name="v1398_reader_scheme_switched">Switched to "%1$s"</string>
+
+    <string name="v1398_scheme_advanced_toggle">Advanced &amp; safety</string>
+    <string name="v1398_scheme_card_basic">Basic info</string>
+    <string name="v1398_scheme_card_endpoint">Endpoint &amp; model</string>
+    <string name="v1398_scheme_card_links">Optional links (none by default)</string>
+    <string name="v1398_scheme_card_params">Dimensions &amp; parameters</string>
+    <string name="v1398_scheme_delete">Delete scheme</string>
+    <string name="v1398_scheme_delete_msg">Delete "%1$s" and its saved API Key?</string>
+    <string name="v1398_scheme_delete_title">Delete scheme</string>
+    <string name="v1398_scheme_copy_name">%1$s Copy</string>
+    <string name="v1398_scheme_duplicated">Duplicated scheme "%1$s"</string>
+    <string name="v1398_scheme_duplicate">Duplicate scheme</string>
+    <string name="v1398_scheme_saved">Saved scheme "%1$s"</string>
+    <string name="v1398_scheme_edit_desc">Edit scheme</string>
+    <string name="v1398_scheme_editor_title">Edit scheme</string>
+    <string name="v1398_scheme_in_use">Active</string>
+    <string name="v1398_scheme_link_director_title">Auto-apply director / ST preset on switch</string>
+    <string name="v1398_scheme_link_none">Do not link</string>
+    <string name="v1398_scheme_link_style_title">Auto-apply style on switch</string>
+    <string name="v1398_scheme_link_summary">Linked: %1$s</string>
+    <string name="v1398_scheme_name_label">Scheme name</string>
+    <string name="v1398_scheme_pick_model_btn">Pick model</string>
+    <string name="v1398_scheme_sampler_label">Sampler</string>
+    <string name="v1398_scheme_save_btn">Save scheme</string>
+    <string name="v1398_scheme_sfw_only">SFW only (exclude from NSFW routing)</string>
+    <string name="v1398_scheme_switched_linked">Switched to "%1$s" · Linked: %2$s</string>
+    <string name="v1398_scheme_switched_plain">Switched to "%1$s"</string>
+
+    <string name="v1398_strip_drawing_live">Drawing %1$d/%2$d · %3$d live</string>
+    <string name="v1398_strip_planning_elapsed">Planning · %1$ds</string>
+    <string name="v1398_strip_planning_floor">Plan %1$d/%2$d · %3$ds</string>
+    <string name="v1398_strip_planning_nsfw">NSFW plan · %1$ds</string>
+
+    <string name="v1398_keypool_title">Key pool (multi-key rotation)</string>
+    <string name="v1398_keypool_add_btn">Add keys</string>
+    <string name="v1398_keypool_input_hint">Paste one or more keys (newline, comma, or semicolon)</string>
+    <string name="v1398_keypool_clear_all">Clear all</string>
+    <string name="v1398_keypool_count_badge">%1$d keys</string>
+    <string name="v1398_keypool_status_ready">Ready</string>
+    <string name="v1398_keypool_status_cooldown">Cooldown %1$ds</string>
+    <string name="v1398_keypool_status_tripped">Tripped</string>
+    <string name="v1398_keypool_status_tripped_code">Tripped (%1$d)</string>
+    <string name="v1398_keypool_added">Added %1$d key(s) (%2$d total)</string>
+    <string name="v1398_keypool_duplicate">Key(s) already in pool</string>
+    <string name="v1398_keypool_removed">Removed 1 key (%1$d left)</string>
+    <string name="v1398_keypool_novelai_hint">NovelAI protection: concurrency capped at 1 per key with 1.5–3s cooldown; auto-fails over on 429/401/402</string>
+    <string name="v1398_keypool_remove_desc">Remove key</string>
+    <string name="v1398_rotation_title">Multi-scheme rotation</string>
+    <string name="v1398_rotation_subtitle_off">Off (uses active scheme only; its multi-key pool still rotates)</string>
+    <string name="v1398_rotation_subtitle_on">%1$d schemes selected for round-robin</string>
+    <string name="v1398_rotation_subtitle_need_more">On — select at least 2 compatible schemes</string>
+    <string name="v1398_rotation_hint">Rotates only among checked compatible same-dialect schemes; NSFW requests skip SFW-only schemes</string>
+</resources>

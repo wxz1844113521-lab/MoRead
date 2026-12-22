@@ -27,7 +27,8 @@ sealed class AiClientException(message: String, cause: Throwable? = null) :
             cause
         )
 
-    class RateLimited : AiClientException("请求过于频繁或额度不足（429），请稍后再试")
+    class RateLimited(val retryAfterSeconds: Long? = null) :
+        AiClientException("请求过于频繁或额度不足（429），请稍后再试")
 
     class Timeout : AiClientException("请求超时，请检查网络或代理是否可用，或稍后再试")
 

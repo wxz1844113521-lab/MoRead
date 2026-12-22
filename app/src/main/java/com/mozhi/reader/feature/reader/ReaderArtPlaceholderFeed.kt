@@ -12,6 +12,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.database.entity.PersonaEntity
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
 import com.mozhi.reader.feature.reader.engine.ArtPlaceholderState
 import com.mozhi.reader.feature.reader.engine.EmbeddedArt
@@ -71,12 +72,14 @@ internal fun rememberChapterArtPlaceholders(
 ): List<EmbeddedArt> {
     val context = LocalContext.current
     val sessionRevision by store.revisions.collectAsStateWithLifecycle()
+    val liveProgressMap by IllustrationLiveProgressStore.state.collectAsStateWithLifecycle()
+    val chapterLive = liveProgressMap[bookId to chapterIndex]
     var placeholders by remember(bookId, chapterIndex) { mutableStateOf<List<EmbeddedArt>>(emptyList()) }
     val chapterTasks = remember(tasks, chapterIndex) {
         tasks.filter { it.chapterIndex == chapterIndex }
     }
-    val hasActiveTask = remember(chapterTasks) {
-        chapterTasks.any {
+    val hasActiveTask = remember(chapterTasks, chapterLive) {
+        chapterLive != null || chapterTasks.any {
             it.status in setOf(
                 IllustrationAutomationTask.Status.QUEUED,
                 IllustrationAutomationTask.Status.ANALYZING,
@@ -98,7 +101,7 @@ internal fun rememberChapterArtPlaceholders(
             }
         }
     }
-    LaunchedEffect(enabled, bookId, chapterIndex, taskSignature, hasActiveTask, sessionRevision, adoptedOffsets) {
+    LaunchedEffect(enabled, bookId, chapterIndex, taskSignature, hasActiveTask, sessionRevision, adoptedOffsets, chapterLive?.stage, chapterLive?.inFlightImages) {
         if (!enabled || bookId <= 0L || chapterIndex < 0) {
             placeholders = emptyList()
             return@LaunchedEffect
@@ -119,7 +122,7 @@ internal fun rememberChapterArtPlaceholders(
     return placeholders
 }
 
-/** 处理正文内联占位卡点击：失败直接触发该章重试，进行中/待核对打开智绘中心队列。 */
+/** 处理正文内联占位卡点击：失败直接触发该章重试，进行中/待核对原地打开本章配图抽屉。 */
 internal fun handleArtPlaceholderTap(
     image: ReaderPageImage,
     bookId: Long,

@@ -197,7 +197,11 @@ class ImageApiSettingsStore @Inject constructor(
                         scale = profile.scale, freeTierOnly = profile.freeTierOnly, aspectRatio = profile.aspectRatio,
                         resolution = profile.resolution, workflow = profile.workflow, promptAssistant = profile.promptAssistant,
                         systemPrompt = profile.systemPrompt, userMessagePrefix = profile.userMessagePrefix,
-                        sfwOnly = profile.sfwOnly, novelAiNativeProtocol = profile.novelAiNativeProtocol)))
+                        sfwOnly = profile.sfwOnly, novelAiNativeProtocol = profile.novelAiNativeProtocol,
+                        linkedStylePresetId = profile.linkedStylePresetId,
+                        linkedDirectorMode = profile.linkedDirectorMode,
+                        linkedStPresetId = profile.linkedStPresetId,
+                        linkedDirectorPresetId = profile.linkedDirectorPresetId)))
             }
         }.distinctBy { it.first }
     }
@@ -268,7 +272,11 @@ class ImageApiSettingsStore @Inject constructor(
                 systemPrompt = targetProfile.systemPrompt,
                 userMessagePrefix = targetProfile.userMessagePrefix,
                 sfwOnly = targetProfile.sfwOnly,
-                novelAiNativeProtocol = targetProfile.novelAiNativeProtocol
+                novelAiNativeProtocol = targetProfile.novelAiNativeProtocol,
+                linkedStylePresetId = targetProfile.linkedStylePresetId,
+                linkedDirectorMode = targetProfile.linkedDirectorMode,
+                linkedStPresetId = targetProfile.linkedStPresetId,
+                linkedDirectorPresetId = targetProfile.linkedDirectorPresetId
             )
             writeCurrent(prefs, next)
         }
@@ -432,6 +440,10 @@ class ImageApiSettingsStore @Inject constructor(
         val nativeProtocol = next.novelAiNativeProtocol
         if (nativeProtocol == null) prefs.remove(KEY_NOVELAI_NATIVE_PROTOCOL)
         else prefs[KEY_NOVELAI_NATIVE_PROTOCOL] = nativeProtocol.toString()
+        prefs.putOptionalString(KEY_LINKED_STYLE_ID, next.linkedStylePresetId)
+        prefs.putOptionalString(KEY_LINKED_DIRECTOR_MODE, next.linkedDirectorMode)
+        prefs.putOptionalString(KEY_LINKED_ST_ID, next.linkedStPresetId)
+        prefs.putOptionalString(KEY_LINKED_DIRECTOR_ID, next.linkedDirectorPresetId)
         prefs[KEY_ASPECT_RATIO] = next.aspectRatio
         prefs[KEY_RESOLUTION] = next.resolution
         prefs[KEY_WORKFLOW] = next.workflow
@@ -455,6 +467,10 @@ class ImageApiSettingsStore @Inject constructor(
         freeTierOnly = prefs[KEY_FREE_TIER_ONLY] ?: true,
         sfwOnly = prefs[KEY_SFW_ONLY] ?: false,
         novelAiNativeProtocol = prefs[KEY_NOVELAI_NATIVE_PROTOCOL]?.toBooleanStrictOrNull(),
+        linkedStylePresetId = prefs[KEY_LINKED_STYLE_ID],
+        linkedDirectorMode = prefs[KEY_LINKED_DIRECTOR_MODE],
+        linkedStPresetId = prefs[KEY_LINKED_ST_ID],
+        linkedDirectorPresetId = prefs[KEY_LINKED_DIRECTOR_ID],
         aspectRatio = prefs[KEY_ASPECT_RATIO].orEmpty(),
         resolution = prefs[KEY_RESOLUTION].orEmpty(),
         workflow = prefs[KEY_WORKFLOW].orEmpty(),
@@ -518,7 +534,11 @@ class ImageApiSettingsStore @Inject constructor(
         systemPrompt = systemPrompt,
         userMessagePrefix = userMessagePrefix,
         sfwOnly = sfwOnly,
-        novelAiNativeProtocol = novelAiNativeProtocol
+        novelAiNativeProtocol = novelAiNativeProtocol,
+        linkedStylePresetId = linkedStylePresetId,
+        linkedDirectorMode = linkedDirectorMode,
+        linkedStPresetId = linkedStPresetId,
+        linkedDirectorPresetId = linkedDirectorPresetId
     )
 
     /** The old settings page highlighted presets by these five fields. */
@@ -548,8 +568,17 @@ class ImageApiSettingsStore @Inject constructor(
         userMessagePrefix = profile.userMessagePrefix,
         activePresetId = id,
         sfwOnly = profile.sfwOnly,
-        novelAiNativeProtocol = profile.novelAiNativeProtocol
+        novelAiNativeProtocol = profile.novelAiNativeProtocol,
+        linkedStylePresetId = profile.linkedStylePresetId,
+        linkedDirectorMode = profile.linkedDirectorMode,
+        linkedStPresetId = profile.linkedStPresetId,
+        linkedDirectorPresetId = profile.linkedDirectorPresetId
     )
+
+    private fun MutablePreferences.putOptionalString(key: Preferences.Key<String>, value: String?) {
+        val clean = value?.trim()?.takeIf(String::isNotEmpty)
+        if (clean == null) remove(key) else this[key] = clean
+    }
 
     companion object {
         /** 独立生图 API Key 在 EncryptedSharedPreferences 里的旧共享别名（向各服务商平滑迁移）。 */
@@ -629,6 +658,10 @@ class ImageApiSettingsStore @Inject constructor(
         private val KEY_FREE_TIER_ONLY = booleanPreferencesKey("image_api_free_tier_only")
         private val KEY_SFW_ONLY = booleanPreferencesKey("image_api_sfw_only")
         private val KEY_NOVELAI_NATIVE_PROTOCOL = stringPreferencesKey("image_api_novelai_native_protocol")
+        private val KEY_LINKED_STYLE_ID = stringPreferencesKey("image_api_linked_style_id")
+        private val KEY_LINKED_DIRECTOR_MODE = stringPreferencesKey("image_api_linked_director_mode")
+        private val KEY_LINKED_ST_ID = stringPreferencesKey("image_api_linked_st_id")
+        private val KEY_LINKED_DIRECTOR_ID = stringPreferencesKey("image_api_linked_director_id")
         private val KEY_ASPECT_RATIO = stringPreferencesKey("image_api_aspect_ratio")
         private val KEY_RESOLUTION = stringPreferencesKey("image_api_resolution")
         private val KEY_WORKFLOW = stringPreferencesKey("image_api_workflow")

@@ -183,47 +183,72 @@ class NovelAiSessionGateway(
         val snapshot = GenerationRequestSnapshot(prompt.recipe, emptyList(), parameters.steps ?: 0,
             parameters.sampler.orEmpty(), parameters.scale ?: 0f, parameters.aspectRatio.orEmpty(),
             parameters.resolution.orEmpty(), billingConfirmed = true)
-        val exact = clients.imageGenerationForRequest(input.schemeId, snapshot)
-            .copy(settings = original.settings, configurationIdentity = original.configurationIdentity)
         val passages = input.passages.filter { it.id in shot.passageIds }
         val first = passages.minBy { it.startOffset }
-        var checked = false
-        val entity = withImageGenerationObserver({ event ->
-            when (event) {
-                is ImageGenerationEvent.Request -> {
-                    val actual = event.frozenRecipe ?: error("底层未返回冻结请求。")
-                    require(event.audit.prompt == prompt.positive && event.audit.negative == prompt.negative &&
-                        event.audit.characterPrompts == prompt.character &&
-                        event.audit.characterNegativePrompts == prompt.characterNegativePrompts &&
-                        event.audit.size == prompt.recipe.size &&
-                        event.audit.seed == prompt.recipe.seed && actual.generation == prompt.recipe.generation &&
-                        actual.characterCenters == prompt.recipe.characterCenters &&
-                        actual.characterNegativePrompts == prompt.characterNegativePrompts &&
-                        actual.references == prompt.recipe.references &&
-                        actual.referenceVersions == prompt.recipe.referenceVersions &&
-                        event.audit.references == prompt.recipe.references.map { reference ->
-                            com.mozhi.reader.ai.media.ImageReferenceAudit(reference.assetId, reference.kind, reference.strength)
-                        }) {
-                        "底层请求与审核配方不同，已阻止发送，请重新分析。"
+        val dispatch = media.currentDispatchSettings()
+        val concurrency = media.currentImageConcurrency()
+        val requirements = com.mozhi.reader.ai.media.ImageGenerationChannelRequirements(
+            backend = original.label,
+            characterCount = prompt.recipe.cast.size,
+            referenceCount = prompt.recipe.references.size,
+            characterReferenceCount = prompt.recipe.references.count { it.kind == com.mozhi.reader.ai.media.ReferenceKind.CHARACTER },
+            needsSeed = prompt.recipe.seed != null && !prompt.recipe.seedIsAutomatic,
+            preferredPresetId = input.schemeId,
+            purpose = prompt.recipe.purpose,
+            nsfw = prompt.recipe.nsfw,
+            automatic = dispatch.enabled,
+            promptDialectTags = prompt.recipe.promptDialectTags,
+            imageToImage = false
+        )
+        val entity = com.mozhi.reader.ai.media.ImageDispatchExecutor.executeAcrossSchemePool(
+            clients = clients,
+            settingsStore = media.imageSettingsStore(),
+            dispatch = dispatch,
+            primaryPresetId = input.schemeId,
+            primaryResolved = original,
+            requirements = requirements,
+            globalConcurrency = concurrency,
+            requestSnapshot = snapshot
+        ) { _, keyResolved, isRotatedScheme ->
+            var checked = false
+            withImageGenerationObserver({ event ->
+                when (event) {
+                    is ImageGenerationEvent.Request -> {
+                        val actual = event.frozenRecipe ?: error("底层未返回冻结请求。")
+                        require(event.audit.prompt == prompt.positive && event.audit.negative == prompt.negative &&
+                            event.audit.characterPrompts == prompt.character &&
+                            event.audit.characterNegativePrompts == prompt.characterNegativePrompts &&
+                            event.audit.size == prompt.recipe.size &&
+                            event.audit.seed == prompt.recipe.seed && actual.generation == prompt.recipe.generation &&
+                            actual.characterCenters == prompt.recipe.characterCenters &&
+                            actual.characterNegativePrompts == prompt.characterNegativePrompts &&
+                            actual.references == prompt.recipe.references &&
+                            actual.referenceVersions == prompt.recipe.referenceVersions &&
+                            event.audit.references == prompt.recipe.references.map { reference ->
+                                com.mozhi.reader.ai.media.ImageReferenceAudit(reference.assetId, reference.kind, reference.strength)
+                            }) {
+                            "底层请求与审核配方不同，已阻止发送，请重新分析。"
+                        }
+                        checked = true
                     }
-                    checked = true
+                    is ImageGenerationEvent.Phase -> if (event.phase == ImageGenerationPhase.Requesting) {
+                        check(checked) { "请求尚未核对，已阻止发送。" }
+                        beforeSend()
+                        resolve(input)
+                        onSending()
+                    }
+                    else -> Unit
                 }
-                is ImageGenerationEvent.Phase -> if (event.phase == ImageGenerationPhase.Requesting) {
-                    check(checked) { "请求尚未核对，已阻止发送。" }
-                    beforeSend()
-                    resolve(input)
-                    onSending()
-                }
-                else -> Unit
+            }) {
+                media.generateIllustration(input.bookId, input.chapterIndex, first.startOffset,
+                    passages.joinToString("\n…\n") { it.text }, prompt.positive, null,
+                    textAnchorJson = shotAnchor(input, shot), persist = false,
+                    beforePaidRequest = { beforeSend(); resolve(input); true }, recipe = prompt.recipe,
+                    size = prompt.recipe.size, castKeys = prompt.recipe.cast.map { it.characterKey },
+                    resolvedClient = keyResolved,
+                    authorizedScope = ReadingScope.upto(input.chapterIndex, input.authorizedEndOffsets.getValue(input.chapterIndex)),
+                    allowPaidRequest = true, allowRotatedChannel = isRotatedScheme)
             }
-        }) {
-            media.generateIllustration(input.bookId, input.chapterIndex, first.startOffset,
-                passages.joinToString("\n…\n") { it.text }, prompt.positive, null,
-                textAnchorJson = shotAnchor(input, shot), persist = false,
-                beforePaidRequest = { beforeSend(); resolve(input); true }, recipe = prompt.recipe,
-                size = prompt.recipe.size, castKeys = prompt.recipe.cast.map { it.characterKey }, resolvedClient = exact,
-                authorizedScope = ReadingScope.upto(input.chapterIndex, input.authorizedEndOffsets.getValue(input.chapterIndex)),
-                allowPaidRequest = true)
         }
         return entity.toSessionAsset()
     }

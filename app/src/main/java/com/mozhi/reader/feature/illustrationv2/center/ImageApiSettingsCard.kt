@@ -2,375 +2,238 @@ package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.SyncAlt
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
-import com.mozhi.reader.core.media.ImageApiProvider
-import com.mozhi.reader.core.media.aspectRatioOptions
-import com.mozhi.reader.core.media.requiresApiKey
-import com.mozhi.reader.core.media.requiresModel
-import com.mozhi.reader.core.media.resolutionOptions
-import com.mozhi.reader.core.media.sizeOptions
+import com.mozhi.reader.ai.stpreset.StPresetDocument
+import com.mozhi.reader.core.illustration.vision.StylePreset
+import com.mozhi.reader.core.media.ImageApiPreset
+import com.mozhi.reader.core.media.LinkedDirectorModes
 import com.mozhi.reader.feature.settings.ImageGenSettingsUiState
 import com.mozhi.reader.feature.settings.ImageGenSettingsViewModel
-import com.mozhi.reader.ui.components.MoReadBlock
-import com.mozhi.reader.ui.components.MoReadRow
-import com.mozhi.reader.ui.components.MoReadRowDivider
-import com.mozhi.reader.ui.components.MoReadSection
-import com.mozhi.reader.ui.theme.SemanticSlot
-import java.util.Locale
 
 /**
- * 生图接口方案纸墨二级视图：方案列表、服务商、连接参数、Key 与测试连接分组收纳。
- * 方案用横向胶囊、服务商用轻量勾选胶囊；连接摘要分两行键值展示，不再单行截断。
+ * Redesigned two-level paper-ink「生图接口方案」view:
+ * Level 1 = clean vertical preset cards with active badge, edit button, and duplicate/delete menu.
+ * Level 2 = [ImageApiSchemeEditor] cohesive single-page form + sticky bottom Test/Save bar.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGenSettingsViewModel) {
-    val settings = state.settings
-    val activePreset = state.presets.firstOrNull { it.id == settings.activePresetId }
-    val provider = settings.provider
-    val providerName = stringResource(providerNameRes(provider))
+internal fun ApiSettingsCard(
+    state: ImageGenSettingsUiState,
+    viewModel: ImageGenSettingsViewModel,
+    stylePresets: List<StylePreset> = emptyList(),
+    stPresets: List<StPresetDocument> = emptyList(),
+    onShowMessage: ((String) -> Unit)? = null
+) {
+    var editingPresetId by remember { mutableStateOf<String?>(null) }
     var showProviderChooser by remember { mutableStateOf(false) }
-    var showProviderPicker by remember { mutableStateOf(false) }
-    var showDeleteKeyConfirm by remember { mutableStateOf(false) }
-    var connectionExpanded by rememberSaveable { mutableStateOf(false) }
-    var baseUrl by remember(settings.activePresetId, provider) { mutableStateOf(settings.baseUrl) }
-    var model by remember(settings.activePresetId, provider) { mutableStateOf(settings.model) }
-    var size by remember(settings.activePresetId, provider) { mutableStateOf(settings.effectiveSize) }
-    var steps by remember(settings.activePresetId, provider) { mutableStateOf(settings.steps.toString()) }
-    var sampler by remember(settings.activePresetId, provider) {
-        mutableStateOf(if (provider == ImageApiProvider.NOVELAI) {
-            settings.sampler.ifBlank { "k_euler_ancestral" }
-        } else settings.sampler)
-    }
-    var scale by remember(settings.activePresetId, provider) {
-        mutableStateOf(String.format(Locale.ROOT, "%.1f", settings.scale))
-    }
-    var aspectRatio by remember(settings.activePresetId, provider) { mutableStateOf(settings.aspectRatio) }
-    var resolution by remember(settings.activePresetId, provider) {
-        mutableStateOf(settings.resolution.ifBlank { provider.resolutionOptions().firstOrNull().orEmpty() })
-    }
-    var workflow by remember(settings.activePresetId, provider) { mutableStateOf(settings.workflow) }
-    var freeTierOnly by remember(settings.activePresetId, provider) { mutableStateOf(settings.freeTierOnly) }
-    var nativeProtocol by remember(settings.activePresetId, provider) { mutableStateOf(settings.novelAiNativeProtocol) }
-    var apiKey by remember(settings.activePresetId) { mutableStateOf("") }
-    LaunchedEffect(settings.model) { model = settings.model }
-    fun applyFields() {
-        viewModel.setBaseUrl(baseUrl.trim())
-        viewModel.setModel(model.trim())
-        if (provider.sizeOptions().isNotEmpty()) viewModel.setSize(size.trim())
-        if (provider.aspectRatioOptions().isNotEmpty()) {
-            viewModel.setAspectRatio(aspectRatio.trim())
-            viewModel.setResolution(resolution.trim())
-        }
-        if (provider == ImageApiProvider.NOVELAI) {
-            viewModel.setFreeTierOnly(freeTierOnly)
-            viewModel.setNovelAiNativeProtocol(nativeProtocol)
-            steps.toIntOrNull()?.let(viewModel::setSteps)
-            viewModel.setSampler(sampler.trim())
-            scale.toFloatOrNull()?.let(viewModel::setScale)
-        }
-        if (provider == ImageApiProvider.COMFYUI) viewModel.setWorkflow(workflow)
-    }
-    val hostSummary = settings.baseUrl.trim().ifBlank { providerName }
-    val modelSizeSummary = listOf(settings.model.trim(), settings.effectiveSize.trim())
-        .filter(String::isNotBlank).joinToString(" · ")
-        .ifBlank { stringResource(R.string.v133_image_gen_summary_empty) }
+    var pendingDelete by remember { mutableStateOf<ImageApiPreset?>(null) }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MoReadSection(
-            title = stringResource(R.string.v133_image_gen_section_scheme),
-            icon = Icons.Outlined.Hub,
-            tone = SemanticSlot.AI
+    val editingPreset = editingPresetId?.let { id -> state.presets.firstOrNull { it.id == id } }
+    if (editingPreset != null) {
+        ImageApiSchemeEditor(
+            preset = editingPreset,
+            state = state,
+            viewModel = viewModel,
+            stylePresets = stylePresets,
+            stPresets = stPresets,
+            onBack = { editingPresetId = null }
+        )
+        ModelCatalogDialog(state, viewModel)
+        return
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("scheme-list-screen"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            if (state.presets.isEmpty()) {
-                MoReadBlock {
-                    Text(
-                        stringResource(R.string.multiprovider_center_no_presets),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                        .testTag("center-preset-row"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    state.presets.forEach { preset ->
-                        PresetPill(
-                            name = preset.name,
-                            selected = preset.id == settings.activePresetId,
-                            tag = "center-preset-${preset.id}",
-                            onClick = { viewModel.applyPreset(preset.id) }
-                        )
-                    }
-                }
-            }
-            MoReadRowDivider()
-            MoReadRow(
-                icon = Icons.Outlined.Add,
-                title = stringResource(R.string.v134_settings_new_scheme),
-                subtitle = activePreset?.name ?: providerName,
+            Text(
+                text = stringResource(R.string.v133_image_gen_section_scheme),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            FilledTonalIconButton(
                 onClick = { showProviderChooser = true },
                 modifier = Modifier.testTag("center-settings-new-preset")
-            )
-        }
-
-        MoReadSection(
-            title = stringResource(R.string.v133_image_gen_section_provider),
-            icon = Icons.Outlined.Tune,
-            tone = SemanticSlot.AI
-        ) {
-            MoReadRow(
-                title = stringResource(R.string.pb_provider_row_title),
-                subtitle = providerName,
-                onClick = { showProviderPicker = true },
-                modifier = Modifier.testTag("center-provider-row")
-            )
-        }
-
-        MoReadSection(
-            title = stringResource(R.string.iv2_center_settings_connection),
-            icon = Icons.Outlined.Settings,
-            tone = SemanticSlot.AI
-        ) {
-            Column(
-                Modifier.fillMaxWidth().clickable { connectionExpanded = !connectionExpanded }
-                    .padding(horizontal = 16.dp, vertical = 13.dp)
-                    .testTag("center-settings-connection"),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ConnectionSummaryRow(
-                            label = stringResource(R.string.v133_image_gen_summary_host),
-                            value = hostSummary,
-                            valueTag = "center-settings-summary-host"
-                        )
-                        ConnectionSummaryRow(
-                            label = stringResource(R.string.v133_image_gen_summary_model_size),
-                            value = modelSizeSummary,
-                            valueTag = "center-settings-summary-model"
-                        )
-                    }
-                    Icon(
-                        if (connectionExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                        contentDescription = stringResource(
-                            if (connectionExpanded) R.string.i18n_cleanup_collapse else R.string.i18n_cleanup_expand
-                        ),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.v134_settings_new_scheme))
             }
-            if (connectionExpanded) {
-                MoReadRowDivider(inset = 16.dp)
-                Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+        }
+
+        if (state.presets.size >= 2) {
+            MultiSchemeRotationCard(state = state, viewModel = viewModel)
+        }
+
+        if (state.presets.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.multiprovider_center_no_presets),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        } else {
+            state.presets.forEach { preset ->
+                val isActive = preset.id == state.settings.activePresetId
+                val providerLabel = stringResource(providerNameRes(preset.provider))
+                val sizeLabel = preset.profile.size.ifBlank { preset.profile.aspectRatio }
+                val keyCount = state.keyCountsByPresetId[preset.id] ?: 0
+                val keyBadge = if (keyCount > 1) stringResource(R.string.v1398_keypool_count_badge, keyCount) else ""
+                val meta = listOf(providerLabel, preset.profile.model, sizeLabel, keyBadge)
+                    .filter(String::isNotBlank)
+                    .joinToString(" · ")
+                val linkSummary = buildLinkedSummary(preset, stylePresets, stPresets)
+                var menuOpen by remember(preset.id) { mutableStateOf(false) }
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        width = if (isActive) 1.5.dp else 1.dp,
+                        color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            viewModel.applyPreset(preset.id)
+                            onShowMessage?.invoke(preset.name)
+                        }
+                        .testTag("center-preset-${preset.id}")
                 ) {
-                    OutlinedTextField(
-                        baseUrl, { baseUrl = it },
-                        label = { Text(stringResource(R.string.iv2_center_settings_base_url), maxLines = 1) },
-                        singleLine = true, shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("center-settings-base-url")
-                    )
-                    OutlinedTextField(
-                        model, { model = it },
-                        label = { Text(stringResource(R.string.iv2_center_settings_model), maxLines = 1) },
-                        singleLine = true, shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("center-settings-model")
-                    )
-                    if (!provider.requiresModel()) {
-                        Text(
-                            stringResource(R.string.multiprovider_center_local_model_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(
-                            onClick = { viewModel.fetchModelCatalog(settings.activePresetId, provider) },
-                            enabled = !state.modelCatalog.loading,
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            modifier = Modifier.testTag("center-settings-fetch-models")
-                        ) {
-                            Text(stringResource(R.string.multiprovider_center_fetch_models),
-                                style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                    ProviderSizeFields(provider, size, { size = it }, aspectRatio, { aspectRatio = it }, resolution, { resolution = it })
-                    if (provider == ImageApiProvider.NOVELAI) {
-                        val officialHost = com.mozhi.reader.core.media.isOfficialNovelAiHost(baseUrl)
-                        NovelAiSamplingFields(sampler, { sampler = it }, steps, { steps = it }, scale, { scale = it },
-                            freeTierOnly, { freeTierOnly = it },
-                            nativeProtocol = nativeProtocol ?: officialHost,
-                            onNativeProtocolChange = { nativeProtocol = it },
-                            officialHost = officialHost)
-                    }
-                    if (provider == ImageApiProvider.COMFYUI) {
-                        ComfyUiWorkflowField(workflow, { workflow = it })
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(
-                            onClick = { applyFields(); viewModel.testGenerate() },
-                            enabled = !state.isTesting,
-                            modifier = Modifier.weight(1f).testTag("center-settings-test")
-                        ) {
-                            Text(
-                                stringResource(if (state.isTesting) R.string.multiprovider_center_testing
-                                else R.string.multiprovider_center_test_connection),
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                        Button(
-                            onClick = { applyFields(); viewModel.saveAllSettings() },
-                            modifier = Modifier.weight(1f).testTag("center-settings-save")
-                        ) {
-                            Text(stringResource(R.string.iv2_center_settings_save), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        }
-
-        MoReadSection(
-            title = stringResource(R.string.iv2_center_settings_key),
-            icon = Icons.Outlined.Key,
-            tone = SemanticSlot.AI
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(
-                            if (state.hasApiKey) R.string.iv2_center_settings_key_saved
-                            else R.string.iv2_center_settings_key_missing
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.hasApiKey) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (state.hasApiKey) {
-                        OutlinedButton(
-                            onClick = { showDeleteKeyConfirm = true },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.testTag("center-settings-key-delete")
-                        ) {
-                            Text(stringResource(R.string.iv2_center_settings_key_delete),
-                                style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        apiKey, { apiKey = it },
-                        placeholder = { Text(stringResource(R.string.i18n_cleanup_enter_new_key_to_replace),
-                            style = MaterialTheme.typography.bodyMedium, maxLines = 1) },
-                        singleLine = true, shape = RoundedCornerShape(14.dp),
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.weight(1f).testTag("center-settings-key")
-                    )
-                    FilledTonalButton(
-                        onClick = { viewModel.saveApiKey(apiKey); apiKey = "" },
-                        enabled = apiKey.isNotBlank(),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.height(44.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(stringResource(R.string.iv2_center_settings_key_save), style = MaterialTheme.typography.labelMedium)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = preset.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (isActive) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.testTag("center-preset-active-badge-${preset.id}")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.v1398_scheme_in_use),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (linkSummary.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.v1398_scheme_link_summary, linkSummary),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("center-preset-link-${preset.id}")
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                if (!isActive) viewModel.applyPreset(preset.id)
+                                editingPresetId = preset.id
+                            },
+                            modifier = Modifier.size(38.dp).testTag("center-preset-edit-${preset.id}")
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.v1398_scheme_edit_desc), modifier = Modifier.size(18.dp))
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { menuOpen = true },
+                                modifier = Modifier.size(38.dp).testTag("center-preset-more-${preset.id}")
+                            ) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.v1398_scheme_duplicate)) },
+                                    onClick = { menuOpen = false; viewModel.duplicatePreset(preset.id) },
+                                    modifier = Modifier.testTag("center-preset-duplicate-${preset.id}")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.v1398_scheme_delete), color = MaterialTheme.colorScheme.error) },
+                                    onClick = { menuOpen = false; pendingDelete = preset },
+                                    modifier = Modifier.testTag("center-preset-delete-${preset.id}")
+                                )
+                            }
+                        }
                     }
                 }
-                if (!provider.requiresApiKey()) {
-                    Text(
-                        stringResource(R.string.image_gen_key_optional),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
-        }
-
-        state.message?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 6.dp)
-            )
         }
     }
 
-    if (showProviderPicker) {
-        ProviderPickerDialog(
-            selected = provider,
-            onDismiss = { showProviderPicker = false },
-            onSelect = { chosen ->
-                showProviderPicker = false
-                if (provider != chosen) viewModel.setProvider(chosen)
-            }
-        )
-    }
     if (showProviderChooser) {
         ProviderChooserDialog(
             presets = state.presets,
@@ -381,32 +244,149 @@ internal fun ApiSettingsCard(state: ImageGenSettingsUiState, viewModel: ImageGen
             }
         )
     }
-    if (showDeleteKeyConfirm) {
+
+    pendingDelete?.let { target ->
         AlertDialog(
-            onDismissRequest = { showDeleteKeyConfirm = false },
-            title = { Text(stringResource(R.string.v133_image_gen_delete_key_title)) },
-            text = { Text(stringResource(R.string.v133_image_gen_delete_key_message)) },
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(stringResource(R.string.v1398_scheme_delete_title)) },
+            text = { Text(stringResource(R.string.v1398_scheme_delete_msg, target.name)) },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        showDeleteKeyConfirm = false
-                        viewModel.clearApiKey()
-                    },
-                    modifier = Modifier.testTag("center-settings-key-delete-confirm")
+                    onClick = { pendingDelete = null; viewModel.deletePreset(target.id) },
+                    modifier = Modifier.testTag("center-preset-delete-confirm")
                 ) {
-                    Text(
-                        stringResource(R.string.v133_image_gen_delete_key_confirm),
-                        color = MaterialTheme.colorScheme.error
-                    )
+                    Text(stringResource(R.string.v1398_scheme_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(
-                    onClick = { showDeleteKeyConfirm = false },
-                    modifier = Modifier.testTag("center-settings-key-delete-cancel")
-                ) { Text(stringResource(R.string.v133_image_gen_delete_key_cancel)) }
+                TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
+
     ModelCatalogDialog(state, viewModel)
+}
+
+@Composable
+private fun buildLinkedSummary(
+    preset: ImageApiPreset,
+    styles: List<StylePreset>,
+    stPresets: List<StPresetDocument>
+): String {
+    val parts = buildList {
+        preset.profile.linkedStylePresetId?.let { id ->
+            styles.firstOrNull { it.id == id }?.let { add(stylePresetName(it)) }
+        }
+        when {
+            preset.profile.linkedDirectorMode == LinkedDirectorModes.BUILTIN ->
+                add(stringResource(R.string.v139_recipe_mode_builtin))
+            preset.profile.linkedDirectorMode == LinkedDirectorModes.ST && preset.profile.linkedStPresetId != null ->
+                stPresets.firstOrNull { it.id == preset.profile.linkedStPresetId }?.let { add(it.name) }
+        }
+    }
+    return parts.joinToString(" · ")
+}
+
+@Composable
+private fun MultiSchemeRotationCard(
+    state: ImageGenSettingsUiState,
+    viewModel: ImageGenSettingsViewModel
+) {
+    val dispatch = state.dispatchSettings
+    val selectedIds = dispatch.presetIds
+    val subtitle = when {
+        !dispatch.enabled -> stringResource(R.string.v1398_rotation_subtitle_off)
+        selectedIds.size >= 2 -> stringResource(R.string.v1398_rotation_subtitle_on, selectedIds.size)
+        else -> stringResource(R.string.v1398_rotation_subtitle_need_more)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (dispatch.enabled) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (dispatch.enabled) MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        ),
+        modifier = Modifier.fillMaxWidth().testTag("scheme-rotation-card")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.SyncAlt,
+                    contentDescription = null,
+                    tint = if (dispatch.enabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.v1398_rotation_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = dispatch.enabled,
+                    onCheckedChange = { viewModel.setDispatchEnabled(it) },
+                    modifier = Modifier.testTag("scheme-rotation-switch")
+                )
+            }
+            if (dispatch.enabled) {
+                Text(
+                    text = stringResource(R.string.v1398_rotation_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    state.presets.forEach { preset ->
+                        val checked = preset.id in selectedIds
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.toggleDispatchPreset(preset.id) }
+                                .padding(vertical = 2.dp)
+                                .testTag("scheme-rotation-preset-${preset.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { viewModel.toggleDispatchPreset(preset.id) },
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Text(
+                                text = preset.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (preset.profile.sfwOnly) {
+                                Text(
+                                    text = "SFW",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

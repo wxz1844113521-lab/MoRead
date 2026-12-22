@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v1398_director_hidden_notice">已隐藏该内置导演预设，可在右上角菜单恢复</string>
+    <string name="v1398_director_hide_builtin">移除 / 隐藏</string>
+    <string name="v1398_director_import_btn">+ 导入</string>
+    <string name="v1398_director_keep_at_least_one">至少保留 1 个预设</string>
+    <string name="v1398_director_restore_builtins">恢复内置预设</string>
+    <string name="v1398_director_restored_notice">已恢复全部内置导演预设</string>
+
+    <string name="v1398_live_badge_nsfw">NSFW</string>
+    <string name="v1398_live_sub_drawing">正在并发绘图（%1$d 路）· 已完成 %2$d/%3$d · 已上屏 %4$d</string>
+    <string name="v1398_live_sub_drawing_simple">正在绘图 · 已完成 %1$d/%2$d · 已上屏 %3$d</string>
+    <string name="v1398_live_sub_planning">正在规划分镜 · 已等待 %1$ds</string>
+    <string name="v1398_live_sub_planning_floor">正在规划分镜（第 %1$d/%2$d 段）· 已等待 %3$ds</string>
+    <string name="v1398_live_sub_preparing">正在准备上下文 · 已等待 %1$ds</string>
+
+    <string name="v1398_model_picker_filter_all">全部 (%1$d)</string>
+    <string name="v1398_model_picker_filter_image">仅看生图模型</string>
+    <string name="v1398_model_picker_no_match">没有匹配的模型，试试清空筛选或搜索词</string>
+    <string name="v1398_model_picker_search_hint">搜索模型名…</string>
+    <string name="v1398_model_picker_tag_general">通用</string>
+    <string name="v1398_model_picker_tag_image">生图</string>
+
+    <string name="v1398_reader_director_builtin_sub">无需导入模板，直接按章节自动规划多镜</string>
+    <string name="v1398_reader_director_chapter_group">整章多图模式</string>
+    <string name="v1398_reader_director_picker_title">切换导演 / ST 模板</string>
+    <string name="v1398_reader_director_single_group">单图 / 选段导演</string>
+    <string name="v1398_reader_director_st_sub">ST 整章多图模板</string>
+    <string name="v1398_reader_scheme_linked_applied">已联动：%1$s</string>
+    <string name="v1398_reader_scheme_manage">管理方案</string>
+    <string name="v1398_reader_scheme_picker_empty">暂无已配置的生图方案，请点击下方「管理方案」新建</string>
+    <string name="v1398_reader_scheme_picker_title">切换生图方案</string>
+    <string name="v1398_reader_scheme_switched">已切换为「%1$s」</string>
+
+    <string name="v1398_scheme_advanced_toggle">高级与安全限制</string>
+    <string name="v1398_scheme_card_basic">基础信息</string>
+    <string name="v1398_scheme_card_endpoint">接口与模型</string>
+    <string name="v1398_scheme_card_links">可选联动（留空不联动）</string>
+    <string name="v1398_scheme_card_params">画幅与参数</string>
+    <string name="v1398_scheme_delete">删除方案</string>
+    <string name="v1398_scheme_delete_msg">确定要删除「%1$s」及其保存的 API Key 吗？</string>
+    <string name="v1398_scheme_delete_title">删除方案</string>
+    <string name="v1398_scheme_copy_name">%1$s 副本</string>
+    <string name="v1398_scheme_duplicated">已复制方案「%1$s」</string>
+    <string name="v1398_scheme_duplicate">复制方案</string>
+    <string name="v1398_scheme_saved">已保存方案「%1$s」</string>
+    <string name="v1398_scheme_edit_desc">编辑方案</string>
+    <string name="v1398_scheme_editor_title">编辑方案</string>
+    <string name="v1398_scheme_in_use">使用中</string>
+    <string name="v1398_scheme_link_director_title">切换时自动套用导演 / ST 预设</string>
+    <string name="v1398_scheme_link_none">不联动</string>
+    <string name="v1398_scheme_link_style_title">切换时自动套用画风</string>
+    <string name="v1398_scheme_link_summary">联动：%1$s</string>
+    <string name="v1398_scheme_name_label">方案名称</string>
+    <string name="v1398_scheme_pick_model_btn">选模型</string>
+    <string name="v1398_scheme_sampler_label">采样器</string>
+    <string name="v1398_scheme_save_btn">保存方案</string>
+    <string name="v1398_scheme_sfw_only">仅限 SFW（禁止参与 NSFW 路由）</string>
+    <string name="v1398_scheme_switched_linked">已切换到「%1$s」· 已联动：%2$s</string>
+    <string name="v1398_scheme_switched_plain">已切换到「%1$s」</string>
+
+    <string name="v1398_strip_drawing_live">绘图中 %1$d/%2$d · %3$d路</string>
+    <string name="v1398_strip_planning_elapsed">规划中 · %1$ds</string>
+    <string name="v1398_strip_planning_floor">规划 %1$d/%2$d段 · %3$ds</string>
+    <string name="v1398_strip_planning_nsfw">无审查规划 · %1$ds</string>
+
+    <string name="v1398_keypool_title">密钥池（支持多把轮换）</string>
+    <string name="v1398_keypool_add_btn">添加密钥</string>
+    <string name="v1398_keypool_input_hint">粘贴单把或多把 Key（换行、逗号或分号分隔）</string>
+    <string name="v1398_keypool_clear_all">清空全部</string>
+    <string name="v1398_keypool_count_badge">%1$d 把密钥</string>
+    <string name="v1398_keypool_status_ready">正常</string>
+    <string name="v1398_keypool_status_cooldown">冷却中 %1$ds</string>
+    <string name="v1398_keypool_status_tripped">已熔断</string>
+    <string name="v1398_keypool_status_tripped_code">已熔断 (%1$d)</string>
+    <string name="v1398_keypool_added">已添加 %1$d 把密钥（当前共 %2$d 把）</string>
+    <string name="v1398_keypool_duplicate">密钥已存在，未重复添加</string>
+    <string name="v1398_keypool_removed">已移除 1 把密钥（剩余 %1$d 把）</string>
+    <string name="v1398_keypool_novelai_hint">NovelAI 自动保护：单把 Key 并发锁定为 1，复用前随机冷却 1.5~3 秒；遇 429/401/402 自动换下一把</string>
+    <string name="v1398_keypool_remove_desc">移除该密钥</string>
+    <string name="v1398_rotation_title">多方案轮换防限流</string>
+    <string name="v1398_rotation_subtitle_off">已关闭（仅使用当前方案，其内部多密钥池仍自动轮询）</string>
+    <string name="v1398_rotation_subtitle_on">已选 %1$d 个方案轮流生图</string>
+    <string name="v1398_rotation_subtitle_need_more">已开启，请至少勾选 2 个同方言方案</string>
+    <string name="v1398_rotation_hint">仅在同方言且能力兼容的勾选方案间轮换；NSFW 请求自动跳过标记「仅限 SFW」的方案</string>
+</resources>

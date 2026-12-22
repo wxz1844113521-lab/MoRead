@@ -521,7 +521,7 @@ fun ReaderScreen(
         artEmbedded && illustrationDisplayMode != IllustrationDisplayMode.TEXT_ONLY
     )
     val onArtPlaceholderClick: (com.mozhi.reader.feature.reader.engine.ReaderPageImage) -> Unit = { img ->
-        handleArtPlaceholderTap(img, bookId, viewModel::retryIllustrationForChapter) { id, ch -> onOpenIllustrationSection(id, ch, "gallery") }
+        handleArtPlaceholderTap(img, bookId, viewModel::retryIllustrationForChapter) { _, _ -> screenState.illustrationQuickPanelVisible = true }
     }
     LaunchedEffect(buttonMarks, embeddedArtIds, visibleIllustrations, companionState.personas, illustrationDisplayMode, artPlaceholders) {
         viewModel.contentController.setInlineMarkers(buttonMarks.map { it.chapterIndex to InlineMarkerReservation(it.endCharOffset, InlineMarkerKind.ILLUSTRATION) }.distinct().groupBy({ it.first }, { it.second }))
@@ -1055,7 +1055,8 @@ fun ReaderScreen(
             onRetryChapter = viewModel::retryIllustrationForChapter,
             onCancelTask = viewModel::cancelIllustrationAutomationTask,
             onStopAll = viewModel::cancelAllIllustrationAutomationTasks,
-            chapterTitles = stripChapterTitles
+            chapterTitles = stripChapterTitles,
+            bookId = bookId
         )
         ReaderInlineArtStatusOverlay(inPlaceCompletedTick, palette, Modifier.align(Alignment.TopCenter))
         // 慢路径才转圈：秒开时 contentVisible 早在这 450ms 之前就为真了。
@@ -1102,6 +1103,7 @@ fun ReaderScreen(
             onStartSelectPassage = { screenState.illustrationQuickPanelVisible = false; screenState.imagePick.start(); screenState.chromeVisible = false },
             onIllustrateChapter = { screenState.illustrationQuickPanelVisible = false; illustrateChapter() },
             onOpenStudio = { screenState.illustrationQuickPanelVisible = false; screenState.chromeVisible = false; onOpenIllustrationSection(bookId, state.currentChapterIndex, "create") },
+            onOpenCharacters = { screenState.illustrationQuickPanelVisible = false; screenState.chromeVisible = false; onOpenIllustrationSection(bookId, state.currentChapterIndex, "characters") },
             onOpenImageGenSettings = onOpenImageGenSettings,
             onArtEmbeddedChange = viewModel::toggleArtEmbedded,
             policy = state.illustrationAutomationPolicy,

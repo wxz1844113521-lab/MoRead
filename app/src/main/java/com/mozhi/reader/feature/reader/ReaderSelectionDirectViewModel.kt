@@ -16,7 +16,9 @@ import com.mozhi.reader.core.illustrationv2.host.SelectionDirectOverrides
 import com.mozhi.reader.core.library.ImageConsistencyRepository
 import com.mozhi.reader.core.media.ImageApiPreset
 import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.LinkedPresetApplyResult
 import com.mozhi.reader.core.media.UncensoredPromptSettingsStore
+import com.mozhi.reader.core.media.applyLinkedPresetsForScheme
 import com.mozhi.reader.core.media.isSfwOnly
 import com.mozhi.reader.feature.illustrationv2.center.CharacterQuickEditDraft
 import com.mozhi.reader.feature.illustrationv2.center.IllustrationRecipeBarState
@@ -405,6 +407,46 @@ class ReaderSelectionDirectViewModel @Inject constructor(
 
     suspend fun switchToBuiltinMode() = withContext(Dispatchers.IO) {
         runtime.stDirectorPresets.setActivePreset(null)
+    }
+
+    suspend fun loadRecipePickerSnapshot(): ReaderRecipePickerSnapshot = withContext(Dispatchers.IO) {
+        val presets = apiSettings.presets.first()
+        val activePresetId = apiSettings.current().activePresetId
+        val stFile = runtime.stDirectorPresets.load()
+        val directorFile = runtime.directorPresets.load()
+        ReaderRecipePickerSnapshot(
+            schemes = presets,
+            activeSchemeId = activePresetId,
+            stPresets = stFile.presets,
+            activeStPresetId = stFile.activePresetId,
+            directorPresets = directorFile.presets,
+            activeDirectorPresetId = directorFile.activePresetId,
+            directorFollowModel = directorFile.followModelType
+        )
+    }
+
+    suspend fun applySchemeInPlace(bookId: Long, presetId: String): LinkedPresetApplyResult =
+        withContext(Dispatchers.IO) {
+            val applied = apiSettings.applyPreset(presetId) ?: return@withContext LinkedPresetApplyResult()
+            applyLinkedPresetsForScheme(
+                preset = applied,
+                styleStore = runtime.stylePresets,
+                stDirectorStore = runtime.stDirectorPresets,
+                directorStore = runtime.directorPresets,
+                bookId = bookId
+            )
+        }
+
+    suspend fun selectStDirectorPreset(id: String?) = withContext(Dispatchers.IO) {
+        runtime.stDirectorPresets.setActivePreset(id)
+    }
+
+    suspend fun selectSingleDirectorPreset(id: String?, followModel: Boolean) = withContext(Dispatchers.IO) {
+        if (followModel) {
+            runtime.directorPresets.setFollowModelType(true)
+        } else if (id != null) {
+            runtime.directorPresets.setActivePreset(id)
+        }
     }
 
     private fun buildOverrides(cur: ReaderSelectionDirectUiState): SelectionDirectOverrides =

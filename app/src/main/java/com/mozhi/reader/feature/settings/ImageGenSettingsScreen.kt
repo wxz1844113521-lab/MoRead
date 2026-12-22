@@ -23,18 +23,25 @@ import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -83,7 +90,12 @@ fun ImageGenSettingsScreen(
 ) {
     val state by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val global by globalViewModel.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    var directorImportTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { globalViewModel.load() }
+    LaunchedEffect(state.message) {
+        state.message?.takeIf(String::isNotBlank)?.let { snackbar.showSnackbar(it) }
+    }
 
     val activePreset = state.presets.firstOrNull { it.id == state.settings.activePresetId }
     val schemeSummary = listOfNotNull(
@@ -92,74 +104,91 @@ fun ImageGenSettingsScreen(
         state.settings.effectiveSize.takeIf(String::isNotBlank)
     ).joinToString(" · ").ifBlank { stringResource(R.string.v134_settings_scheme_empty) }
 
-    ImageGenSettingsContent(
-        global = global,
-        loaded = state.isLoaded,
-        onBack = onBack,
-        apiSection = { ApiSettingsCard(state, settingsViewModel) },
-        onAnalysisEnabled = globalViewModel::setAnalysisEnabled,
-        onImageConcurrencyChange = globalViewModel::setImageConcurrency,
-        onMaxShotsPerChapterChange = globalViewModel::setMaxShotsPerChapter,
-        schemeSummary = schemeSummary,
-        stylePage = {
-            GlobalStylePresetPageContent(
-                styles = global.styles,
-                busy = global.libraryBusy,
-                notice = global.libraryNotice,
-                noticeIsError = global.libraryNoticeIsError,
-                onSelectGlobal = globalViewModel::selectGlobalStyle,
-                onSavePreset = globalViewModel::saveStylePreset,
-                onDuplicatePreset = globalViewModel::duplicateStylePreset,
-                onDeletePreset = globalViewModel::deleteStylePreset,
-                onRestoreDefaults = globalViewModel::restoreDefaultStyles
-            )
-        },
-        directorPage = {
-            GlobalDirectorPresetPageContent(
-                directorFile = global.directorFile,
-                stFile = global.stFile,
-                busy = global.libraryBusy,
-                notice = global.libraryNotice,
-                noticeIsError = global.libraryNoticeIsError,
-                onFollowModel = globalViewModel::setDirectorFollowModel,
-                onSelectDirector = globalViewModel::selectDirectorPreset,
-                onSaveDirector = globalViewModel::saveDirectorPreset,
-                onImportDirector = globalViewModel::importDirectorPreset,
-                onDuplicateDirector = globalViewModel::duplicateDirectorPreset,
-                onDeleteDirector = globalViewModel::deleteDirectorPreset,
-                onSelectSt = globalViewModel::selectStDirectorPreset,
-                onSaveSt = globalViewModel::saveStDirectorPreset,
-                onImportSt = globalViewModel::importStDirectorPreset,
-                onDeleteSt = globalViewModel::deleteStDirectorPreset,
-                onRenameSt = globalViewModel::renameStDirectorPreset
-            )
-        },
-        lorePage = {
-            GlobalLoreSettingsPageContent(
-                entries = global.globalLore,
-                busy = global.libraryBusy,
-                notice = global.libraryNotice,
-                noticeIsError = global.libraryNoticeIsError,
-                onSave = globalViewModel::saveGlobalLore,
-                onDelete = globalViewModel::deleteGlobalLore,
-                onToggle = globalViewModel::setGlobalLoreEnabled,
-                onImport = globalViewModel::importGlobalLore
-            )
-        },
-        promptModelSection = {
-            ImageGenPromptModelSection(
-                regularModelLabel = global.regularPromptModelLabel,
-                uncensoredSettings = global.uncensoredSettings,
-                availableModels = global.availablePromptModels,
-                directorFile = global.directorFile,
-                onSelectUncensoredModel = globalViewModel::setUncensoredModel,
-                onToggleAutoFallback = globalViewModel::setAutoFallbackOnContentFilter,
-                onSelectNsfwDirectorPreset = globalViewModel::setNsfwDirectorPresetId,
-                onSelectChapterNsfwMode = globalViewModel::setChapterNsfwMode,
-                onClickRegularModel = onOpenAiServices
-            )
-        }
-    )
+    Box(Modifier.fillMaxWidth()) {
+        ImageGenSettingsContent(
+            global = global,
+            loaded = state.isLoaded,
+            onBack = onBack,
+            apiSection = {
+                ApiSettingsCard(
+                    state = state,
+                    viewModel = settingsViewModel,
+                    stylePresets = global.styles.presets,
+                    stPresets = global.stFile.presets
+                )
+            },
+            onAnalysisEnabled = globalViewModel::setAnalysisEnabled,
+            onImageConcurrencyChange = globalViewModel::setImageConcurrency,
+            onMaxShotsPerChapterChange = globalViewModel::setMaxShotsPerChapter,
+            schemeSummary = schemeSummary,
+            stylePage = {
+                GlobalStylePresetPageContent(
+                    styles = global.styles,
+                    busy = global.libraryBusy,
+                    notice = global.libraryNotice,
+                    noticeIsError = global.libraryNoticeIsError,
+                    onSelectGlobal = globalViewModel::selectGlobalStyle,
+                    onSavePreset = globalViewModel::saveStylePreset,
+                    onDuplicatePreset = globalViewModel::duplicateStylePreset,
+                    onDeletePreset = globalViewModel::deleteStylePreset,
+                    onRestoreDefaults = globalViewModel::restoreDefaultStyles
+                )
+            },
+            directorPage = {
+                GlobalDirectorPresetPageContent(
+                    directorFile = global.directorFile,
+                    stFile = global.stFile,
+                    busy = global.libraryBusy,
+                    notice = global.libraryNotice,
+                    noticeIsError = global.libraryNoticeIsError,
+                    onFollowModel = globalViewModel::setDirectorFollowModel,
+                    onSelectDirector = globalViewModel::selectDirectorPreset,
+                    onSaveDirector = globalViewModel::saveDirectorPreset,
+                    onImportDirector = globalViewModel::importDirectorPreset,
+                    onDuplicateDirector = globalViewModel::duplicateDirectorPreset,
+                    onDeleteDirector = globalViewModel::deleteDirectorPreset,
+                    onSelectSt = globalViewModel::selectStDirectorPreset,
+                    onSaveSt = globalViewModel::saveStDirectorPreset,
+                    onImportSt = globalViewModel::importStDirectorPreset,
+                    onDeleteSt = globalViewModel::deleteStDirectorPreset,
+                    onRenameSt = globalViewModel::renameStDirectorPreset,
+                    onHideBuiltInDirector = globalViewModel::hideBuiltInDirectorPreset,
+                    importTriggerTick = directorImportTick
+                )
+            },
+            onImportDirectorAction = { directorImportTick++ },
+            onRestoreBuiltInDirectors = globalViewModel::restoreBuiltInDirectorPresets,
+            lorePage = {
+                GlobalLoreSettingsPageContent(
+                    entries = global.globalLore,
+                    busy = global.libraryBusy,
+                    notice = global.libraryNotice,
+                    noticeIsError = global.libraryNoticeIsError,
+                    onSave = globalViewModel::saveGlobalLore,
+                    onDelete = globalViewModel::deleteGlobalLore,
+                    onToggle = globalViewModel::setGlobalLoreEnabled,
+                    onImport = globalViewModel::importGlobalLore
+                )
+            },
+            promptModelSection = {
+                ImageGenPromptModelSection(
+                    regularModelLabel = global.regularPromptModelLabel,
+                    uncensoredSettings = global.uncensoredSettings,
+                    availableModels = global.availablePromptModels,
+                    directorFile = global.directorFile,
+                    onSelectUncensoredModel = globalViewModel::setUncensoredModel,
+                    onToggleAutoFallback = globalViewModel::setAutoFallbackOnContentFilter,
+                    onSelectNsfwDirectorPreset = globalViewModel::setNsfwDirectorPresetId,
+                    onSelectChapterNsfwMode = globalViewModel::setChapterNsfwMode,
+                    onClickRegularModel = onOpenAiServices,
+                    regularProviderId = global.regularPromptProviderId,
+                    regularModelName = global.regularPromptModelName,
+                    onSelectRegularModel = globalViewModel::setRegularPromptModel
+                )
+            }
+        )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
+    }
 }
 
 @Composable
@@ -175,7 +204,9 @@ internal fun ImageGenSettingsContent(
     stylePage: @Composable () -> Unit = {},
     directorPage: @Composable () -> Unit = {},
     lorePage: @Composable () -> Unit = {},
-    promptModelSection: @Composable () -> Unit = {}
+    promptModelSection: @Composable () -> Unit = {},
+    onImportDirectorAction: () -> Unit = {},
+    onRestoreBuiltInDirectors: () -> Unit = {}
 ) {
     var pageName by rememberSaveable { mutableStateOf(ImageGenSettingsPage.HOME.name) }
     var showDiagSheet by rememberSaveable { mutableStateOf(false) }
@@ -231,12 +262,41 @@ internal fun ImageGenSettingsContent(
                 Column(Modifier.fillMaxWidth().testTag("image-gen-style-page")) { stylePage() }
             }
         }
-        ImageGenSettingsPage.DIRECTOR -> MoReadSecondaryPage(
-            title = stringResource(R.string.v134_director_page_title),
-            onBack = backToHome
-        ) {
-            item {
-                Column(Modifier.fillMaxWidth().testTag("image-gen-director-page")) { directorPage() }
+        ImageGenSettingsPage.DIRECTOR -> {
+            var directorMoreOpen by remember { mutableStateOf(false) }
+            MoReadSecondaryPage(
+                title = stringResource(R.string.v134_director_page_title),
+                onBack = backToHome,
+                actions = {
+                    TextButton(
+                        onClick = onImportDirectorAction,
+                        modifier = Modifier.testTag("global-director-import")
+                    ) {
+                        Text(stringResource(R.string.v1398_director_import_btn))
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { directorMoreOpen = true },
+                            modifier = Modifier.testTag("global-director-top-more")
+                        ) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = null)
+                        }
+                        DropdownMenu(expanded = directorMoreOpen, onDismissRequest = { directorMoreOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.v1398_director_restore_builtins)) },
+                                onClick = {
+                                    directorMoreOpen = false
+                                    onRestoreBuiltInDirectors()
+                                },
+                                modifier = Modifier.testTag("global-director-restore-builtins")
+                            )
+                        }
+                    }
+                }
+            ) {
+                item {
+                    Column(Modifier.fillMaxWidth().testTag("image-gen-director-page")) { directorPage() }
+                }
             }
         }
         ImageGenSettingsPage.LORE -> MoReadSecondaryPage(

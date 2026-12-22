@@ -47,7 +47,10 @@ class AiMediaGenerationService @Inject constructor(
 ) {
     private val sharedSpeechGenerations =
         SharedGenerationRegistry<String, CachedSpeech>(applicationScope)
-    private val automaticRotation = ImageChannelRotation()
+    private val automaticRotation = SharedImageChannelRotation.instance
+    internal suspend fun currentDispatchSettings() = imageApiSettings.currentGenerationDispatchSettings()
+    internal suspend fun currentImageConcurrency() = executionSettings.current().imageConcurrency
+    internal fun imageSettingsStore() = imageApiSettings
 
     /** 生图出口此刻能不能用（已配置且拿得到 Key）。只查配置，不发请求。 */
     suspend fun illustrationBackendReady(): Boolean = try {
@@ -145,7 +148,9 @@ class AiMediaGenerationService @Inject constructor(
         inputImagePath: String? = null,
         imageEditAdvice: String = "", redrawStrength: Float? = null,
         /** 局部重绘蒙版（白=重绘）；仅在图生图有原图时生效。 */
-        maskPath: String? = null
+        maskPath: String? = null,
+        /** True when [NovelAiSessionGateway] already verified primary hash and picked a compatible rotated scheme. */
+        allowRotatedChannel: Boolean = false
     ): IllustrationEntity {
         observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Preparing))
         val cleanPrompt = prompt.trim()
@@ -177,10 +182,10 @@ class AiMediaGenerationService @Inject constructor(
             val candidates = ImageGenerationChannelResolver(clientFactory, imageApiSettings).resolve(dispatch,
                 plannedRecipe.generationChannelRequirements().copy(imageToImage = inputImagePath != null))
             check(candidates.isNotEmpty()) { context.getString(R.string.image_dispatch_no_compatible_channel) }
-            automaticRotation.next(candidates).resolved
+            candidates.first().resolved
         } else initialClient ?: plannedRecipe.generationChannelPresetId?.let { clientFactory.imageGeneration(it) }
             ?: clientFactory.imageGeneration()
-        check(plannedRecipe.generationChannelConfigHash.isBlank() ||
+        check(allowRotatedChannel || plannedRecipe.generationChannelConfigHash.isBlank() ||
             resolved.matchesSavedConfigurationHash(plannedRecipe.generationChannelConfigHash)) {
             context.getString(R.string.image_routing_blocked)
         }
@@ -263,31 +268,34 @@ class AiMediaGenerationService @Inject constructor(
         var sent = audit
         val generatedPrompt = request.prompt
         check(beforePaidRequest()) { "生成条件已改变" }
-        ImageGenerationLanes.setConcurrency(executionSettings.current().imageConcurrency)
-        val bytes = ImageGenerationLanes.withLane(resolved) {
-            check(beforePaidRequest()) { "生成条件已改变" }
-            val latestDispatch = imageApiSettings.currentGenerationDispatchSettings()
-            check(!automaticDispatch || latestDispatch.enabled) {
-                context.getString(R.string.image_routing_blocked)
-            }
-            val latestApi = if (resolved.presetId != null) {
-                imageApiSettings.settingsForPreset(resolved.presetId)
-            } else imageApiSettings.current()
-            check(latestDispatch.routing.permits(
-                resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, automaticDispatch,
-                presetSfwOnly = latestApi?.isSfwOnly ?: api.isSfwOnly
-            )) { context.getString(R.string.image_routing_blocked) }
-            if (actualRecipe.nsfw) {
-                val checkedLatestApi = latestApi ?: error(context.getString(R.string.image_routing_blocked))
-                check(!api.isSfwOnly && !checkedLatestApi.isSfwOnly) { context.getString(R.string.image_routing_sfw_blocked) }
-            }
-            ImageRequestTrace.request(resolved) {
-                observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Requesting))
-                val generated = captureImageWire({ wire -> sent = audit.copy(serializedByProvider = true,
-                    wireProvider = wire.provider, wireFields = wire.fields) }) { resolved.client.generateImages(request).first() }
-                resolved.client.materializeImage(generated)
+        val concurrency = executionSettings.current().imageConcurrency
+        ImageGenerationLanes.setConcurrency(concurrency)
+        val execSend: suspend (com.mozhi.reader.ai.client.ResolvedImageGeneration) -> ByteArray = { target ->
+            ImageGenerationLanes.withLane(target) {
+                check(beforePaidRequest()) { "生成条件已改变" }
+                val latestDispatch = imageApiSettings.currentGenerationDispatchSettings()
+                check(!automaticDispatch || latestDispatch.enabled) { context.getString(R.string.image_routing_blocked) }
+                val latestApi = if (target.presetId != null) imageApiSettings.settingsForPreset(target.presetId) else imageApiSettings.current()
+                check(latestDispatch.routing.permits(target.presetId, actualRecipe.purpose, actualRecipe.nsfw, automaticDispatch,
+                    presetSfwOnly = latestApi?.isSfwOnly ?: target.settings?.isSfwOnly ?: api.isSfwOnly)) { context.getString(R.string.image_routing_blocked) }
+                if (actualRecipe.nsfw) {
+                    val checkedLatestApi = latestApi ?: error(context.getString(R.string.image_routing_blocked))
+                    check(!(target.settings?.isSfwOnly ?: api.isSfwOnly) && !checkedLatestApi.isSfwOnly) { context.getString(R.string.image_routing_sfw_blocked) }
+                }
+                ImageRequestTrace.request(target) {
+                    observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Requesting))
+                    val generated = captureImageWire({ wire -> sent = audit.copy(serializedByProvider = true,
+                        wireProvider = wire.provider, wireFields = wire.fields) }) { target.client.generateImages(request).first() }
+                    target.client.materializeImage(generated)
+                }
             }
         }
+        val bytes = if (resolvedClient != null) execSend(resolved) else ImageDispatchExecutor.executeAcrossSchemePool(
+            clients = clientFactory, settingsStore = imageApiSettings, dispatch = dispatch.copy(enabled = automaticDispatch),
+            primaryPresetId = resolved.presetId, primaryResolved = resolved,
+            requirements = actualRecipe.generationChannelRequirements().copy(backend = resolved.label, imageToImage = inputImagePath != null),
+            globalConcurrency = concurrency, rotation = automaticRotation
+        ) { _, keyResolved, _ -> execSend(keyResolved) }
         require(bytes.size <= MAX_MEDIA_BYTES) { "生成图片超过 30 MB，已取消保存" }
         val storage = storageSettings.current()
         observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Persisting))

@@ -48,7 +48,8 @@ class NovelAiImageClient(
     private val userMessagePrefix: String = "",
     /** null keeps host-based detection; true forces native /ai/generate-image; false forces OpenAI relay. */
     private val nativeProtocol: Boolean? = null,
-    private val freeTierOnly: Boolean = false
+    private val freeTierOnly: Boolean = false,
+    private val fastFailOnRateLimit: Boolean = false
 ) : ImageGenerationClient {
 
     private val base = normalizeBase(baseUrl.ifBlank { DEFAULT_BASE_URL }, "/ai/generate-image")
@@ -287,11 +288,12 @@ class NovelAiImageClient(
                 val detail = extractErrorMessage(it.body.string())
                 val mapped = imageHttpError(it.code, detail)
                 attemptLimit = attemptLimitFor(it.code, detail).coerceIn(1, MAX_IMAGE_ATTEMPTS)
+                val retryAfterSeconds = it.header("Retry-After")?.trim()?.toLongOrNull()
+                if (it.code == 429 && fastFailOnRateLimit) throw AiClientException.RateLimited(retryAfterSeconds)
                 if (!isRetryableImageFailure(it.code, detail) || attempt >= attemptLimit) {
                     throw mapped
                 }
                 last = mapped
-                val retryAfterSeconds = it.header("Retry-After")?.trim()?.toLongOrNull()
                 waitMillis = retryDelayMillis(attempt, retryAfterSeconds)
             }
             waitBeforeRetry(waitMillis)

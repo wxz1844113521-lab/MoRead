@@ -5,13 +5,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +35,6 @@ import com.mozhi.reader.feature.illustrationv2.center.StDirectorPresetSection
 import com.mozhi.reader.feature.illustrationv2.center.StPresetImportReviewDialog
 import com.mozhi.reader.feature.illustrationv2.center.readImportText
 import com.mozhi.reader.ui.components.MoReadBlock
-import com.mozhi.reader.ui.components.MoReadRow
 import com.mozhi.reader.ui.components.MoReadSection
 import com.mozhi.reader.ui.theme.SemanticSlot
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +59,9 @@ internal fun GlobalDirectorPresetPageContent(
     onSaveSt: (StPresetDocument) -> Unit,
     onImportSt: (StPresetDocument) -> Unit,
     onDeleteSt: (String) -> Unit,
-    onRenameSt: (String, String) -> Unit
+    onRenameSt: (String, String) -> Unit,
+    onHideBuiltInDirector: ((String) -> Unit)? = null,
+    importTriggerTick: Int = 0
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -102,6 +102,13 @@ internal fun GlobalDirectorPresetPageContent(
         }
     }
 
+    LaunchedEffect(importTriggerTick) {
+        if (importTriggerTick > 0 && !busy) {
+            importError = null
+            presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+        }
+    }
+
     val activeDirector = if (directorFile.followModelType) null else
         directorFile.presets.firstOrNull { it.id == directorFile.activePresetId }
 
@@ -111,26 +118,6 @@ internal fun GlobalDirectorPresetPageContent(
     ) {
         notice?.takeIf(String::isNotBlank)?.let { CenterBanner(it, error = noticeIsError) }
         importError?.let { CenterBanner(it, error = true) }
-        CenterBanner(stringResource(R.string.v139_director_execution_hint), error = false)
-
-        MoReadSection(
-            title = stringResource(R.string.v134_director_import_title),
-            icon = Icons.Outlined.Description,
-            tone = SemanticSlot.KNOWLEDGE,
-            footer = stringResource(R.string.v134_director_import_desc)
-        ) {
-            MoReadRow(
-                icon = Icons.Outlined.Description,
-                title = stringResource(R.string.v134_director_import_action),
-                onClick = if (!busy) {
-                    {
-                        importError = null
-                        presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
-                    }
-                } else null,
-                modifier = Modifier.testTag("global-director-import")
-            )
-        }
 
         MoReadSection(tone = SemanticSlot.KNOWLEDGE, modifier = Modifier.testTag("global-director-single-section")) {
             MoReadBlock {
@@ -152,7 +139,8 @@ internal fun GlobalDirectorPresetPageContent(
                         presetSaveError = null
                         onDuplicateDirector(preset)
                     },
-                    onDeletePreset = { pendingDeletePreset = it }
+                    onDeletePreset = { pendingDeletePreset = it },
+                    onHideBuiltInPreset = onHideBuiltInDirector?.let { hide -> { preset -> hide(preset.id) } }
                 )
             }
         }

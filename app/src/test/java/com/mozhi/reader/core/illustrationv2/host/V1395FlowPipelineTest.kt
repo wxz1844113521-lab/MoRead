@@ -331,7 +331,7 @@ class V1395FlowPipelineTest {
         val imageClient = mockk<ImageGenerationClient>()
         every { imageClient.capabilities } returns ImageCapabilities(tags = true, seed = true, maxPromptChars = 2000, maxNegativePromptChars = 2000)
         val clients = mockk<AiClientFactory>()
-        coEvery { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) } returns ResolvedChatClient(stChat, ChatOptions.Default, provider, "st-test")
+        coEvery { clients.forRole(ModelRole.IMAGE_PROMPT) } returns ResolvedChatClient(stChat, ChatOptions.Default, provider, "st-test")
         coEvery { clients.imageGeneration("nai") } returns ResolvedImageGeneration(imageClient, "NovelAI", presetId = "nai", settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full"))
 
         val runtime = NovelAiIllustrationRuntime(

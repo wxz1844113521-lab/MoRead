@@ -15,3 +15,8 @@ internal class ImageChannelRotation {
 
     fun next(channels: List<ImageGenerationChannel>): ImageGenerationChannel = channels[nextSlot(channels)]
 }
+
+/** Process-wide shared cursor so session gateway and media service rotate schemes together. */
+internal object SharedImageChannelRotation {
+    val instance: ImageChannelRotation = ImageChannelRotation()
+}

@@ -159,7 +159,11 @@ data class ImageApiSettings(
      * NovelAI 传输协议覆盖：null 沿用域名判定（官方域名走原生、其余走 OpenAI 兼容中转）；
      * true 允许第三方站点走原生 `/ai/generate-image`；false 强制走 OpenAI 兼容中转。
      */
-    val novelAiNativeProtocol: Boolean? = null
+    val novelAiNativeProtocol: Boolean? = null,
+    val linkedStylePresetId: String? = null,
+    val linkedDirectorMode: String? = null,
+    val linkedStPresetId: String? = null,
+    val linkedDirectorPresetId: String? = null
 ) {
     val apiKeyAlias: String
         get() = activePresetId?.let(ImageApiSettingsStore::presetApiKeyAlias)
@@ -279,7 +283,11 @@ data class ImageProviderProfile(
     val systemPrompt: String = "",
     val userMessagePrefix: String = "",
     val sfwOnly: Boolean = false,
-    val novelAiNativeProtocol: Boolean? = null
+    val novelAiNativeProtocol: Boolean? = null,
+    val linkedStylePresetId: String? = null,
+    val linkedDirectorMode: String? = null,
+    val linkedStPresetId: String? = null,
+    val linkedDirectorPresetId: String? = null
 )
 
 @Serializable

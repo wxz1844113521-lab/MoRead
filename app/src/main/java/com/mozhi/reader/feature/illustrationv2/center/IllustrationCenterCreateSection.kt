@@ -129,6 +129,18 @@ internal fun IllustrationCenterCreateSection(
         return
     }
 
+    // Avoid flashing fake empty defaults ("builtin / unset scheme / 0 characters / 0 shots")
+    // before createViewModel.open(...) finishes its first chapter load.
+    if (state.chapter == null && state.error == null) {
+        Box(
+            Modifier.fillMaxWidth().padding(vertical = 72.dp).testTag("center-create-loading"),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.material3.CircularProgressIndicator()
+        }
+        return
+    }
+
     if (chapterDialog) {
         ChapterPlanDialog(
             state, limit = chapterPlanLimit, onLimitChange = onChapterPlanLimit,

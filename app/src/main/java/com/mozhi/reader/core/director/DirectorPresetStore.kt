@@ -19,7 +19,8 @@ data class DirectorPresetFile(
     val schemaVersion: Int = 1,
     val presets: List<DirectorPreset> = emptyList(),
     val activePresetId: String? = null,
-    val followModelType: Boolean = true
+    val followModelType: Boolean = true,
+    val hiddenBuiltInIds: Set<String> = emptySet()
 )
 
 /** Persistent store for director presets. Built-in presets are always ensured on load. */
@@ -45,10 +46,37 @@ class DirectorPresetStore(private val directory: File) {
         val current = read()
         val target = current.presets.firstOrNull { it.id == id } ?: return@withLock current
         require(!target.builtIn) { "内置导演预设不可删除" }
-        val updated = current.copy(presets = current.presets.filterNot { it.id == id },
-            activePresetId = current.activePresetId.takeUnless { it == id })
+        val remaining = current.presets.filterNot { it.id == id }
+        val nextActive = if (current.activePresetId == id) remaining.firstOrNull()?.id else current.activePresetId
+        val updated = current.copy(presets = remaining, activePresetId = nextActive)
         write(updated)
         updated
+    }
+
+    /** Hides a built-in preset from the list; always keeps at least 1 usable preset visible. */
+    fun hideBuiltInPreset(id: String): DirectorPresetFile = lock.withLock {
+        val current = read()
+        val target = current.presets.firstOrNull { it.id == id } ?: return@withLock current
+        require(target.builtIn) { "仅内置预设支持隐藏，自定义预设请直接删除" }
+        require(current.presets.size > 1) { "至少需要保留 1 个可用导演预设" }
+        val remaining = current.presets.filterNot { it.id == id }
+        val nextActive = if (current.activePresetId == id) remaining.firstOrNull()?.id else current.activePresetId
+        val updated = current.copy(
+            presets = remaining,
+            activePresetId = nextActive,
+            hiddenBuiltInIds = current.hiddenBuiltInIds + id
+        )
+        write(updated)
+        updated
+    }
+
+    /** Clears [DirectorPresetFile.hiddenBuiltInIds] and restores all built-in presets. */
+    fun restoreBuiltInPresets(): DirectorPresetFile = lock.withLock {
+        val current = read()
+        if (current.hiddenBuiltInIds.isEmpty()) return@withLock current
+        val restored = mergeBuiltIns(current.copy(hiddenBuiltInIds = emptySet()))
+        write(restored)
+        restored
     }
 
     fun setActivePreset(id: String?): DirectorPresetFile = lock.withLock {
@@ -71,10 +99,12 @@ class DirectorPresetStore(private val directory: File) {
         if (file.followModelType) {
             val wanted = if (imageModelSupportsTags) DirectorModelType.TAG else DirectorModelType.NATURAL_LANGUAGE
             return file.presets.firstOrNull { it.builtIn && it.targetModelType == wanted }
+                ?: file.presets.firstOrNull()
                 ?: DirectorPresets.defaultPreset()
         }
         return file.presets.firstOrNull { it.id == file.activePresetId }
             ?: file.presets.firstOrNull { it.id == DirectorPresets.TAG_ID }
+            ?: file.presets.firstOrNull()
             ?: DirectorPresets.defaultPreset()
     }
 
@@ -92,7 +122,9 @@ class DirectorPresetStore(private val directory: File) {
 
     private fun mergeBuiltIns(file: DirectorPresetFile): DirectorPresetFile {
         val builtIns = DirectorPresets.builtIn()
-        val missing = builtIns.filter { builtIn -> file.presets.none { it.id == builtIn.id } }
+        val missing = builtIns.filter { builtIn ->
+            builtIn.id !in file.hiddenBuiltInIds && file.presets.none { it.id == builtIn.id }
+        }
         if (missing.isEmpty()) return file
         return file.copy(presets = missing + file.presets)
     }

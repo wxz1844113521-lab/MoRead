@@ -21,6 +21,7 @@ import com.mozhi.reader.ai.lorebook.ActiveLore
 import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.NsfwPromptSanitizer
+import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.ai.stpreset.StDirectorCharacter
 import com.mozhi.reader.ai.stpreset.StDirectorImage
@@ -192,6 +193,7 @@ internal object BuiltinMultiShotChapterRunner {
         for ((index, floor) in floors.withIndex()) {
             val remaining = totalLimit - allCompiled.size
             if (remaining <= 0) break
+            IllustrationLiveProgressStore.updateFloor(bookId, chapterIndex, index + 1, floors.size, isNsfw)
             val floorLimit = minOf(remaining, allocateFloorLimit(totalLimit, floors.size, index))
             val request = BuiltinPlanRequest(
                 text = floor.text,

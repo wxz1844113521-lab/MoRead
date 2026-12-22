@@ -15,9 +15,11 @@ import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.stpreset.StDirectorImage
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
 import com.mozhi.reader.feature.illustrationautomation.DEFAULT_IMAGE_COOLDOWN_MILLIS
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationOutcome
@@ -104,7 +106,11 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         var emittedAny = false
 
         progress.beforeTextAnalysis()
-        return coroutineScope {
+        IllustrationLiveProgressStore.beginStage(
+            task.bookId, task.chapterIndex, ChapterLiveStage.PLANNING, nsfwRouted = chapterNsfw
+        )
+        return try {
+            coroutineScope {
             val producer = launch {
                 try {
                     if (hasStPreset) {
@@ -238,6 +244,9 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             val finalSession = try {
                 // Shot #1 starts generating immediately without waiting for shot #2..N from the LLM stream.
                 launchShotWorker(session.shots.first().id)
+                IllustrationLiveProgressStore.updateCounts(
+                    task.bookId, task.chapterIndex, totalImages = knownTotalHint, stage = ChapterLiveStage.DRAWING
+                )
 
                 while (true) {
                     val next = channel.receiveCatching().getOrNull() ?: break
@@ -253,6 +262,9 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                     }
                     if (currentShotCount > knownTotalHint) {
                         knownTotalHint = currentShotCount
+                        IllustrationLiveProgressStore.updateCounts(
+                            task.bookId, task.chapterIndex, totalImages = knownTotalHint
+                        )
                         callbackMutex.withLock {
                             progress.analysisPrepared(session.id, knownTotalHint)
                         }
@@ -307,6 +319,9 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             } else {
                 IllustrationAutomationOutcome.NEEDS_ADOPTION
             }
+            }
+        } finally {
+            IllustrationLiveProgressStore.clear(task.bookId, task.chapterIndex)
         }
     }
 

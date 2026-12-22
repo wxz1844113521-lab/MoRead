@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.core.illustration.automation.ChapterIllustrationLiveProgress
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.toSimpleState
@@ -87,7 +88,12 @@ internal fun ReaderIllustrationQuickPanel(
     onToggleDirectorMode: () -> Unit = {},
     maxShotsPerChapter: Int = 0,
     onMaxShotsPerChapterChange: (Int) -> Unit = {},
-    chapterTitles: Map<Int, String> = emptyMap()
+    chapterTitles: Map<Int, String> = emptyMap(),
+    bookId: Long = 0L,
+    liveProgressMap: Map<Pair<Long, Int>, ChapterIllustrationLiveProgress> = emptyMap(),
+    onClickScheme: (() -> Unit)? = null,
+    onClickMode: (() -> Unit)? = null,
+    onClickCharacters: (() -> Unit)? = null
 ) {
     val ink = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface
     val muted = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
@@ -132,6 +138,11 @@ internal fun ReaderIllustrationQuickPanel(
             maxShotsPerChapter = maxShotsPerChapter,
             onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
             chapterTitles = chapterTitles,
+            bookId = bookId,
+            liveProgressMap = liveProgressMap,
+            onClickScheme = onClickScheme,
+            onClickMode = onClickMode,
+            onClickCharacters = onClickCharacters,
             ink = ink,
             muted = muted,
             accent = accent,
@@ -172,6 +183,11 @@ internal fun ReaderIllustrationQuickPanelContent(
     maxShotsPerChapter: Int = 0,
     onMaxShotsPerChapterChange: (Int) -> Unit = {},
     chapterTitles: Map<Int, String> = emptyMap(),
+    bookId: Long = 0L,
+    liveProgressMap: Map<Pair<Long, Int>, ChapterIllustrationLiveProgress> = emptyMap(),
+    onClickScheme: (() -> Unit)? = null,
+    onClickMode: (() -> Unit)? = null,
+    onClickCharacters: (() -> Unit)? = null,
     ink: Color = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface,
     muted: Color = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
     accent: Color = palette?.accent ?: MaterialTheme.colorScheme.primary,
@@ -267,10 +283,10 @@ internal fun ReaderIllustrationQuickPanelContent(
             accent = accent,
             surfaceColor = groupColor,
             borderColor = hairline,
-            onClickMode = onToggleDirectorMode,
+            onClickMode = onClickMode ?: onToggleDirectorMode,
             onClickStyle = { if (stylePresets.isNotEmpty()) showStyleRow = !showStyleRow },
-            onClickScheme = onOpenStudio,
-            onClickCharacters = onOpenStudio
+            onClickScheme = onClickScheme ?: onOpenStudio,
+            onClickCharacters = onClickCharacters ?: onOpenStudio
         )
 
         AnimatedVisibility(visible = showStyleRow && stylePresets.isNotEmpty()) {
@@ -307,7 +323,9 @@ internal fun ReaderIllustrationQuickPanelContent(
             surfaceColor = groupColor,
             hairline = hairline,
             onCancelTask = onCancelTask,
-            chapterTitles = chapterTitles
+            chapterTitles = chapterTitles,
+            bookId = bookId,
+            liveProgressMap = liveProgressMap
         )
 
         ReaderQuickPanelShotList(

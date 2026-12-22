@@ -135,10 +135,10 @@ class NovelAiIllustrationRuntimeTest {
         assertTrue(live.lore.entries.none { it.id == "global-sky" || it.id == "other-book" })
     }
 
-    @Test fun stMultiDirectorChapterRoutesToDedicatedModelRole() = runBlocking {
+    @Test fun stMultiDirectorChapterRoutesToUnifiedImagePromptRole() = runBlocking {
         val provider = AiProviderEntity(1, "p", "https://example.test/v1", "k", AiProviderType.CHAT, createdAt = 0)
         val chat = mockk<ChatApiClient>()
-        coEvery { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) } returns
+        coEvery { clients.forRole(ModelRole.IMAGE_PROMPT) } returns
             ResolvedChatClient(chat, ChatOptions.Default, provider, "director-model")
         runtime.importStDirectorPreset(StPresetDocument(
             id = "st-route", name = "ST 路由",
@@ -154,8 +154,7 @@ class NovelAiIllustrationRuntimeTest {
         val session = runtime.startStDirectorChapter(7, 0, emptyList(), "scheme")
 
         assertEquals("st-route", session.input.stDirector?.presetId)
-        coVerify(exactly = 1) { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) }
-        coVerify(exactly = 0) { clients.forRole(ModelRole.IMAGE_PROMPT) }
+        coVerify(exactly = 1) { clients.forRole(ModelRole.IMAGE_PROMPT) }
     }
 
     @Test fun excerptScenePickingKeepsLightweightImagePromptRole() = runBlocking {
@@ -337,7 +336,7 @@ class NovelAiIllustrationRuntimeTest {
     @Test fun stDirectorChapterSavesReplyLedgerForNextChapter() = runBlocking {
         val provider = AiProviderEntity(1, "p", "https://example.test/v1", "k", AiProviderType.CHAT, createdAt = 0)
         val chat = mockk<ChatApiClient>()
-        coEvery { clients.forRole(ModelRole.ST_MULTI_DIRECTOR) } returns
+        coEvery { clients.forRole(ModelRole.IMAGE_PROMPT) } returns
             ResolvedChatClient(chat, ChatOptions.Default, provider, "director-model")
         every { chat.chatStream(any(), any(), any()) } returns flowOf(
             ChatDelta.Text(

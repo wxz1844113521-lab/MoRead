@@ -17,11 +17,15 @@ internal object ImageGenerationLanes {
     private val total = Semaphore(4)
 
     fun identity(resolved: ResolvedImageGeneration): String {
-        val baseUrl = resolved.settings?.baseUrl?.trim()?.takeIf(String::isNotBlank) ?: return resolved.label
-        val url = baseUrl.toHttpUrlOrNull() ?: return baseUrl.trimEnd('/').lowercase()
+        val baseUrl = resolved.settings?.baseUrl?.trim()?.takeIf(String::isNotBlank) ?: return withKeySuffix(resolved.label, resolved.keySlotHash)
+        val url = baseUrl.toHttpUrlOrNull() ?: return withKeySuffix(baseUrl.trimEnd('/').lowercase(), resolved.keySlotHash)
         val endpointPath = url.encodedPath.trimEnd('/').removeSuffix("/images/generations")
-        return url.newBuilder().encodedPath(endpointPath.ifBlank { "/" }).build().toString().trimEnd('/')
+        val normalized = url.newBuilder().encodedPath(endpointPath.ifBlank { "/" }).build().toString().trimEnd('/')
+        return withKeySuffix(normalized, resolved.keySlotHash)
     }
+
+    private fun withKeySuffix(baseIdentity: String, keySlotHash: String): String =
+        if (keySlotHash.isBlank()) baseIdentity else "$baseIdentity|key:$keySlotHash"
 
     suspend fun setConcurrency(value: Int) {
         val limit = value.coerceIn(1, 4)
