@@ -15,6 +15,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 
+@Serializable
+enum class ChapterNsfwMode {
+    OFF,
+    AUTO_DETECT,
+    ALWAYS_ON
+}
+
 /**
  * Uncensored prompt model and NSFW routing/director preferences.
  * Reuses an existing AI provider + model configured in "AI Services" without storing extra API keys.
@@ -24,7 +31,8 @@ data class UncensoredPromptSettings(
     val uncensoredProviderId: Long? = null,
     val uncensoredModelName: String = "",
     val autoFallbackOnContentFilter: Boolean = true,
-    val nsfwDirectorPresetId: String? = null
+    val nsfwDirectorPresetId: String? = null,
+    val chapterNsfwMode: ChapterNsfwMode = ChapterNsfwMode.AUTO_DETECT
 ) {
     val isConfigured: Boolean
         get() = uncensoredProviderId != null && uncensoredModelName.isNotBlank()
@@ -79,11 +87,18 @@ class UncensoredPromptSettingsStore private constructor(
         update { it.copy(nsfwDirectorPresetId = clean) }
     }
 
+    suspend fun setChapterNsfwMode(mode: ChapterNsfwMode) {
+        update { it.copy(chapterNsfwMode = mode) }
+    }
+
     private fun readFrom(prefs: Preferences): UncensoredPromptSettings = UncensoredPromptSettings(
         uncensoredProviderId = prefs[KEY_PROVIDER_ID]?.takeIf { it > 0L },
         uncensoredModelName = prefs[KEY_MODEL_NAME].orEmpty(),
         autoFallbackOnContentFilter = prefs[KEY_AUTO_FALLBACK] ?: true,
-        nsfwDirectorPresetId = prefs[KEY_NSFW_DIRECTOR_PRESET_ID]?.takeIf(String::isNotBlank)
+        nsfwDirectorPresetId = prefs[KEY_NSFW_DIRECTOR_PRESET_ID]?.takeIf(String::isNotBlank),
+        chapterNsfwMode = prefs[KEY_CHAPTER_NSFW_MODE]?.let { raw ->
+            runCatching { ChapterNsfwMode.valueOf(raw) }.getOrNull()
+        } ?: ChapterNsfwMode.AUTO_DETECT
     )
 
     private fun writeTo(prefs: androidx.datastore.preferences.core.MutablePreferences, next: UncensoredPromptSettings) {
@@ -102,6 +117,7 @@ class UncensoredPromptSettingsStore private constructor(
         } else {
             prefs[KEY_NSFW_DIRECTOR_PRESET_ID] = presetId
         }
+        prefs[KEY_CHAPTER_NSFW_MODE] = next.chapterNsfwMode.name
     }
 
     companion object {
@@ -109,6 +125,7 @@ class UncensoredPromptSettingsStore private constructor(
         private val KEY_MODEL_NAME = stringPreferencesKey("uncensored_prompt_model_name")
         private val KEY_AUTO_FALLBACK = booleanPreferencesKey("uncensored_prompt_auto_fallback")
         private val KEY_NSFW_DIRECTOR_PRESET_ID = stringPreferencesKey("uncensored_prompt_nsfw_director_preset_id")
+        private val KEY_CHAPTER_NSFW_MODE = stringPreferencesKey("uncensored_prompt_chapter_nsfw_mode")
 
         fun inMemory(initial: UncensoredPromptSettings = UncensoredPromptSettings()): UncensoredPromptSettingsStore =
             UncensoredPromptSettingsStore(dataStore = null, initial = initial)

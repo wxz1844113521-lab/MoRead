@@ -67,6 +67,8 @@ object DirectorPresets {
         "3. Model syntax: output ONLY lowercase English Danbooru tags separated by commas (e.g. 1girl, solo, white dress, moonlight). No Chinese characters, no sentences, no explanations, no markdown, no numbering, no quotes, no labels."
     private const val NATURAL_SYNTAX_EN =
         "3. Model syntax: output 2-4 fluent English sentences describing the scene naturally (subject, appearance, action, expression, framing, lighting, environment). No Chinese characters, no dialogue, no explanations, no markdown, no bullet lists."
+    private const val COMPOSITION_DIVERSITY_EN =
+        "4. Dynamic composition: choose cinematic framing and camera angle that match the story tension (e.g. over-the-shoulder, low angle, high angle, side profile, close-up on eyes/hands, wide environmental shot). Avoid default front-facing standing poses or staring straight at the viewer unless the excerpt explicitly describes it."
 
     val DEFAULT_NEGATIVE: String = ImagePromptQuality.NEGATIVE_NOVELAI_V4_SAFE
     const val DEFAULT_QUALITY_PREFIX = "masterpiece, best quality, very aesthetic, absurdres"
@@ -78,7 +80,7 @@ object DirectorPresets {
             targetModelType = DirectorModelType.TAG,
             systemPrompt = "You are the illustration director for a long-form novel. Read the supplied visual lorebook entries, " +
                 "locked character notes, background context and target excerpt, then output ONE image prompt for a NovelAI " +
-                "(Danbooru tag) image model.\n\nHard rules:\n$VISUAL_DISTILLATION_EN\n$STATE_OVERRIDE_EN\n$TAG_SYNTAX_EN\n" +
+                "(Danbooru tag) image model.\n\nHard rules:\n$VISUAL_DISTILLATION_EN\n$STATE_OVERRIDE_EN\n$TAG_SYNTAX_EN\n$COMPOSITION_DIVERSITY_EN\n" +
                 "Never invent characters, objects or facts not supported by the excerpt or the supplied notes. " +
                 "Keep every character consistent with the locked character notes and lorebook entries. " +
                 "Return only the tag list.",
@@ -94,7 +96,7 @@ object DirectorPresets {
             targetModelType = DirectorModelType.NATURAL_LANGUAGE,
             systemPrompt = "You are the illustration director for a long-form novel. Read the supplied visual lorebook entries, " +
                 "locked character notes, background context and target excerpt, then write ONE English image description " +
-                "for a natural-language image model.\n\nHard rules:\n$VISUAL_DISTILLATION_EN\n$STATE_OVERRIDE_EN\n$NATURAL_SYNTAX_EN\n" +
+                "for a natural-language image model.\n\nHard rules:\n$VISUAL_DISTILLATION_EN\n$STATE_OVERRIDE_EN\n$NATURAL_SYNTAX_EN\n$COMPOSITION_DIVERSITY_EN\n" +
                 "Never invent characters, objects or facts not supported by the excerpt or the supplied notes. " +
                 "Keep every character consistent with the locked character notes and lorebook entries. " +
                 "Return only the description.",

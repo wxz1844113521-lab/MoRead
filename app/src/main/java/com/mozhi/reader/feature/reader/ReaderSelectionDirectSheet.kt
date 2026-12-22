@@ -65,6 +65,7 @@ fun ReaderSelectionDirectSheet(
     palette: ReaderPalette? = null,
     onDismiss: () -> Unit,
     onToggleNsfw: (Boolean) -> Unit,
+    onToggleHighFidelity: (Boolean) -> Unit = {},
     onOpenUncensoredConfig: () -> Unit,
     onToggleCharacter: (String) -> Unit,
     onEditCharacter: (String) -> Unit = {},
@@ -90,6 +91,7 @@ fun ReaderSelectionDirectSheet(
             palette = palette,
             onDismiss = onDismiss,
             onToggleNsfw = onToggleNsfw,
+            onToggleHighFidelity = onToggleHighFidelity,
             onOpenUncensoredConfig = onOpenUncensoredConfig,
             onToggleCharacter = onToggleCharacter,
             onEditCharacter = onEditCharacter,
@@ -113,6 +115,7 @@ fun ReaderSelectionDirectContent(
     palette: ReaderPalette? = null,
     onDismiss: () -> Unit = {},
     onToggleNsfw: (Boolean) -> Unit = {},
+    onToggleHighFidelity: (Boolean) -> Unit = {},
     onOpenUncensoredConfig: () -> Unit = {},
     onToggleCharacter: (String) -> Unit = {},
     onEditCharacter: (String) -> Unit = {},
@@ -146,12 +149,12 @@ fun ReaderSelectionDirectContent(
             .testTag("reader-selection-direct-sheet"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Single-row light header: Title + compact NSFW capsule toggle + Close
+        // 1. Single-row light header: Title + compact NSFW & High-Fidelity capsule toggles + Close
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = stringResource(R.string.v139_direct_title),
@@ -159,34 +162,26 @@ fun ReaderSelectionDirectContent(
                     fontWeight = FontWeight.SemiBold,
                     color = ink
                 )
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (state.isNsfw) nsfwAccent.copy(alpha = 0.14f) else cardBg,
-                    border = BorderStroke(1.dp, if (state.isNsfw) nsfwAccent.copy(alpha = 0.55f) else hairline),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable { onToggleNsfw(!state.isNsfw) }
-                        .testTag("selection-direct-nsfw-switch")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (state.isNsfw) nsfwAccent else muted.copy(alpha = 0.45f))
-                        )
-                        Text(
-                            text = stringResource(R.string.v139_direct_nsfw_pill),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (state.isNsfw) nsfwAccent else muted
-                        )
-                    }
-                }
+                HeaderTogglePill(
+                    label = stringResource(R.string.v139_direct_nsfw_pill),
+                    active = state.isNsfw,
+                    activeColor = nsfwAccent,
+                    muted = muted,
+                    surfaceColor = cardBg,
+                    borderColor = hairline,
+                    tag = "selection-direct-nsfw-switch",
+                    onClick = { onToggleNsfw(!state.isNsfw) }
+                )
+                HeaderTogglePill(
+                    label = stringResource(R.string.v139_direct_high_fidelity_pill),
+                    active = state.highFidelity,
+                    activeColor = accent,
+                    muted = muted,
+                    surfaceColor = cardBg,
+                    borderColor = hairline,
+                    tag = "selection-direct-high-fidelity-switch",
+                    onClick = { onToggleHighFidelity(!state.highFidelity) }
+                )
             }
             IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Outlined.Close, stringResource(R.string.i18n_cleanup_close), tint = ink)
@@ -302,6 +297,16 @@ fun ReaderSelectionDirectContent(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+                if (state.highFidelity) {
+                    Text(
+                        text = stringResource(R.string.v139_direct_high_fidelity_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent.copy(alpha = 0.88f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    )
                 }
             }
 
@@ -444,6 +449,47 @@ fun ReaderSelectionDirectContent(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HeaderTogglePill(
+    label: String,
+    active: Boolean,
+    activeColor: Color,
+    muted: Color,
+    surfaceColor: Color,
+    borderColor: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (active) activeColor.copy(alpha = 0.14f) else surfaceColor,
+        border = BorderStroke(1.dp, if (active) activeColor.copy(alpha = 0.55f) else borderColor),
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (active) activeColor else muted.copy(alpha = 0.45f))
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (active) activeColor else muted
+            )
         }
     }
 }

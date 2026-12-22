@@ -95,6 +95,7 @@ internal fun ReaderSelectionDirectDialogHost(
             palette = palette,
             onDismiss = directViewModel::dismiss,
             onToggleNsfw = directViewModel::toggleNsfw,
+            onToggleHighFidelity = directViewModel::toggleHighFidelity,
             onOpenUncensoredConfig = onOpenImageGenSettings,
             onToggleCharacter = directViewModel::toggleCharacter,
             onEditCharacter = directViewModel::openCharacterEdit,

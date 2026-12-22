@@ -76,17 +76,22 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         }
         val chapter = runtime.context(task.bookId, task.chapterIndex, fullChapterAuthorized = true, includeSoftCharacters = true)
         require(hostFingerprint(chapter.body) == task.sourceFingerprint) { "CHAPTER_CHANGED" }
-        val selections = chapter.characters.mapNotNull { ch ->
+        val chapterNsfw = ChapterNsfwRoutingSupport.resolveChapterNsfw(runtime, chapter.body, chapter.chapterTitle)
+        val effectiveChapter = if (chapterNsfw) {
+            runtime.context(task.bookId, task.chapterIndex, fullChapterAuthorized = true, includeSoftCharacters = true, isNsfw = true)
+        } else chapter
+        val selections = effectiveChapter.characters.mapNotNull { ch ->
             ch.appearances.firstOrNull()?.let { HostCharacterSelection(ch.key, it.id) }
         }
-        val schemeId = runtime.activeNovelAiSchemeId(chapter.schemes)
+        val preferredSchemeId = runtime.activeNovelAiSchemeId(effectiveChapter.schemes)
+        val schemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(runtime, preferredSchemeId, chapterNsfw)
         val hasStPreset = runtime.activeStDirectorPreset() != null
         val configuredLimit = resolveChapterShotLimit(
             runtime.executionSettings.current().maxShotsPerChapter,
-            chapter.body.length,
+            effectiveChapter.body.length,
             policy
         )
-        val builtinLimit = configuredLimit ?: illustrationDensityLimit(policy, chapter.body.length)
+        val builtinLimit = configuredLimit ?: illustrationDensityLimit(policy, effectiveChapter.body.length)
         val expectedStHint = configuredLimit ?: 4
         val channel = Channel<StreamedShotEnvelope>(Channel.UNLIMITED)
         var producerError: Exception? = null
@@ -107,7 +112,8 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                                 instruction = "",
                                 fullChapterAuthorized = true,
                                 random = Random.Default,
-                                flexibleAnchors = true
+                                flexibleAnchors = true,
+                                isNsfw = chapterNsfw
                             ) { shot ->
                                 emittedAny = true
                                 channel.trySend(
@@ -125,7 +131,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                         }
                     } else {
                         throttle.plan {
-                            promptResolver.runWithContentFilterFallback(isNsfw = false, role = ModelRole.IMAGE_PROMPT) { chat ->
+                            promptResolver.runWithContentFilterFallback(isNsfw = chapterNsfw, role = ModelRole.IMAGE_PROMPT) { chat ->
                                 BuiltinMultiShotChapterRunner.runStreaming(
                                     runtime = runtime,
                                     chat = chat,
@@ -136,7 +142,8 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                                     instruction = "",
                                     fullChapterAuthorized = true,
                                     imageLimit = builtinLimit,
-                                    maxFloorChars = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS
+                                    maxFloorChars = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS,
+                                    isNsfw = chapterNsfw
                                 ) { compiled, loreHits, totalLimit ->
                                     emittedAny = true
                                     val stImage = BuiltinMultiShotChapterRunner.toStDirectorImage(compiled)
@@ -184,11 +191,12 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             val session = createInitialSession(
                 bookId = task.bookId,
                 chapterIndex = task.chapterIndex,
-                body = chapter.body,
-                readableEnd = chapter.readableEnd,
+                body = effectiveChapter.body,
+                readableEnd = effectiveChapter.readableEnd,
                 selections = selections,
                 schemeId = schemeId,
-                first = first
+                first = first,
+                isNsfw = chapterNsfw
             )
             progress.analysisPrepared(session.id, first.expectedTotalHint.coerceAtLeast(1))
 
@@ -267,19 +275,23 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         readableEnd: Int,
         selections: List<HostCharacterSelection>,
         schemeId: String,
-        first: StreamedShotEnvelope
+        first: StreamedShotEnvelope,
+        isNsfw: Boolean = false
     ): GenerationSession {
         val normalizedPassage = first.passage.copy(id = "st-img-0")
         val normalizedImage = first.stImage.copy(order = 0)
         val normalizedProposal = first.proposal.copy(passageIds = listOf(normalizedPassage.id))
-        val base = runtime.snapshot(
-            bookId = bookId,
-            chapterIndex = chapterIndex,
-            passages = listOf(normalizedPassage),
-            selections = selections,
-            schemeId = schemeId,
-            instruction = "",
-            fullChapterAuthorized = true
+        val base = ChapterNsfwRoutingSupport.applyNsfwSnapshot(
+            runtime.snapshot(
+                bookId = bookId,
+                chapterIndex = chapterIndex,
+                passages = listOf(normalizedPassage),
+                selections = selections,
+                schemeId = schemeId,
+                instruction = "",
+                fullChapterAuthorized = true
+            ),
+            isNsfw
         )
         val input = base.copy(
             stDirector = StDirectorSnapshot(

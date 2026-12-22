@@ -155,6 +155,7 @@ fun ImageGenSettingsScreen(
                 onSelectUncensoredModel = globalViewModel::setUncensoredModel,
                 onToggleAutoFallback = globalViewModel::setAutoFallbackOnContentFilter,
                 onSelectNsfwDirectorPreset = globalViewModel::setNsfwDirectorPresetId,
+                onSelectChapterNsfwMode = globalViewModel::setChapterNsfwMode,
                 onClickRegularModel = onOpenAiServices
             )
         }

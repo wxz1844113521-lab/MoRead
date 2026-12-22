@@ -20,6 +20,7 @@ import com.mozhi.reader.ai.illustrationv2.StreamingMultiShotParser
 import com.mozhi.reader.ai.lorebook.ActiveLore
 import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.media.ImageCapabilities
+import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.ai.stpreset.StDirectorCharacter
 import com.mozhi.reader.ai.stpreset.StDirectorImage
@@ -56,9 +57,10 @@ internal object BuiltinMultiShotChapterRunner {
         fullChapterAuthorized: Boolean = false,
         imageLimit: Int = 4,
         maxFloorChars: Int = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS,
-        previousChapterSummary: String = ""
+        previousChapterSummary: String = "",
+        isNsfw: Boolean = false
     ): GenerationSession? {
-        val current = runtime.context(bookId, chapterIndex, fullChapterAuthorized, includeSoftCharacters = true)
+        val current = runtime.context(bookId, chapterIndex, fullChapterAuthorized, includeSoftCharacters = true, isNsfw = isNsfw)
         val readableEnd = current.readableEnd
         if (readableEnd <= 0 || readableEnd > current.body.length) return null
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
@@ -68,6 +70,7 @@ internal object BuiltinMultiShotChapterRunner {
         val loreHits = visualEntries.map { entry ->
             FrozenLoreHit(entry.id, entry.title, entry.constant, entry.matchedKeys, entry.content.take(200))
         }
+        val effectiveInstruction = ChapterNsfwRoutingSupport.appendNsfwGuidance(instruction, isNsfw)
         val compiled = planAndCompileStreaming(
             runtime = runtime,
             chat = chat,
@@ -76,16 +79,18 @@ internal object BuiltinMultiShotChapterRunner {
             chapterIndex = chapterIndex,
             selections = selections,
             schemeId = schemeId,
-            instruction = instruction,
+            instruction = effectiveInstruction,
             imageLimit = imageLimit,
             maxFloorChars = maxFloorChars,
             previousChapterSummary = previousChapterSummary,
-            visualLore = formatVisualLore(visualEntries)
+            visualLore = formatVisualLore(visualEntries),
+            isNsfw = isNsfw
         )
         if (compiled.isEmpty()) return null
         val passages = compiled.map { it.passage }
-        val base = runtime.snapshot(
-            bookId, chapterIndex, passages, selections, schemeId, instruction, fullChapterAuthorized
+        val base = ChapterNsfwRoutingSupport.applyNsfwSnapshot(
+            runtime.snapshot(bookId, chapterIndex, passages, selections, schemeId, effectiveInstruction, fullChapterAuthorized),
+            isNsfw
         )
         val input = base.copy(stDirector = buildSnapshot(compiled, loreHits))
         val proposals = compiled.map { shot ->
@@ -121,7 +126,7 @@ internal object BuiltinMultiShotChapterRunner {
         isNsfw: Boolean = false,
         onShotCompiled: suspend (CompiledBuiltinShot, List<FrozenLoreHit>, Int) -> Unit
     ): StreamingResult? {
-        val current = runtime.context(bookId, chapterIndex, fullChapterAuthorized, includeSoftCharacters = true)
+        val current = runtime.context(bookId, chapterIndex, fullChapterAuthorized, includeSoftCharacters = true, isNsfw = isNsfw)
         val readableEnd = current.readableEnd
         if (readableEnd <= 0 || readableEnd > current.body.length) return null
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
@@ -132,6 +137,7 @@ internal object BuiltinMultiShotChapterRunner {
             FrozenLoreHit(entry.id, entry.title, entry.constant, entry.matchedKeys, entry.content.take(200))
         }
         val totalLimit = imageLimit.coerceIn(1, BuiltinMultiShotPlanner.MAX_IMAGES)
+        val effectiveInstruction = ChapterNsfwRoutingSupport.appendNsfwGuidance(instruction, isNsfw)
         val compiled = planAndCompileStreaming(
             runtime = runtime,
             chat = chat,
@@ -140,7 +146,7 @@ internal object BuiltinMultiShotChapterRunner {
             chapterIndex = chapterIndex,
             selections = selections,
             schemeId = schemeId,
-            instruction = instruction,
+            instruction = effectiveInstruction,
             imageLimit = totalLimit,
             maxFloorChars = maxFloorChars,
             previousChapterSummary = previousChapterSummary,
@@ -170,7 +176,7 @@ internal object BuiltinMultiShotChapterRunner {
         val readableEnd = current.readableEnd
         val capabilities = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities }
             .getOrElse { ImageCapabilities(tags = true) }
-        val cast = buildCast(current, selections, capabilities)
+        val cast = buildCast(current, selections, capabilities, isNsfw = isNsfw)
         val floors = ChapterFloorSplitter.split(
             body = current.body,
             maxFloorChars = maxFloorChars,
@@ -180,6 +186,7 @@ internal object BuiltinMultiShotChapterRunner {
         val totalLimit = imageLimit.coerceIn(1, BuiltinMultiShotPlanner.MAX_IMAGES)
         val allCompiled = ArrayList<CompiledBuiltinShot>()
         var rollingSummary = previousChapterSummary.trim()
+        val previousCompositions = ArrayList<String>()
         var nextOrder = 0
         var lastAnchorStart = -1
         for ((index, floor) in floors.withIndex()) {
@@ -194,7 +201,9 @@ internal object BuiltinMultiShotChapterRunner {
                 previousChapterSummary = rollingSummary,
                 instruction = instruction,
                 visualLore = visualLore,
-                useTags = capabilities.tags
+                useTags = capabilities.tags,
+                isNsfw = isNsfw,
+                previousCompositions = previousCompositions.toList()
             )
             val messages = BuiltinMultiShotPlanner.buildMessages(request)
             val options = chat.options.copy(reasoning = null)
@@ -277,6 +286,13 @@ internal object BuiltinMultiShotChapterRunner {
             if (titles.isNotEmpty()) {
                 val previousFloor = "上一段镜头：" + titles.joinToString("; ")
                 rollingSummary = listOf(rollingSummary, previousFloor).filter(String::isNotBlank).joinToString("\n")
+            }
+            acceptedForSummary.forEach { planned ->
+                val comp = listOf(planned.composition.shot, planned.composition.camera)
+                    .map(String::trim)
+                    .filter(String::isNotBlank)
+                    .joinToString(" / ")
+                if (comp.isNotBlank()) previousCompositions += comp
             }
         }
         return allCompiled
@@ -379,7 +395,8 @@ internal object BuiltinMultiShotChapterRunner {
     private fun buildCast(
         current: HostChapterContext,
         selections: List<HostCharacterSelection>,
-        capabilities: ImageCapabilities
+        capabilities: ImageCapabilities,
+        isNsfw: Boolean = false
     ): List<BuiltinCastMember> {
         val selectionByKey = selections.associateBy { it.characterKey }
         val selected = if (selections.isEmpty()) current.characters
@@ -388,13 +405,16 @@ internal object BuiltinMultiShotChapterRunner {
             val selection = selectionByKey[character.key]
             val look = selection?.let { sel -> character.appearances.firstOrNull { it.id == sel.appearanceId } }
                 ?: character.appearances.firstOrNull() ?: return@mapNotNull null
-            val appearance = if (!capabilities.multilingual) {
+            val rawAppearance = if (!capabilities.multilingual) {
                 look.tags.trim().takeIf { it.isNotBlank() && !it.containsHan() }
                     ?: look.natural.trim()
             } else {
                 look.natural.ifBlank { look.tags }.trim()
             }
-            val outfit = selection?.outfitId
+            val appearance = if (isNsfw) {
+                NsfwPromptSanitizer.stripWardrobeTokens(rawAppearance, tags = capabilities.tags && !rawAppearance.containsHan())
+            } else rawAppearance
+            val outfit = if (isNsfw) "" else selection?.outfitId
                 ?.let { id -> current.outfits.firstOrNull { it.id == id }?.detail }
                 .orEmpty().trim()
             BuiltinCastMember(

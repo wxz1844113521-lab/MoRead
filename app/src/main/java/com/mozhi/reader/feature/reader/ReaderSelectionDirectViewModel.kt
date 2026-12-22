@@ -199,6 +199,14 @@ class ReaderSelectionDirectViewModel @Inject constructor(
         )
     }
 
+    fun toggleHighFidelity(enabled: Boolean) {
+        val current = mutable.value
+        mutable.value = current.copy(
+            activeDraft = null,
+            sheet = current.sheet.copy(highFidelity = enabled)
+        )
+    }
+
     fun toggleCharacter(key: String) {
         val current = mutable.value
         val next = current.sheet.characters.map { if (it.key == key) it.copy(selected = !it.selected) else it }
@@ -403,6 +411,7 @@ class ReaderSelectionDirectViewModel @Inject constructor(
         SelectionDirectOverrides(
             isNsfw = cur.sheet.isNsfw,
             useUncensoredModel = cur.sheet.isNsfw,
+            highFidelity = cur.sheet.highFidelity,
             schemeId = cur.selectedSchemeId,
             stylePresetId = cur.selectedStyleId,
             selectedCharacterKeys = cur.sheet.characters.filter { it.selected }.map { it.key }.toSet(),

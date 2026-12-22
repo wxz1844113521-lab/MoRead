@@ -71,6 +71,7 @@ private data class QuickEditOption(
 )
 
 private val quickEditOptions = listOf(
+    QuickEditOption(R.string.v139_art_quick_high_fidelity, R.string.v139_art_quick_high_fidelity_hint),
     QuickEditOption(R.string.i18n_cleanup_art_quick_composition, R.string.i18n_cleanup_art_quick_composition_hint),
     QuickEditOption(R.string.i18n_cleanup_art_quick_expression, R.string.i18n_cleanup_art_quick_expression_hint),
     QuickEditOption(R.string.i18n_cleanup_art_quick_outfit, R.string.i18n_cleanup_art_quick_outfit_hint),

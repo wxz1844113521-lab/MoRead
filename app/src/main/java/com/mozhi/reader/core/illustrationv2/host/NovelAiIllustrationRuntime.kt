@@ -40,7 +40,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
     val library: LibraryRepository,
     private val consistency: ImageConsistencyRepository,
     private val database: MoReadDatabase,
-    private val apiSettings: ImageApiSettingsStore,
+    internal val apiSettings: ImageApiSettingsStore,
     internal val clients: AiClientFactory,
     media: AiMediaGenerationService,
     internal val illustrations: IllustrationRepository,
@@ -125,18 +125,19 @@ class NovelAiIllustrationRuntime @Inject constructor(
 
     /** Re-loads soft candidates only when a selection references a character missing from the locked set. */
     internal suspend fun contextForSelections(bookId: Long, chapterIndex: Int, fullChapterAuthorized: Boolean,
-        selections: List<HostCharacterSelection>): HostChapterContext {
-        val base = context(bookId, chapterIndex, fullChapterAuthorized)
+        selections: List<HostCharacterSelection>, isNsfw: Boolean = false): HostChapterContext {
+        val base = context(bookId, chapterIndex, fullChapterAuthorized, isNsfw = isNsfw)
         return if (selections.any { selection -> base.characters.none { it.key == selection.characterKey } })
-            context(bookId, chapterIndex, fullChapterAuthorized, includeSoftCharacters = true) else base
+            context(bookId, chapterIndex, fullChapterAuthorized, includeSoftCharacters = true, isNsfw = isNsfw) else base
     }
 
     suspend fun pickChapter(bookId: Long, chapterIndex: Int, limit: Int, fullChapterAuthorized: Boolean = false,
         beforeAnalysis: suspend () -> Unit = {}, afterAnalysis: suspend () -> Unit = {}): List<SelectedPassage> =
         withContext(Dispatchers.IO) {
-            pickChapterScenes(chapterIndex, limit, { context(bookId, chapterIndex, fullChapterAuthorized) },
+            val chapterNsfw = ChapterNsfwRoutingSupport.resolveChapterNsfwForBook(this@NovelAiIllustrationRuntime, bookId, chapterIndex)
+            pickChapterScenes(chapterIndex, limit, { context(bookId, chapterIndex, fullChapterAuthorized, isNsfw = chapterNsfw) },
                 analyze = { messages ->
-                    promptResolver.runWithContentFilterFallback(isNsfw = false, role = ModelRole.IMAGE_PROMPT) { chat ->
+                    promptResolver.runWithContentFilterFallback(isNsfw = chapterNsfw, role = ModelRole.IMAGE_PROMPT) { chat ->
                         com.mozhi.reader.ai.client.ChatStreamSupport.chatStreamingWithRetry(
                             chat.client, messages, chat.options.copy(reasoning = null)
                         )
@@ -269,18 +270,21 @@ class NovelAiIllustrationRuntime @Inject constructor(
         fullChapterAuthorized: Boolean = false, imageLimit: Int = 4,
         maxFloorChars: Int = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS,
         previousChapterSummary: String = ""): GenerationSession? = withContext(Dispatchers.IO) {
-        promptResolver.runWithContentFilterFallback(isNsfw = false, role = ModelRole.IMAGE_PROMPT) { chat ->
+        val chapterNsfw = ChapterNsfwRoutingSupport.resolveChapterNsfwForBook(this@NovelAiIllustrationRuntime, bookId, chapterIndex)
+        val effectiveSchemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(this@NovelAiIllustrationRuntime, schemeId, chapterNsfw)
+        promptResolver.runWithContentFilterFallback(isNsfw = chapterNsfw, role = ModelRole.IMAGE_PROMPT) { chat ->
             BuiltinMultiShotChapterRunner.run(this@NovelAiIllustrationRuntime, chat, bookId, chapterIndex,
-                selections, schemeId, instruction, fullChapterAuthorized, imageLimit, maxFloorChars,
-                previousChapterSummary)
+                selections, effectiveSchemeId, instruction, fullChapterAuthorized, imageLimit, maxFloorChars,
+                previousChapterSummary, isNsfw = chapterNsfw)
         }
     }
 
     suspend fun create(input: GenerationSessionInput, groups: List<List<String>>,
         selections: List<HostCharacterSelection>, proposals: List<ProposedShot>? = null): GenerationSession {
         require(input.recipe.hostSelections() == selections) { "资料选择与审核输入不一致，请重新选择。" }
-        val current = snapshot(input.bookId, input.chapterIndex, input.passages, selections,
+        val base = snapshot(input.bookId, input.chapterIndex, input.passages, selections,
             input.schemeId, input.recipe.taskInstruction, input.fullChapterAuthorized)
+        val current = ChapterNsfwRoutingSupport.applyNsfwSnapshot(base, input.recipe.nsfw)
         require(sessionFingerprint(current) == sessionFingerprint(input)) { "正文或资料已变化，请重新核对。" }
         val chapter = library.getChapter(input.bookId, input.chapterIndex) ?: error("章节不存在。")
         val body = library.readChapterTextStrict(input.bookId, chapter)
@@ -438,9 +442,10 @@ class NovelAiIllustrationRuntime @Inject constructor(
     }
 
     suspend fun currentInput(session: GenerationSession): GenerationSessionInput {
-        val fresh = snapshot(session.input.bookId, session.input.chapterIndex, session.input.passages,
+        val base = snapshot(session.input.bookId, session.input.chapterIndex, session.input.passages,
             session.input.recipe.hostSelections(), session.input.schemeId, session.input.recipe.taskInstruction,
             session.input.fullChapterAuthorized)
+        val fresh = ChapterNsfwRoutingSupport.applyNsfwSnapshot(base, session.input.recipe.nsfw)
         val rawLooks = consistency.looks(session.input.bookId)
         val stabilized = preserveSilentCharacterDrift(session.input, fresh, rawLooks, storyLooks)
         return com.mozhi.reader.ai.stpreset.StPresetDirector.carryStSnapshot(session.input, stabilized)

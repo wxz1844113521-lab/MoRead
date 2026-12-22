@@ -44,6 +44,7 @@ import kotlinx.coroutines.withContext
 data class SelectionDirectOverrides(
     val isNsfw: Boolean = false,
     val useUncensoredModel: Boolean = isNsfw,
+    val highFidelity: Boolean = false,
     val schemeId: String? = null,
     val stylePresetId: String? = null,
     val directorPresetId: String? = null,
@@ -69,6 +70,7 @@ data class SelectionDirectDraft(
     val directorName: String,
     val promptModelLabel: String,
     val isNsfw: Boolean,
+    val highFidelity: Boolean = false,
     val draftWarning: String? = null
 )
 
@@ -156,7 +158,8 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         )
         val selectionText = passages.joinToString("\n\n") { it.text.trim() }
         val selections = resolveCharacterSelections(chapterContext, selectionText, overrides.selectedCharacterKeys)
-        val effectiveInstruction = buildEffectiveInstruction(overrides)
+        val resolvedImage = runtime.clients.imageGeneration(effectiveSchemeId)
+        val effectiveInstruction = buildEffectiveInstruction(overrides, resolvedImage.client.capabilities.tags)
         val baseInput = runtime.snapshot(
             bookId = bookId,
             chapterIndex = chapterIndex,
@@ -166,7 +169,6 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             instruction = effectiveInstruction,
             fullChapterAuthorized = false
         )
-        val resolvedImage = runtime.clients.imageGeneration(effectiveSchemeId)
         val stylePreset = overrides.stylePresetId?.let { id ->
             runtime.stylePresets.load().presets.firstOrNull { it.id == id }
         } ?: runtime.stylePresets.activeStyleForBook(bookId)
@@ -193,7 +195,10 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         }
         val settingsApi = resolvedImage.settings
         val styleSize = settingsApi?.let { stylePresetTargetSize(stylePreset, it) } ?: baseInput.recipe.size
-        val styleGen = settingsApi?.let { stylePresetGenerationParameters(stylePreset, it) } ?: baseInput.recipe.generation
+        val baseStyleGen = settingsApi?.let { stylePresetGenerationParameters(stylePreset, it) } ?: baseInput.recipe.generation
+        val styleGen = if (overrides.highFidelity && settingsApi != null) {
+            HighFidelityPromptSupport.enhanceGenerationParameters(baseStyleGen, settingsApi)
+        } else baseStyleGen
         val overriddenInput = baseInput.copy(
             characterSnapshot = overriddenCharacters,
             recipe = baseInput.recipe.copy(
@@ -205,7 +210,17 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             director = directorSnapshot
         )
         val summary = passages.joinToString(" … ") { it.text.trim() }.take(160)
-        val window = LoreMatcher.windowBefore(chapterContext.body, passages.minOf { it.startOffset }, chapterContext.readableEnd)
+        val window = if (overrides.highFidelity) {
+            LoreMatcher.windowBefore(
+                chapterContext.body,
+                passages.minOf { it.startOffset },
+                chapterContext.readableEnd,
+                windowChars = HighFidelityPromptSupport.CONTEXT_WINDOW_CHARS,
+                maxParagraphs = HighFidelityPromptSupport.CONTEXT_MAX_PARAGRAPHS
+            )
+        } else {
+            LoreMatcher.windowBefore(chapterContext.body, passages.minOf { it.startOffset }, chapterContext.readableEnd)
+        }
         val session = directService.repository.create(
             input = overriddenInput,
             groups = listOf(passages.map { it.id }),
@@ -319,6 +334,7 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             directorName = directorPreset.name,
             promptModelLabel = promptModelLabel,
             isNsfw = overrides.isNsfw,
+            highFidelity = overrides.highFidelity,
             draftWarning = if (finalFrozen.draft) "提示词需编辑修正为有效英文后方可出图" else null
         )
     }
@@ -431,10 +447,17 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         )
     }
 
-    private fun buildEffectiveInstruction(overrides: SelectionDirectOverrides): String {
+    private fun buildEffectiveInstruction(overrides: SelectionDirectOverrides, useTags: Boolean): String {
         val base = overrides.extraInstruction.trim()
-        if (!overrides.isNsfw) return base
-        val nsfwGuidance = "NSFW 成人向无审查场景：忠实还原原文中的亲密动作、着装/裸露与神态细节，不要回避或软化描述。"
-        return listOf(nsfwGuidance, base).filter(String::isNotBlank).joinToString("\n")
+        val parts = buildList {
+            if (overrides.isNsfw) {
+                add("NSFW 成人向无审查场景：忠实还原原文中的亲密动作、着装/裸露与神态细节，不要回避或软化描述。")
+            }
+            if (overrides.highFidelity) {
+                add(HighFidelityPromptSupport.buildGuidance(useTags))
+            }
+            if (base.isNotBlank()) add(base)
+        }
+        return parts.joinToString("\n")
     }
 }

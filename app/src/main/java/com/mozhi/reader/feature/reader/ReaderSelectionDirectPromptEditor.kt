@@ -52,6 +52,7 @@ data class SelectionDirectSheetState(
     val excerpt: String = "",
     val recipe: IllustrationRecipeBarState = IllustrationRecipeBarState(),
     val isNsfw: Boolean = false,
+    val highFidelity: Boolean = false,
     val uncensoredModelName: String? = null,
     val autoSwitchedSchemeName: String? = null,
     val promptModelLabel: String = "",

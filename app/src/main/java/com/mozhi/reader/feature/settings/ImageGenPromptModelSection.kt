@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.director.DirectorPresetFile
+import com.mozhi.reader.core.media.ChapterNsfwMode
 import com.mozhi.reader.core.media.UncensoredPromptSettings
 import com.mozhi.reader.ui.components.MoReadRow
 import com.mozhi.reader.ui.components.MoReadRowDivider
@@ -61,10 +62,12 @@ fun ImageGenPromptModelSection(
     onSelectUncensoredModel: (Long?, String) -> Unit,
     onToggleAutoFallback: (Boolean) -> Unit,
     onSelectNsfwDirectorPreset: (String?) -> Unit,
+    onSelectChapterNsfwMode: (ChapterNsfwMode) -> Unit = {},
     onClickRegularModel: () -> Unit = {}
 ) {
     var showModelPicker by remember { mutableStateOf(false) }
     var showDirectorPicker by remember { mutableStateOf(false) }
+    var showChapterNsfwPicker by remember { mutableStateOf(false) }
 
     val uncensoredLabel = if (uncensoredSettings.isConfigured) {
         val provider = availableModels.firstOrNull {
@@ -80,6 +83,12 @@ fun ImageGenPromptModelSection(
     val nsfwDirectorLabel = uncensoredSettings.nsfwDirectorPresetId?.let { id ->
         directorFile.presets.firstOrNull { it.id == id }?.name
     } ?: stringResource(R.string.v139_settings_nsfw_director_follow)
+
+    val chapterNsfwLabel = when (uncensoredSettings.chapterNsfwMode) {
+        ChapterNsfwMode.AUTO_DETECT -> stringResource(R.string.v139_settings_chapter_nsfw_auto)
+        ChapterNsfwMode.ALWAYS_ON -> stringResource(R.string.v139_settings_chapter_nsfw_always)
+        ChapterNsfwMode.OFF -> stringResource(R.string.v139_settings_chapter_nsfw_off)
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth().testTag("image-gen-prompt-model-section"),
@@ -122,6 +131,14 @@ fun ImageGenPromptModelSection(
                 subtitle = nsfwDirectorLabel,
                 onClick = { showDirectorPicker = true },
                 modifier = Modifier.testTag("settings-nsfw-director-row")
+            )
+            MoReadRowDivider()
+            MoReadRow(
+                icon = Icons.Outlined.Shield,
+                title = stringResource(R.string.v139_settings_chapter_nsfw_title),
+                subtitle = chapterNsfwLabel,
+                onClick = { showChapterNsfwPicker = true },
+                modifier = Modifier.testTag("settings-chapter-nsfw-mode-row")
             )
         }
         Surface(
@@ -232,6 +249,62 @@ fun ImageGenPromptModelSection(
             },
             confirmButton = {
                 TextButton(onClick = { showDirectorPicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showChapterNsfwPicker) {
+        val options = listOf(
+            Triple(
+                ChapterNsfwMode.AUTO_DETECT,
+                stringResource(R.string.v139_settings_chapter_nsfw_auto),
+                stringResource(R.string.v139_settings_chapter_nsfw_auto_desc)
+            ),
+            Triple(
+                ChapterNsfwMode.ALWAYS_ON,
+                stringResource(R.string.v139_settings_chapter_nsfw_always),
+                stringResource(R.string.v139_settings_chapter_nsfw_always_desc)
+            ),
+            Triple(
+                ChapterNsfwMode.OFF,
+                stringResource(R.string.v139_settings_chapter_nsfw_off),
+                stringResource(R.string.v139_settings_chapter_nsfw_off_desc)
+            )
+        )
+        AlertDialog(
+            onDismissRequest = { showChapterNsfwPicker = false },
+            title = { Text(stringResource(R.string.v139_settings_chapter_nsfw_title)) },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    options.forEach { (mode, label, desc) ->
+                        val selected = uncensoredSettings.chapterNsfwMode == mode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelectChapterNsfwMode(mode)
+                                    showChapterNsfwPicker = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (selected) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showChapterNsfwPicker = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }

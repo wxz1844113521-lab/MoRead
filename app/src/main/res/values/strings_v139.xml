@@ -177,4 +177,17 @@
     <string name="v139_exec_shot_unlimited_desc">跟随 ST 预设提示词</string>
     <string name="v139_exec_shot_count_desc">每章最多 %1$d 张</string>
     <string name="v139_quick_shot_limit_label">每章镜头上限</string>
+
+    <!-- v1.39.3 Chapter NSFW, Composition Diversity & High-Fidelity Mode -->
+    <string name="v139_settings_chapter_nsfw_title">整章自动配图无审查模式</string>
+    <string name="v139_settings_chapter_nsfw_auto">自动识别亲密章节（推荐）</string>
+    <string name="v139_settings_chapter_nsfw_always">始终启用无审查模式</string>
+    <string name="v139_settings_chapter_nsfw_off">关闭（仅手动选段开启）</string>
+    <string name="v139_settings_chapter_nsfw_auto_desc">检测到成人或亲密描写时自动切无审查模型并剥离日常常服，严禁静默回落审查模型</string>
+    <string name="v139_settings_chapter_nsfw_always_desc">整章自动配图始终走无审查提示词模型与非全年龄生图方案</string>
+    <string name="v139_settings_chapter_nsfw_off_desc">整章自动配图仅使用常规模型；需要时在选段出图手动开启 NSFW</string>
+    <string name="v139_direct_high_fidelity_pill">精画</string>
+    <string name="v139_direct_high_fidelity_hint">高还原精画已开启：扩大前文语境并加强动作、衣饰与光影细节</string>
+    <string name="v139_art_quick_high_fidelity">高还原精画</string>
+    <string name="v139_art_quick_high_fidelity_hint">高还原精画重绘：严格对齐原文的动作链、人物相对站位、衣饰道具材质、微表情与层次光影，改用更有张力的电影感机位，避免正面站桩。</string>
 </resources>

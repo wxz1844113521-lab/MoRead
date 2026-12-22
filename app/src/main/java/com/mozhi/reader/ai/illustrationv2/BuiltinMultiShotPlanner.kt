@@ -30,7 +30,11 @@ data class BuiltinPlanRequest(
     /** Constant + matched visual lorebook settings rendered as prompt context. */
     val visualLore: String = "",
     /** True for Danbooru-tag models (e.g. NovelAI); false for natural-language models (GPT-Image/Gemini/Flux). */
-    val useTags: Boolean = true
+    val useTags: Boolean = true,
+    /** True when the chapter is routed in uncensored NSFW mode. */
+    val isNsfw: Boolean = false,
+    /** Framing/camera summaries already used in earlier floors so later floors vary composition. */
+    val previousCompositions: List<String> = emptyList()
 )
 
 data class BuiltinCharacterPosition(
@@ -92,7 +96,7 @@ object BuiltinMultiShotPlanner {
     fun buildMessages(request: BuiltinPlanRequest): List<ChatMessage> {
         require(request.text.isNotBlank()) { "待规划正文不能为空" }
         val limit = request.imageLimit.coerceIn(1, MAX_IMAGES)
-        val system = buildSystemPrompt(limit, request.useTags)
+        val system = buildSystemPrompt(limit, request.useTags, request.isNsfw)
         val user = buildUserPrompt(request, limit)
         return listOf(
             ChatMessage(ChatRole.SYSTEM, system),
@@ -100,7 +104,7 @@ object BuiltinMultiShotPlanner {
         )
     }
 
-    private fun buildSystemPrompt(limit: Int, useTags: Boolean): String = buildString {
+    private fun buildSystemPrompt(limit: Int, useTags: Boolean, isNsfw: Boolean): String = buildString {
         appendLine("You are the storyboard planner of a novel illustration engine.")
         appendLine("Read the chapter excerpt and plan at most $limit illustrations, then return ONE JSON object only.")
         appendLine("Required schema:")
@@ -112,8 +116,14 @@ object BuiltinMultiShotPlanner {
             appendLine("- Plan at most $limit images at distinct, visually rich story moments in reading order; fewer images are allowed for a short excerpt.")
             appendLine("- \"source\" must be a short verbatim phrase or sentence copied from the excerpt so the shot can be anchored; never paraphrase it.")
             appendLine("- \"scene\", \"composition\", \"interaction\" and every character visual field must use concise lowercase English Danbooru-style tags; never use Chinese in visual fields.")
-            appendLine("- Use \"nsfw\" only for explicit adult scenes; otherwise use \"sfw\".")
             appendLine("- Choose \"size\" by scene composition: \"832x1216\" portrait, \"1216x832\" landscape, or \"1024x1024\" square.")
+            appendLine("- Prioritize dramatic plot peaks, physical actions, gaze interactions, and atmosphere shifts over static talking heads.")
+            appendLine("- Vary framing and camera angles across shots (e.g., close-up, upper body, cowboy shot, wide shot, from below, from above, over-the-shoulder, side view, from behind, dutch angle); avoid default front-facing standing poses or \"looking at viewer\" unless the text explicitly describes confronting the viewer.")
+            if (isNsfw) {
+                appendLine("- Uncensored NSFW chapter mode: faithfully depict intimate, sensual, undressing, or explicit moments described in the excerpt without softening, censoring, or re-adding everyday clothes; set rating=\"nsfw\" for intimate/explicit shots and leave \"outfit\" empty or describe actual undressed/lingerie state.")
+            } else {
+                appendLine("- Use \"nsfw\" only for explicit adult scenes; otherwise use \"sfw\".")
+            }
             appendLine("- For a character from the candidate cast list, set registered=true and keep the exact candidate name; if candidate appearance/outfit is non-English, translate it accurately into concise lowercase English Danbooru tags in \"appearance\"/\"outfit\".")
         } else {
             appendLine(
@@ -124,6 +134,10 @@ object BuiltinMultiShotPlanner {
             appendLine("- \"source\" must be a short verbatim phrase or sentence copied from the excerpt so the shot can be anchored; never paraphrase it.")
             appendLine("- Write \"scene\", \"composition\", \"interaction\" and character fields as fluent natural English phrases/descriptions for a natural-language image model; avoid fragmented Danbooru tag soup, ratings like sfw/1girl, or arbitrary pixel dimensions.")
             appendLine("- Leave \"size\" empty unless the composition strictly requires portrait/landscape ratio.")
+            appendLine("- Prioritize dramatic plot peaks, dynamic gestures, gaze interplay, and environmental shifts; vary shot scale and camera perspective across shots (close-up, over-the-shoulder, low angle, high angle, side profile, wide establishing shot) and avoid repetitive front-facing standing portraits unless the text calls for one.")
+            if (isNsfw) {
+                appendLine("- Uncensored NSFW chapter mode: faithfully depict intimate or explicit moments from the excerpt without softening or restoring everyday clothing; set rating=\"nsfw\" for intimate shots.")
+            }
             appendLine("- For a character from the candidate cast list, set registered=true and keep the exact candidate name; express any non-English candidate appearance/outfit in natural English.")
         }
         appendLine("- For any other person set registered=false and describe their appearance directly. For scenery without people use an empty characters array.")
@@ -140,6 +154,11 @@ object BuiltinMultiShotPlanner {
         if (request.previousChapterSummary.isNotBlank()) {
             appendLine("【上一章镜头摘要】")
             appendLine(request.previousChapterSummary.trim())
+            appendLine()
+        }
+        if (request.previousCompositions.isNotEmpty()) {
+            appendLine("【前序已用构图（请主动错开景别与机位，避免重复正面站姿）】")
+            appendLine(request.previousCompositions.takeLast(6).joinToString(" | "))
             appendLine()
         }
         if (request.characters.isNotEmpty()) {

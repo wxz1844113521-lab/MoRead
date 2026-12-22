@@ -177,4 +177,17 @@
     <string name="v139_exec_shot_unlimited_desc">Follow ST preset prompts</string>
     <string name="v139_exec_shot_count_desc">Up to %1$d shots per chapter</string>
     <string name="v139_quick_shot_limit_label">Max shots per chapter</string>
+
+    <!-- v1.39.3 Chapter NSFW, Composition Diversity & High-Fidelity Mode -->
+    <string name="v139_settings_chapter_nsfw_title">Chapter Uncensored Mode</string>
+    <string name="v139_settings_chapter_nsfw_auto">Auto-detect intimate chapters (Recommended)</string>
+    <string name="v139_settings_chapter_nsfw_always">Always uncensored</string>
+    <string name="v139_settings_chapter_nsfw_off">Off (Manual selection only)</string>
+    <string name="v139_settings_chapter_nsfw_auto_desc">Automatically routes intimate chapters to the uncensored model, strips everyday outfits, and never silently falls back to a censored model</string>
+    <string name="v139_settings_chapter_nsfw_always_desc">Always use the uncensored prompt model and non-SFW-only scheme for chapter auto-illustration</string>
+    <string name="v139_settings_chapter_nsfw_off_desc">Use the regular prompt model for chapters; toggle NSFW manually on selected passages</string>
+    <string name="v139_direct_high_fidelity_pill">HD</string>
+    <string name="v139_direct_high_fidelity_hint">High-fidelity active: expanded context, finer pose/fabric/lighting detail</string>
+    <string name="v139_art_quick_high_fidelity">High-Fidelity Redraw</string>
+    <string name="v139_art_quick_high_fidelity_hint">High-fidelity redraw: faithfully match the excerpt action chain, spatial layout, clothing and prop textures, micro-expressions, and layered lighting with a dynamic cinematic camera angle instead of a front-facing standing pose.</string>
 </resources>

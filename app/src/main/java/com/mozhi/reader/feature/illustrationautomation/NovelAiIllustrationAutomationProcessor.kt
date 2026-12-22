@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.illustrationautomation
 
+import com.mozhi.reader.ai.client.UncensoredModelUnavailableException
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.PlannedShot
 import com.mozhi.reader.ai.illustrationv2.ProposedShot
@@ -9,6 +10,7 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
+import com.mozhi.reader.core.illustrationv2.host.ChapterNsfwRoutingSupport
 import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.illustrationv2.host.StreamingChapterIllustrationPipeline
@@ -63,12 +65,15 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (missingUncensored: UncensoredModelUnavailableException) {
+                throw missingUncensored
             } catch (error: Exception) {
                 if (runtime.activeStDirectorPreset() != null) throw error
                 if (isTransientPlanningError(error)) throw error
                 // Builtin streaming failed before emitting shots: fall back via pickChapter below.
                 runCatching {
                     val chapter = runtime.context(task.bookId, task.chapterIndex, fullChapterAuthorized = true, includeSoftCharacters = true)
+                    val chapterNsfw = ChapterNsfwRoutingSupport.resolveChapterNsfw(runtime, chapter.body, chapter.chapterTitle)
                     val builtinLimit = resolveChapterShotLimit(
                         runtime.executionSettings.current().maxShotsPerChapter,
                         chapter.body.length,
@@ -85,8 +90,16 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                     val selectedCharacters = chapter.characters.mapNotNull { ch ->
                         ch.appearances.firstOrNull()?.let { HostCharacterSelection(ch.key, it.id) }
                     }
-                    val schemeId = runtime.activeNovelAiSchemeId(chapter.schemes)
-                    val input = runtime.snapshot(task.bookId, task.chapterIndex, passages, selectedCharacters, schemeId, fullChapterAuthorized = true)
+                    val schemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(
+                        runtime, runtime.activeNovelAiSchemeId(chapter.schemes), chapterNsfw
+                    )
+                    val input = ChapterNsfwRoutingSupport.applyNsfwSnapshot(
+                        runtime.snapshot(
+                            task.bookId, task.chapterIndex, passages, selectedCharacters, schemeId,
+                            fullChapterAuthorized = true
+                        ),
+                        chapterNsfw
+                    )
                     val groups = passages.map { listOf(it.id) }
                     val proposals = passages.map { p ->
                         ProposedShot(listOf(p.id), summary = com.mozhi.reader.ai.stpreset.StShotAnchorMapper.truncateSummary(p.text, 160))
@@ -277,6 +290,8 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (missingUncensored: UncensoredModelUnavailableException) {
+            throw missingUncensored
         } catch (failure: Exception) {
             builtinFailure = failure
             null
@@ -306,8 +321,13 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             if (primary != null) throw primary
             require(passages.isNotEmpty()) { "NO_VISUAL_SCENES" }
         }
-        val input = runtime.snapshot(task.bookId, task.chapterIndex, passages, selectedCharacters,
-            schemeId, fullChapterAuthorized = true)
+        val chapterNsfw = ChapterNsfwRoutingSupport.resolveChapterNsfw(runtime, chapter.body, chapter.chapterTitle)
+        val effectiveSchemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(runtime, schemeId, chapterNsfw)
+        val input = ChapterNsfwRoutingSupport.applyNsfwSnapshot(
+            runtime.snapshot(task.bookId, task.chapterIndex, passages, selectedCharacters,
+                effectiveSchemeId, fullChapterAuthorized = true),
+            chapterNsfw
+        )
         val groups = passages.map { listOf(it.id) }
         val proposals = passages.map { passage ->
             ProposedShot(listOf(passage.id),

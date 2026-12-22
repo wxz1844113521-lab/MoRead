@@ -19,6 +19,7 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolic
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.illustration.vision.StylePresetState
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
+import com.mozhi.reader.core.media.ChapterNsfwMode
 import com.mozhi.reader.core.media.UncensoredPromptSettings
 import com.mozhi.reader.core.media.UncensoredPromptSettingsStore
 import com.mozhi.reader.core.media.IllustrationExecutionSettingsStore
@@ -139,6 +140,14 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
     fun setNsfwDirectorPresetId(presetId: String?) {
         viewModelScope.launch(Dispatchers.IO) {
             uncensoredSettings.setNsfwDirectorPresetId(presetId)
+            val updated = uncensoredSettings.current()
+            mutable.value = mutable.value.copy(uncensoredSettings = updated)
+        }
+    }
+
+    fun setChapterNsfwMode(mode: ChapterNsfwMode) {
+        viewModelScope.launch(Dispatchers.IO) {
+            uncensoredSettings.setChapterNsfwMode(mode)
             val updated = uncensoredSettings.current()
             mutable.value = mutable.value.copy(uncensoredSettings = updated)
         }
