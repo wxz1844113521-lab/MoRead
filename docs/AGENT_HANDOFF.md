@@ -1,20 +1,22 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-22 14:36 +08:00 · v1.39.6 恢复正文实时规划占位 UI + 根治旧版本章节重规划失败云端全绿发包）
+## 当前快照（2026-12-22 17:51 +08:00 · v1.39.7 全屏查看器长按插图操作抽屉 + 真实章节名统一修复云端全绿发包）
 
 - **活跃分支与远端**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。
-- **最新关键提交**：v1.39.6 主提交 `6a0a7cb` → 新单测导入与参数对齐 `b217abd`（APK 对应）→ 本次交接账本同步（`[skip ci]`）；前序 v1.39.5 为 `b25f80f` / `8946044`。
-- **云端验收与 APK**：GitHub Actions run `#50989641526` 全绿（`2026-12-22T06:22:39Z` → `06:36:12Z`，13m33s；**11 套件，71/71 单测全过**，0 失败/错误/跳过：含 `V1396PlaceholderAndReplanTest` 6/6、`V1395FlowPipelineTest` 5/5、`V1395ReviewFixesTest` 3/3、`IllustrationAutomationAvailabilityTest` 16/16、`IllustrationAutomationRepositoryTest` 13/13、`NovelAiIllustrationAutomationProcessorTest` 8/8、`Wave3ReaderExperienceTest` 7/7、`EmbeddedArtAdmissionTest` 5/5、`IllustrationStoryboardDeleteTest` 3/3、`StreamingStImageParserAndPipelineTest` 3/3、`HardcodedTextRatchetTest` 2/2）；已覆盖发布预发布 tag `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.16 MB / 29,526,947 字节**，更新于 `2026-12-22T06:36:07Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
-- **本轮完成（v1.39.6 · 实时占位 UI 恢复 + 旧版本章节重规划根治）**：
-  - **正文实时规划占位 UI**：`GenerationSessionStore` 新增按 `file.canonicalPath` 共享的 `revisions: StateFlow<Long>`，每次 `write()` 原子递增；`ReaderArtPlaceholderFeed` 订阅 `revisions` 并透传 `resolveOffset`；`StreamingChapterIllustrationPipeline` 建好初始会话即标 `SessionStatus.RUNNING`（`finally` 异常安全收敛为 `INTERRUPTED` 不留死框）；`ReaderScreen` 的 `adoptedChapterOffsets` 合并显示/原始坐标以兼容简繁转换互斥。
-  - **旧版本章节重规划与孤儿 `sessionId` 根治**：`NovelAiIllustrationAutomationProcessor` 遇孤儿/错章/未授权 `sessionId` 或跨版本 `SessionInvalidException` 时自动丢弃旧会话并最多 1 次走最新流式管线重规划（保留已采用正式插图）；`IllustrationAutomationRepository.enqueueOrRequeue` 支持 `forceReplan`（单章「画本章」强制重置历史 `COMPLETED/PLANNED` 等非进行中任务并清 `sessionId` 与计数；批量连画保持跳过已完成章）；`retryChapterUnfinished` 检测缺失会话时一并清 `sessionId`；`IllustrationAutomationDao` 新增 `clearChapterTaskSessions`（无 schema/版本变更），`clearChapterSessionsAndAdopted` 清空章节会话时同步清理任务引用。
-  - **门禁**：`check_governance.py` PASS（1972 源码文件，0 违规）；未改 Room 版本/表结构；`HardcodedTextRatchetTest` 2/2 通过。
-- **本地遗留 / 已知边界**：未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/` 完整保留；`ReaderIllustrationQuickPanelTest.kt` 为历史未对齐旧测试未改动。
-- **待办与下一步**：① 真机安装最新 `v1.39-preview` APK 复测（规划/生图期间正文实时出现「正在规划此幕… / 正在绘制此幕…」并秒级换图、重规划旧版本已完成/已规划章节不报错、清空会话后立刻重画）；② 视情况对齐其余历史未对齐旧测试。
+- **最新关键提交**：v1.39.7 主提交 `2df4388` → 单测 `readerPalette` 参数对齐 `8fd2cb2` → 单测 `fadeOut` 等待 `8dbf29d` → 首次单击防误判双击修复 `c911efc`（APK 对应）→ 本次交接账本同步（`[skip ci]`）；前序 v1.39.6 为 `b217abd` / `714caec`。
+- **云端验收与 APK**：GitHub Actions run `#51023459393` 全绿（`2026-12-22T09:33:56Z` → `09:50:30Z`，16m34s；**12 套件，63/63 单测全过**，0 失败/错误/跳过：含 `ReaderIllustrationViewerLongPressTest` 6/6、`ReaderIllustrationViewerTest` 6/6、`QuickPanelActiveTasksChapterTitleTest` 5/5、`IllustrationAutomationNotificationTitleTest` 2/2、`IllustrationAutomationPolicyCardTest` 7/7、`V1394UiRedesignPreviewTest` 10/10、`V1394CoreUpgradeTest` 4/4、`V1395FlowPipelineTest` 5/5、`V1395ReviewFixesTest` 3/3、`V1396PlaceholderAndReplanTest` 6/6、`Wave3ReaderExperienceTest` 7/7、`HardcodedTextRatchetTest` 2/2）；已覆盖发布预发布 tag `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.18 MB / 29,545,331 字节**，更新于 `2026-12-22T09:50:25Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **本轮完成（v1.39.7 · 全屏查看器长按抽屉 + 真实章节名统一）**：
+  - **全屏插图查看器长按呼出「插图操作」抽屉**：`ReaderIllustrationViewer` 统一手势补齐单指长按（触觉反馈、吞吐事件防误触单击/双击/切图），顺手修复首次单击因 `lastTapUpTime == 0` 误判双击缩放的边界 bug，顶部增加重画进度徽标（复用 `reader_art_inline_redrawing`）；`ReaderArtQuickSheet` 支持 `onOpenViewer = null` 隐藏冗余「全屏查看」格并保持三格等宽；拆出 `ReaderIllustrationViewerSupport.kt`、`ReaderArtQuickSheetParts.kt` 控行；`ReaderScreen` 调整弹窗层级确保抽屉与子弹窗稳居全屏之上，并经 `ReaderScreenIllustrationViewerHost` 处理历史版本目标解析、重画完成自动刷新及定位/精修/移除/删除联动关闭。
+  - **真实章节名错位修复**：`QuickPanelActiveTasksStrip`、`ReaderArtQuickSheet` 与 `IllustrationAutomationNotification` / `IllustrationAutomationWorker` 均优先显示章节真实标题（缺失/空白回退 `chapterIndex + 1`），补齐 `values/` 与 `values-en/` 共 4 个新双语键与对应单测。
+  - **门禁与预览**：`check_governance.py` PASS（1977 源码文件，0 违规）；未改 Room 版本/表结构；`HardcodedTextRatchetTest` 2/2 通过；UI 预览画廊已拉取至 `app/build/outputs/ui-preview/v1397-cloud/v1394/index.html`（11 文件，含全屏长按抽屉亮/暗 `05-viewer-quick-sheet-v1397` 截图）。
+- **本地遗留 / 已知边界**：未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/` 完整保留；`IllustrationAutomationPolicyCard.kt:212` 仍用 `task.chapterIndex + 1`（经查主代码无活跃调用方，仅单测引用，暂留未改）。
+- **待办与下一步**：① 真机安装最新 `v1.39-preview` APK 复测（全屏看图长按呼出抽屉、隐藏「全屏查看」三格等宽、查看提示词/改画面层级稳浮全屏之上、全屏原地重画顶部进度徽标及完成自动刷新、全屏定位/精修/删除联动关闭、快捷面板任务条/抽屉/前台通知显示真实章节名）；② 视情况对齐其余历史未对齐旧测试。
 
 ---
 
 ## 历史记录
+
+### 快照（2026-12-22 14:36 +08:00 · v1.39.6 恢复正文实时规划占位 UI + 根治旧版本章节重规划失败云端全绿发包）
 
 ### 快照（2026-12-22 12:41 +08:00 · v1.39.5 流式并发闭环根治 + 画本章 P0 修复 + 5 项 Review 打磨云端全绿发包）
 
