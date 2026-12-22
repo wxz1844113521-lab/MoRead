@@ -1,20 +1,22 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-22 17:51 +08:00 · v1.39.7 全屏查看器长按插图操作抽屉 + 真实章节名统一修复云端全绿发包）
+## 当前快照（2026-12-22 21:54 +08:00 · v1.39.8 最终版：原地操作+实时进度+加密多密钥池+跨方案轮换真跑通云端全绿发包）
 
 - **活跃分支与远端**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。
-- **最新关键提交**：v1.39.7 主提交 `2df4388` → 单测 `readerPalette` 参数对齐 `8fd2cb2` → 单测 `fadeOut` 等待 `8dbf29d` → 首次单击防误判双击修复 `c911efc`（APK 对应）→ 本次交接账本同步（`[skip ci]`）；前序 v1.39.6 为 `b217abd` / `714caec`。
-- **云端验收与 APK**：GitHub Actions run `#51023459393` 全绿（`2026-12-22T09:33:56Z` → `09:50:30Z`，16m34s；**12 套件，63/63 单测全过**，0 失败/错误/跳过：含 `ReaderIllustrationViewerLongPressTest` 6/6、`ReaderIllustrationViewerTest` 6/6、`QuickPanelActiveTasksChapterTitleTest` 5/5、`IllustrationAutomationNotificationTitleTest` 2/2、`IllustrationAutomationPolicyCardTest` 7/7、`V1394UiRedesignPreviewTest` 10/10、`V1394CoreUpgradeTest` 4/4、`V1395FlowPipelineTest` 5/5、`V1395ReviewFixesTest` 3/3、`V1396PlaceholderAndReplanTest` 6/6、`Wave3ReaderExperienceTest` 7/7、`HardcodedTextRatchetTest` 2/2）；已覆盖发布预发布 tag `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.18 MB / 29,545,331 字节**，更新于 `2026-12-22T09:50:25Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
-- **本轮完成（v1.39.7 · 全屏查看器长按抽屉 + 真实章节名统一）**：
-  - **全屏插图查看器长按呼出「插图操作」抽屉**：`ReaderIllustrationViewer` 统一手势补齐单指长按（触觉反馈、吞吐事件防误触单击/双击/切图），顺手修复首次单击因 `lastTapUpTime == 0` 误判双击缩放的边界 bug，顶部增加重画进度徽标（复用 `reader_art_inline_redrawing`）；`ReaderArtQuickSheet` 支持 `onOpenViewer = null` 隐藏冗余「全屏查看」格并保持三格等宽；拆出 `ReaderIllustrationViewerSupport.kt`、`ReaderArtQuickSheetParts.kt` 控行；`ReaderScreen` 调整弹窗层级确保抽屉与子弹窗稳居全屏之上，并经 `ReaderScreenIllustrationViewerHost` 处理历史版本目标解析、重画完成自动刷新及定位/精修/移除/删除联动关闭。
-  - **真实章节名错位修复**：`QuickPanelActiveTasksStrip`、`ReaderArtQuickSheet` 与 `IllustrationAutomationNotification` / `IllustrationAutomationWorker` 均优先显示章节真实标题（缺失/空白回退 `chapterIndex + 1`），补齐 `values/` 与 `values-en/` 共 4 个新双语键与对应单测。
-  - **门禁与预览**：`check_governance.py` PASS（1977 源码文件，0 违规）；未改 Room 版本/表结构；`HardcodedTextRatchetTest` 2/2 通过；UI 预览画廊已拉取至 `app/build/outputs/ui-preview/v1397-cloud/v1394/index.html`（11 文件，含全屏长按抽屉亮/暗 `05-viewer-quick-sheet-v1397` 截图）。
-- **本地遗留 / 已知边界**：未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/` 完整保留；`IllustrationAutomationPolicyCard.kt:212` 仍用 `task.chapterIndex + 1`（经查主代码无活跃调用方，仅单测引用，暂留未改）。
-- **待办与下一步**：① 真机安装最新 `v1.39-preview` APK 复测（全屏看图长按呼出抽屉、隐藏「全屏查看」三格等宽、查看提示词/改画面层级稳浮全屏之上、全屏原地重画顶部进度徽标及完成自动刷新、全屏定位/精修/删除联动关闭、快捷面板任务条/抽屉/前台通知显示真实章节名）；② 视情况对齐其余历史未对齐旧测试。
+- **最新关键提交（远端 `fork`）**：v1.39.8 主提交 `49b2eab` → 编译修复 `00d23bb` → 单测签名/作用域对齐 `b7eb75e` → 轮换族锁与夹具/基线对齐 `875c182` → 已绑定配方防二次轮换 `f270291`（APK 对应）→ 本次交接账本同步（`[skip ci]`）；前序 v1.39.7 为 `c911efc` / `64b0033`。
+- **云端验收与 APK**：GitHub Actions run `#51069429036`（attempt 2）全绿（`2026-12-22T13:27:53Z` → `13:53:38Z`；**32 套件，237/237 单测全过**，0 失败/错误/跳过：含 `CrossSchemeRotationIntegrationTest`、`ImageKeyPoolCoordinatorTest`、`ImageApiKeyPoolStoreTest`、`ImageRoutingIntegrationTest`、`ImageRoutingRegressionTest`、`ImageGeneration*`、`NovelAiSessionWireIntegrationTest`、`StPresetWireIntegrationTest`、`V1398UiAndPickerTest`、`ImageGenSettingsApiCardTest`、`DirectorPresetStoreTest`、`IllustrationLiveProgressStoreTest`、`ImageApiLinkedPresetsTest`、`NovelAiIllustrationRuntimeTest`、`V1394*`、`V1395*`、`V1396*`、`V139UiFlowPreviewTest`、`HardcodedTextRatchetTest`）；已覆盖发布 `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.26 MB / 29,629,499 字节**，更新于 `2026-12-22T13:53:35Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **本轮完成（v1.39.8 最终版 · 全链路整合）**：
+  - **加密多密钥池 + 单 Key 防封保护（`ImageApiKeyPoolStore` / `ImageKeyPoolCoordinator` / `ImageApiKeyPoolSection`）**：兼容旧单 Key 平滑升级至 `EncryptedSharedPreferences` 池（`${alias}#pool`），支持批量粘贴/去重/脱敏展示/单条删除/复制与清空；NovelAI 单把 Key 强制并发 `= 1`、复用前 `1.5~3s` 随机冷却；`fastFailOnRateLimit` 让 429 立刻冷却切下一把、401/402/403 熔断切下一把（编辑池后自动复位）；错误文本脱敏防明文泄漏。
+  - **跨方案多渠道轮换真跑通（`ImageDispatchExecutor` + `SharedImageChannelRotation`）**：修通旧线 4 处断路（① `NovelAiSessionGateway.generate()` 解除 `resolvedClient` 死绑接入统一调度；② `ImageApiSettingsCard` 新增「多方案轮换防限流」开关与勾选；③ `ImageGenerationLanes` 键拼入 `keySlotHash` 避免多把官方 Key 撞同一域名串行；④ 429/401/402 快速交还并跨方案故障转移）；NSFW 严跳 `sfwOnly` 方案；关闭跨方案轮换时锁死当前方案（仍享池内多 Key 轮询）；已绑定自动配方发送时不二次轮换。
+  - **阅读原地操作 / 两级方案页 / 设置减法 / 实时进度**：配方条原地切方案（支持可选联动画风/导演/ST）与导演/ST、角色直达「角色」Tab、占位框点按原地开抽屉、智绘中心去假空态；方案两级纸墨页+吸底测试/保存栏+搜索/仅看生图模型选择器；AI 服务移除旧 `IMAGE` 与 `ST_MULTI_DIRECTOR` 槽位、常规提示词模型原地直选、导演预设支持隐藏内置与恢复；`IllustrationLiveProgressStore` 驱动顶栏呼吸点、快捷面板细进度条与正文规划/绘制区分。
+- **门禁与遗留**：`check_governance.py` PASS（1995 源码文件，0 违规）；`strings_v1398.xml` 双语 77/77 严格对齐；`HardcodedTextRatchetTest` 锁定 `ImageGenSettingsViewModel.kt` `15→14`；未改 Room 版本/表结构；保留未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/`。
+- **待办与下一步**：真机安装最新 `v1.39-preview` APK 复测多密钥池批量录入/脱敏状态/单 Key 防封、多方案轮换开关与勾选（以及关闭时的隔离性）、阅读页原地切方案/导演与实时进度条、新版方案编辑页与模型搜索选择器。
 
 ---
 
 ## 历史记录
+
+### 快照（2026-12-22 17:51 +08:00 · v1.39.7 全屏查看器长按插图操作抽屉 + 真实章节名统一修复云端全绿发包）
 
 ### 快照（2026-12-22 14:36 +08:00 · v1.39.6 恢复正文实时规划占位 UI + 根治旧版本章节重规划失败云端全绿发包）
 
