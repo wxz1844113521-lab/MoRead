@@ -290,12 +290,13 @@ class AiMediaGenerationService @Inject constructor(
                 }
             }
         }
+        val shouldRotateAtSend = automaticDispatch && !plannedRecipe.generationChannelBound
         val bytes = if (resolvedClient != null) execSend(resolved) else ImageDispatchExecutor.executeAcrossSchemePool(
-            clients = clientFactory, settingsStore = imageApiSettings, dispatch = dispatch.copy(enabled = automaticDispatch),
-            primaryPresetId = if (automaticDispatch) plannedRecipe.generationChannelPresetId else resolved.presetId,
+            clients = clientFactory, settingsStore = imageApiSettings, dispatch = dispatch.copy(enabled = shouldRotateAtSend),
+            primaryPresetId = if (shouldRotateAtSend) plannedRecipe.generationChannelPresetId else resolved.presetId,
             primaryResolved = resolved,
             requirements = actualRecipe.generationChannelRequirements().copy(
-                backend = if (automaticDispatch) "" else resolved.label,
+                backend = if (shouldRotateAtSend) "" else resolved.label,
                 imageToImage = inputImagePath != null
             ),
             globalConcurrency = concurrency, rotation = automaticRotation
