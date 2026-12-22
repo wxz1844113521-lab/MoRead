@@ -25,6 +25,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.ai.media.PromptBreakdown
 import com.mozhi.reader.core.characteranalysis.CharacterRole
+import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
 import com.mozhi.reader.core.datastore.ReaderTheme
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
@@ -35,11 +36,13 @@ import com.mozhi.reader.feature.illustrationv2.center.IllustrationRecipeBarState
 import com.mozhi.reader.feature.illustrationv2.center.MinimalCharacterCard
 import com.mozhi.reader.feature.reader.QuickPanelShotItem
 import com.mozhi.reader.feature.reader.QuickPanelShotStatus
+import com.mozhi.reader.feature.reader.ReaderArtQuickSheet
 import com.mozhi.reader.feature.reader.ReaderIllustrationQuickPanelContent
 import com.mozhi.reader.feature.reader.ReaderIllustrationViewerContent
 import com.mozhi.reader.feature.reader.ReaderIllustrationViewerPlan
 import com.mozhi.reader.feature.reader.ReaderIllustrationViewerSlot
 import com.mozhi.reader.feature.reader.ReaderPromptDetailDialogContent
+import com.mozhi.reader.feature.reader.engine.ReaderPageImage
 import com.mozhi.reader.feature.reader.readerPalette
 import com.mozhi.reader.ui.components.MoReadBackdrop
 import com.mozhi.reader.ui.theme.AppearanceSettings
@@ -237,6 +240,57 @@ class V1394UiRedesignPreviewTest {
         capture(if (dark) "04-character-minimal-v1394-dark" else "04-character-minimal-v1394-light")
     }
 
+    private fun renderViewerQuickSheet(dark: Boolean) {
+        val img = writePreviewImage("viewer-sheet-hero", 0xFF2B2420.toInt(), 0xFFC79B71.toInt(), 0xBBFFF0CC.toInt(), 540, 820)
+        val plan = ReaderIllustrationViewerPlan(
+            paths = listOf(img, img),
+            initialIndex = 1,
+            slots = listOf(
+                ReaderIllustrationViewerSlot("g1", "v1", 0, 2),
+                ReaderIllustrationViewerSlot("g1", "v2", 1, 2)
+            )
+        )
+        val art = IllustrationEntity(
+            id = 2L,
+            bookId = 7L,
+            chapterIndex = 12,
+            charOffset = 40,
+            sourceText = "雨檐下纱雾回望玄关暖灯，银发微湿",
+            prompt = "1girl, silver hair, warm doorway light, rainy night",
+            imagePath = img,
+            createdByPersonaId = null,
+            createdAt = 1000L
+        )
+        val pageImage = ReaderPageImage(
+            imagePath = img,
+            chapterIndex = 12,
+            charOffset = 40,
+            illustrationId = art.id,
+            sourceOffset = 40
+        )
+        themed(dark) {
+            val palette = readerPalette(if (dark) ReaderTheme.DARK else ReaderTheme.PAPER, dark)
+            Box(Modifier.fillMaxSize()) {
+                ReaderIllustrationViewerContent(plan = plan, initialChromeVisible = true, redrawingIds = setOf("v2"))
+                ReaderArtQuickSheet(
+                    image = pageImage,
+                    art = art,
+                    palette = palette,
+                    onDismiss = {},
+                    onOpenViewer = null,
+                    onQuickEdit = {},
+                    onLocate = {},
+                    onRemove = {},
+                    onSetCover = {},
+                    onRedrawInPlace = {},
+                    onEditInPlace = {},
+                    onOpenStudioPolish = {}
+                )
+            }
+        }
+        capture(if (dark) "05-viewer-quick-sheet-v1397-dark" else "05-viewer-quick-sheet-v1397-light")
+    }
+
     @Test fun render01QuickPanelLight() = renderQuickPanel(false)
     @Test fun render01QuickPanelDark() = renderQuickPanel(true)
     @Test fun render02PromptDialogLight() = renderPromptDialog(false)
@@ -245,6 +299,8 @@ class V1394UiRedesignPreviewTest {
     @Test fun render03ViewerDark() = renderFullscreenViewer(true)
     @Test fun render04CharacterLight() = renderMinimalCharacterPage(false)
     @Test fun render04CharacterDark() = renderMinimalCharacterPage(true)
+    @Test fun render05ViewerQuickSheetLight() = renderViewerQuickSheet(false)
+    @Test fun render05ViewerQuickSheetDark() = renderViewerQuickSheet(true)
 
     companion object {
         private val OUT_DIR = File("build/outputs/ui-preview/v1394")
@@ -252,7 +308,8 @@ class V1394UiRedesignPreviewTest {
             "01-quick-panel-v1394" to "01 · 新版「本章配图」快捷面板（首屏直达分镜）",
             "02-prompt-dialog-v1394" to "02 · 分类提示词 + 自动中文翻译弹窗",
             "03-fullscreen-viewer-v1394" to "03 · 沉浸纯黑全屏插图查看器",
-            "04-character-minimal-v1394" to "04 · 精简版「角色档案」页"
+            "04-character-minimal-v1394" to "04 · 精简版「角色档案」页",
+            "05-viewer-quick-sheet-v1397" to "05 · 全屏长按「插图操作」底部抽屉（隐藏全屏格）"
         )
         @JvmStatic @AfterClass fun writeHtmlGallery() {
             OUT_DIR.mkdirs()

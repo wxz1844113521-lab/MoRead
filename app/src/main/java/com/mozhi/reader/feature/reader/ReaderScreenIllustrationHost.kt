@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -21,6 +22,113 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal data class ReaderArtQuickSheetRequest(
+    val image: ReaderPageImage,
+    val fromViewer: Boolean = false,
+    val artOverride: IllustrationEntity? = null
+)
+
+internal suspend fun buildChapterViewerImages(
+    visibleIllustrations: List<IllustrationEntity>,
+    chapterIndex: Int,
+    loadVersions: suspend (IllustrationEntity) -> List<IllustrationEntity>
+): List<ReaderIllustrationViewerImage> {
+    val chapterItems = visibleIllustrations
+        .filter { it.chapterIndex == chapterIndex && it.imagePath.isNotBlank() }
+        .sortedWith(compareBy({ it.chapterIndex ?: Int.MAX_VALUE }, { it.charOffset ?: 0 }))
+    return chapterItems.map { item ->
+        val versions = runCatching { loadVersions(item) }.getOrDefault(emptyList())
+            .filter { it.imagePath.isNotBlank() }
+            .ifEmpty { listOf(item) }
+            .map { version -> ReaderIllustrationViewerVersion(version.id.toString(), version.imagePath) }
+        ReaderIllustrationViewerImage(item.id.toString(), versions)
+    }
+}
+
+@Composable
+internal fun ReaderScreenIllustrationViewerHost(
+    viewer: ReaderIllustrationViewerState,
+    visibleIllustrations: List<IllustrationEntity>,
+    bookId: Long,
+    currentChapterIndex: Int,
+    inPlaceRedrawingIds: Set<Long>,
+    inPlaceCompletedTick: Long,
+    viewModel: ReaderViewModel,
+    scope: CoroutineScope,
+    onViewerChange: (ReaderIllustrationViewerState?) -> Unit,
+    onLongPressArt: (ReaderArtQuickSheetRequest) -> Unit,
+    activeSlot: Pair<String, String>?,
+    onCurrentSlotChanged: (imageId: String, versionId: String) -> Unit
+) {
+    val redrawingKeys = remember(inPlaceRedrawingIds) {
+        inPlaceRedrawingIds.mapTo(mutableSetOf()) { it.toString() }
+    }
+    val latestViewer by rememberUpdatedState(viewer)
+    val latestActiveSlot by rememberUpdatedState(activeSlot)
+    LaunchedEffect(visibleIllustrations, inPlaceCompletedTick, currentChapterIndex) {
+        val nextImages = buildChapterViewerImages(
+            visibleIllustrations = visibleIllustrations,
+            chapterIndex = currentChapterIndex,
+            loadVersions = viewModel::readerArtVersions
+        )
+        if (nextImages.isEmpty()) {
+            onViewerChange(null)
+            return@LaunchedEffect
+        }
+        val current = latestViewer
+        if (nextImages == current.images) return@LaunchedEffect
+        val targetImageId = latestActiveSlot?.first ?: current.initialImageId
+        val targetVersionId = latestActiveSlot?.second ?: current.initialVersionId
+        val selection = resolveRefreshedViewerSelection(
+            newImages = nextImages,
+            activeImageId = targetImageId,
+            activeVersionId = targetVersionId,
+            previousImages = current.images
+        ) ?: return@LaunchedEffect
+        onViewerChange(
+            ReaderIllustrationViewerState(
+                images = nextImages,
+                initialImageId = selection.first,
+                initialVersionId = selection.second
+            )
+        )
+    }
+    ReaderIllustrationViewer(
+        state = viewer,
+        onDismiss = { onViewerChange(null) },
+        onSwitchVersion = { imageId, versionId ->
+            val groupId = imageId.toLongOrNull()
+            val targetId = versionId.toLongOrNull()
+            if (groupId != null && targetId != null) {
+                scope.launch {
+                    viewModel.switchReaderArtVersionByIds(bookId, groupId, targetId)
+                }
+            }
+        },
+        onLongPressImage = { imageId, versionId, path ->
+            scope.launch {
+                val (pageImage, resolvedArt) = resolveViewerTargetArt(
+                    visibleIllustrations = visibleIllustrations,
+                    imageId = imageId,
+                    versionId = versionId,
+                    path = path,
+                    fallbackChapterIndex = currentChapterIndex,
+                    loadVersions = viewModel::readerArtVersions
+                )
+                onLongPressArt(
+                    ReaderArtQuickSheetRequest(
+                        image = pageImage,
+                        fromViewer = true,
+                        artOverride = resolvedArt
+                    )
+                )
+            }
+        },
+        redrawingIds = redrawingKeys,
+        onCurrentSlotChanged = onCurrentSlotChanged
+    )
+}
 
 @Composable
 internal fun ReaderScreenEpubImageHost(
@@ -46,15 +154,11 @@ internal fun ReaderScreenEpubImageHost(
                 Column {
                     TextButton(onClick = {
                         scope.launch {
-                            val chapterImages = visibleIllustrations
-                                .filter { it.chapterIndex == image.chapterIndex && it.imagePath.isNotBlank() }
-                                .sortedBy { it.charOffset ?: 0 }
-                                .map { item ->
-                                    val versions = viewModel.readerArtVersions(item)
-                                        .ifEmpty { listOf(item) }
-                                        .map { version -> ReaderIllustrationViewerVersion(version.id.toString(), version.imagePath) }
-                                    ReaderIllustrationViewerImage(item.id.toString(), versions)
-                                }
+                            val chapterImages = buildChapterViewerImages(
+                                visibleIllustrations = visibleIllustrations,
+                                chapterIndex = image.chapterIndex,
+                                loadVersions = viewModel::readerArtVersions
+                            )
                             if (chapterImages.isNotEmpty()) {
                                 onViewerChange(
                                     ReaderIllustrationViewerState(
@@ -114,9 +218,16 @@ internal fun ReaderScreenArtQuickSheetHost(
     onOpenIllustration: (ReaderIllustrationRequest) -> Unit,
     inlineController: ReaderInlineArtController,
     redrawingIds: Set<Long> = emptySet(),
-    onOpenInlineEdit: (IllustrationEntity) -> Unit = {}
+    onOpenInlineEdit: (IllustrationEntity) -> Unit = {},
+    fromViewer: Boolean = false,
+    artOverride: IllustrationEntity? = null,
+    onCloseViewer: (() -> Unit)? = null,
+    onViewerVersionSwitched: ((Long) -> Unit)? = null,
+    chapterTitles: Map<Int, String> = emptyMap()
 ) {
-    val art = visibleIllustrations.firstOrNull {
+    val art = artOverride?.let { override ->
+        visibleIllustrations.firstOrNull { it.id == override.id } ?: override
+    } ?: visibleIllustrations.firstOrNull {
         it.id == image.illustrationId && (image.illustrationId != null)
     } ?: visibleIllustrations.firstOrNull {
         it.imagePath == image.imagePath && it.chapterIndex == image.chapterIndex
@@ -150,20 +261,22 @@ internal fun ReaderScreenArtQuickSheetHost(
         art = art,
         palette = palette,
         onDismiss = onDismiss,
-        onOpenViewer = {
+        onOpenViewer = if (fromViewer) null else ({
             onDismiss()
             art?.let { onOpenViewer(it.id) }
-        },
+        }),
         onQuickEdit = { hint ->
             if (art != null) {
                 inlineController.aiTweakInPlace(bookId, art, hint)
                 onDismiss()
             } else {
+                if (fromViewer) onCloseViewer?.invoke()
                 onDismiss()
                 onOpenIllustration(ReaderIllustrationRequest(bookId, image.chapterIndex, emptyList(), editHint = hint))
             }
         },
         onLocate = {
+            if (fromViewer) onCloseViewer?.invoke()
             scope.launch {
                 val sourceOffset = viewModel.sourceOffsetForDisplayed(image.chapterIndex, image.charOffset)
                 if (sourceOffset != null) viewModel.goToPosition(image.chapterIndex, sourceOffset)
@@ -174,6 +287,7 @@ internal fun ReaderScreenArtQuickSheetHost(
         },
         onRemove = { delete ->
             if (art != null) viewModel.removeReaderArt(art, delete)
+            if (fromViewer) onCloseViewer?.invoke()
             onDismiss()
         },
         onSetCover = art?.let { current ->
@@ -185,6 +299,7 @@ internal fun ReaderScreenArtQuickSheetHost(
             art?.let { current ->
                 scope.launch {
                     viewModel.switchReaderArtVersion(current, target)
+                    if (fromViewer) onViewerVersionSwitched?.invoke(target.id)
                     onDismiss()
                 }
             }
@@ -192,10 +307,12 @@ internal fun ReaderScreenArtQuickSheetHost(
         onRedrawInPlace = art?.let { current -> { inlineController.redrawInPlace(bookId, current) } },
         onEditInPlace = art?.let { current -> { onOpenInlineEdit(current) } },
         onOpenStudioPolish = {
+            if (fromViewer) onCloseViewer?.invoke()
             val chapter = art?.chapterIndex ?: image.chapterIndex
             onOpenIllustration(ReaderIllustrationRequest(bookId, chapter, emptyList()))
         },
         onTranslatePrompt = { text -> viewModel.translatePromptText(context, text) },
-        extraStylePrefixes = stylePrefixes
+        extraStylePrefixes = stylePrefixes,
+        chapterTitle = chapterTitles[art?.chapterIndex ?: image.chapterIndex]?.trim().orEmpty()
     )
 }

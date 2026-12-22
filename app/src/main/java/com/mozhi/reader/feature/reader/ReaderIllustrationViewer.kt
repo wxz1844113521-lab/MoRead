@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -14,14 +13,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,21 +36,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -62,16 +60,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -81,64 +76,20 @@ import coil3.request.ImageRequest
 import com.mozhi.reader.R
 import com.mozhi.reader.ui.components.rememberImageExportController
 import java.io.File
-
-internal data class ReaderIllustrationViewerVersion(
-    val id: String,
-    val path: String
-)
-
-internal data class ReaderIllustrationViewerImage(
-    val id: String,
-    val versions: List<ReaderIllustrationViewerVersion>
-)
-
-internal data class ReaderIllustrationViewerState(
-    val images: List<ReaderIllustrationViewerImage>,
-    val initialImageId: String,
-    val initialVersionId: String? = null
-)
-
-internal data class ReaderIllustrationViewerSlot(
-    val imageId: String,
-    val versionId: String,
-    val versionIndex: Int,
-    val versionCount: Int
-)
-
-internal data class ReaderIllustrationViewerPlan(
-    val paths: List<String>,
-    val initialIndex: Int,
-    val slots: List<ReaderIllustrationViewerSlot> = emptyList()
-)
-
-internal fun resolveReaderIllustrationViewer(state: ReaderIllustrationViewerState): ReaderIllustrationViewerPlan {
-    val flattened = state.images.flatMap { image ->
-        val versions = image.versions.filter { it.path.isNotBlank() }
-        versions.mapIndexed { versionIndex, version ->
-            Triple(image.id, version, ReaderIllustrationViewerSlot(
-                image.id, version.id, versionIndex, versions.size
-            ))
-        }
-    }
-    if (flattened.isEmpty()) return ReaderIllustrationViewerPlan(emptyList(), 0)
-
-    val selectedIndex = flattened.indexOfFirst { (imageId, version, _) ->
-        imageId == state.initialImageId && version.id == state.initialVersionId
-    }.takeIf { it >= 0 }
-        ?: flattened.indexOfFirst { (imageId, _, _) -> imageId == state.initialImageId }.takeIf { it >= 0 }
-        ?: 0
-    return ReaderIllustrationViewerPlan(
-        flattened.map { it.second.path },
-        selectedIndex,
-        flattened.map { it.third }
-    )
-}
+import kotlin.math.abs
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun ReaderIllustrationViewer(
     state: ReaderIllustrationViewerState,
     onDismiss: () -> Unit,
-    onSwitchVersion: (imageId: String, versionId: String) -> Unit = { _, _ -> }
+    onSwitchVersion: (imageId: String, versionId: String) -> Unit = { _, _ -> },
+    onLongPressImage: ((imageId: String, versionId: String, path: String) -> Unit)? = null,
+    redrawingIds: Set<String> = emptySet(),
+    onCurrentSlotChanged: ((imageId: String, versionId: String) -> Unit)? = null
 ) {
     val plan = resolveReaderIllustrationViewer(state)
     if (plan.paths.isEmpty()) return
@@ -162,7 +113,10 @@ internal fun ReaderIllustrationViewer(
         ReaderIllustrationViewerContent(
             plan = plan,
             onDismiss = onDismiss,
-            onSwitchVersion = onSwitchVersion
+            onSwitchVersion = onSwitchVersion,
+            onLongPressImage = onLongPressImage,
+            redrawingIds = redrawingIds,
+            onCurrentSlotChanged = onCurrentSlotChanged
         )
     }
 }
@@ -172,9 +126,19 @@ internal fun ReaderIllustrationViewerContent(
     plan: ReaderIllustrationViewerPlan,
     onDismiss: () -> Unit = {},
     onSwitchVersion: (imageId: String, versionId: String) -> Unit = { _, _ -> },
-    initialChromeVisible: Boolean = true
+    initialChromeVisible: Boolean = true,
+    onLongPressImage: ((imageId: String, versionId: String, path: String) -> Unit)? = null,
+    redrawingIds: Set<String> = emptySet(),
+    onCurrentSlotChanged: ((imageId: String, versionId: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val currentOnLongPress by rememberUpdatedState(onLongPressImage)
+    val currentOnSwitchVersion by rememberUpdatedState(onSwitchVersion)
+    val currentOnSlotChanged by rememberUpdatedState(onCurrentSlotChanged)
+    val latestSlots by rememberUpdatedState(plan.slots)
+    val latestPaths by rememberUpdatedState(plan.paths)
+
     var index by remember(plan.paths, plan.initialIndex) { mutableIntStateOf(plan.initialIndex) }
     var scale by remember(index) { mutableFloatStateOf(1f) }
     var offsetX by remember(index) { mutableFloatStateOf(0f) }
@@ -184,6 +148,13 @@ internal fun ReaderIllustrationViewerContent(
     val gestureScope = rememberCoroutineScope()
     var pendingSingleTapJob by remember(index) { mutableStateOf<Job?>(null) }
     var lastTapUpTime by remember(index) { mutableStateOf(0L) }
+
+    LaunchedEffect(index, plan.slots) {
+        plan.slots.getOrNull(index)?.let { slot ->
+            currentOnSlotChanged?.invoke(slot.imageId, slot.versionId)
+        }
+    }
+
     fun goTo(target: Int) {
         if (target !in plan.paths.indices || target == index) return
         val from = plan.slots.getOrNull(index)
@@ -193,13 +164,15 @@ internal fun ReaderIllustrationViewerContent(
         offsetX = 0f
         offsetY = 0f
         if (from != null && to != null && from.imageId == to.imageId && from.versionId != to.versionId) {
-            onSwitchVersion(from.imageId, to.versionId)
+            currentOnSwitchVersion(from.imageId, to.versionId)
         }
     }
+
     val path = plan.paths[index]
     val request = remember(path) { ImageRequest.Builder(context).data(File(path)).build() }
     val export = rememberImageExportController(File(path).absolutePath)
     val currentSlot = plan.slots.getOrNull(index)
+    val currentRedrawing = isViewerSlotRedrawing(currentSlot, redrawingIds)
 
     Box(
         Modifier
@@ -223,16 +196,46 @@ internal fun ReaderIllustrationViewerContent(
                 .onSizeChanged { canvasSize = it }
                 .pointerInput(index, plan.paths) {
                     val touchSlop = viewConfiguration.touchSlop
+                    val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        val startTime = System.currentTimeMillis()
+                        val startUptime = down.uptimeMillis
+                        var lastUptime = startUptime
                         var totalDragX = 0f
                         var totalDragY = 0f
                         var maxPointers = 1
                         var movedPastSlop = false
                         var consumedPinch = false
+                        var longPressTriggered = false
                         while (true) {
-                            val event = awaitPointerEvent()
+                            val canLongPress = !movedPastSlop && !consumedPinch && maxPointers == 1 &&
+                                currentOnLongPress != null && !longPressTriggered
+                            val event = if (canLongPress) {
+                                val remaining = longPressTimeoutMs - (lastUptime - startUptime)
+                                if (remaining <= 0L) null else withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                            } else {
+                                awaitPointerEvent()
+                            }
+                            if (event == null) {
+                                longPressTriggered = true
+                                pendingSingleTapJob?.cancel()
+                                pendingSingleTapJob = null
+                                lastTapUpTime = 0L
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val activeSlot = latestSlots.getOrNull(index)
+                                val activePath = latestPaths.getOrNull(index).orEmpty()
+                                currentOnLongPress?.invoke(
+                                    activeSlot?.imageId.orEmpty(),
+                                    activeSlot?.versionId.orEmpty(),
+                                    activePath
+                                )
+                                do {
+                                    val followUp = awaitPointerEvent()
+                                    followUp.changes.forEach { it.consume() }
+                                } while (followUp.changes.any { it.pressed })
+                                break
+                            }
+                            lastUptime = event.changes.maxOfOrNull { it.uptimeMillis } ?: lastUptime
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.isEmpty()) break
                             if (pressed.size > maxPointers) maxPointers = pressed.size
@@ -270,12 +273,12 @@ internal fun ReaderIllustrationViewerContent(
                                 }
                             }
                         }
-                        if (!consumedPinch && maxPointers == 1) {
+                        if (!longPressTriggered && !consumedPinch && maxPointers == 1) {
                             if (movedPastSlop && scale <= 1.05f) {
                                 if (totalDragX <= -80f) goTo(index + 1)
                                 else if (totalDragX >= 80f) goTo(index - 1)
-                            } else if (!movedPastSlop && (System.currentTimeMillis() - startTime) < 300L) {
-                                val now = System.currentTimeMillis()
+                            } else if (!movedPastSlop && (lastUptime - startUptime) < 300L) {
+                                val now = lastUptime
                                 if (now - lastTapUpTime in 1L..260L) {
                                     pendingSingleTapJob?.cancel()
                                     pendingSingleTapJob = null
@@ -374,6 +377,15 @@ internal fun ReaderIllustrationViewerContent(
             }
         }
 
+        if (currentRedrawing) {
+            ViewerRedrawBadge(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 60.dp)
+            )
+        }
+
         // Bottom gradient frosted floating action pill (+ optional version switcher above)
         AnimatedVisibility(
             visible = chromeVisible,
@@ -456,35 +468,5 @@ internal fun ReaderIllustrationViewerContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ViewerMiniStep(symbol: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
-    Text(
-        symbol,
-        color = Color.White.copy(alpha = if (enabled) 0.95f else 0.35f),
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier
-            .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 2.dp)
-            .testTag(tag)
-    )
-}
-
-@Composable
-private fun ViewerPillAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    val tint = Color.White.copy(alpha = if (enabled) 0.95f else 0.4f)
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = tint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
     }
 }

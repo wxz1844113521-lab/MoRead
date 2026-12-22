@@ -8,14 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,8 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +80,7 @@ internal fun ReaderArtQuickSheet(
     art: IllustrationEntity?,
     palette: ReaderPalette,
     onDismiss: () -> Unit,
-    onOpenViewer: () -> Unit,
+    onOpenViewer: (() -> Unit)? = null,
     onQuickEdit: (String) -> Unit,
     onLocate: () -> Unit,
     onRemove: suspend (Boolean) -> Unit,
@@ -98,7 +92,8 @@ internal fun ReaderArtQuickSheet(
     onEditInPlace: (() -> Unit)? = null,
     onOpenStudioPolish: (() -> Unit)? = null,
     onTranslatePrompt: (suspend (String) -> String)? = null,
-    extraStylePrefixes: List<String> = emptyList()
+    extraStylePrefixes: List<String> = emptyList(),
+    chapterTitle: String = ""
 ) {
     var showPrompt by remember { mutableStateOf(false) }
     var removeConfirm by remember { mutableStateOf<Boolean?>(null) }
@@ -108,6 +103,12 @@ internal fun ReaderArtQuickSheet(
     val scope = rememberCoroutineScope()
     val export = rememberImageExportController(image.imagePath)
     val chapter = art?.chapterIndex?.plus(1) ?: (image.chapterIndex + 1)
+    val cleanChapterTitle = chapterTitle.trim()
+    val headerTitle = if (cleanChapterTitle.isNotEmpty()) {
+        stringResource(R.string.reader_art_quick_title_named, cleanChapterTitle)
+    } else {
+        stringResource(R.string.reader_art_quick_title, chapter)
+    }
     MoReadBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -121,9 +122,11 @@ internal fun ReaderArtQuickSheet(
             // Header: title with chapter, close button and a two-line source excerpt.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    stringResource(R.string.reader_art_quick_title, chapter),
+                    headerTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("reader-art-quick-close")) {
@@ -252,19 +255,21 @@ internal fun ReaderArtQuickSheet(
                 }
             }
 
-            // Compact four-cell icon toolbar reusing the shared export controller.
+            // Compact icon toolbar reusing the shared export controller (3 cells when opened from fullscreen).
             Row(
                 Modifier.fillMaxWidth().padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CompactToolCell(
-                    icon = Icons.Outlined.ZoomIn,
-                    label = stringResource(R.string.reader_art_toolbar_fullscreen),
-                    tag = "reader-art-quick-viewer",
-                    palette = palette,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenViewer
-                )
+                onOpenViewer?.let { openViewer ->
+                    CompactToolCell(
+                        icon = Icons.Outlined.ZoomIn,
+                        label = stringResource(R.string.reader_art_toolbar_fullscreen),
+                        tag = "reader-art-quick-viewer",
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onClick = openViewer
+                    )
+                }
                 Box(Modifier.weight(1f)) {
                     CompactToolCell(
                         icon = Icons.Outlined.SaveAlt,
@@ -411,75 +416,5 @@ internal fun ReaderArtQuickSheet(
             },
             dismissButton = { TextButton(enabled = !saving, onClick = close) { Text(stringResource(R.string.i18n_cleanup_cancel)) } }
         )
-    }
-}
-
-@Composable
-private fun VersionStepButton(symbol: String, enabled: Boolean, color: Color, tag: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(999.dp),
-        color = Color.Transparent,
-        contentColor = color.copy(alpha = if (enabled) 1f else 0.35f),
-        modifier = Modifier.testTag(tag)
-    ) {
-        Text(
-            symbol,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-        )
-    }
-}
-
-@Composable
-private fun CompactToolCell(
-    icon: ImageVector,
-    label: String,
-    tag: String,
-    palette: ReaderPalette,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
-    val content = palette.onBackground.copy(alpha = if (enabled) 0.9f else 0.38f)
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(14.dp),
-        color = palette.onBackground.copy(alpha = .05f),
-        contentColor = content,
-        modifier = modifier.heightIn(min = 52.dp).testTag(tag)
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = content)
-            Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                color = content
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickActionRow(label: String, icon: ImageVector, onClick: () -> Unit, tag: String) {
-    Surface(onClick = onClick, color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth().testTag(tag)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
-            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }

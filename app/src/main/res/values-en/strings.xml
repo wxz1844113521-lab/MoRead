@@ -1456,4 +1456,7 @@
     <string name="illustration_automation_notification_preparing">Chapter %1$d · Preparing</string>
     <string name="illustration_automation_notification_analyzing">Chapter %1$d · Analyzing scenes</string>
     <string name="illustration_automation_notification_generating">Chapter %1$d · Generating %2$d/%3$d</string>
+    <string name="illustration_automation_notification_preparing_titled">%1$s · Preparing</string>
+    <string name="illustration_automation_notification_analyzing_titled">%1$s · Analyzing scenes</string>
+    <string name="illustration_automation_notification_generating_titled">%1$s · Generating %2$d/%3$d</string>
 </resources>

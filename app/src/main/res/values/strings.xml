@@ -1453,4 +1453,7 @@
     <string name="illustration_automation_notification_preparing">第 %1$d 章 · 正在准备</string>
     <string name="illustration_automation_notification_analyzing">第 %1$d 章 · 正在分析场景</string>
     <string name="illustration_automation_notification_generating">第 %1$d 章 · 正在生图 %2$d/%3$d</string>
+    <string name="illustration_automation_notification_preparing_titled">%1$s · 正在准备</string>
+    <string name="illustration_automation_notification_analyzing_titled">%1$s · 正在分析场景</string>
+    <string name="illustration_automation_notification_generating_titled">%1$s · 正在生图 %2$d/%3$d</string>
 </resources>

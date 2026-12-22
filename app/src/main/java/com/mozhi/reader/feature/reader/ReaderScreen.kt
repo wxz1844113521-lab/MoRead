@@ -484,21 +484,14 @@ fun ReaderScreen(
     val illustrationPrefs = remember(context) { IllustrationDisplayPrefs.open(context) }
     var illustrationDisplayMode by remember(illustrationPrefs) { mutableStateOf(illustrationPrefs.load()) }
     var illustrationViewer by remember { mutableStateOf<ReaderIllustrationViewerState?>(null) }
-    var artQuickSheet by remember { mutableStateOf<com.mozhi.reader.feature.reader.engine.ReaderPageImage?>(null) }
+    var activeViewerSlot by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var artQuickSheet by remember { mutableStateOf<ReaderArtQuickSheetRequest?>(null) }
     val openIllustrationViewer: (Long) -> Unit = { artId ->
         coroutineScope.launch {
-            val chapterItems = visibleIllustrations
-                .filter { it.chapterIndex == state.currentChapterIndex && it.imagePath.isNotBlank() }
-                .sortedWith(compareBy({ it.chapterIndex ?: Int.MAX_VALUE }, { it.charOffset ?: 0 }))
-            val chapterImages = chapterItems.map { item ->
-                val versions = runCatching { viewModel.readerArtVersions(item) }.getOrDefault(emptyList())
-                    .filter { it.imagePath.isNotBlank() }
-                    .ifEmpty { listOf(item) }
-                    .map { version -> ReaderIllustrationViewerVersion(version.id.toString(), version.imagePath) }
-                ReaderIllustrationViewerImage(item.id.toString(), versions)
-            }
+            val chapterImages = buildChapterViewerImages(visibleIllustrations, state.currentChapterIndex, viewModel::readerArtVersions)
             if (chapterImages.isNotEmpty()) {
                 val targetId = artId.toString()
+                activeViewerSlot = targetId to targetId
                 illustrationViewer = ReaderIllustrationViewerState(chapterImages, targetId, targetId)
             }
         }
@@ -981,7 +974,7 @@ fun ReaderScreen(
                         onIllustrationClick = paneIllustrationClick,
                         onLinkClick = paneLinkAction,
                         onEpubImageLongPress = { image ->
-                            if (image.illustrationId != null) artQuickSheet = image else screenState.epubImage = image
+                            if (image.illustrationId != null) artQuickSheet = ReaderArtQuickSheetRequest(image) else screenState.epubImage = image
                         },
                         onTtsAction = paneTtsAction,
                         onImageAction = paneImageAction,
@@ -1019,7 +1012,7 @@ fun ReaderScreen(
                         onIllustrationClick = paneIllustrationClick,
                         onLinkClick = paneLinkAction,
                         onEpubImageLongPress = { image ->
-                            if (image.illustrationId != null) artQuickSheet = image else screenState.epubImage = image
+                            if (image.illustrationId != null) artQuickSheet = ReaderArtQuickSheetRequest(image) else screenState.epubImage = image
                         },
                         onTtsAction = paneTtsAction,
                         onImageAction = paneImageAction,
@@ -1123,7 +1116,8 @@ fun ReaderScreen(
             visibleIllustrationsCount = visibleIllustrations.size,
             palette = palette,
             snackbarHostState = snackbarHostState,
-            directViewModel = directViewModel
+            directViewModel = directViewModel,
+            chapterTitles = stripChapterTitles
         )
         if (!screenState.detailsVisible) {
             if (autoRead.running && scrollMode && autoRead.settings.showGuide) AutoReadGuide(palette)
@@ -1706,13 +1700,33 @@ fun ReaderScreen(
             context = context,
             snackbarHostState = snackbarHostState,
             onOpenIllustration = onOpenIllustration,
-            onViewerChange = { illustrationViewer = it },
+            onViewerChange = { activeViewerSlot = null; illustrationViewer = it },
             onDismiss = { screenState.epubImage = null }
         )
     }
-    artQuickSheet?.let { image ->
+    illustrationViewer?.let { viewer ->
+        ReaderScreenIllustrationViewerHost(
+            viewer = viewer,
+            visibleIllustrations = visibleIllustrations,
+            bookId = bookId,
+            currentChapterIndex = state.currentChapterIndex,
+            inPlaceRedrawingIds = inPlaceRedrawingIds,
+            inPlaceCompletedTick = inPlaceCompletedTick,
+            viewModel = viewModel,
+            scope = coroutineScope,
+            onViewerChange = { next ->
+                illustrationViewer = next
+                if (next == null) activeViewerSlot = null
+            },
+            onLongPressArt = { artQuickSheet = it },
+            activeSlot = activeViewerSlot,
+            onCurrentSlotChanged = { imgId, verId -> activeViewerSlot = imgId to verId }
+        )
+    }
+    artQuickSheet?.let { request ->
+        val closeViewer = { illustrationViewer = null; activeViewerSlot = null }
         ReaderScreenArtQuickSheetHost(
-            image = image,
+            image = request.image,
             visibleIllustrations = visibleIllustrations,
             bookId = bookId,
             palette = palette,
@@ -1725,7 +1739,14 @@ fun ReaderScreen(
             onOpenIllustration = onOpenIllustration,
             inlineController = inlineArtController,
             redrawingIds = inPlaceRedrawingIds,
-            onOpenInlineEdit = { inlineEditArt = it }
+            onOpenInlineEdit = { inlineEditArt = it },
+            fromViewer = request.fromViewer,
+            artOverride = request.artOverride,
+            onCloseViewer = closeViewer,
+            onViewerVersionSwitched = { targetId ->
+                activeViewerSlot = (activeViewerSlot?.first ?: targetId.toString()) to targetId.toString()
+            },
+            chapterTitles = remember(state.chapters) { state.chapters.associate { it.chapterIndex to it.title } }
         )
     }
     inlineEditArt?.let { art ->
@@ -1741,21 +1762,6 @@ fun ReaderScreen(
             onSubmitAi = { instruction ->
                 inlineArtController.aiTweakInPlace(bookId, art, instruction)
                 inlineEditArt = null
-            }
-        )
-    }
-    illustrationViewer?.let { viewer ->
-        ReaderIllustrationViewer(
-            state = viewer,
-            onDismiss = { illustrationViewer = null },
-            onSwitchVersion = { imageId, versionId ->
-                val groupId = imageId.toLongOrNull()
-                val targetId = versionId.toLongOrNull()
-                if (groupId != null && targetId != null) {
-                    coroutineScope.launch {
-                        viewModel.switchReaderArtVersionByIds(bookId, groupId, targetId)
-                    }
-                }
             }
         )
     }

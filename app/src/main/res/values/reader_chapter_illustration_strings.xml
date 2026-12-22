@@ -73,6 +73,7 @@
     <string name="reader_art_inline_done">已原地替换正文插图，旧版可在版本条切回</string>
     <string name="reader_art_open_studio_polish">进智绘中心精修</string>
     <string name="reader_art_quick_title">插图操作 · 第 %1$d 章</string>
+    <string name="reader_art_quick_title_named">插图操作 · %1$s</string>
     <string name="reader_art_toolbar_fullscreen">全屏查看</string>
     <string name="reader_art_toolbar_save">保存</string>
     <string name="reader_art_more_actions">更多操作</string>

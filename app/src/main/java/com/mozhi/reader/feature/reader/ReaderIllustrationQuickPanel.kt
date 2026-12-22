@@ -86,7 +86,8 @@ internal fun ReaderIllustrationQuickPanel(
     onSwitchBuiltinAndRetry: (QuickPanelShotItem) -> Unit = { onIllustrateChapter() },
     onToggleDirectorMode: () -> Unit = {},
     maxShotsPerChapter: Int = 0,
-    onMaxShotsPerChapterChange: (Int) -> Unit = {}
+    onMaxShotsPerChapterChange: (Int) -> Unit = {},
+    chapterTitles: Map<Int, String> = emptyMap()
 ) {
     val ink = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface
     val muted = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
@@ -130,6 +131,7 @@ internal fun ReaderIllustrationQuickPanel(
             onToggleDirectorMode = onToggleDirectorMode,
             maxShotsPerChapter = maxShotsPerChapter,
             onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
+            chapterTitles = chapterTitles,
             ink = ink,
             muted = muted,
             accent = accent,
@@ -169,6 +171,7 @@ internal fun ReaderIllustrationQuickPanelContent(
     onToggleDirectorMode: () -> Unit = {},
     maxShotsPerChapter: Int = 0,
     onMaxShotsPerChapterChange: (Int) -> Unit = {},
+    chapterTitles: Map<Int, String> = emptyMap(),
     ink: Color = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface,
     muted: Color = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
     accent: Color = palette?.accent ?: MaterialTheme.colorScheme.primary,
@@ -303,7 +306,8 @@ internal fun ReaderIllustrationQuickPanelContent(
             accent = accent,
             surfaceColor = groupColor,
             hairline = hairline,
-            onCancelTask = onCancelTask
+            onCancelTask = onCancelTask,
+            chapterTitles = chapterTitles
         )
 
         ReaderQuickPanelShotList(

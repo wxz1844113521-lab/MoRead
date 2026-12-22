@@ -170,7 +170,8 @@ internal fun QuickPanelActiveTasksStrip(
     accent: Color,
     surfaceColor: Color,
     hairline: Color,
-    onCancelTask: (com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask) -> Unit
+    onCancelTask: (com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask) -> Unit,
+    chapterTitles: Map<Int, String> = emptyMap()
 ) {
     val active = tasks.filter {
         it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.QUEUED ||
@@ -193,15 +194,20 @@ internal fun QuickPanelActiveTasksStrip(
                 fontWeight = FontWeight.Medium
             )
             active.take(3).forEach { task ->
+                val chapterLabel = chapterTitles[task.chapterIndex]?.trim()?.takeIf(String::isNotBlank)
+                    ?: stringResource(R.string.v139_quick_task_chapter, task.chapterIndex + 1)
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        stringResource(R.string.v139_quick_task_chapter, task.chapterIndex + 1),
+                        chapterLabel,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ink
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     androidx.compose.material3.TextButton(
                         onClick = { onCancelTask(task) },

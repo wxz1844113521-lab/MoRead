@@ -22,7 +22,8 @@ internal data class AutomationForegroundState(
     val chapterIndex: Int,
     val stage: AutomationForegroundStage,
     val generated: Int = 0,
-    val expected: Int = 0
+    val expected: Int = 0,
+    val chapterTitle: String = ""
 )
 
 internal object IllustrationAutomationNotification {
@@ -31,20 +32,34 @@ internal object IllustrationAutomationNotification {
 
     fun buildForegroundInfo(context: Context, state: AutomationForegroundState): ForegroundInfo {
         ensureNotificationChannel(context)
+        val cleanTitle = state.chapterTitle.trim()
         val chapterNumber = state.chapterIndex + 1
         val message = when (state.stage) {
-            AutomationForegroundStage.PREPARING -> context.getString(
-                R.string.illustration_automation_notification_preparing, chapterNumber
-            )
-            AutomationForegroundStage.ANALYZING -> context.getString(
-                R.string.illustration_automation_notification_analyzing, chapterNumber
-            )
-            AutomationForegroundStage.GENERATING -> context.getString(
-                R.string.illustration_automation_notification_generating,
-                chapterNumber,
-                state.generated.coerceAtLeast(0),
-                state.expected.coerceAtLeast(0)
-            )
+            AutomationForegroundStage.PREPARING -> if (cleanTitle.isNotEmpty()) {
+                context.getString(R.string.illustration_automation_notification_preparing_titled, cleanTitle)
+            } else {
+                context.getString(R.string.illustration_automation_notification_preparing, chapterNumber)
+            }
+            AutomationForegroundStage.ANALYZING -> if (cleanTitle.isNotEmpty()) {
+                context.getString(R.string.illustration_automation_notification_analyzing_titled, cleanTitle)
+            } else {
+                context.getString(R.string.illustration_automation_notification_analyzing, chapterNumber)
+            }
+            AutomationForegroundStage.GENERATING -> if (cleanTitle.isNotEmpty()) {
+                context.getString(
+                    R.string.illustration_automation_notification_generating_titled,
+                    cleanTitle,
+                    state.generated.coerceAtLeast(0),
+                    state.expected.coerceAtLeast(0)
+                )
+            } else {
+                context.getString(
+                    R.string.illustration_automation_notification_generating,
+                    chapterNumber,
+                    state.generated.coerceAtLeast(0),
+                    state.expected.coerceAtLeast(0)
+                )
+            }
         }
         val intent = PendingIntent.getActivity(
             context,

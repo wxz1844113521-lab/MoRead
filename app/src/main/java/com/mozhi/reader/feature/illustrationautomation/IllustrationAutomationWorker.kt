@@ -9,6 +9,7 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
+import com.mozhi.reader.core.library.LibraryRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -24,6 +25,7 @@ interface IllustrationAutomationEntryPoint {
     fun automationRepository(): IllustrationAutomationRepository
     fun automationProcessor(): IllustrationAutomationProcessor
     fun automationScheduler(): IllustrationAutomationScheduler
+    fun libraryRepository(): LibraryRepository
 }
 
 class IllustrationAutomationWorker(
@@ -74,8 +76,13 @@ class IllustrationAutomationWorker(
                 }
                 return Result.success()
             }
-            refreshForeground(AutomationForegroundState(runnableTask.chapterIndex, AutomationForegroundStage.PREPARING))
-            val reporter = ProgressReporter(runnableTask, policy, repository, applicationContext) { state ->
+            val chapterTitle = resolveChapterTitle(runnableTask.bookId, runnableTask.chapterIndex)
+            refreshForeground(AutomationForegroundState(
+                runnableTask.chapterIndex, AutomationForegroundStage.PREPARING, chapterTitle = chapterTitle
+            ))
+            val reporter = ProgressReporter(
+                runnableTask, policy, repository, applicationContext, chapterTitle = chapterTitle
+            ) { state ->
                 refreshForeground(state)
             }
             val outcome = try {
@@ -140,16 +147,22 @@ class IllustrationAutomationWorker(
             ?.let { it.expectedImages.coerceAtLeast(it.generatedImages) }
             .orZero()
             .coerceAtLeast(if (stage == AutomationForegroundStage.GENERATING) 1 else 0)
+        val chapterTitle = task?.let { resolveChapterTitle(it.bookId, chapterIndex) }.orEmpty()
         return IllustrationAutomationNotification.buildForegroundInfo(
             applicationContext,
             AutomationForegroundState(
                 chapterIndex = chapterIndex,
                 stage = stage,
                 generated = task?.generatedImages ?: 0,
-                expected = expected
+                expected = expected,
+                chapterTitle = chapterTitle
             )
         )
     }
+
+    private suspend fun resolveChapterTitle(bookId: Long, chapterIndex: Int): String =
+        runCatching { dependencies.libraryRepository().getChapterTitle(bookId, chapterIndex)?.trim().orEmpty() }
+            .getOrDefault("")
 
     private suspend fun refreshForeground(state: AutomationForegroundState) {
         runCatching { setForeground(IllustrationAutomationNotification.buildForegroundInfo(applicationContext, state)) }
@@ -162,6 +175,7 @@ class IllustrationAutomationWorker(
         private val initialPolicy: IllustrationAutomationPolicy,
         private val repository: IllustrationAutomationRepository,
         private val context: Context,
+        private val chapterTitle: String = "",
         private val onForeground: suspend (AutomationForegroundState) -> Unit
     ) : IllustrationAutomationProgress {
         private var latest = originalTask
@@ -170,7 +184,9 @@ class IllustrationAutomationWorker(
         private var authorizedAdoptionPrepared = false
 
         override suspend fun beforeTextAnalysis(sessionId: String) {
-            onForeground(AutomationForegroundState(latest.chapterIndex, AutomationForegroundStage.ANALYZING))
+            onForeground(AutomationForegroundState(
+                latest.chapterIndex, AutomationForegroundStage.ANALYZING, chapterTitle = chapterTitle
+            ))
             beforeRequest(IllustrationAutomationRequestStage.TEXT_ANALYSIS, sessionId)
         }
 
@@ -199,7 +215,8 @@ class IllustrationAutomationWorker(
                 chapterIndex = latest.chapterIndex,
                 stage = AutomationForegroundStage.GENERATING,
                 generated = latest.generatedImages,
-                expected = expected
+                expected = expected,
+                chapterTitle = chapterTitle
             ))
             beforeRequest(IllustrationAutomationRequestStage.IMAGE_GENERATION, latest.sessionId)
             val keys = (0 until count).map { index -> "$requestKey:image-$index" }
@@ -237,7 +254,8 @@ class IllustrationAutomationWorker(
                 chapterIndex = latest.chapterIndex,
                 stage = AutomationForegroundStage.GENERATING,
                 generated = latest.generatedImages,
-                expected = latest.expectedImages.coerceAtLeast(latest.generatedImages)
+                expected = latest.expectedImages.coerceAtLeast(latest.generatedImages),
+                chapterTitle = chapterTitle
             ))
         }
 

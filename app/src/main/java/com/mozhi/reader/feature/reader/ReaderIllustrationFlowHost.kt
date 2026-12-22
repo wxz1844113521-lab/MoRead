@@ -222,7 +222,8 @@ internal fun ReaderIllustrationFlowHost(
     palette: ReaderPalette?,
     snackbarHostState: SnackbarHostState,
     directViewModel: ReaderSelectionDirectViewModel,
-    executionViewModel: IllustrationExecutionSettingsViewModel = hiltViewModel()
+    executionViewModel: IllustrationExecutionSettingsViewModel = hiltViewModel(),
+    chapterTitles: Map<Int, String> = emptyMap()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -294,7 +295,8 @@ internal fun ReaderIllustrationFlowHost(
                 }
             },
             maxShotsPerChapter = execution.maxShotsPerChapter,
-            onMaxShotsPerChapterChange = executionViewModel::setMaxShotsPerChapter
+            onMaxShotsPerChapterChange = executionViewModel::setMaxShotsPerChapter,
+            chapterTitles = chapterTitles
         )
     }
 
