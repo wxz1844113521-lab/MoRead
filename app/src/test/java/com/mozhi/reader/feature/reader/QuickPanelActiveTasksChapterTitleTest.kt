@@ -143,7 +143,7 @@ class QuickPanelActiveTasksChapterTitleTest {
                 ReaderArtQuickSheet(
                     image = image,
                     art = art,
-                    palette = readerPalette(ReaderTheme.PAPER, dark = false),
+                    palette = readerPalette(ReaderTheme.PAPER, systemDark = false),
                     onDismiss = {},
                     onQuickEdit = {},
                     onLocate = {},
@@ -180,7 +180,7 @@ class QuickPanelActiveTasksChapterTitleTest {
                 ReaderArtQuickSheet(
                     image = image,
                     art = art,
-                    palette = readerPalette(ReaderTheme.PAPER, dark = false),
+                    palette = readerPalette(ReaderTheme.PAPER, systemDark = false),
                     onDismiss = {},
                     onQuickEdit = {},
                     onLocate = {},

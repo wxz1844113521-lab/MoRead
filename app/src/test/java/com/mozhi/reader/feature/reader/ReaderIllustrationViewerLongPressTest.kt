@@ -152,7 +152,7 @@ class ReaderIllustrationViewerLongPressTest {
                 ReaderArtQuickSheet(
                     image = image,
                     art = art,
-                    palette = readerPalette(ReaderTheme.PAPER, dark = false),
+                    palette = readerPalette(ReaderTheme.PAPER, systemDark = false),
                     onDismiss = {},
                     onOpenViewer = null,
                     onQuickEdit = {},
@@ -200,7 +200,7 @@ class ReaderIllustrationViewerLongPressTest {
                 ReaderArtQuickSheet(
                     image = image,
                     art = art,
-                    palette = readerPalette(ReaderTheme.PAPER, dark = false),
+                    palette = readerPalette(ReaderTheme.PAPER, systemDark = false),
                     onDismiss = {},
                     onOpenViewer = {},
                     onQuickEdit = {},
