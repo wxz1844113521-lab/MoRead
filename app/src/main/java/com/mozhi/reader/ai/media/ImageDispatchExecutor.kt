@@ -18,7 +18,7 @@ import kotlinx.coroutines.CancellationException
  * When [dispatch].enabled is false, execution strictly stays on the primary scheme
  * while still protecting and rotating keys inside that scheme's own pool.
  */
-object ImageDispatchExecutor {
+internal object ImageDispatchExecutor {
 
     suspend fun resolveCandidateChannels(
         clients: AiClientFactory,

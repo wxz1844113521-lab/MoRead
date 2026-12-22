@@ -477,7 +477,7 @@ class AiClientFactory @Inject constructor(
             ?: (if (role == ModelRole.IMAGE_PROMPT || role == ModelRole.ST_MULTI_DIRECTOR) providerDao.getAssignment(ModelRole.CHEAP)?.modelId else null)
             ?: (if (role == ModelRole.IMAGE_PROMPT || role == ModelRole.ST_MULTI_DIRECTOR) providerDao.getAssignment(ModelRole.CHAT)?.modelId else null)
             ?: (if (role == ModelRole.TRANSLATION) providerDao.getAssignment(ModelRole.CHAT)?.modelId else null)
-            ?: throw AiClientException.NotConfigured(role.label())
+            ?: throw AiClientException.NotConfigured(role.displayRoleLabel())
         val model = providerDao.getModel(modelId)
             ?: throw AiClientException.NotConfigured(role.displayRoleLabel())
         if (model.type != role.requiredModelType()) {

@@ -76,10 +76,10 @@ internal fun SchemeEditorWheelsAndDialogs(
         val samplers = ImageApiProvider.NOVELAI.samplerOptions()
         MoReadWheelPickerSheet(
             title = stringResource(R.string.v1398_scheme_sampler_label),
-            options = samplers.map { MoReadWheelOption(it, it) },
-            selectedValue = sampler.takeIf { it in samplers } ?: samplers.first(),
+            options = samplers.mapIndexed { index, item -> MoReadWheelOption(index, item) },
+            selectedValue = samplers.indexOf(sampler).coerceAtLeast(0),
             onDismiss = onSamplerDismiss,
-            onConfirm = onSamplerConfirm
+            onConfirm = { selectedIndex -> onSamplerConfirm(samplers.getOrElse(selectedIndex) { samplers.first() }) }
         )
     }
     if (showDeleteKeyConfirm) {
