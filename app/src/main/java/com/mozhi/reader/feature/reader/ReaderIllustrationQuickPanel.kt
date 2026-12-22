@@ -25,7 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -168,13 +169,13 @@ internal fun ReaderIllustrationQuickPanelContent(
     onToggleDirectorMode: () -> Unit = {},
     maxShotsPerChapter: Int = 0,
     onMaxShotsPerChapterChange: (Int) -> Unit = {},
-    ink: androidx.compose.ui.graphics.Color = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface,
-    muted: androidx.compose.ui.graphics.Color = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
-    accent: androidx.compose.ui.graphics.Color = palette?.accent ?: MaterialTheme.colorScheme.primary,
-    onAccent: androidx.compose.ui.graphics.Color = palette?.onAccent ?: MaterialTheme.colorScheme.onPrimary,
-    hairline: androidx.compose.ui.graphics.Color = palette?.glassBorder ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    ink: Color = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface,
+    muted: Color = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
+    accent: Color = palette?.accent ?: MaterialTheme.colorScheme.primary,
+    onAccent: Color = palette?.onAccent ?: MaterialTheme.colorScheme.onPrimary,
+    hairline: Color = palette?.glassBorder ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
 ) {
-    var batchCount by remember { mutableStateOf(1) }
+    var batchCount by remember { mutableStateOf(3) }
     var showStyleRow by remember { mutableStateOf(false) }
     var showPrefetchPicker by remember { mutableStateOf(false) }
     val simple = policy.toSimpleState()
@@ -199,7 +200,7 @@ internal fun ReaderIllustrationQuickPanelContent(
             .testTag("reader-illustration-quick-panel"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header
+        // 1. Compact Header
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -217,23 +218,12 @@ internal fun ReaderIllustrationQuickPanelContent(
                 )
             }
             TextButton(
-                onClick = onSelectPassage,
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.testTag("reader-illustration-select-passage")
-            ) {
-                Text(
-                    stringResource(R.string.v139_quick_select_passage),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = accent
-                )
-            }
-            TextButton(
                 onClick = onOpenStudio,
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 modifier = Modifier.testTag("reader-illustration-open-studio")
             ) {
                 Text(
-                    stringResource(R.string.i18n_cleanup_illustration_center_entry),
+                    stringResource(R.string.i18n_cleanup_illustration_center_entry) + " ›",
                     style = MaterialTheme.typography.labelLarge,
                     color = accent
                 )
@@ -243,7 +233,30 @@ internal fun ReaderIllustrationQuickPanelContent(
             }
         }
 
-        // Layer 1: Shared Active Recipe Bar
+        // Primary 2-button action row: Draw Chapter + Select Passage
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = { onIllustrateChapter(); onDismiss() },
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1.25f).heightIn(min = 46.dp).testTag("reader-illustration-draw-chapter")
+            ) {
+                Text(stringResource(R.string.v139_quick_draw_chapter), fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onSelectPassage,
+                border = BorderStroke(1.dp, hairline),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("reader-illustration-select-passage")
+            ) {
+                Text(stringResource(R.string.v139_quick_select_passage), color = ink, maxLines = 1)
+            }
+        }
+
+        // Lightweight Recipe Bar directly beneath actions
         IllustrationRecipeBar(
             state = resolvedRecipe,
             ink = ink,
@@ -282,22 +295,45 @@ internal fun ReaderIllustrationQuickPanelContent(
             }
         }
 
-        // Layer 2: Primary Action Card (Draw Chapter / Batch 3·5 + Auto-illustrate toggle)
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = groupColor,
-            border = BorderStroke(1.dp, hairline),
-            modifier = Modifier.fillMaxWidth().testTag("reader-illustration-batch-section")
+        // 2. Active tasks + Live Chapter Shot List right above the fold
+        QuickPanelActiveTasksStrip(
+            tasks = tasks,
+            ink = ink,
+            muted = muted,
+            accent = accent,
+            surfaceColor = groupColor,
+            hairline = hairline,
+            onCancelTask = onCancelTask
+        )
+
+        ReaderQuickPanelShotList(
+            shots = liveShots,
+            ink = ink,
+            muted = muted,
+            accent = accent,
+            surfaceColor = groupColor,
+            hairline = hairline,
+            onJumpToShot = onJumpToShot,
+            onRetryShot = onRetryShot,
+            onSwitchBuiltinAndRetry = onSwitchBuiltinAndRetry
+        )
+
+        // 3. Collapsed Group A: Auto-illustrate, batch 3/5, wheel limits
+        val autoSummary = if (simple.autoIllustrateWhileReading) {
+            stringResource(R.string.v1394_quick_auto_summary_on, policy.preGenerateChapters)
+        } else {
+            stringResource(R.string.v1394_quick_auto_summary_off)
+        }
+        QuickPanelFoldSection(
+            title = stringResource(R.string.v1394_quick_fold_auto_batch),
+            summary = autoSummary,
+            testTag = "reader-illustration-batch-section",
+            ink = ink,
+            muted = muted,
+            hairline = hairline
         ) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BatchCountPill(
-                        selected = batchCount == 1,
-                        label = stringResource(R.string.v139_quick_draw_chapter),
-                        tag = "reader-illustration-batch-count-1",
-                        accent = accent, onAccent = onAccent, idle = pillIdle, muted = muted, hairline = hairline,
-                        onClick = { batchCount = 1 }, modifier = Modifier.weight(1f)
-                    )
                     BatchCountPill(
                         selected = batchCount == 3,
                         label = stringResource(R.string.v139_quick_draw_batch, 3),
@@ -312,18 +348,15 @@ internal fun ReaderIllustrationQuickPanelContent(
                         accent = accent, onAccent = onAccent, idle = pillIdle, muted = muted, hairline = hairline,
                         onClick = { batchCount = 5 }, modifier = Modifier.weight(1f)
                     )
-                }
-                Button(
-                    onClick = { onStartBatch(batchCount); onDismiss() },
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("reader-illustration-batch-start")
-                ) {
-                    Text(
-                        if (batchCount == 1) stringResource(R.string.v139_quick_draw_chapter)
-                        else stringResource(R.string.v139_quick_draw_batch, batchCount),
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Button(
+                        onClick = { onStartBatch(batchCount); onDismiss() },
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.heightIn(min = 38.dp).testTag("reader-illustration-batch-start")
+                    ) {
+                        Text(stringResource(R.string.v139_quick_draw_batch, batchCount), style = MaterialTheme.typography.labelLarge)
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -374,40 +407,16 @@ internal fun ReaderIllustrationQuickPanelContent(
                         )
                     }
                 }
+                ReaderIllustrationShotLimitRow(
+                    maxShotsPerChapter = maxShotsPerChapter,
+                    onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
+                    ink = ink,
+                    muted = muted
+                )
             }
         }
 
-        ReaderIllustrationShotLimitRow(
-            maxShotsPerChapter = maxShotsPerChapter,
-            onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
-            ink = ink,
-            muted = muted
-        )
-
-        // Layer 3: Live Chapter Shot List
-        ReaderQuickPanelShotList(
-            shots = liveShots,
-            ink = ink,
-            muted = muted,
-            accent = accent,
-            surfaceColor = groupColor,
-            hairline = hairline,
-            onJumpToShot = onJumpToShot,
-            onRetryShot = onRetryShot,
-            onSwitchBuiltinAndRetry = onSwitchBuiltinAndRetry
-        )
-
-        QuickPanelActiveTasksStrip(
-            tasks = tasks,
-            ink = ink,
-            muted = muted,
-            accent = accent,
-            surfaceColor = groupColor,
-            hairline = hairline,
-            onCancelTask = onCancelTask
-        )
-
-        // Layer 4: Folded Low-frequency Display Settings
+        // 4. Collapsed Group B: Display & Layout Settings
         val displayLabel = stringResource(illustrationDisplayLabel(illustrationDisplayMode))
         QuickPanelFoldSection(
             title = stringResource(R.string.v139_quick_fold_display),

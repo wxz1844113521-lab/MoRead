@@ -21,7 +21,15 @@ data class EmbeddedArt(
     val heightFraction: Float? = null,
     val placeholderKind: String? = null,
     val placeholderSessionId: String? = null,
-    val placeholderShotId: String? = null
+    val placeholderShotId: String? = null,
+    /** Explicit mode key so switching display modes always triggers setEmbeddedArt diff reflow. */
+    val displayModeKey: String = "natural",
+    /** False prevents squishing immersive/fullscreen art into tiny remaining page height. */
+    val allowShrinkToFit: Boolean = true,
+    /** True starts the illustration block on a dedicated fresh page when prior lines exist. */
+    val forcePageBreak: Boolean = false,
+    /** True renders a compact single-line paper-ink pill instead of an image bitmap. */
+    val collapsedStrip: Boolean = false
 )
 
 /** 这一段（显示正文区间 [[start], [end])）后面该排哪些图；按锚点先后。 */
@@ -44,6 +52,22 @@ internal fun embeddedArtLines(
     art: EmbeddedArt, left: Float, width: Float, spec: TypesetSpec, measure: TextMeasure, paragraphEnd: Int,
     heightLimitPx: Float? = null
 ): List<TextLine> {
+    if (art.collapsedStrip) {
+        val stripHeight = embeddedArtCollapsedStripHeight(spec)
+        return listOf(
+            TextLine(
+                text = "", columns = emptyList(), lineTop = 0f, lineBase = stripHeight,
+                lineBottom = stripHeight + embeddedArtGap(spec),
+                startX = left, isTitle = false, isParagraphEnd = true,
+                chapterPosition = paragraphEnd, charLength = 0,
+                inlineImage = InlineImagePlacement(
+                    imagePath = art.imagePath, width = width, height = stripHeight, altText = art.caption,
+                    illustrationId = art.illustrationId, sourceOffset = art.sourceOffset,
+                    placeholderKind = COLLAPSED_ART_WIRE_KEY
+                )
+            )
+        )
+    }
     if (art.placeholderKind != null) {
         val cardHeight = embeddedArtPlaceholderHeight(spec)
         return listOf(
@@ -114,6 +138,7 @@ internal fun fitEmbeddedArtBlock(
     paragraphEnd: Int, available: Float
 ): List<TextLine> {
     val full = embeddedArtLines(art, left, width, spec, measure, paragraphEnd)
+    if (!art.allowShrinkToFit || art.collapsedStrip || art.placeholderKind != null) return full
     if (available <= 0f) return full
     if (full.blockHeight() <= available + EMBEDDED_ART_FIT_EPSILON) return full
     val imageHeight = full.firstOrNull()?.inlineImage?.height ?: 0f
@@ -124,6 +149,12 @@ internal fun fitEmbeddedArtBlock(
     val shrunk = embeddedArtLines(art, left, width, spec, measure, paragraphEnd, heightLimitPx = heightLimit)
     return if (shrunk.blockHeight() <= available + EMBEDDED_ART_FIT_EPSILON) shrunk else full
 }
+
+internal const val COLLAPSED_ART_WIRE_KEY = "collapsed_art"
+
+/** Single-line compact paper-ink pill height for collapsed illustrations. */
+internal fun embeddedArtCollapsedStripHeight(spec: TypesetSpec): Float =
+    (spec.contentLineStep * 1.35f).coerceIn(56f, 88f)
 
 private const val EMBEDDED_ART_MIN_FIT_HEIGHT = 0.22f
 private const val EMBEDDED_ART_FIT_EPSILON = 0.5f

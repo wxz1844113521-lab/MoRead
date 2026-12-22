@@ -172,6 +172,7 @@ internal fun ReaderScreenArtQuickSheetHost(
         onOpenStudioPolish = {
             val chapter = art?.chapterIndex ?: image.chapterIndex
             onOpenIllustration(ReaderIllustrationRequest(bookId, chapter, emptyList()))
-        }
+        },
+        onTranslatePrompt = { text -> viewModel.translatePromptText(context, text) }
     )
 }

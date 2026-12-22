@@ -486,17 +486,21 @@ fun ReaderScreen(
     var illustrationViewer by remember { mutableStateOf<ReaderIllustrationViewerState?>(null) }
     var artQuickSheet by remember { mutableStateOf<com.mozhi.reader.feature.reader.engine.ReaderPageImage?>(null) }
     val openIllustrationViewer: (Long) -> Unit = { artId ->
-        val chapterImages = visibleIllustrations
-            .filter { it.chapterIndex == state.currentChapterIndex && it.imagePath.isNotBlank() }
-            .sortedWith(compareBy({ it.chapterIndex ?: Int.MAX_VALUE }, { it.charOffset ?: 0 }))
-            .map { item ->
-                val versionId = item.id.toString()
-                ReaderIllustrationViewerImage(versionId,
-                    listOf(ReaderIllustrationViewerVersion(versionId, item.imagePath)))
+        coroutineScope.launch {
+            val chapterItems = visibleIllustrations
+                .filter { it.chapterIndex == state.currentChapterIndex && it.imagePath.isNotBlank() }
+                .sortedWith(compareBy({ it.chapterIndex ?: Int.MAX_VALUE }, { it.charOffset ?: 0 }))
+            val chapterImages = chapterItems.map { item ->
+                val versions = runCatching { viewModel.readerArtVersions(item) }.getOrDefault(emptyList())
+                    .filter { it.imagePath.isNotBlank() }
+                    .ifEmpty { listOf(item) }
+                    .map { version -> ReaderIllustrationViewerVersion(version.id.toString(), version.imagePath) }
+                ReaderIllustrationViewerImage(item.id.toString(), versions)
             }
-        if (chapterImages.isNotEmpty()) {
-            illustrationViewer = ReaderIllustrationViewerState(
-                chapterImages, artId.toString(), artId.toString())
+            if (chapterImages.isNotEmpty()) {
+                val targetId = artId.toString()
+                illustrationViewer = ReaderIllustrationViewerState(chapterImages, targetId, targetId)
+            }
         }
     }
     val artAdmission = remember(bookId, artEmbedded) { EmbeddedArtAdmission() }

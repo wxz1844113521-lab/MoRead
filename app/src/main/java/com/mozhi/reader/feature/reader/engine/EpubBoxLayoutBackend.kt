@@ -329,7 +329,11 @@ internal class EpubBoxLayoutBackend(
         }
         spec.embeddedArt.anchoredIn(start, end).forEach { art ->
             cancellationCheck()
-            state.addSpacing(embeddedArtGap(spec))
+            if (art.forcePageBreak && state.pendingLines.isNotEmpty()) {
+                state.closePage(force = false)
+            } else {
+                state.addSpacing(embeddedArtGap(spec))
+            }
             val available = if (state.pendingLines.isEmpty()) spec.visibleHeight
                 else (spec.visibleHeight - state.durY).coerceAtLeast(0f)
             val lines = fitEmbeddedArtBlock(art, geometry.left, geometry.width, spec, measure, end, available)
@@ -339,6 +343,7 @@ internal class EpubBoxLayoutBackend(
                 line.moveTranslationTo(origin + line.lineTop)
                 state.addLine(line, line.lineBottom - line.lineTop)
             }
+            if (art.forcePageBreak) state.closePage(force = false)
         }
     }
 

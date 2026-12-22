@@ -34,20 +34,34 @@ enum class IllustrationDisplayMode(val key: String) {
     /** Width multiplier applied to the content column. */
     val widthFraction: Float
         get() = when (this) {
-            SMALL -> 0.62f
-            COLLAPSIBLE -> 0.82f
+            SMALL -> 0.56f
             else -> 1f
         }
 
     /** Height cap relative to the visible page height; null keeps the engine default. */
     val heightFraction: Float?
         get() = when (this) {
-            IMMERSIVE -> 0.78f
-            SMALL -> 0.32f
-            COLLAPSIBLE -> 0.22f
-            FULLSCREEN -> 0.9f
+            IMMERSIVE -> 0.86f
+            SMALL -> 0.30f
+            COLLAPSIBLE -> null
+            FULLSCREEN -> 0.96f
             else -> null
         }
+
+    /** False prevents squishing tall modes into tiny leftover page space. */
+    val allowShrinkToFit: Boolean
+        get() = when (this) {
+            IMMERSIVE, FULLSCREEN, COLLAPSIBLE -> false
+            else -> true
+        }
+
+    /** True moves the illustration cleanly to a fresh page when it cannot fit cleanly. */
+    val forcePageBreak: Boolean
+        get() = this == FULLSCREEN
+
+    /** True renders as a single-line paper-ink pill that opens the fullscreen viewer on tap. */
+    val collapsedStrip: Boolean
+        get() = this == COLLAPSIBLE
 
     companion object {
         fun fromKey(value: String?): IllustrationDisplayMode =

@@ -1,6 +1,11 @@
 package com.mozhi.reader.feature.reader
 
+import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -8,14 +13,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.Icon
@@ -25,7 +38,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,29 +46,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.delay
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.mozhi.reader.R
+import com.mozhi.reader.ui.components.rememberImageExportController
 import java.io.File
 
 internal data class ReaderIllustrationViewerVersion(
@@ -119,27 +134,6 @@ internal fun ReaderIllustrationViewer(
 ) {
     val plan = resolveReaderIllustrationViewer(state)
     if (plan.paths.isEmpty()) return
-    val context = LocalContext.current
-    var index by remember(plan.paths, plan.initialIndex) { mutableIntStateOf(plan.initialIndex) }
-    var scale by remember(index) { mutableFloatStateOf(1f) }
-    var offsetX by remember(index) { mutableFloatStateOf(0f) }
-    var offsetY by remember(index) { mutableFloatStateOf(0f) }
-    fun goTo(target: Int) {
-        if (target !in plan.paths.indices || target == index) return
-        val from = plan.slots.getOrNull(index)
-        val to = plan.slots.getOrNull(target)
-        index = target
-        scale = 1f
-        offsetX = 0f
-        offsetY = 0f
-        if (from != null && to != null && from.imageId == to.imageId && from.versionId != to.versionId) {
-            onSwitchVersion(from.imageId, to.versionId)
-        }
-    }
-    val path = plan.paths[index]
-    val request = remember(path) {
-        ImageRequest.Builder(context).data(File(path)).build()
-    }
     val view = LocalView.current
     DisposableEffect(Unit) {
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
@@ -153,148 +147,291 @@ internal fun ReaderIllustrationViewer(
             if (previousNav != null) controller?.isAppearanceLightNavigationBars = previousNav
         }
     }
-    var showZoomHint by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { delay(3200); showZoomHint = false }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Column(
-            Modifier.fillMaxSize().background(Color(0xFF101114))
-                .testTag("reader-illustration-viewer")
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.key) {
-                        Key.DirectionLeft, Key.VolumeDown -> { goTo(index - 1); true }
-                        Key.DirectionRight, Key.VolumeUp -> { goTo(index + 1); true }
-                        else -> false
-                    }
-                }
-        ) {
-            Surface(color = Color(0xFF1D2024)) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.common_close), tint = Color.White)
-                    }
-                    Text(
-                        stringResource(R.string.reader_illustration_viewer_position, index + 1, plan.paths.size),
-                        Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium
-                    )
-                    IconButton(onClick = { scale = (scale / 1.25f).coerceAtLeast(1f) }) {
-                        Icon(Icons.Outlined.ZoomOut, stringResource(R.string.reader_illustration_viewer_zoom_out), tint = Color.White)
-                    }
-                    IconButton(onClick = { scale = (scale * 1.25f).coerceAtMost(6f) }) {
-                        Icon(Icons.Outlined.ZoomIn, stringResource(R.string.reader_illustration_viewer_zoom_in), tint = Color.White)
-                    }
+        ReaderIllustrationViewerContent(
+            plan = plan,
+            onDismiss = onDismiss,
+            onSwitchVersion = onSwitchVersion
+        )
+    }
+}
+
+@Composable
+internal fun ReaderIllustrationViewerContent(
+    plan: ReaderIllustrationViewerPlan,
+    onDismiss: () -> Unit = {},
+    onSwitchVersion: (imageId: String, versionId: String) -> Unit = { _, _ -> },
+    initialChromeVisible: Boolean = true
+) {
+    val context = LocalContext.current
+    var index by remember(plan.paths, plan.initialIndex) { mutableIntStateOf(plan.initialIndex) }
+    var scale by remember(index) { mutableFloatStateOf(1f) }
+    var offsetX by remember(index) { mutableFloatStateOf(0f) }
+    var offsetY by remember(index) { mutableFloatStateOf(0f) }
+    var chromeVisible by remember { mutableStateOf(initialChromeVisible) }
+    fun goTo(target: Int) {
+        if (target !in plan.paths.indices || target == index) return
+        val from = plan.slots.getOrNull(index)
+        val to = plan.slots.getOrNull(target)
+        index = target
+        scale = 1f
+        offsetX = 0f
+        offsetY = 0f
+        if (from != null && to != null && from.imageId == to.imageId && from.versionId != to.versionId) {
+            onSwitchVersion(from.imageId, to.versionId)
+        }
+    }
+    val path = plan.paths[index]
+    val request = remember(path) { ImageRequest.Builder(context).data(File(path)).build() }
+    val export = rememberImageExportController(File(path).absolutePath)
+    val currentSlot = plan.slots.getOrNull(index)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .testTag("reader-illustration-viewer")
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft, Key.VolumeDown -> { goTo(index - 1); true }
+                    Key.DirectionRight, Key.VolumeUp -> { goTo(index + 1); true }
+                    else -> false
                 }
             }
-            Box(
-                Modifier.weight(1f).fillMaxWidth().clipToBounds()
-                    .pointerInput(index) {
-                        detectTapGestures(onDoubleTap = {
-                            if (scale > 1f) {
-                                scale = 1f
-                                offsetX = 0f
-                                offsetY = 0f
+    ) {
+        // Full-bleed interactive image canvas
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .pointerInput(index) {
+                    detectTapGestures(
+                        onTap = { chromeVisible = !chromeVisible },
+                        onDoubleTap = {
+                            if (scale > 1.05f) {
+                                scale = 1f; offsetX = 0f; offsetY = 0f
                             } else {
                                 scale = 2.5f
                             }
-                        })
-                    }
-                    .pointerInput(index, plan.paths) {
-                        var totalDrag = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { totalDrag = 0f },
-                            onDragEnd = {
+                        }
+                    )
+                }
+                .pointerInput(index, plan.paths) {
+                    var totalDrag = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { totalDrag = 0f },
+                        onDragEnd = {
+                            if (scale <= 1.05f) {
                                 if (totalDrag <= -80f) goTo(index + 1)
                                 else if (totalDrag >= 80f) goTo(index - 1)
                             }
-                        ) { _, dragAmount -> totalDrag += dragAmount }
-                    }
-                    .pointerInput(index) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 6f)
-                            if (scale > 1f) {
-                                offsetX += pan.x
-                                offsetY += pan.y
-                            } else {
-                                offsetX = 0f
-                                offsetY = 0f
-                            }
                         }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                AsyncImage(
-                    model = request,
-                    contentDescription = stringResource(R.string.reader_illustration_viewer_image),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                    ) { _, dragAmount ->
+                        if (scale <= 1.05f) totalDrag += dragAmount
+                    }
+                }
+                .pointerInput(index) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(1f, 6f)
+                        if (scale > 1.05f) {
+                            offsetX += pan.x
+                            offsetY += pan.y
+                        } else {
+                            offsetX = 0f; offsetY = 0f
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            AsyncImage(
+                model = request,
+                contentDescription = stringResource(R.string.reader_illustration_viewer_image),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
                         translationX = offsetX
                         translationY = offsetY
                     }
-                )
-            }
-            Surface(color = Color(0xFF1D2024)) {
-                val currentSlot = plan.slots.getOrNull(index)
-                if (currentSlot != null && currentSlot.versionCount >= 2) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("reader-illustration-viewer-version-bar"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        IconButton(
-                            enabled = currentSlot.versionIndex > 0,
-                            onClick = { goTo(index - 1) },
-                            modifier = Modifier.testTag("reader-illustration-viewer-version-prev")
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack,
-                                stringResource(R.string.reader_art_version_previous), tint = Color.White)
-                        }
-                        Text(
-                            stringResource(R.string.reader_art_version_bar, currentSlot.versionIndex + 1, currentSlot.versionCount),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 8.dp).testTag("reader-illustration-viewer-version-label")
-                        )
-                        IconButton(
-                            enabled = currentSlot.versionIndex < currentSlot.versionCount - 1,
-                            onClick = { goTo(index + 1) },
-                            modifier = Modifier.testTag("reader-illustration-viewer-version-next")
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowForward,
-                                stringResource(R.string.reader_art_version_next), tint = Color.White)
-                        }
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+            )
+        }
+
+        // Top gradient translucent floating chrome
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.58f), Color.Transparent)))
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.42f),
+                    modifier = Modifier.align(Alignment.CenterStart).size(40.dp).testTag("reader-viewer-back")
                 ) {
-                    IconButton(enabled = index > 0, onClick = { goTo(index - 1) }) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack,
-                            stringResource(R.string.reader_illustration_viewer_previous), tint = Color.White)
-                    }
-                    Text(stringResource(R.string.reader_illustration_viewer_hint), color = Color.LightGray,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.then(if (showZoomHint) Modifier else Modifier.alpha(0f)))
-                    IconButton(enabled = index < plan.paths.lastIndex, onClick = { goTo(index + 1) }) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowForward,
-                            stringResource(R.string.reader_illustration_viewer_next), tint = Color.White)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.common_close), tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
-            }
-            Surface(color = Color(0xFF1D2024)) {
-                com.mozhi.reader.ui.components.ImageExportActions(
-                    path = File(path).absolutePath,
-                    contentColor = Color.White,
-                    equalWidth = true,
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.Black.copy(alpha = 0.42f),
+                    modifier = Modifier.align(Alignment.Center).testTag("reader-viewer-counter")
+                ) {
+                    Text(
+                        text = "${index + 1} / ${plan.paths.size}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.42f),
+                    modifier = Modifier.align(Alignment.CenterEnd).size(40.dp).testTag("reader-viewer-zoom")
+                ) {
+                    IconButton(onClick = {
+                        if (scale > 1.05f) {
+                            scale = 1f; offsetX = 0f; offsetY = 0f
+                        } else {
+                            scale = 2.2f
+                        }
+                    }) {
+                        Icon(
+                            if (scale > 1.05f) Icons.Outlined.ZoomOut else Icons.Outlined.ZoomIn,
+                            stringResource(R.string.v1394_viewer_zoom_reset),
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
+
+        // Bottom gradient frosted floating action pill (+ optional version switcher above)
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f))))
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (currentSlot != null && currentSlot.versionCount >= 2) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.Black.copy(alpha = 0.48f),
+                        modifier = Modifier.testTag("reader-illustration-viewer-version-bar")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ViewerMiniStep("‹", currentSlot.versionIndex > 0, "reader-illustration-viewer-version-prev") {
+                                goTo(index - 1)
+                            }
+                            Text(
+                                stringResource(R.string.reader_art_version_bar, currentSlot.versionIndex + 1, currentSlot.versionCount),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 8.dp).testTag("reader-illustration-viewer-version-label")
+                            )
+                            ViewerMiniStep("›", currentSlot.versionIndex < currentSlot.versionCount - 1, "reader-illustration-viewer-version-next") {
+                                goTo(index + 1)
+                            }
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xFF1C1C1E).copy(alpha = 0.72f),
+                    modifier = Modifier.testTag("reader-viewer-action-pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            ViewerPillAction(
+                                icon = Icons.Outlined.PhotoLibrary,
+                                label = stringResource(R.string.v1394_viewer_save),
+                                enabled = export.enabled,
+                                onClick = export.saveGallery
+                            )
+                        } else {
+                            ViewerPillAction(
+                                icon = Icons.Outlined.SaveAlt,
+                                label = stringResource(R.string.v1394_viewer_save),
+                                enabled = export.enabled,
+                                onClick = export.saveDocument
+                            )
+                        }
+                        ViewerPillAction(
+                            icon = Icons.Outlined.FolderOpen,
+                            label = stringResource(R.string.v1394_viewer_export),
+                            enabled = export.enabled,
+                            onClick = export.saveDocument
+                        )
+                        ViewerPillAction(
+                            icon = Icons.Outlined.Share,
+                            label = stringResource(R.string.v1394_viewer_share),
+                            enabled = export.enabled,
+                            onClick = export.shareImage
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerMiniStep(symbol: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    Text(
+        symbol,
+        color = Color.White.copy(alpha = if (enabled) 0.95f else 0.35f),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .testTag(tag)
+    )
+}
+
+@Composable
+private fun ViewerPillAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val tint = Color.White.copy(alpha = if (enabled) 0.95f else 0.4f)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = tint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
     }
 }

@@ -3,6 +3,7 @@ package com.mozhi.reader.core.illustrationv2.host
 import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard
+import com.mozhi.reader.ai.illustrationv2.ChapterFloorSplitter
 import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.ProposedShot
@@ -11,7 +12,6 @@ import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.ai.stpreset.StChatu8Compat
 import com.mozhi.reader.ai.stpreset.StDirectorImage
-import com.mozhi.reader.ai.stpreset.StDirectorInput
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
 import com.mozhi.reader.ai.stpreset.StImageReplyParser
 import com.mozhi.reader.ai.stpreset.StPresetDirector
@@ -21,7 +21,6 @@ import com.mozhi.reader.ai.stpreset.toDirectorImage
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
-import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -59,13 +58,14 @@ internal object StDirectorHostSupport {
         random: Random,
         flexibleAnchors: Boolean,
         isNsfw: Boolean? = null,
+        maxFloorChars: Int = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS,
         onShotReady: suspend (StreamedStShot) -> Unit
     ): List<StreamedStShot> = withContext(Dispatchers.IO) {
         val document = runtime.stDirectorPresets.activePreset() ?: error("请先导入并启用一个 ST 多图导演预设。")
         val effectiveNsfw = isNsfw ?: ChapterNsfwRoutingSupport.resolveChapterNsfwForBook(runtime, bookId, chapterIndex)
         val effectiveSchemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(runtime, schemeId, effectiveNsfw)
         val current = runtime.contextForSelections(bookId, chapterIndex, fullChapterAuthorized, selections, isNsfw = effectiveNsfw)
-        val (prevLedger, prevPrevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
+        val (initialLedger, initialPrevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
         val body = current.body
         val readableEnd = current.readableEnd
         val shotLimit = resolveChapterShotLimit(
@@ -73,21 +73,8 @@ internal object StDirectorHostSupport {
             body.length,
             IllustrationAutomationPolicy()
         )
-        val parserLimit = shotLimit ?: StImageReplyParser.MAX_IMAGES
+        val totalCap = shotLimit ?: StImageReplyParser.MAX_IMAGES
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
-        val rawHits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
-        val constantHits = rawHits.constant.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
-        val triggeredHits = rawHits.triggered.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
-        fun formatLore(entries: List<com.mozhi.reader.ai.lorebook.ActiveLore>, label: String): String =
-            entries.joinToString("\n\n") { entry ->
-                "【$label】" + (if (entry.title.isNotBlank()) "${entry.title}: " else "") + entry.content.trim()
-            }
-        val constantLoreText = formatLore(constantHits, "常驻设定")
-        val triggeredLoreText = formatLore(triggeredHits, "本段命中")
-        val loreText = listOf(constantLoreText, triggeredLoreText).filter { it.isNotBlank() }.joinToString("\n\n")
-        val frozenLoreHits = (constantHits + triggeredHits).map {
-            FrozenLoreHit(it.id, it.title, it.constant, it.matchedKeys, it.content.take(200))
-        }
         val selectedKeys = selections.map { it.characterKey }.toSet()
         fun describe(character: HostCharacter): String {
             val look = character.appearances.firstOrNull()?.let { it.natural.ifBlank { it.tags } }.orEmpty()
@@ -96,89 +83,118 @@ internal object StDirectorHostSupport {
         val chosenOutfits = if (effectiveNsfw) emptyList() else selections.mapNotNull { sel -> sel.outfitId?.let { id -> current.outfits.firstOrNull { it.id == id } } }
         val enabledCharacters = current.characters.filter { it.key in selectedKeys }.map(::describe) +
             chosenOutfits.map { "服装·${it.name}: ${it.detail}" }
+        val genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe)
+        val genericOutfits = if (effectiveNsfw) emptyList() else current.outfits.map { "${it.name}: ${it.detail}" }
         val effectiveInstruction = ChapterNsfwRoutingSupport.appendNsfwGuidance(instruction, effectiveNsfw)
-        val variablesInput = StDirectorInput(
-            body = body, readableEnd = readableEnd,
-            context = previousChapterTail(runtime, bookId, chapterIndex),
-            characters = enabledCharacters,
-            genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe),
-            genericOutfits = if (effectiveNsfw) emptyList() else current.outfits.map { "${it.name}: ${it.detail}" },
-            loreText = loreText,
-            userRequest = StPresetDirector.withShotLimit(effectiveInstruction, shotLimit),
-            constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText,
-            prevLedger = prevLedger, prevPrevLedger = prevPrevLedger
-        )
-        val rendered = StPresetDirector.buildMessages(
-            document, variablesInput, random,
-            mergeAdjacent = true, mergeSystemUser = document.mergeSystemUser
-        )
         val multilingual = runCatching { runtime.clients.imageGeneration(effectiveSchemeId).client.capabilities.multilingual }
             .getOrDefault(false)
+        val floors = StDirectorFloorSupport.splitFloors(body, readableEnd, maxFloorChars)
+        if (floors.isEmpty()) return@withContext emptyList()
         val emittedShots = ArrayList<StreamedStShot>()
         val emittedKeys = LinkedHashSet<String>()
         var emittedCount = 0
-        val emitQueue = Channel<StImageReplyParser.StParsedImage>(Channel.UNLIMITED)
-        coroutineScope {
-            val consumer = launch {
-                var lastAnchorStart = -1
-                for (parsed in emitQueue) {
-                    val mappedBatch = StShotAnchorMapper.mapWithCursor(
-                        body, chapterIndex, readableEnd, listOf(parsed),
-                        flexible = flexibleAnchors,
-                        initialLastStart = lastAnchorStart,
-                        streamingOrder = true
-                    )
-                    lastAnchorStart = mappedBatch.lastStart
-                    val mapped = mappedBatch.shots
-                    val mappedShot = mapped.firstOrNull() ?: continue
-                    val proposal = StShotAnchorMapper.proposedShots(mapped).firstOrNull() ?: continue
-                    val rawSnap = StDirectorSnapshot(document.id, document.name, listOf(parsed.toDirectorImage()), loreHits = frozenLoreHits)
-                    val expandedImage = expandDollarMarkers(rawSnap, current.characters, current.outfits, selections, multilingual, isNsfw = effectiveNsfw).images.first()
-                    val streamed = StreamedStShot(document.id, document.name, expandedImage, mappedShot.passage, proposal, frozenLoreHits)
-                    emittedShots += streamed
-                    onShotReady(streamed)
-                }
-            }
-            var parser = StreamingStImageParser(maxImages = parserLimit) { _, _ -> }
-            val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.ST_MULTI_DIRECTOR) { chat ->
-                ChatStreamSupport.chatStreamingWithRetry(
-                    client = chat.client,
-                    messages = rendered.messages,
-                    options = chat.options.copy(reasoning = null),
-                    onAttemptStart = {
-                        var seenInAttempt = 0
-                        parser = StreamingStImageParser(maxImages = parserLimit) { image, _ ->
-                            val key = normalizedStreamShotKey(image.regex, image.sceneComposition, seenInAttempt)
-                            seenInAttempt++
-                            if (emittedCount < parserLimit && emittedKeys.add(key)) {
-                                emittedCount++
-                                emitQueue.trySend(image)
-                            }
-                        }
-                    },
-                    onTextDelta = { delta -> parser.feed(delta) },
-                    isTruncatedReply = { !StImageReplyParser.isCompleteImagesReply(it) && parser.closedImageCount == 0 }
-                )
-            }
-            parser.finish()
-            if (emittedCount == 0) {
-                AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
-                val parsed = StImageReplyParser.parse(raw, parserLimit)
-                parsed.images.forEachIndexed { idx, image ->
-                    val key = normalizedStreamShotKey(image.regex, image.sceneComposition, idx)
-                    if (emittedCount < parserLimit && emittedKeys.add(key)) {
-                        emittedCount++
-                        emitQueue.trySend(image)
+        var lastAnchorStart = -1
+        var rollingPrevLedger = initialPrevLedger
+        var rollingLedger = initialLedger
+        var rollingTailContext = previousChapterTail(runtime, bookId, chapterIndex)
+        var latestLedgerToSave = ""
+        for ((floorIndex, floor) in floors.withIndex()) {
+            val remainingBudget = totalCap - emittedCount
+            if (remainingBudget <= 0) break
+            val floorShotLimit = StDirectorFloorSupport.allocateFloorShotLimit(
+                shotLimit, floors.size, floorIndex, remainingBudget
+            )
+            val parserLimit = floorShotLimit ?: remainingBudget
+            if (parserLimit <= 0) break
+            val loreBundle = StDirectorFloorSupport.matchLore(loreSnapshot, floor.text)
+            val variablesInput = StDirectorFloorSupport.buildFloorInput(
+                sliceText = floor.text,
+                contextTail = rollingTailContext,
+                enabledCharacters = enabledCharacters,
+                genericCharacters = genericCharacters,
+                genericOutfits = genericOutfits,
+                loreBundle = loreBundle,
+                instruction = effectiveInstruction,
+                floorShotLimit = floorShotLimit,
+                prevLedger = rollingLedger,
+                prevPrevLedger = rollingPrevLedger
+            )
+            val rendered = StPresetDirector.buildMessages(
+                document, variablesInput, random,
+                mergeAdjacent = true, mergeSystemUser = document.mergeSystemUser
+            )
+            val floorEmittedStart = emittedCount
+            val emitQueue = Channel<StImageReplyParser.StParsedImage>(Channel.UNLIMITED)
+            val floorLedger = coroutineScope {
+                val consumer = launch {
+                    var cursor = maxOf(lastAnchorStart, floor.startOffset - 1)
+                    for (parsed in emitQueue) {
+                        val mappedBatch = StShotAnchorMapper.mapWithCursor(
+                            body, chapterIndex, readableEnd, listOf(parsed),
+                            flexible = flexibleAnchors,
+                            initialLastStart = cursor,
+                            streamingOrder = true
+                        )
+                        cursor = mappedBatch.lastStart
+                        lastAnchorStart = maxOf(lastAnchorStart, cursor)
+                        val mapped = mappedBatch.shots
+                        val mappedShot = mapped.firstOrNull() ?: continue
+                        val proposal = StShotAnchorMapper.proposedShots(mapped).firstOrNull() ?: continue
+                        val rawSnap = StDirectorSnapshot(document.id, document.name, listOf(parsed.toDirectorImage()), loreHits = loreBundle.frozenHits)
+                        val expandedImage = expandDollarMarkers(rawSnap, current.characters, current.outfits, selections, multilingual, isNsfw = effectiveNsfw).images.first()
+                        val streamed = StreamedStShot(document.id, document.name, expandedImage, mappedShot.passage, proposal, loreBundle.frozenHits)
+                        emittedShots += streamed
+                        onShotReady(streamed)
                     }
                 }
-                runtime.chapterLedgers.save(bookId, chapterIndex, parsed.ledger)
-            } else {
-                val ledger = parser.extractLedger()
-                if (ledger.isNotBlank()) runtime.chapterLedgers.save(bookId, chapterIndex, ledger)
+                var parser = StreamingStImageParser(maxImages = parserLimit) { _, _ -> }
+                val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.ST_MULTI_DIRECTOR) { chat ->
+                    ChatStreamSupport.chatStreamingWithRetry(
+                        client = chat.client,
+                        messages = rendered.messages,
+                        options = chat.options.copy(reasoning = null),
+                        onAttemptStart = {
+                            var seenInAttempt = 0
+                            parser = StreamingStImageParser(maxImages = parserLimit) { image, _ ->
+                                val key = normalizedStreamShotKey(image.regex, image.sceneComposition, seenInAttempt)
+                                seenInAttempt++
+                                if (emittedCount < totalCap && (emittedCount - floorEmittedStart) < parserLimit && emittedKeys.add(key)) {
+                                    emittedCount++
+                                    emitQueue.trySend(image)
+                                }
+                            }
+                        },
+                        onTextDelta = { delta -> parser.feed(delta) },
+                        isTruncatedReply = { !StImageReplyParser.isCompleteImagesReply(it) && parser.closedImageCount == 0 }
+                    )
+                }
+                parser.finish()
+                val extractedLedger = if (emittedCount == floorEmittedStart) {
+                    AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
+                    val parsed = StImageReplyParser.parse(raw, parserLimit)
+                    parsed.images.forEachIndexed { idx, image ->
+                        val key = normalizedStreamShotKey(image.regex, image.sceneComposition, idx)
+                        if (emittedCount < totalCap && (emittedCount - floorEmittedStart) < parserLimit && emittedKeys.add(key)) {
+                            emittedCount++
+                            emitQueue.trySend(image)
+                        }
+                    }
+                    parsed.ledger
+                } else {
+                    parser.extractLedger()
+                }
+                emitQueue.close()
+                consumer.join()
+                extractedLedger
             }
-            emitQueue.close()
-            consumer.join()
+            if (floorLedger.isNotBlank()) {
+                rollingPrevLedger = rollingLedger
+                rollingLedger = floorLedger
+                latestLedgerToSave = floorLedger
+            }
+            rollingTailContext = StDirectorFloorSupport.nextTailContext(floor.text)
         }
+        if (latestLedgerToSave.isNotBlank()) runtime.chapterLedgers.save(bookId, chapterIndex, latestLedgerToSave)
         emittedShots
     }
 
@@ -202,13 +218,14 @@ internal object StDirectorHostSupport {
         fullChapterAuthorized: Boolean,
         random: Random,
         flexibleAnchors: Boolean,
-        isNsfw: Boolean? = null
+        isNsfw: Boolean? = null,
+        maxFloorChars: Int = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS
     ): GenerationSession = withContext(Dispatchers.IO) {
         val document = runtime.stDirectorPresets.activePreset() ?: error("请先导入并启用一个 ST 多图导演预设。")
         val effectiveNsfw = isNsfw ?: ChapterNsfwRoutingSupport.resolveChapterNsfwForBook(runtime, bookId, chapterIndex)
         val effectiveSchemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(runtime, schemeId, effectiveNsfw)
         val current = runtime.contextForSelections(bookId, chapterIndex, fullChapterAuthorized, selections, isNsfw = effectiveNsfw)
-        val (prevLedger, prevPrevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
+        val (initialLedger, initialPrevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
         val body = current.body
         val readableEnd = current.readableEnd
         val shotLimit = resolveChapterShotLimit(
@@ -216,21 +233,8 @@ internal object StDirectorHostSupport {
             body.length,
             IllustrationAutomationPolicy()
         )
+        val totalCap = shotLimit ?: StImageReplyParser.MAX_IMAGES
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
-        val rawHits = LoreMatcher.match(loreSnapshot.entries, body.substring(0, readableEnd), "")
-        val constantHits = rawHits.constant.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
-        val triggeredHits = rawHits.triggered.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
-        fun formatLore(entries: List<com.mozhi.reader.ai.lorebook.ActiveLore>, label: String): String =
-            entries.joinToString("\n\n") { entry ->
-                "【$label】" + (if (entry.title.isNotBlank()) "${entry.title}: " else "") + entry.content.trim()
-            }
-        val constantLoreText = formatLore(constantHits, "常驻设定")
-        val triggeredLoreText = formatLore(triggeredHits, "本段命中")
-        val loreText = listOf(constantLoreText, triggeredLoreText)
-            .filter { it.isNotBlank() }.joinToString("\n\n")
-        val frozenLoreHits = (constantHits + triggeredHits).map {
-            FrozenLoreHit(it.id, it.title, it.constant, it.matchedKeys, it.content.take(200))
-        }
         val selectedKeys = selections.map { it.characterKey }.toSet()
         fun describe(character: HostCharacter): String {
             val look = character.appearances.firstOrNull()?.let { it.natural.ifBlank { it.tags } }.orEmpty()
@@ -239,52 +243,111 @@ internal object StDirectorHostSupport {
         val chosenOutfits = if (effectiveNsfw) emptyList() else selections.mapNotNull { sel -> sel.outfitId?.let { id -> current.outfits.firstOrNull { it.id == id } } }
         val enabledCharacters = current.characters.filter { it.key in selectedKeys }.map(::describe) +
             chosenOutfits.map { "服装·${it.name}: ${it.detail}" }
+        val genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe)
+        val genericOutfits = if (effectiveNsfw) emptyList() else current.outfits.map { "${it.name}: ${it.detail}" }
         val effectiveInstruction = ChapterNsfwRoutingSupport.appendNsfwGuidance(instruction, effectiveNsfw)
-        val variablesInput = StDirectorInput(
-            body = body, readableEnd = readableEnd,
-            context = previousChapterTail(runtime, bookId, chapterIndex),
-            characters = enabledCharacters,
-            genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe),
-            genericOutfits = if (effectiveNsfw) emptyList() else current.outfits.map { "${it.name}: ${it.detail}" },
-            loreText = loreText,
-            userRequest = StPresetDirector.withShotLimit(effectiveInstruction, shotLimit),
-            constantLoreText = constantLoreText, triggeredLoreText = triggeredLoreText,
-            prevLedger = prevLedger, prevPrevLedger = prevPrevLedger
-        )
-        val rendered = StPresetDirector.buildMessages(
-            document, variablesInput, random,
-            mergeAdjacent = true, mergeSystemUser = document.mergeSystemUser
-        )
-        val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.ST_MULTI_DIRECTOR) { chat ->
-            ChatStreamSupport.chatStreamingWithRetry(
-                client = chat.client,
-                messages = rendered.messages,
-                options = chat.options.copy(reasoning = null),
-                isTruncatedReply = { !com.mozhi.reader.ai.stpreset.StImageReplyParser.isCompleteImagesReply(it) }
+        val floors = StDirectorFloorSupport.splitFloors(body, readableEnd, maxFloorChars)
+        val allImages = ArrayList<StDirectorImage>()
+        val allPassages = ArrayList<SelectedPassage>()
+        val allProposals = ArrayList<ProposedShot>()
+        var mergedLoreHits = emptyList<FrozenLoreHit>()
+        var lastAnchorStart = -1
+        var rollingPrevLedger = initialPrevLedger
+        var rollingLedger = initialLedger
+        var rollingTailContext = previousChapterTail(runtime, bookId, chapterIndex)
+        var latestLedgerToSave = ""
+        for ((floorIndex, floor) in floors.withIndex()) {
+            val remainingBudget = totalCap - allPassages.size
+            if (remainingBudget <= 0) break
+            val floorShotLimit = StDirectorFloorSupport.allocateFloorShotLimit(
+                shotLimit, floors.size, floorIndex, remainingBudget
             )
+            val floorCap = floorShotLimit ?: remainingBudget
+            if (floorCap <= 0) break
+            val loreBundle = StDirectorFloorSupport.matchLore(loreSnapshot, floor.text)
+            val variablesInput = StDirectorFloorSupport.buildFloorInput(
+                sliceText = floor.text,
+                contextTail = rollingTailContext,
+                enabledCharacters = enabledCharacters,
+                genericCharacters = genericCharacters,
+                genericOutfits = genericOutfits,
+                loreBundle = loreBundle,
+                instruction = effectiveInstruction,
+                floorShotLimit = floorShotLimit,
+                prevLedger = rollingLedger,
+                prevPrevLedger = rollingPrevLedger
+            )
+            val rendered = StPresetDirector.buildMessages(
+                document, variablesInput, random,
+                mergeAdjacent = true, mergeSystemUser = document.mergeSystemUser
+            )
+            val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.ST_MULTI_DIRECTOR) { chat ->
+                ChatStreamSupport.chatStreamingWithRetry(
+                    client = chat.client,
+                    messages = rendered.messages,
+                    options = chat.options.copy(reasoning = null),
+                    isTruncatedReply = { !StImageReplyParser.isCompleteImagesReply(it) }
+                )
+            }
+            AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
+            if (floors.size == 1) {
+                val outcome = StPresetDirector.parseOutcome(
+                    document, raw, body, chapterIndex, readableEnd, loreBundle.frozenHits, flexibleAnchors,
+                    maxImages = floorCap
+                )
+                mergedLoreHits = outcome.snapshot.loreHits
+                allImages += outcome.snapshot.images
+                allPassages += outcome.passages
+                allProposals += outcome.proposals
+                if (outcome.ledger.isNotBlank()) latestLedgerToSave = outcome.ledger
+            } else {
+                val parsed = StImageReplyParser.parse(raw, floorCap)
+                val mappedBatch = StShotAnchorMapper.mapWithCursor(
+                    body, chapterIndex, readableEnd, parsed.images,
+                    flexible = flexibleAnchors,
+                    initialLastStart = maxOf(lastAnchorStart, floor.startOffset - 1),
+                    streamingOrder = true
+                )
+                lastAnchorStart = maxOf(lastAnchorStart, mappedBatch.lastStart)
+                val baseOrder = allPassages.size
+                mappedBatch.shots.forEachIndexed { localIdx, mappedShot ->
+                    val globalOrder = baseOrder + localIdx
+                    val passageId = "st-img-$globalOrder"
+                    val normalizedPassage = mappedShot.passage.copy(id = passageId)
+                    val proposal = StShotAnchorMapper.proposedShots(listOf(mappedShot)).first()
+                        .copy(passageIds = listOf(passageId))
+                    allImages += mappedShot.image.toDirectorImage().copy(order = globalOrder)
+                    allPassages += normalizedPassage
+                    allProposals += proposal
+                }
+                mergedLoreHits = StDirectorFloorSupport.mergeFrozenLoreHits(mergedLoreHits, loreBundle.frozenHits)
+                if (parsed.ledger.isNotBlank()) {
+                    rollingPrevLedger = rollingLedger
+                    rollingLedger = parsed.ledger
+                    latestLedgerToSave = parsed.ledger
+                }
+                rollingTailContext = StDirectorFloorSupport.nextTailContext(floor.text)
+            }
         }
-        AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
-        val outcome = StPresetDirector.parseOutcome(
-            document, raw, body, chapterIndex, readableEnd, frozenLoreHits, flexibleAnchors,
-            maxImages = shotLimit ?: StImageReplyParser.MAX_IMAGES
-        )
-        runtime.chapterLedgers.save(bookId, chapterIndex, outcome.ledger)
+        if (floors.size > 1) require(allPassages.isNotEmpty()) { "ST 导演未返回可用分镜。" }
+        runtime.chapterLedgers.save(bookId, chapterIndex, latestLedgerToSave)
         val multilingual = runCatching { runtime.clients.imageGeneration(effectiveSchemeId).client.capabilities.multilingual }
             .getOrDefault(false)
+        val rawSnapshot = StDirectorSnapshot(document.id, document.name, allImages, loreHits = mergedLoreHits)
         val expanded = expandDollarMarkers(
-            outcome.snapshot, current.characters, current.outfits, selections,
+            rawSnapshot, current.characters, current.outfits, selections,
             multilingual = multilingual, isNsfw = effectiveNsfw
         )
         val base = ChapterNsfwRoutingSupport.applyNsfwSnapshot(
             runtime.snapshot(
-                bookId, chapterIndex, outcome.passages, selections, effectiveSchemeId,
+                bookId, chapterIndex, allPassages, selections, effectiveSchemeId,
                 effectiveInstruction, fullChapterAuthorized
             ),
             effectiveNsfw
         )
         val input = base.copy(stDirector = expanded)
-        val windows = outcome.passages.map { passage -> LoreMatcher.windowBefore(body, passage.startOffset, readableEnd) }
-        runtime.sessions.create(input, outcome.proposals.map { it.passageIds }, outcome.proposals, windows)
+        val windows = allPassages.map { passage -> LoreMatcher.windowBefore(body, passage.startOffset, readableEnd) }
+        runtime.sessions.create(input, allProposals.map { it.passageIds }, allProposals, windows)
     }
 
     /** 读取上一章末尾约 800 字作为 `{{上下文}}`；第 0 章或读取失败时返回空串。 */

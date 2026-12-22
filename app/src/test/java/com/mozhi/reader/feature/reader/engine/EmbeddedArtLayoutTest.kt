@@ -151,4 +151,31 @@ class EmbeddedArtLayoutTest {
             } }
         }
     }
+
+    @Test fun displayModesProduceDistinctHeightsAndCollapsedPillAndForcePageBreak() {
+        val pageHeight = 800f
+        val bodyLong = List(6) { idx -> "第${idx + 1}段：" + "雨夜灯火微明。".repeat(4) }.joinToString("\n")
+        val anchor = bodyLong.indexOf("第2段") + 2
+        val base = EmbeddedArt(anchor, "/art/tall.png", 832, 1216, "AI 配图 · 雨夜", illustrationId = 99L)
+
+        fun firstPlacement(art: EmbeddedArt): InlineImagePlacement =
+            ChapterTypesetter(spec(pageHeight), measure).typeset(0, "", bodyLong, art = listOf(art))
+                .pages.flatMap { it.lines }.first { it.inlineImage != null }.inlineImage!!
+
+        val natural = firstPlacement(base.copy(displayModeKey = "natural", widthFraction = 1f, heightFraction = null, allowShrinkToFit = true))
+        val small = firstPlacement(base.copy(displayModeKey = "small", widthFraction = 0.56f, heightFraction = 0.30f, allowShrinkToFit = true))
+        val immersive = firstPlacement(base.copy(displayModeKey = "immersive", widthFraction = 1f, heightFraction = 0.86f, allowShrinkToFit = false))
+        val fullscreenArt = base.copy(displayModeKey = "fullscreen", widthFraction = 1f, heightFraction = 0.96f, allowShrinkToFit = false, forcePageBreak = true)
+        val fullscreenChapter = ChapterTypesetter(spec(pageHeight), measure).typeset(0, "", bodyLong, art = listOf(fullscreenArt))
+        val fullscreenPage = fullscreenChapter.pages.first { p -> p.lines.any { it.inlineImage != null } }
+        val fullscreen = fullscreenPage.lines.first { it.inlineImage != null }.inlineImage!!
+        val collapsed = firstPlacement(base.copy(displayModeKey = "collapsible", collapsedStrip = true, allowShrinkToFit = false))
+
+        assertTrue("small (${small.height}) should be noticeably smaller than natural (${natural.height})", small.height < natural.height * 0.75f)
+        assertTrue("immersive (${immersive.height}) should be larger than natural", immersive.height >= natural.height)
+        assertTrue("fullscreen art should occupy its own page with no body lines", fullscreenPage.lines.all { it.charLength == 0 })
+        assertTrue("collapsed strip should be a compact single-line pill", collapsed.placeholderKind == COLLAPSED_ART_WIRE_KEY && collapsed.height <= 88f && collapsed.height < small.height)
+        assertEquals(99L, collapsed.illustrationId)
+        assertTrue(fullscreen.height >= small.height)
+    }
 }

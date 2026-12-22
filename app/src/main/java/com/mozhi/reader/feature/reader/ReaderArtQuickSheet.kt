@@ -96,7 +96,8 @@ internal fun ReaderArtQuickSheet(
     onSwitchVersion: (IllustrationEntity) -> Unit = {},
     onRedrawInPlace: (() -> Unit)? = null,
     onEditInPlace: (() -> Unit)? = null,
-    onOpenStudioPolish: (() -> Unit)? = null
+    onOpenStudioPolish: (() -> Unit)? = null,
+    onTranslatePrompt: (suspend (String) -> String)? = null
 ) {
     var showPrompt by remember { mutableStateOf(false) }
     var removeConfirm by remember { mutableStateOf<Boolean?>(null) }
@@ -377,14 +378,11 @@ internal fun ReaderArtQuickSheet(
         }
     }
     if (showPrompt) {
-        val prompt = art?.prompt.orEmpty()
-        AlertDialog(
-            onDismissRequest = { showPrompt = false },
-            title = { Text(stringResource(R.string.i18n_cleanup_prompt_label)) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(prompt, style = MaterialTheme.typography.bodySmall)
-            } },
-            confirmButton = { TextButton(onClick = { showPrompt = false }) { Text(stringResource(R.string.i18n_cleanup_close)) } }
+        ReaderPromptDetailDialog(
+            rawPrompt = art?.prompt.orEmpty(),
+            recipeJson = art?.recipeJson,
+            onTranslate = onTranslatePrompt,
+            onDismiss = { showPrompt = false }
         )
     }
     removeConfirm?.let { permanent ->

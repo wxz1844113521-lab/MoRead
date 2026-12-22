@@ -125,6 +125,9 @@ internal fun ReaderScrollPane(
     val haptics = LocalHapticFeedback.current
     val latestImagePick by androidx.compose.runtime.rememberUpdatedState(imagePick.active)
     val latestImageParagraph by androidx.compose.runtime.rememberUpdatedState(imagePick.paragraph)
+    val latestIllustrationClick by androidx.compose.runtime.rememberUpdatedState(onIllustrationClick)
+    val latestEpubImageLongPress by androidx.compose.runtime.rememberUpdatedState(onEpubImageLongPress)
+    val latestArtPlaceholderClick by androidx.compose.runtime.rememberUpdatedState(onArtPlaceholderClick)
     val clipboard = LocalClipboardManager.current
     val safeInsets = readerSafeInsets()
     val statusBarPx = safeInsets.topPx
@@ -396,7 +399,7 @@ internal fun ReaderScrollPane(
                                     selection.clear()
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     if (translation != null) onTranslationLongPress(translation)
-                                    else if (image != null) onEpubImageLongPress(image)
+                                    else if (image != null) latestEpubImageLongPress(image)
                                     while (true) {
                                         val tail = awaitPointerEvent()
                                         tail.changes.forEach { it.consume() }
@@ -462,12 +465,15 @@ internal fun ReaderScrollPane(
                         val illustrationIds = holder.illustrationIdsAt(upPosition)
                         if (illustrationIds.isNotEmpty()) {
                             selection.clear()
-                            onIllustrationClick(illustrationIds)
+                            latestIllustrationClick(illustrationIds)
                             return@awaitEachGesture
                         }
                         holder.imageAt(upPosition)?.let { img ->
-                            if (img.placeholderKind != null) { selection.clear(); onArtPlaceholderClick(img); return@awaitEachGesture }
-                            if (img.illustrationId != null) { selection.clear(); onIllustrationClick(listOf(img.illustrationId)); return@awaitEachGesture }
+                            if (img.placeholderKind == com.mozhi.reader.feature.reader.engine.COLLAPSED_ART_WIRE_KEY && img.illustrationId != null) {
+                                selection.clear(); latestIllustrationClick(listOf(img.illustrationId)); return@awaitEachGesture
+                            }
+                            if (img.placeholderKind != null) { selection.clear(); latestArtPlaceholderClick(img); return@awaitEachGesture }
+                            if (img.illustrationId != null) { selection.clear(); latestIllustrationClick(listOf(img.illustrationId)); return@awaitEachGesture }
                         }
                         val annotationIds = holder.annotationIdsAt(upPosition)
                         if (annotationIds.isNotEmpty()) {

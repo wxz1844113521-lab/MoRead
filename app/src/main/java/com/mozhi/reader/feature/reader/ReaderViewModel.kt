@@ -2370,6 +2370,13 @@ class ReaderViewModel @Inject constructor(
             )
         }
     }
+    private var promptTranslator: com.mozhi.reader.ai.media.PromptTranslationService? = null
+    suspend fun translatePromptText(context: android.content.Context, rawPrompt: String): String {
+        val svc = promptTranslator ?: com.mozhi.reader.ai.media.PromptTranslationService(
+            novelAiRuntime.promptResolver, java.io.File(context.filesDir, "prompt-translation-cache-v1.json")
+        ).also { promptTranslator = it }
+        return svc.translatePrompt(rawPrompt)
+    }
     override fun onCleared() {
         contentHook = null
         if (paneHolderDelegate.isInitialized()) paneHolder.release()

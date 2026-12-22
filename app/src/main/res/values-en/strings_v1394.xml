@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.39.4 Quick Panel Redesign -->
+    <string name="v1394_quick_fold_auto_batch">Auto-illustrate &amp; batch</string>
+    <string name="v1394_quick_auto_summary_on">Auto on · Prefetch %1$d ch</string>
+    <string name="v1394_quick_auto_summary_off">Manual · Batch 3/5 chapters</string>
+
+    <!-- v1.39.4 Collapsed Art Strip -->
+    <string name="v1394_collapsed_art_default">Tap to view illustration</string>
+
+    <!-- v1.39.4 Prompt Breakdown & Auto Translation -->
+    <string name="v1394_prompt_dialog_title">Prompt Details</string>
+    <string name="v1394_prompt_section_scene">Scene Prompt</string>
+    <string name="v1394_prompt_section_characters">Character Slots</string>
+    <string name="v1394_prompt_character_slot">Character %1$d</string>
+    <string name="v1394_prompt_section_style_prefix">Style / Artist Prefix</string>
+    <string name="v1394_prompt_section_negative">Negative Prompt</string>
+    <string name="v1394_prompt_translating">Translating to Chinese…</string>
+    <string name="v1394_prompt_translation_label">Chinese Translation</string>
+    <string name="v1394_prompt_translation_retry">Retry</string>
+    <string name="v1394_prompt_translation_failed">Translation failed. Check your translation or chat model settings.</string>
+    <string name="v1394_prompt_copy">Copy</string>
+    <string name="v1394_prompt_copied">Copied</string>
+    <string name="v1394_prompt_empty">(Empty)</string>
+
+    <!-- v1.39.4 Fullscreen Viewer -->
+    <string name="v1394_viewer_save">Save</string>
+    <string name="v1394_viewer_export">Export</string>
+    <string name="v1394_viewer_share">Share</string>
+    <string name="v1394_viewer_zoom_reset">Reset zoom</string>
+
+    <!-- v1.39.4 Minimalist Character Page -->
+    <string name="v1394_char_header_title">Characters</string>
+    <string name="v1394_char_header_count">%1$d</string>
+    <string name="v1394_char_menu_analysis">Analysis &amp; suggestions</string>
+    <string name="v1394_char_menu_analysis_count">Analysis &amp; suggestions (%1$d)</string>
+    <string name="v1394_char_menu_story_look">Track story looks</string>
+    <string name="v1394_char_menu_classify">AI classify roles</string>
+    <string name="v1394_char_menu_lock_all">Lock all (%1$d)</string>
+    <string name="v1394_char_menu_outfits">Manage outfits (%1$d)</string>
+    <string name="v1394_char_menu_add">Add character</string>
+    <string name="v1394_char_pending_notice">%1$d pending character suggestions · Tap to review</string>
+    <string name="v1394_char_minor_fold">Minor &amp; incomplete (%1$d)</string>
+    <string name="v1394_char_story_delta_chip">Story delta</string>
+    <string name="v1394_char_sheet_lock_label">Lock appearance</string>
+    <string name="v1394_char_sheet_lock_desc">Keep this character appearance consistent when generating</string>
+    <string name="v1394_char_sheet_aliases">Aliases (comma-separated)</string>
+    <string name="v1394_char_sheet_story_look_title">Current story look delta</string>
+    <string name="v1394_char_sheet_story_look_reset">Reset</string>
+    <string name="v1394_char_sheet_looks_title">Chapter looks (%1$d)</string>
+    <string name="v1394_char_sheet_add_look">Add chapter look</string>
+    <string name="v1394_char_sheet_delete">Delete character</string>
+    <string name="v1394_char_more_actions">More character actions</string>
+</resources>

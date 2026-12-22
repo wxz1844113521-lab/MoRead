@@ -147,87 +147,42 @@ class CharacterSectionArchitectureTest {
         compose.runOnIdle { assertEquals(1, acceptAllCalls) }
     }
 
-    @Test fun characterCardLockButtonReflectsStateAndDropsLegacyBadge() {
-        var toggles = 0
+    @Test fun minimalCharacterCardShowsRoleLockStoryDeltaAndOpensOnTap() {
+        var taps = 0
         render {
             Column {
-                CharacterCard(
+                MinimalCharacterCard(
                     character = character(
                         key = "lin",
                         name = "林晚",
-                        appearance = "墨发雪肤，左眼下有泪痣。silver hair, red eyes"
-                    ),
-                    looks = emptyList(),
-                    busy = false,
-                    onEdit = {},
-                    onAddLook = {},
-                    onDelete = {},
-                    onToggleLock = { toggles++ },
-                    onEditLook = {},
-                    onDeleteLook = {}
-                )
-                CharacterCard(
-                    character = character(
-                        key = "mu",
-                        name = "慕雪仪",
-                        appearance = "白衣胜雪",
+                        appearance = "墨发雪肤，左眼下有泪痣。silver hair, red eyes",
                         locked = true,
                         confirmed = true
                     ),
-                    looks = emptyList(),
-                    busy = false,
-                    onEdit = {},
-                    onAddLook = {},
-                    onDelete = {},
-                    onToggleLock = {},
-                    onEditLook = {},
-                    onDeleteLook = {}
+                    role = com.mozhi.reader.core.characteranalysis.CharacterRole.PROTAGONIST,
+                    storyLook = com.mozhi.reader.core.illustration.vision.StoryLookPatch("lin", note = "湿发"),
+                    onClick = { taps++ }
                 )
             }
         }
-        compose.onNodeWithTag("center-character-lock-lin").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(1, toggles) }
-        compose.onNodeWithText("锁定").assertIsDisplayed()
-        compose.onNodeWithTag("center-character-lock-mu").assertIsDisplayed()
-        compose.onNodeWithText("已锁定").assertIsDisplayed()
-        compose.onNodeWithText("尚未锁定，不会送入生图").assertDoesNotExist()
-        compose.onNodeWithTag("center-character-menu-lin").assertIsDisplayed()
-        compose.onNodeWithTag("character-appearance-lin", useUnmergedTree = true)
+        compose.onNodeWithTag("minimal-char-card-lin").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("minimal-char-locked-lin", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("minimal-char-summary-lin", useUnmergedTree = true)
             .assertTextEquals("墨发雪肤，左眼下有泪痣。")
-        compose.onNodeWithTag("character-appearance-tags-lin", useUnmergedTree = true)
-            .assertTextEquals("silver hair, red eyes")
+        compose.onNodeWithText("主角").assertIsDisplayed()
+        compose.onNodeWithText("剧情变动").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, taps) }
     }
 
-    @Test fun characterLookTimelineCollapsesToSingleLineWithOverflowMenu() {
-        var edited: String? = null
-        var deleted: String? = null
-        val look = LookSpec(
-            id = "look-1",
-            characterKey = "lin",
-            name = "林晚",
-            sinceChapter = 1,
-            natural = "湿发裹着披风"
+    @Test fun partitionCharacterGroupsPrioritizesProtagonistsAndFoldsIncompleteShells() {
+        val lead = character("lead", "主角甲", appearance = "黑发", locked = false, confirmed = true)
+        val locked = character("locked", "常驻乙", appearance = "银发", locked = true, confirmed = true)
+        val minor = character("minor", "二春", appearance = "")
+        val result = partitionCharacterGroups(
+            listOf(minor, locked, lead),
+            mapOf("主角甲" to com.mozhi.reader.core.characteranalysis.CharacterRole.PROTAGONIST)
         )
-        render {
-            CharacterCard(
-                character = character(key = "lin", name = "林晚", appearance = "墨发雪肤"),
-                looks = listOf(look),
-                busy = false,
-                onEdit = {},
-                onAddLook = {},
-                onDelete = {},
-                onToggleLock = {},
-                onEditLook = { edited = it.id },
-                onDeleteLook = { deleted = it }
-            )
-        }
-        compose.onNodeWithTag("character-look-summary-look-1", useUnmergedTree = true)
-            .assertTextEquals("第 2 章起 · 湿发裹着披风")
-        compose.onNodeWithTag("character-look-menu-look-1").performClick()
-        compose.onNodeWithTag("character-look-edit-look-1").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals("look-1", edited) }
-        compose.onNodeWithTag("character-look-menu-look-1").performClick()
-        compose.onNodeWithTag("character-look-delete-look-1").performClick()
-        compose.runOnIdle { assertEquals("look-1", deleted) }
+        assertEquals(listOf("lead", "locked"), result.primary.map { it.characterKey })
+        assertEquals(listOf("minor"), result.minor.map { it.characterKey })
     }
 }

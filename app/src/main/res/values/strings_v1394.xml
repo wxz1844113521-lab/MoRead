@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.39.4 Quick Panel Redesign -->
+    <string name="v1394_quick_fold_auto_batch">自动边读边画与批量连画</string>
+    <string name="v1394_quick_auto_summary_on">边读边画开 · 预画 %1$d 章</string>
+    <string name="v1394_quick_auto_summary_off">手动按需 · 可连画 3/5 章</string>
+
+    <!-- v1.39.4 Collapsed Art Strip -->
+    <string name="v1394_collapsed_art_default">点击查看插图</string>
+
+    <!-- v1.39.4 Prompt Breakdown & Auto Translation -->
+    <string name="v1394_prompt_dialog_title">提示词详情</string>
+    <string name="v1394_prompt_section_scene">画面提示词</string>
+    <string name="v1394_prompt_section_characters">角色槽位提示词</string>
+    <string name="v1394_prompt_character_slot">角色 %1$d</string>
+    <string name="v1394_prompt_section_style_prefix">画风 / 画师前缀</string>
+    <string name="v1394_prompt_section_negative">负面提示词</string>
+    <string name="v1394_prompt_translating">正在翻译为中文…</string>
+    <string name="v1394_prompt_translation_label">中文释义</string>
+    <string name="v1394_prompt_translation_retry">重试翻译</string>
+    <string name="v1394_prompt_translation_failed">翻译失败，请检查翻译或主对话模型配置</string>
+    <string name="v1394_prompt_copy">复制</string>
+    <string name="v1394_prompt_copied">已复制</string>
+    <string name="v1394_prompt_empty">(空)</string>
+
+    <!-- v1.39.4 Fullscreen Viewer -->
+    <string name="v1394_viewer_save">保存</string>
+    <string name="v1394_viewer_export">导出</string>
+    <string name="v1394_viewer_share">分享</string>
+    <string name="v1394_viewer_zoom_reset">重置缩放</string>
+
+    <!-- v1.39.4 Minimalist Character Page -->
+    <string name="v1394_char_header_title">角色档案</string>
+    <string name="v1394_char_header_count">%1$d 位</string>
+    <string name="v1394_char_menu_analysis">角色分析与建议</string>
+    <string name="v1394_char_menu_analysis_count">角色分析与建议 (%1$d)</string>
+    <string name="v1394_char_menu_story_look">按剧情追踪外貌</string>
+    <string name="v1394_char_menu_classify">AI 区分主配</string>
+    <string name="v1394_char_menu_lock_all">一键锁定全部 (%1$d)</string>
+    <string name="v1394_char_menu_outfits">管理服装 (%1$d)</string>
+    <string name="v1394_char_menu_add">新增角色</string>
+    <string name="v1394_char_pending_notice">有 %1$d 条待确认角色建议 · 点击查看</string>
+    <string name="v1394_char_minor_fold">次要与未完善角色 (%1$d)</string>
+    <string name="v1394_char_story_delta_chip">剧情变动</string>
+    <string name="v1394_char_sheet_lock_label">锁定固定外貌</string>
+    <string name="v1394_char_sheet_lock_desc">开启后生图会稳定引用该角色外貌</string>
+    <string name="v1394_char_sheet_aliases">别名（逗号分隔）</string>
+    <string name="v1394_char_sheet_story_look_title">当前剧情外貌变动</string>
+    <string name="v1394_char_sheet_story_look_reset">重置</string>
+    <string name="v1394_char_sheet_looks_title">阶段造型 (%1$d)</string>
+    <string name="v1394_char_sheet_add_look">新增阶段造型</string>
+    <string name="v1394_char_sheet_delete">删除角色</string>
+    <string name="v1394_char_more_actions">更多角色操作</string>
+</resources>

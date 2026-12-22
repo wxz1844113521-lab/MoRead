@@ -33,8 +33,8 @@ internal fun buildMergedEmbeddedArt(
     placeholders: List<EmbeddedArt>,
     resolveStart: (IllustrationEntity) -> Int?
 ): Map<Int, List<EmbeddedArt>> {
-    val realArt = if (displayMode == IllustrationDisplayMode.TEXT_ONLY) emptyMap()
-    else illustrationMarks.filter { it.id in embeddedArtIds }.mapNotNull { mark ->
+    if (displayMode == IllustrationDisplayMode.TEXT_ONLY) return emptyMap()
+    val realArt = illustrationMarks.filter { it.id in embeddedArtIds }.mapNotNull { mark ->
         val image = visibleIllustrations.firstOrNull {
             it.id == mark.id && it.chapterIndex == mark.chapterIndex && resolveStart(it) == mark.startCharOffset
         } ?: return@mapNotNull null
@@ -45,7 +45,9 @@ internal fun buildMergedEmbeddedArt(
         mark.chapterIndex to EmbeddedArt(
             anchor = mark.startCharOffset, imagePath = image.imagePath, illustrationId = image.id,
             sourceOffset = image.charOffset, pixelWidth = image.pixelWidth, pixelHeight = image.pixelHeight,
-            caption = caption, widthFraction = displayMode.widthFraction, heightFraction = displayMode.heightFraction
+            caption = caption, widthFraction = displayMode.widthFraction, heightFraction = displayMode.heightFraction,
+            displayModeKey = displayMode.key, allowShrinkToFit = displayMode.allowShrinkToFit,
+            forcePageBreak = displayMode.forcePageBreak, collapsedStrip = displayMode.collapsedStrip
         )
     }.groupBy({ it.first }, { it.second })
     return if (placeholders.isEmpty()) realArt
