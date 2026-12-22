@@ -161,7 +161,8 @@ class CrossSchemeRotationIntegrationTest {
                         cast = emptyList(), shot = ShotSpec(), promptOverride = "", exactRequest = false,
                         savedAudit = null, automaticRouting = false, seed = 100L
                     ),
-                    "solo, bridge at night, warm lanterns", "", emptyList(), "novelai-v4"
+                    "solo, bridge at night, warm lanterns",
+                    com.mozhi.reader.ai.lorebook.LoreHits()
                 )
         }
         gateway = NovelAiSessionGateway(clients, media, illustrations, planner)
@@ -178,23 +179,26 @@ class CrossSchemeRotationIntegrationTest {
     private suspend fun sessionInput(nsfw: Boolean = false): GenerationSessionInput {
         val fp = gateway.configurationFingerprint("scheme-a")
         return GenerationSessionInput(
-            bookId = 9, chapterIndex = 0, sourceRevision = "v1",
-            passages = listOf(SelectedPassage("p1", 0, body.length, body, anchor)),
-            stableAnchor = anchor, authorizedEndOffsets = mapOf(0 to body.length),
-            characterSnapshot = emptyList(), loreSnapshot = LoreSnapshot(),
-            directorPreset = DirectorPresetSnapshot(DirectorPresets.defaultId, "Default", "sys"),
+            bookId = 9, chapterIndex = 0, stableAnchor = anchor,
+            passages = listOf(SelectedPassage("p1", 0, 0, body.length, body, anchor)),
+            bodyHash = fingerprint(body),
+            authorizedChapterIndexes = setOf(0),
+            authorizedEndOffsets = mapOf(0 to body.length),
+            characterSnapshot = emptyList(),
+            lore = LoreSnapshot(9, 1, "rot-lore", emptyList()),
             recipe = ImageRecipe(
                 size = "832x1216", nsfw = nsfw, automaticRouting = false,
                 generationChannelPresetId = "scheme-a", generationChannelConfigHash = fp
             ),
-            schemeId = "scheme-a", configFingerprint = fp
+            schemeId = "scheme-a", configFingerprint = fp,
+            director = DirectorPresetSnapshot.from(DirectorPresets.defaultPreset())
         )
     }
 
     @Test
     fun gatewayRotatesAcrossTwoCompatibleSchemesForFourConsecutiveImages() = runBlocking {
         val input = sessionInput()
-        val shot = PlannedShot("s1", listOf("p1"), "bridge")
+        val shot = PlannedShot("s1", 0, listOf("p1"), "bridge")
         repeat(4) {
             val frozen = gateway.analyze(input, shot)
             val asset = gateway.generate(input, shot, frozen, beforeSend = {}, onSending = {})
@@ -209,7 +213,7 @@ class CrossSchemeRotationIntegrationTest {
     fun schemeAExhaustingAllKeysFailsOverToSchemeB() = runBlocking {
         failingHosts += "relay-a.example"
         val input = sessionInput()
-        val shot = PlannedShot("s2", listOf("p1"), "bridge")
+        val shot = PlannedShot("s2", 0, listOf("p1"), "bridge")
         val frozen = gateway.analyze(input, shot)
         val asset = gateway.generate(input, shot, frozen, beforeSend = {}, onSending = {})
         assertTrue(asset.path.isNotBlank())
@@ -220,7 +224,7 @@ class CrossSchemeRotationIntegrationTest {
     fun nsfwRequestStrictlySkipsSfwOnlyScheme() = runBlocking {
         dispatch = ImageGenerationDispatchSettings(enabled = true, presetIds = setOf("scheme-a", "scheme-sfw"))
         val input = sessionInput(nsfw = true)
-        val shot = PlannedShot("s3", listOf("p1"), "bridge")
+        val shot = PlannedShot("s3", 0, listOf("p1"), "bridge")
         repeat(3) {
             val frozen = gateway.analyze(input, shot)
             gateway.generate(input, shot, frozen, beforeSend = {}, onSending = {})
@@ -233,7 +237,7 @@ class CrossSchemeRotationIntegrationTest {
     fun disabledRotationLocksToActiveSchemeWhileRotatingItsKeyPool() = runBlocking {
         dispatch = ImageGenerationDispatchSettings(enabled = false, presetIds = setOf("scheme-a", "scheme-b"))
         val input = sessionInput()
-        val shot = PlannedShot("s4", listOf("p1"), "bridge")
+        val shot = PlannedShot("s4", 0, listOf("p1"), "bridge")
         repeat(2) {
             val frozen = gateway.analyze(input, shot)
             gateway.generate(input, shot, frozen, beforeSend = {}, onSending = {})

@@ -89,12 +89,12 @@ class V1398UiAndPickerTest {
     @Test fun readerSchemeSheetSwitchesInPlaceAndHasManageEntry() {
         var selectedScheme = ""
         var managed = false
-        val palette = readerPalette(ReaderTheme.PAPER, systemDark = false)
         val schemes = listOf(
             ImageApiPreset("p1", "NovelAI4.5", ImageApiProvider.NOVELAI, ImageProviderProfile(model = "nai-4.5")),
             ImageApiPreset("p2", "GPT Image", ImageApiProvider.OPENAI_IMAGES, ImageProviderProfile(model = "gpt-image-1"))
         )
         compose.setContent {
+            val palette = readerPalette(ReaderTheme.PAPER, systemDark = false)
             MoReadTheme {
                 ReaderSchemePickerSheet(
                     schemes = schemes,
@@ -115,7 +115,6 @@ class V1398UiAndPickerTest {
     @Test fun readerDirectorSheetSwitchesStAndSingleDirectorInPlace() {
         var selectedSt: String? = "unset"
         var selectedSingle: Pair<String?, Boolean>? = null
-        val palette = readerPalette(ReaderTheme.PAPER, systemDark = false)
         val snapshot = ReaderRecipePickerSnapshot(
             stPresets = listOf(StPresetDocument(id = "st1", name = "仙侠多镜")),
             activeStPresetId = null,
@@ -124,6 +123,7 @@ class V1398UiAndPickerTest {
             directorFollowModel = false
         )
         compose.setContent {
+            val palette = readerPalette(ReaderTheme.PAPER, systemDark = false)
             MoReadTheme {
                 ReaderDirectorPickerSheet(
                     snapshot = snapshot,
@@ -167,7 +167,6 @@ class V1398UiAndPickerTest {
     }
 
     @Test fun liveProgressShowsInStatusStrip() {
-        val palette = readerPalette(ReaderTheme.PAPER, systemDark = false)
         val live = ChapterIllustrationLiveProgress(
             bookId = 1L,
             chapterIndex = 2,
@@ -184,6 +183,7 @@ class V1398UiAndPickerTest {
             status = IllustrationAutomationTask.Status.ANALYZING, createdAt = 1L, updatedAt = 2L
         )
         compose.setContent {
+            val palette = readerPalette(ReaderTheme.PAPER, systemDark = false)
             MoReadTheme {
                 ReaderIllustrationStatusStripHost(
                     tasks = listOf(task),
@@ -203,7 +203,6 @@ class V1398UiAndPickerTest {
     }
 
     @Test fun liveProgressShowsInQuickPanelTaskCard() {
-        val palette = readerPalette(ReaderTheme.PAPER, systemDark = false)
         val live = ChapterIllustrationLiveProgress(
             bookId = 1L,
             chapterIndex = 2,
@@ -220,6 +219,7 @@ class V1398UiAndPickerTest {
             status = IllustrationAutomationTask.Status.ANALYZING, createdAt = 1L, updatedAt = 2L
         )
         compose.setContent {
+            val palette = readerPalette(ReaderTheme.PAPER, systemDark = false)
             MoReadTheme {
                 QuickPanelActiveTasksStrip(
                     tasks = listOf(task),
