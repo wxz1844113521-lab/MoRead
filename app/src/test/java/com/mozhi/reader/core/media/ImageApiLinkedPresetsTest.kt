@@ -34,7 +34,13 @@ class ImageApiLinkedPresetsTest {
         val directorStore = DirectorPresetStore(dir)
 
         styleStore.savePreset(StylePreset(id = "style-ink", name = "水墨", artistTags = "ink"))
-        stStore.savePreset(StPresetDocument(id = "st-1", name = "仙侠多镜"))
+        stStore.savePreset(
+            StPresetDocument(
+                id = "st-1",
+                name = "仙侠多镜",
+                entries = listOf(com.mozhi.reader.ai.stpreset.StPresetEntry(identifier = "e1", name = "Main", content = "director"))
+            )
+        )
         stStore.setActivePreset(null)
 
         val stLinkedPreset = ImageApiPreset(

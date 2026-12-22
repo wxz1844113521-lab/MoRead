@@ -292,8 +292,12 @@ class AiMediaGenerationService @Inject constructor(
         }
         val bytes = if (resolvedClient != null) execSend(resolved) else ImageDispatchExecutor.executeAcrossSchemePool(
             clients = clientFactory, settingsStore = imageApiSettings, dispatch = dispatch.copy(enabled = automaticDispatch),
-            primaryPresetId = resolved.presetId, primaryResolved = resolved,
-            requirements = actualRecipe.generationChannelRequirements().copy(backend = resolved.label, imageToImage = inputImagePath != null),
+            primaryPresetId = if (automaticDispatch) plannedRecipe.generationChannelPresetId else resolved.presetId,
+            primaryResolved = resolved,
+            requirements = actualRecipe.generationChannelRequirements().copy(
+                backend = if (automaticDispatch) "" else resolved.label,
+                imageToImage = inputImagePath != null
+            ),
             globalConcurrency = concurrency, rotation = automaticRotation
         ) { _, keyResolved, _ -> execSend(keyResolved) }
         require(bytes.size <= MAX_MEDIA_BYTES) { "生成图片超过 30 MB，已取消保存" }

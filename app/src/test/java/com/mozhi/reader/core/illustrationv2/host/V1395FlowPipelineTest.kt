@@ -131,21 +131,25 @@ class V1395FlowPipelineTest {
         every { imageClient.capabilities } returns ImageCapabilities(tags = true, seed = true, maxPromptChars = 2000, maxNegativePromptChars = 2000)
         val clients = mockk<AiClientFactory>()
         coEvery { clients.forRole(ModelRole.IMAGE_PROMPT) } returns ResolvedChatClient(chatClient, ChatOptions.Default, provider, "gpt-test")
-        coEvery { clients.imageGeneration("nai") } returns ResolvedImageGeneration(
+        val naiResolved = ResolvedImageGeneration(
             imageClient, "NovelAI", presetId = "nai",
             settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full", activePresetId = "nai")
         )
-        coEvery { clients.imageGenerationForRequest("nai", any()) } returns ResolvedImageGeneration(
-            imageClient, "NovelAI", presetId = "nai",
-            settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full", activePresetId = "nai")
-        )
+        coEvery { clients.imageGeneration("nai") } returns naiResolved
+        coEvery { clients.imageGenerationForRequest("nai", any()) } returns naiResolved
+        // NovelAI enforces per-key concurrency = 1; provide 2 keys to verify true 2-lane streaming concurrency.
+        coEvery { clients.resolveKeyPool("nai") } returns listOf("mock-key-1", "mock-key-2")
+        coEvery { clients.imageGenerationWithKey(any(), any(), any(), any(), any(), any()) } returns naiResolved
 
         val imgCounter = AtomicInteger(0)
         val media = mockk<AiMediaGenerationService>()
+        coEvery { media.currentDispatchSettings() } returns com.mozhi.reader.core.media.ImageGenerationDispatchSettings()
+        coEvery { media.currentImageConcurrency() } returns 2
+        every { media.imageSettingsStore() } returns apiSettings
         coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } returns
             ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full").billingDecision("832x1216")
         coEvery {
-            media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
             val idx = imgCounter.incrementAndGet()
             val cur = activeCalls.incrementAndGet()

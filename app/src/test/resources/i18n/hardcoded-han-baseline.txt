@@ -169,7 +169,7 @@ feature/settings/FontLibraryScreen.kt	32
 feature/settings/FontLibraryViewModel.kt	7
 feature/settings/GlobalPresetSettingsScreen.kt	20
 feature/settings/GlobalPresetSettingsViewModel.kt	3
-feature/settings/ImageGenSettingsViewModel.kt	15
+feature/settings/ImageGenSettingsViewModel.kt	14
 feature/settings/ImageLibraryScreen.kt	32
 feature/settings/ImageLibraryViewModel.kt	13
 feature/settings/ModelParameterFields.kt	16

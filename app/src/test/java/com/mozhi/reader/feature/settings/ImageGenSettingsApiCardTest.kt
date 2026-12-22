@@ -1,8 +1,12 @@
 package com.mozhi.reader.feature.settings
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -90,11 +94,13 @@ class ImageGenSettingsApiCardTest {
         compose.setContent {
             MaterialTheme {
                 Surface {
-                    ApiSettingsCard(
-                        state = uiState,
-                        viewModel = viewModel,
-                        stylePresets = listOf(StylePreset(id = "s1", name = "雨夜水墨"))
-                    )
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        ApiSettingsCard(
+                            state = uiState,
+                            viewModel = viewModel,
+                            stylePresets = listOf(StylePreset(id = "s1", name = "雨夜水墨"))
+                        )
+                    }
                 }
             }
         }
@@ -105,8 +111,8 @@ class ImageGenSettingsApiCardTest {
         setContent(viewModel)
 
         compose.onNodeWithTag("scheme-list-screen").assertIsDisplayed()
-        compose.onNodeWithTag("center-preset-active-badge-p1").assertIsDisplayed()
-        compose.onNodeWithTag("center-preset-link-p1").assertIsDisplayed()
+        compose.onNodeWithTag("center-preset-active-badge-p1", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("center-preset-link-p1", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("center-preset-p2").performClick()
         verify(exactly = 1) { viewModel.applyPreset("p2") }
     }
