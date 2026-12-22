@@ -287,7 +287,7 @@ class NovelAiIllustrationAutomationProcessorTest {
     }
 
     @Test
-    fun autoIllustrationContinuesAfterSingleShotFailureAndKeepsSuccessfulCandidate() = runBlocking {
+    fun autoIllustrationContinuesAfterSingleShotFailureAndAdoptsSuccessfulShot() = runBlocking {
         val harness = Harness(temporary.newFolder())
         every { harness.runtime.activeStDirectorPreset() } returns mockk<StPresetDocument>(relaxed = true)
         var createdId = ""
@@ -305,11 +305,11 @@ class NovelAiIllustrationAutomationProcessorTest {
         val session = harness.fixture.repository.get(createdId)
         val succeeded = session.shots.first()
         val failed = session.shots.last()
-        assertEquals(ShotStatus.CANDIDATE, succeeded.status)
+        assertEquals(ShotStatus.ADOPTED, succeeded.status)
         assertEquals(ShotStatus.FAILED, failed.status)
         assertEquals(listOf(succeeded.id), harness.fixture.gateway.sends)
         assertTrue(harness.cooldownWaits.isEmpty())
-        assertTrue(progress.adoptedCounts.isEmpty())
+        assertEquals(listOf(1), progress.adoptedCounts)
     }
 
     @Test

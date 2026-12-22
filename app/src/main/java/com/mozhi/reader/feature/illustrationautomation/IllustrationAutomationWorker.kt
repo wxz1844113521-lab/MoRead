@@ -269,9 +269,7 @@ class IllustrationAutomationWorker(
                 throw AutomationStoppedException()
             }
             currentPolicy = repository.policy(latest.bookId)
-            if (currentPolicy.mode != IllustrationAutomationMode.IMMERSIVE ||
-                !currentPolicy.immersiveAuthorized
-            ) {
+            if (!currentPolicy.allowsAutoAdoption()) {
                 if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) {
                     pauseBeforeRequest()
                 }
@@ -304,10 +302,9 @@ class IllustrationAutomationWorker(
                 IllustrationAutomationOutcome.FAILED -> IllustrationAutomationTask.Status.FAILED
             }
             if (finalStatus == IllustrationAutomationTask.Status.COMPLETED &&
-                (currentPolicy.mode != IllustrationAutomationMode.IMMERSIVE ||
-                    !currentPolicy.immersiveAuthorized)
+                !currentPolicy.allowsAutoAdoption()
             ) {
-                throw IllegalStateException("Only explicitly authorized immersive mode may auto-adopt")
+                throw IllegalStateException("Only auto-illustration or explicitly authorized immersive mode may auto-adopt")
             }
             val fallbackError = if (finalStatus == IllustrationAutomationTask.Status.FAILED &&
                 latest.error.isBlank()
@@ -454,6 +451,10 @@ class IllustrationAutomationWorker(
         private fun IllustrationAutomationPolicy.isEnabled() =
             mode != IllustrationAutomationMode.MANUAL &&
                 (mode != IllustrationAutomationMode.IMMERSIVE || immersiveAuthorized)
+
+        private fun IllustrationAutomationPolicy.allowsAutoAdoption() =
+            mode == IllustrationAutomationMode.AUTO_ILLUSTRATION ||
+                (mode == IllustrationAutomationMode.IMMERSIVE && immersiveAuthorized)
 
         private companion object {
             val ACTIVE_STATUSES = setOf(

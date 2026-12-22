@@ -1,7 +1,11 @@
 package com.mozhi.reader.feature.reader.engine
 
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
+import com.mozhi.reader.ai.illustrationv2.SessionStatus
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
+import kotlin.math.abs
+
+internal const val DEFAULT_ADOPTED_NEAR_CHARS = 80
 
 /**
  * 正文段落级内联占位卡片状态：
@@ -33,49 +37,57 @@ fun ShotStatus.toArtPlaceholderState(): ArtPlaceholderState? = when (this) {
 fun ArtPlaceholderState.defaultLabel(): String = ""
 
 /**
- * 将当前章节中尚未正式采用落库的活跃 [GenerationSession] 镜头映射为内联 [EmbeddedArt] 占位块。
- * 与已落库真实插图互斥：凡锚点已在 [adoptedOffsets]（或已有附近正式图）中的镜头不再显示占位。
+ * 将当前章节最新活跃/最近更新的单条 [GenerationSession] 中尚未正式采用落库的镜头映射为内联 [EmbeddedArt] 占位块。
+ * - 只读取最新一条关联会话，避免历史陈旧会话残留幽灵虚线框；
+ * - 当本章已无活跃任务且会话非 [SessionStatus.RUNNING] 时，不把陈旧 `UNANALYZED/REVIEW/APPROVED/QUEUED/REQUESTING` 渲染成进行中占位；
+ * - 与已落库真实插图互斥：只要 [adoptedOffsets] 在 [nearOffsetTolerance] 字符范围内已有正式图，不再渲染占位。
  */
 fun List<GenerationSession>.buildChapterArtPlaceholders(
     bookId: Long,
     chapterIndex: Int,
     adoptedOffsets: Set<Int>,
     labelForState: (ArtPlaceholderState) -> String = { it.defaultLabel() },
-    resolveOffset: (Int) -> Int? = { it }
+    resolveOffset: (Int) -> Int? = { it },
+    hasActiveTask: Boolean = true,
+    nearOffsetTolerance: Int = DEFAULT_ADOPTED_NEAR_CHARS
 ): List<EmbeddedArt> {
     if (isEmpty()) return emptyList()
     val matching = filter { it.input.bookId == bookId && it.input.chapterIndex == chapterIndex }
         .sortedByDescending { it.updatedAt }
     if (matching.isEmpty()) return emptyList()
+    val targetSession = matching.firstOrNull { it.status == SessionStatus.RUNNING } ?: matching.first()
+    val allowInProgress = hasActiveTask || targetSession.status == SessionStatus.RUNNING
     val seenAnchors = HashSet<Int>()
     val result = ArrayList<EmbeddedArt>()
-    for (session in matching) {
-        val passageMap = session.input.passages.associateBy { it.id }
-        for (shot in session.shots.sortedBy { it.order }) {
-            if (shot.adoptedVersionId != null) continue
-            val state = shot.status.toArtPlaceholderState() ?: continue
-            val firstPassage = shot.passageIds.firstNotNullOfOrNull { passageMap[it] } ?: continue
-            val displayedOffset = resolveOffset(firstPassage.startOffset) ?: continue
-            if (displayedOffset in adoptedOffsets || !seenAnchors.add(displayedOffset)) continue
-            val baseLabel = labelForState(state)
-            val summary = shot.summary.replace(Regex("\\s+"), " ").trim().take(18)
-            val label = if (summary.isNotEmpty() && baseLabel.isNotEmpty() && state != ArtPlaceholderState.FAILED) {
-                "$baseLabel · $summary"
-            } else {
-                baseLabel
-            }
-            result += EmbeddedArt(
-                anchor = displayedOffset,
-                imagePath = "",
-                pixelWidth = 0,
-                pixelHeight = 0,
-                caption = label,
-                sourceOffset = firstPassage.startOffset,
-                placeholderKind = state.wireKey,
-                placeholderSessionId = session.id,
-                placeholderShotId = shot.id
-            )
+    val passageMap = targetSession.input.passages.associateBy { it.id }
+    for (shot in targetSession.shots.sortedBy { it.order }) {
+        if (shot.adoptedVersionId != null) continue
+        val state = shot.status.toArtPlaceholderState() ?: continue
+        if (!allowInProgress && (state == ArtPlaceholderState.PLANNING || state == ArtPlaceholderState.GENERATING)) {
+            continue
         }
+        val firstPassage = shot.passageIds.firstNotNullOfOrNull { passageMap[it] } ?: continue
+        val displayedOffset = resolveOffset(firstPassage.startOffset) ?: continue
+        val hasNearbyAdopted = adoptedOffsets.any { abs(displayedOffset - it) <= nearOffsetTolerance }
+        if (hasNearbyAdopted || !seenAnchors.add(displayedOffset)) continue
+        val baseLabel = labelForState(state)
+        val summary = shot.summary.replace(Regex("\\s+"), " ").trim().take(18)
+        val label = if (summary.isNotEmpty() && baseLabel.isNotEmpty() && state != ArtPlaceholderState.FAILED) {
+            "$baseLabel · $summary"
+        } else {
+            baseLabel
+        }
+        result += EmbeddedArt(
+            anchor = displayedOffset,
+            imagePath = "",
+            pixelWidth = 0,
+            pixelHeight = 0,
+            caption = label,
+            sourceOffset = firstPassage.startOffset,
+            placeholderKind = state.wireKey,
+            placeholderSessionId = targetSession.id,
+            placeholderShotId = shot.id
+        )
     }
     return result.sortedBy { it.anchor }
 }

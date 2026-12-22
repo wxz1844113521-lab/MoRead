@@ -191,11 +191,9 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             shot.status in setOf(ShotStatus.APPROVED, ShotStatus.PAUSED)
         }.map { it.id }
         if (sendableIds.isEmpty() && skippedDrafts) return NEEDS_APPROVAL
-        val immersive = policy.mode == IllustrationAutomationMode.IMMERSIVE
-        val continueOnShotFailure = policy.mode in setOf(
-            IllustrationAutomationMode.AUTO_ILLUSTRATION,
-            IllustrationAutomationMode.IMMERSIVE
-        )
+        val autoAdopt = policy.mode == IllustrationAutomationMode.IMMERSIVE ||
+            policy.mode == IllustrationAutomationMode.AUTO_ILLUSTRATION
+        val continueOnShotFailure = autoAdopt
         if (sendableIds.isNotEmpty()) {
             runtime.service.generateApproved(
                 session.id,
@@ -208,7 +206,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 },
                 continueOnShotFailure = continueOnShotFailure,
                 onShotCandidateReady = { shotId ->
-                    if (immersive) {
+                    if (autoAdopt) {
                         progress.beforeAutomaticAdoption()
                         runtime.service.adoptSelected(session.id, listOf(shotId))
                         val adopted = runtime.sessions.get(session.id).shots.count { it.status == ShotStatus.ADOPTED }
@@ -227,7 +225,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         if (current.shots.any { it.status !in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED) }) {
             return incompleteOutcome(current)
         }
-        if (policy.mode != IllustrationAutomationMode.IMMERSIVE) return NEEDS_ADOPTION
+        if (!autoAdopt) return NEEDS_ADOPTION
         // 阅读前预生成同样允许沉浸阅读直接采用：读到该章时插图已经就位。
         val candidates = current.shots.filter { it.status == ShotStatus.CANDIDATE }.map { it.id }
         if (candidates.isNotEmpty()) {

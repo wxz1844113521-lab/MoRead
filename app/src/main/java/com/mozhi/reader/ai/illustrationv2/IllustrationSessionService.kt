@@ -54,8 +54,21 @@ class IllustrationSessionService(
             val target = latest.shots.first { it.id == shotId }
             require(target.status in ANALYZABLE_STATUSES)
             require(target.adoptionPendingVersionId == null)
-            val version = ShotVersion(UUID.randomUUID().toString(), target.activeVersionId, frozen,
-                createdAt = System.currentTimeMillis(), error = draftPromptNotice(latest.input, frozen))
+            val syncedFrozen = if (
+                latest.input.stDirector != null &&
+                latest.input.bodyHash == input.bodyHash &&
+                latest.input.configFingerprint == input.configFingerprint &&
+                latest.input.lore.fingerprint == input.lore.fingerprint &&
+                sessionFingerprint(latest.input) != frozen.approvedInputFingerprint
+            ) {
+                val updatedFp = sessionFingerprint(latest.input)
+                frozen.copy(
+                    approvedInputFingerprint = updatedFp,
+                    fingerprint = fingerprint(updatedFp + frozen.recipe.encode())
+                )
+            } else frozen
+            val version = ShotVersion(UUID.randomUUID().toString(), target.activeVersionId, syncedFrozen,
+                createdAt = System.currentTimeMillis(), error = draftPromptNotice(latest.input, syncedFrozen))
             repository.update(sessionId) { current -> current.copy(shots = current.shots.map {
                 if (it.id == shotId) it.copy(status = ShotStatus.REVIEW, versions = it.versions + version, activeVersionId = version.id) else it
             }) }

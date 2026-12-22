@@ -97,7 +97,8 @@ internal fun ReaderArtQuickSheet(
     onRedrawInPlace: (() -> Unit)? = null,
     onEditInPlace: (() -> Unit)? = null,
     onOpenStudioPolish: (() -> Unit)? = null,
-    onTranslatePrompt: (suspend (String) -> String)? = null
+    onTranslatePrompt: (suspend (String) -> String)? = null,
+    extraStylePrefixes: List<String> = emptyList()
 ) {
     var showPrompt by remember { mutableStateOf(false) }
     var removeConfirm by remember { mutableStateOf<Boolean?>(null) }
@@ -381,6 +382,7 @@ internal fun ReaderArtQuickSheet(
         ReaderPromptDetailDialog(
             rawPrompt = art?.prompt.orEmpty(),
             recipeJson = art?.recipeJson,
+            extraStylePrefixes = extraStylePrefixes,
             onTranslate = onTranslatePrompt,
             onDismiss = { showPrompt = false }
         )

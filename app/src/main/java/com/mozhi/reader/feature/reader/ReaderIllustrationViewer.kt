@@ -6,9 +6,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +61,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -172,6 +180,10 @@ internal fun ReaderIllustrationViewerContent(
     var offsetX by remember(index) { mutableFloatStateOf(0f) }
     var offsetY by remember(index) { mutableFloatStateOf(0f) }
     var chromeVisible by remember { mutableStateOf(initialChromeVisible) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val gestureScope = rememberCoroutineScope()
+    var pendingSingleTapJob by remember(index) { mutableStateOf<Job?>(null) }
+    var lastTapUpTime by remember(index) { mutableStateOf(0L) }
     fun goTo(target: Int) {
         if (target !in plan.paths.indices || target == index) return
         val from = plan.slots.getOrNull(index)
@@ -203,46 +215,87 @@ internal fun ReaderIllustrationViewerContent(
                 }
             }
     ) {
-        // Full-bleed interactive image canvas
+        // Full-bleed interactive image canvas (single unified gesture state machine)
         Box(
             Modifier
                 .fillMaxSize()
                 .clipToBounds()
-                .pointerInput(index) {
-                    detectTapGestures(
-                        onTap = { chromeVisible = !chromeVisible },
-                        onDoubleTap = {
-                            if (scale > 1.05f) {
-                                scale = 1f; offsetX = 0f; offsetY = 0f
-                            } else {
-                                scale = 2.5f
-                            }
-                        }
-                    )
-                }
+                .onSizeChanged { canvasSize = it }
                 .pointerInput(index, plan.paths) {
-                    var totalDrag = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { totalDrag = 0f },
-                        onDragEnd = {
-                            if (scale <= 1.05f) {
-                                if (totalDrag <= -80f) goTo(index + 1)
-                                else if (totalDrag >= 80f) goTo(index - 1)
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startTime = System.currentTimeMillis()
+                        var totalDragX = 0f
+                        var totalDragY = 0f
+                        var maxPointers = 1
+                        var movedPastSlop = false
+                        var consumedPinch = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            if (pressed.size > maxPointers) maxPointers = pressed.size
+                            if (pressed.size >= 2) {
+                                consumedPinch = true
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                val nextScale = (scale * zoomChange).coerceIn(1f, 6f)
+                                scale = nextScale
+                                if (nextScale > 1.05f) {
+                                    val maxX = canvasSize.width * (nextScale - 1f) / 2f
+                                    val maxY = canvasSize.height * (nextScale - 1f) / 2f
+                                    offsetX = (offsetX + panChange.x).coerceIn(-maxX, maxX)
+                                    offsetY = (offsetY + panChange.y).coerceIn(-maxY, maxY)
+                                } else {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                                event.changes.forEach { it.consume() }
+                            } else {
+                                val pan = event.calculatePan()
+                                totalDragX += pan.x
+                                totalDragY += pan.y
+                                if (abs(totalDragX) > touchSlop || abs(totalDragY) > touchSlop) {
+                                    movedPastSlop = true
+                                }
+                                if (scale > 1.05f && movedPastSlop) {
+                                    val maxX = canvasSize.width * (scale - 1f) / 2f
+                                    val maxY = canvasSize.height * (scale - 1f) / 2f
+                                    offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
+                                    offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
+                                    event.changes.forEach { it.consume() }
+                                } else if (scale <= 1.05f && abs(totalDragX) > touchSlop && abs(totalDragX) >= abs(totalDragY)) {
+                                    event.changes.forEach { it.consume() }
+                                }
                             }
                         }
-                    ) { _, dragAmount ->
-                        if (scale <= 1.05f) totalDrag += dragAmount
-                    }
-                }
-                .pointerInput(index) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        scale = (scale * zoom).coerceIn(1f, 6f)
-                        if (scale > 1.05f) {
-                            offsetX += pan.x
-                            offsetY += pan.y
-                        } else {
-                            offsetX = 0f; offsetY = 0f
+                        if (!consumedPinch && maxPointers == 1) {
+                            if (movedPastSlop && scale <= 1.05f) {
+                                if (totalDragX <= -80f) goTo(index + 1)
+                                else if (totalDragX >= 80f) goTo(index - 1)
+                            } else if (!movedPastSlop && (System.currentTimeMillis() - startTime) < 300L) {
+                                val now = System.currentTimeMillis()
+                                if (now - lastTapUpTime in 1L..260L) {
+                                    pendingSingleTapJob?.cancel()
+                                    pendingSingleTapJob = null
+                                    lastTapUpTime = 0L
+                                    if (scale > 1.05f) {
+                                        scale = 1f; offsetX = 0f; offsetY = 0f
+                                    } else {
+                                        scale = 2.5f
+                                    }
+                                } else {
+                                    lastTapUpTime = now
+                                    pendingSingleTapJob?.cancel()
+                                    pendingSingleTapJob = gestureScope.launch {
+                                        delay(260L)
+                                        chromeVisible = !chromeVisible
+                                    }
+                                }
+                            }
                         }
+                        down.consume()
                     }
                 },
             contentAlignment = Alignment.Center

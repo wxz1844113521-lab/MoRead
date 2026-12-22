@@ -55,10 +55,13 @@ import kotlinx.coroutines.CancellationException
 internal fun ReaderPromptDetailDialog(
     rawPrompt: String,
     recipeJson: String? = null,
+    extraStylePrefixes: List<String> = emptyList(),
     onTranslate: (suspend (String) -> String)? = null,
     onDismiss: () -> Unit
 ) {
-    val breakdown = remember(rawPrompt, recipeJson) { PromptBreakdownSupport.parse(rawPrompt, recipeJson) }
+    val breakdown = remember(rawPrompt, recipeJson, extraStylePrefixes) {
+        PromptBreakdownSupport.parse(rawPrompt, recipeJson, extraStylePrefixes)
+    }
     val translations = remember(breakdown) { mutableStateMapOf<String, String>() }
     val translating = remember(breakdown) { mutableStateMapOf<String, Boolean>() }
     val failures = remember(breakdown) { mutableStateMapOf<String, Boolean>() }

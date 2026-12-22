@@ -1082,8 +1082,9 @@ fun ReaderScreen(
         LaunchedEffect(readerSettings.imagePickParagraph) { screenState.imagePick.mode(readerSettings.imagePickParagraph) }
         val illustrateChapter: () -> Unit = {
             screenState.imagePick.cancel()
+            screenState.illustrationQuickPanelVisible = false
             screenState.chromeVisible = false
-            onOpenIllustration(ReaderIllustrationRequest(bookId, state.currentChapterIndex, emptyList(), chapterMode = true))
+            viewModel.startIllustrationBatch(state.currentChapterIndex, 1)
         }
         ReaderImagePickOverlay(screenState.imagePick, palette, illustrateChapter) {
             coroutineScope.launch {

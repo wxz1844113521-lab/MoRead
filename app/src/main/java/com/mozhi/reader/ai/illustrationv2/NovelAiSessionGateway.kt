@@ -251,7 +251,7 @@ class NovelAiSessionGateway(
             charOffset = offset, textAnchorJson = shotAnchor(input, shot), sourceText = passages.joinToString("\n…\n") { it.text },
             prompt = recipe.promptOverride, castKeys = sessionJson.encodeToString(recipe.cast.map { it.characterKey }),
             imagePath = asset.path, mediaType = asset.mediaType, pixelWidth = asset.width, pixelHeight = asset.height,
-            recipeJson = asset.recipeJson, createdAt = asset.createdAt)
+            recipeJson = asset.recipeJson, createdAt = System.currentTimeMillis())
         return illustrations.keepStudioCandidate(candidate, replace = replace).toSessionAsset()
     }
 

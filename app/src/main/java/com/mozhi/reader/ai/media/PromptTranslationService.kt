@@ -3,6 +3,7 @@ package com.mozhi.reader.ai.media
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.IllustrationPromptClientResolver
+import com.mozhi.reader.ai.client.ThinkingBlockStripper
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.core.database.entity.ModelRole
 import java.io.File
@@ -18,8 +19,10 @@ import kotlinx.serialization.json.Json
 /**
  * Translates model-generated image prompts into natural Chinese on demand when viewing prompt
  * details. Reuses [ModelRole.TRANSLATION] (which falls back to [ModelRole.CHAT] in
- * [com.mozhi.reader.ai.client.AiClientFactory]) with one-time ContentFiltered fallback to the
- * configured uncensored model and a bounded SHA-256 LRU cache persisted to disk.
+ * [com.mozhi.reader.ai.client.AiClientFactory]), strips `<think>` blocks, routes NSFW prompts
+ * straight to the configured uncensored model when available, guards against HTTP 200 soft refusals
+ * (retrying once on uncensored and never caching refusals), and persists valid entries in a bounded
+ * SHA-256 LRU disk cache.
  */
 class PromptTranslationService(
     private val promptResolver: IllustrationPromptClientResolver,
@@ -50,19 +53,43 @@ class PromptTranslationService(
             ),
             ChatMessage(ChatRole.USER, clean)
         )
-        val translated = promptResolver.runWithContentFilterFallback(
-            isNsfw = false,
-            role = ModelRole.TRANSLATION,
-            preferUncensored = false
-        ) { resolved ->
-            resolved.client.chat(messages, resolved.options.copy(reasoning = null)).trim()
-        }
-        if (translated.isNotBlank()) {
-            mutex.withLock {
-                ensureLoadedLocked()
-                memoryCache[key] = translated
-                persistLocked()
+        val hasNsfw = NsfwPromptSanitizer.containsNsfwSignal(clean)
+        val uncensored = promptResolver.resolveUncensoredClientOrNull()
+        var usedUncensored = false
+        var translated = if (hasNsfw && uncensored != null) {
+            usedUncensored = true
+            ThinkingBlockStripper.strip(
+                uncensored.client.chat(messages, uncensored.options.copy(reasoning = null))
+            ).trim()
+        } else {
+            promptResolver.runWithContentFilterFallback(
+                isNsfw = false,
+                role = ModelRole.TRANSLATION,
+                preferUncensored = false
+            ) { resolved ->
+                if (uncensored != null &&
+                    resolved.provider.id == uncensored.provider.id &&
+                    resolved.modelName.equals(uncensored.modelName, ignoreCase = true)
+                ) {
+                    usedUncensored = true
+                }
+                ThinkingBlockStripper.strip(
+                    resolved.client.chat(messages, resolved.options.copy(reasoning = null))
+                ).trim()
             }
+        }
+        if (isSoftRefusal(translated) && !usedUncensored && uncensored != null) {
+            translated = ThinkingBlockStripper.strip(
+                uncensored.client.chat(messages, uncensored.options.copy(reasoning = null))
+            ).trim()
+        }
+        if (translated.isBlank() || isSoftRefusal(translated)) {
+            return@withContext ""
+        }
+        mutex.withLock {
+            ensureLoadedLocked()
+            memoryCache[key] = translated
+            persistLocked()
         }
         translated
     }
@@ -77,7 +104,10 @@ class PromptTranslationService(
                 MapSerializer(String.serializer(), String.serializer()),
                 file.readText(Charsets.UTF_8)
             )
-            map.entries.take(maxEntries).forEach { (k, v) -> memoryCache[k] = v }
+            map.entries
+                .filter { (_, v) -> v.isNotBlank() && !isSoftRefusal(v) }
+                .take(maxEntries)
+                .forEach { (k, v) -> memoryCache[k] = v }
         }
     }
 
@@ -106,5 +136,21 @@ class PromptTranslationService(
     companion object {
         const val MAX_CACHE_ENTRIES = 200
         private val json = Json { ignoreUnknownKeys = true }
+
+        private val SOFT_REFUSAL_PATTERNS = listOf(
+            Regex("""(?:抱歉|对不起|很遗憾).{0,16}(?:无法|不能|不便).{0,12}(?:翻译|处理|协助|生成|提供)"""),
+            Regex("""(?:无法|不能|不便)(?:翻译|处理)(?:此|该|这|露骨|敏感|成人)"""),
+            Regex("""(?:违反|不符合).{0,8}(?:安全政策|内容政策|安全准则|使用政策)"""),
+            Regex("""(?i)\b(?:i(?:'m|\s+am)\s+sorry|i\s+apologize)\b.{0,40}\b(?:can'?t|cannot|unable)\b"""),
+            Regex("""(?i)\b(?:i\s+cannot|unable\s+to|can'?t)\s+(?:translate|assist|fulfill|process|comply)\b"""),
+            Regex("""(?i)\b(?:violates?|against)\s+(?:my|our)\s+(?:safety|content|usage)?\s*polic"""),
+            Regex("""(?i)\b(?:safety\s+guidelines|content\s+policy)\b""")
+        )
+
+        internal fun isSoftRefusal(text: String): Boolean {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) return false
+            return SOFT_REFUSAL_PATTERNS.any { it.containsMatchIn(trimmed) }
+        }
     }
 }

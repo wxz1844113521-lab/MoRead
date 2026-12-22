@@ -4,57 +4,119 @@ import com.mozhi.reader.ai.illustrationv2.FrozenPrompt
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.ShotVersion
 import com.mozhi.reader.ai.illustrationv2.fingerprint
+import com.mozhi.reader.ai.illustrationv2.generateSingleApprovedShot
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
+import com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationProgress
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-internal suspend fun processStreamingShotBatch(
+/**
+ * Processes a single streamed shot asynchronously under [permits]:
+ * analyze -> deterministic draft cleanup (or explicit FAILED with Chinese error) -> approve ->
+ * generate -> auto-adopt (when [autoAdopt] is true).
+ */
+internal suspend fun processSingleStreamingShot(
     runtime: NovelAiIllustrationRuntime,
     sessionId: String,
-    shotIds: List<String>,
+    shotId: String,
     progress: IllustrationAutomationProgress,
-    immersive: Boolean,
-    concurrency: Int,
-    interShotCooldownMillis: Long,
-    interShotCooldown: suspend (Long) -> Unit
+    callbackMutex: Mutex,
+    permits: Semaphore,
+    autoAdopt: Boolean
 ) {
-    val approvedIds = ArrayList<String>()
-    for (shotId in shotIds) {
-        try {
-            runtime.service.analyze(sessionId, shotId)
-            val afterAnalyze = runtime.sessions.get(sessionId).shots.first { it.id == shotId }
-            val frozen = afterAnalyze.activeVersionOrNull()?.frozenPrompt
-            if (frozen != null && !frozen.draft) {
-                runtime.service.approve(sessionId, shotId, frozen.fingerprint)
-                approvedIds += shotId
+    val approved = try {
+        runtime.service.analyze(sessionId, shotId)
+        val approvedPrompt = runtime.service.sessionLock(sessionId).withLock {
+            val session = runtime.sessions.get(sessionId)
+            val shot = session.shots.first { it.id == shotId }
+            val active = shot.activeVersionOrNull() ?: return@withLock null
+            val frozen = active.frozenPrompt
+            if (!frozen.draft) return@withLock frozen
+            val caps = runtime.clients.imageGeneration(session.input.schemeId).client.capabilities
+            val allowNonTag = session.input.stDirector?.presetId == "builtin-multi-shot"
+            val repaired = StPresetFrozenPrompt.repairDraftPrompt(
+                positive = frozen.positive,
+                negative = frozen.negative,
+                characters = frozen.character,
+                characterNegatives = frozen.characterNegativePrompts,
+                caps = caps
+            )
+            val repairedPositive = repaired.positive
+            val repairedChars = repaired.characters
+            if (repairedPositive.isBlank() || repairedChars.any { it.isBlank() }) {
+                throw IllegalStateException("提示词清洗后为空，已停止该镜头并标记失败。")
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            markShotFailed(runtime, sessionId, shotId, error)
+            StPresetFrozenPrompt.validate(
+                repairedPositive, repaired.negative, repairedChars, caps, allowNonTag = allowNonTag
+            )
+            val updatedRecipe = frozen.recipe.copy(
+                promptOverride = repairedPositive,
+                style = frozen.recipe.style.copy(negative = repaired.negative),
+                frozenCharacterPrompts = repairedChars,
+                characterNegativePrompts = repaired.characterNegatives
+            )
+            val updatedFp = sessionFingerprint(session.input)
+            val repairedFrozen = frozen.copy(
+                recipe = updatedRecipe,
+                baseRecipe = updatedRecipe,
+                positive = repairedPositive,
+                negative = repaired.negative,
+                character = repairedChars,
+                characterNegativePrompts = repaired.characterNegatives,
+                draft = false,
+                approvedInputFingerprint = updatedFp,
+                fingerprint = fingerprint(updatedFp + updatedRecipe.encode())
+            )
+            runtime.service.gateway.validateReview(session.input, repairedFrozen)
+            runtime.sessions.update(sessionId) { current ->
+                current.copy(shots = current.shots.map { item ->
+                    if (item.id != shotId) item else item.copy(
+                        versions = item.versions.map { v ->
+                            if (v.id == active.id) v.copy(frozenPrompt = repairedFrozen, error = "") else v
+                        }
+                    )
+                })
+            }
+            repairedFrozen
         }
+        if (approvedPrompt == null) {
+            markShotFailed(runtime, sessionId, shotId, IllegalStateException("提示词分析结果为空，已标记失败。"))
+            false
+        } else {
+            runtime.service.approve(sessionId, shotId, approvedPrompt.fingerprint)
+            true
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        markShotFailed(runtime, sessionId, shotId, error)
+        false
     }
-    if (approvedIds.isEmpty()) return
-    runtime.service.generateApproved(
-        sessionId,
-        approvedIds,
-        candidatesPerShot = 1,
-        beforeImageRequest = progress::beforeImageRequest,
-        onImageRequestSettled = progress::imageRequestFinished,
-        onImageGenerated = { expected, generated ->
-            progress.imageGenerated(sessionId, expected, generated)
-        },
-        continueOnShotFailure = true,
-        onShotCandidateReady = { readyId ->
-            if (immersive) adoptStreamedShot(runtime, sessionId, readyId, progress)
-        },
-        interShotCooldownMillis = interShotCooldownMillis,
-        interShotCooldown = interShotCooldown,
-        concurrency = concurrency.coerceIn(1, 4)
-    )
+    if (!approved) return
+    permits.withPermit {
+        runtime.service.generateSingleApprovedShot(
+            sessionId = sessionId,
+            shotId = shotId,
+            continueOnShotFailure = true,
+            beforeImageRequest = { key, count -> callbackMutex.withLock { progress.beforeImageRequest(key, count) } },
+            onImageRequestSettled = { key -> callbackMutex.withLock { progress.imageRequestFinished(key) } },
+            onImageGenerated = { expected, generated ->
+                callbackMutex.withLock { progress.imageGenerated(sessionId, expected, generated) }
+            },
+            onShotCandidateReady = { readyId ->
+                if (autoAdopt) {
+                    callbackMutex.withLock { adoptStreamedShot(runtime, sessionId, readyId, progress) }
+                }
+            }
+        )
+    }
 }
 
 private suspend fun adoptStreamedShot(
@@ -69,7 +131,7 @@ private suspend fun adoptStreamedShot(
         val adopted = runtime.sessions.get(sessionId).shots.count { it.status == ShotStatus.ADOPTED }
         progress.imagesAdopted(sessionId, adopted)
     } else {
-        val reason = result.failed.firstOrNull()?.second.orEmpty()
+        val reason = result.failed.firstOrNull()?.second.orEmpty().ifBlank { "自动采用插图失败。" }
         markShotFailed(runtime, sessionId, shotId, IllegalStateException(reason))
     }
 }
@@ -82,44 +144,46 @@ private suspend fun markShotFailed(
 ) = withContext(NonCancellable) {
     val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
     runCatching {
-        runtime.sessions.update(sessionId) { current ->
-            current.copy(shots = current.shots.map { shot ->
-                if (shot.id != shotId) shot else {
-                    val active = shot.activeVersionOrNull()
-                    val activeStatus = active?.status
-                    if (activeStatus in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED)) return@map shot
-                    val activeId = shot.activeVersionId
-                    val versions = if (activeId != null && active != null) {
-                        shot.versions.map { version ->
-                            if (version.id == activeId) version.copy(status = ShotStatus.FAILED, error = detail) else version
+        runtime.service.sessionLock(sessionId).withLock {
+            runtime.sessions.update(sessionId) { current ->
+                current.copy(shots = current.shots.map { shot ->
+                    if (shot.id != shotId) shot else {
+                        val active = shot.activeVersionOrNull()
+                        val activeStatus = active?.status
+                        if (activeStatus in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED)) return@map shot
+                        val activeId = shot.activeVersionId
+                        val versions = if (activeId != null && active != null) {
+                            shot.versions.map { version ->
+                                if (version.id == activeId) version.copy(status = ShotStatus.FAILED, error = detail) else version
+                            }
+                        } else {
+                            shot.versions + ShotVersion(
+                                id = UUID.randomUUID().toString(),
+                                frozenPrompt = FrozenPrompt(
+                                    recipe = current.input.recipe,
+                                    positive = shot.summary,
+                                    negative = "",
+                                    character = emptyList(),
+                                    loreFingerprint = current.input.lore.fingerprint,
+                                    configFingerprint = current.input.configFingerprint,
+                                    bodyHash = current.input.bodyHash,
+                                    fingerprint = "",
+                                    approvedInputFingerprint = sessionFingerprint(current.input),
+                                    baseRecipe = current.input.recipe
+                                ),
+                                status = ShotStatus.FAILED,
+                                createdAt = System.currentTimeMillis(),
+                                error = detail
+                            )
                         }
-                    } else {
-                        shot.versions + ShotVersion(
-                            id = UUID.randomUUID().toString(),
-                            frozenPrompt = FrozenPrompt(
-                                recipe = current.input.recipe,
-                                positive = shot.summary,
-                                negative = "",
-                                character = emptyList(),
-                                loreFingerprint = current.input.lore.fingerprint,
-                                configFingerprint = current.input.configFingerprint,
-                                bodyHash = current.input.bodyHash,
-                                fingerprint = "",
-                                approvedInputFingerprint = sessionFingerprint(current.input),
-                                baseRecipe = current.input.recipe
-                            ),
+                        shot.copy(
                             status = ShotStatus.FAILED,
-                            createdAt = System.currentTimeMillis(),
-                            error = detail
+                            versions = versions,
+                            activeVersionId = activeId ?: versions.last().id
                         )
                     }
-                    shot.copy(
-                        status = ShotStatus.FAILED,
-                        versions = versions,
-                        activeVersionId = activeId ?: versions.last().id
-                    )
-                }
-            })
+                })
+            }
         }
     }
 }

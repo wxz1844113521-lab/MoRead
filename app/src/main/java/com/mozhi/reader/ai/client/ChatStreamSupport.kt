@@ -59,14 +59,14 @@ internal suspend fun <T> collectStreamWithIdleTimeout(
 
 /**
  * Shared streaming aggregation + controlled backoff retry for planning and prompt-rewriting calls:
- * 1. Prefers [ChatApiClient.chatStream] with a 300s idle window (refreshed by [ChatDelta.Reasoning]).
+ * 1. Prefers [ChatApiClient.chatStream] with a 90s idle window (refreshed by [ChatDelta.Reasoning]).
  * 2. Falls back to long-timeout [ChatApiClient.chat] ONLY when the channel explicitly rejects
  *    streaming (HTTP 400/404/405, [AiClientException.Unsupported], or an empty-stream protocol error).
  * 3. Retries up to [maxRetries] times with backoff on 429/502/503/504, network/timeout jitter, or
  *    truncated replies; never swallows 401/403/429/5xx to double-send a blocking request.
  */
 internal object ChatStreamSupport {
-    const val DEFAULT_STREAM_IDLE_TIMEOUT_MS = 300_000L
+    const val DEFAULT_STREAM_IDLE_TIMEOUT_MS = 90_000L
     const val DEFAULT_MAX_RETRIES = 2
     private const val BASE_RETRY_DELAY_MS = 1_500L
     private val RETRYABLE_HTTP_CODES = setOf(429, 502, 503, 504)

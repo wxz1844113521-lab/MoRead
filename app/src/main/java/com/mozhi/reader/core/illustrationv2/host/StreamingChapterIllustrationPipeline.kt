@@ -29,11 +29,16 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -200,48 +205,60 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             )
             progress.analysisPrepared(session.id, first.expectedTotalHint.coerceAtLeast(1))
 
-            val immersive = policy.mode == IllustrationAutomationMode.IMMERSIVE
-            val pendingShotIds = ArrayList<String>()
-            suspend fun appendAndQueue(items: List<StreamedShotEnvelope>) {
-                if (items.isEmpty()) return
-                val ordered = items.sortedBy { it.passage.startOffset }
-                pendingShotIds += appendStreamedShots(session.id, chapter.body, chapter.readableEnd, ordered)
+            val autoAdopt = policy.mode == IllustrationAutomationMode.IMMERSIVE ||
+                policy.mode == IllustrationAutomationMode.AUTO_ILLUSTRATION
+            val concurrency = runtime.executionSettings.current().imageConcurrency.coerceIn(1, 4)
+            val permits = Semaphore(concurrency)
+            val callbackMutex = Mutex()
+            val workerJobs = ArrayList<Job>()
+            var knownTotalHint = first.expectedTotalHint.coerceAtLeast(1)
+
+            fun launchShotWorker(shotId: String) {
+                workerJobs += launch {
+                    processSingleStreamingShot(
+                        runtime = runtime,
+                        sessionId = session.id,
+                        shotId = shotId,
+                        progress = progress,
+                        callbackMutex = callbackMutex,
+                        permits = permits,
+                        autoAdopt = autoAdopt
+                    )
+                }
             }
-            pendingShotIds += session.shots.first().id
+
+            // Shot #1 starts generating immediately without waiting for shot #2..N from the LLM stream.
+            launchShotWorker(session.shots.first().id)
 
             while (true) {
-                val arrived = mutableListOf<StreamedShotEnvelope>()
+                val next = channel.receiveCatching().getOrNull() ?: break
+                val batch = mutableListOf(next)
                 while (true) {
                     val extra = channel.tryReceive().getOrNull() ?: break
-                    arrived += extra
+                    batch += extra
                 }
-                appendAndQueue(arrived)
-                if (pendingShotIds.isEmpty()) {
-                    val next = channel.receiveCatching().getOrNull() ?: break
-                    val batch = mutableListOf(next)
-                    while (true) {
-                        val extra = channel.tryReceive().getOrNull() ?: break
-                        batch += extra
+                val ordered = batch.sortedBy { it.passage.startOffset }
+                val addedIds = appendStreamedShots(session.id, effectiveChapter.body, effectiveChapter.readableEnd, ordered)
+                val currentShotCount = runtime.service.sessionLock(session.id).withLock {
+                    runtime.sessions.get(session.id).shots.size
+                }
+                if (currentShotCount > knownTotalHint) {
+                    knownTotalHint = currentShotCount
+                    callbackMutex.withLock {
+                        progress.analysisPrepared(session.id, knownTotalHint)
                     }
-                    appendAndQueue(batch)
                 }
-                val readyIds = sortShotIdsByStartOffset(runtime, session.id, pendingShotIds)
-                pendingShotIds.clear()
-                val concurrency = runtime.executionSettings.current().imageConcurrency
-                processStreamingShotBatch(
-                    runtime = runtime,
-                    sessionId = session.id,
-                    shotIds = readyIds,
-                    progress = progress,
-                    immersive = immersive,
-                    concurrency = concurrency,
-                    interShotCooldownMillis = interShotCooldownMillis,
-                    interShotCooldown = interShotCooldown
-                )
+                addedIds.forEach(::launchShotWorker)
             }
 
             producer.join()
-            val finalSession = runtime.sessions.get(session.id)
+            workerJobs.joinAll()
+            runtime.service.activeGeneratingSessions.remove(session.id)
+            val finalSession = runtime.service.sessionLock(session.id).withLock {
+                runtime.sessions.update(session.id) { current ->
+                    com.mozhi.reader.ai.illustrationv2.applyCompletedGenerationSession(current)
+                }
+            }
             if (finalSession.shots.any { it.status == ShotStatus.UNKNOWN || it.activeVersionOrNull()?.status == ShotStatus.UNKNOWN }) {
                 return@coroutineScope IllustrationAutomationOutcome.UNKNOWN_RESULT
             }
@@ -257,7 +274,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             if (producerError != null && !emittedAny) {
                 throw producerError!!
             }
-            if (!immersive) {
+            if (!autoAdopt) {
                 return@coroutineScope IllustrationAutomationOutcome.NEEDS_ADOPTION
             }
             if (finalSession.shots.all { it.status == ShotStatus.ADOPTED }) {
@@ -317,53 +334,55 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         batch: List<StreamedShotEnvelope>
     ): List<String> = withContext(NonCancellable) {
         val addedIds = ArrayList<String>(batch.size)
-        runtime.sessions.update(sessionId) { current ->
-            val startOrder = current.shots.size
-            val preparedPassages = batch.mapIndexed { idx, item ->
-                item.passage.copy(id = "st-img-${startOrder + idx}", stableAnchor = "")
-            }
-            val verifiedPassages = validateHostPassages(
-                body = body,
-                readableEnd = readableEnd,
-                chapterIndex = current.input.chapterIndex,
-                passages = preparedPassages
-            )
-            val newPassages = current.input.passages + verifiedPassages
-            val existingSnap = current.input.stDirector
-            val newSnap = existingSnap?.copy(
-                images = existingSnap.images + batch.mapIndexed { i, item ->
-                    item.stImage.copy(order = startOrder + i)
+        runtime.service.sessionLock(sessionId).withLock {
+            runtime.sessions.update(sessionId) { current ->
+                val startOrder = current.shots.size
+                val preparedPassages = batch.mapIndexed { idx, item ->
+                    item.passage.copy(id = "st-img-${startOrder + idx}", stableAnchor = "")
                 }
-            )
-            val newInput = current.input.copy(passages = newPassages, stDirector = newSnap)
-            val newFingerprint = sessionFingerprint(newInput)
-            val updatedExistingShots = current.shots.map { shot ->
-                shot.copy(
-                    versions = shot.versions.map { v ->
-                        v.copy(
-                            frozenPrompt = v.frozenPrompt.copy(
-                                approvedInputFingerprint = newFingerprint,
-                                fingerprint = fingerprint(newFingerprint + v.frozenPrompt.recipe.encode())
-                            )
-                        )
+                val verifiedPassages = validateHostPassages(
+                    body = body,
+                    readableEnd = readableEnd,
+                    chapterIndex = current.input.chapterIndex,
+                    passages = preparedPassages
+                )
+                val newPassages = current.input.passages + verifiedPassages
+                val existingSnap = current.input.stDirector
+                val newSnap = existingSnap?.copy(
+                    images = existingSnap.images + batch.mapIndexed { i, item ->
+                        item.stImage.copy(order = startOrder + i)
                     }
                 )
+                val newInput = current.input.copy(passages = newPassages, stDirector = newSnap)
+                val newFingerprint = sessionFingerprint(newInput)
+                val updatedExistingShots = current.shots.map { shot ->
+                    shot.copy(
+                        versions = shot.versions.map { v ->
+                            v.copy(
+                                frozenPrompt = v.frozenPrompt.copy(
+                                    approvedInputFingerprint = newFingerprint,
+                                    fingerprint = fingerprint(newFingerprint + v.frozenPrompt.recipe.encode())
+                                )
+                            )
+                        }
+                    )
+                }
+                val newShots = batch.mapIndexed { idx, item ->
+                    val id = UUID.randomUUID().toString()
+                    addedIds += id
+                    val passage = verifiedPassages[idx]
+                    PlannedShot(
+                        id = id,
+                        order = startOrder + idx,
+                        passageIds = listOf(passage.id),
+                        summary = item.proposal.summary,
+                        suggestedFraming = item.proposal.suggestedFraming,
+                        characterKeys = item.proposal.characterKeys,
+                        loreWindow = LoreMatcher.windowBefore(body, passage.startOffset, readableEnd)
+                    )
+                }
+                current.copy(input = newInput, shots = updatedExistingShots + newShots)
             }
-            val newShots = batch.mapIndexed { idx, item ->
-                val id = UUID.randomUUID().toString()
-                addedIds += id
-                val passage = verifiedPassages[idx]
-                PlannedShot(
-                    id = id,
-                    order = startOrder + idx,
-                    passageIds = listOf(passage.id),
-                    summary = item.proposal.summary,
-                    suggestedFraming = item.proposal.suggestedFraming,
-                    characterKeys = item.proposal.characterKeys,
-                    loreWindow = LoreMatcher.windowBefore(body, passage.startOffset, readableEnd)
-                )
-            }
-            current.copy(input = newInput, shots = updatedExistingShots + newShots)
         }
         addedIds
     }

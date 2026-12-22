@@ -2377,6 +2377,7 @@ class ReaderViewModel @Inject constructor(
         ).also { promptTranslator = it }
         return svc.translatePrompt(rawPrompt)
     }
+    internal fun illustrationRuntime(): NovelAiIllustrationRuntime = novelAiRuntime
     override fun onCleared() {
         contentHook = null
         if (paneHolderDelegate.isInitialized()) paneHolder.release()

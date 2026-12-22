@@ -13,6 +13,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.feature.illustrationv2.host.IllustrationHostState
+import com.mozhi.reader.ui.components.MoReadWheelOption
+import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
+import com.mozhi.reader.ui.components.MoReadWheelSettingRow
 
 @Composable
 internal fun ChapterPlanButton(state: IllustrationHostState, onChapter: () -> Unit, modifier: Modifier = Modifier) {
@@ -43,6 +46,8 @@ internal fun ChapterPlanDialog(
     onStart: (Int, Boolean) -> Unit
 ) {
     val chapter = state.chapter
+    var limitPickerOpen by remember { mutableStateOf(false) }
+    val normalizedLimit = limit.coerceIn(1, 20)
     val issue = when {
         state.busy -> stringResource(R.string.iv2_center_loading)
         chapter == null -> state.error ?: stringResource(R.string.iv2_center_loading)
@@ -58,18 +63,19 @@ internal fun ChapterPlanDialog(
                     Text(stringResource(if (chapter.readableEnd < chapter.body.length) R.string.chapter_plan_partial
                         else R.string.chapter_plan_full, chapter.readableEnd))
                 }
-                Text(stringResource(R.string.chapter_plan_limit), style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    listOf(2, 5, 10).forEach { count ->
-                        FilterChip(selected = limit == count, onClick = { onLimitChange(count) },
-                            label = { Text(stringResource(R.string.chapter_plan_count, count)) })
-                    }
-                }
+                MoReadWheelSettingRow(
+                    title = stringResource(R.string.v139_exec_shots_title),
+                    subtitle = stringResource(R.string.chapter_plan_limit),
+                    valueText = stringResource(R.string.chapter_plan_count, normalizedLimit),
+                    onClick = { limitPickerOpen = true },
+                    valueTestTag = "chapter-plan-limit-value",
+                    modifier = Modifier.testTag("chapter-plan-limit-row")
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = prepare, onCheckedChange = onPrepareChange, modifier = Modifier.testTag("chapter-prepare"))
                     Text(stringResource(R.string.chapter_plan_prepare))
                 }
-                Text(stringResource(R.string.chapter_plan_cost, if (prepare) limit + 1 else 1),
+                Text(stringResource(R.string.chapter_plan_cost, if (prepare) normalizedLimit + 1 else 1),
                     style = MaterialTheme.typography.bodySmall)
                 if (state.drafts.isNotEmpty()) Text(stringResource(R.string.chapter_plan_replace),
                     color = MaterialTheme.colorScheme.primary)
@@ -77,8 +83,23 @@ internal fun ChapterPlanDialog(
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chapter-plan-issue"))
             }
         }, confirmButton = {
-            Button(enabled = issue == null, onClick = { onStart(limit, prepare) }, modifier = Modifier.testTag("chapter-start")) {
+            Button(enabled = issue == null, onClick = { onStart(normalizedLimit, prepare) }, modifier = Modifier.testTag("chapter-start")) {
                 Text(stringResource(R.string.chapter_plan_start))
             }
         }, dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } })
+    if (limitPickerOpen) {
+        val options = (1..20).map { count ->
+            MoReadWheelOption(count, stringResource(R.string.chapter_plan_count, count))
+        }
+        MoReadWheelPickerSheet(
+            title = stringResource(R.string.v139_exec_shots_title),
+            options = options,
+            selectedValue = normalizedLimit,
+            onDismiss = { limitPickerOpen = false },
+            onConfirm = { picked ->
+                limitPickerOpen = false
+                onLimitChange(picked)
+            }
+        )
+    }
 }

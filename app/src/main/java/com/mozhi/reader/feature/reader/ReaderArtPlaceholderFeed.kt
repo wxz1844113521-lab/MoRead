@@ -69,9 +69,21 @@ internal fun rememberChapterArtPlaceholders(
 ): List<EmbeddedArt> {
     val context = LocalContext.current
     var placeholders by remember(bookId, chapterIndex) { mutableStateOf<List<EmbeddedArt>>(emptyList()) }
-    val taskSignature = remember(tasks, chapterIndex) {
+    val chapterTasks = remember(tasks, chapterIndex) {
         tasks.filter { it.chapterIndex == chapterIndex }
-            .joinToString("|") { "${it.id}:${it.status}:${it.updatedAt}" }
+    }
+    val hasActiveTask = remember(chapterTasks) {
+        chapterTasks.any {
+            it.status in setOf(
+                IllustrationAutomationTask.Status.QUEUED,
+                IllustrationAutomationTask.Status.ANALYZING,
+                IllustrationAutomationTask.Status.PLANNED,
+                IllustrationAutomationTask.Status.GENERATING
+            )
+        }
+    }
+    val taskSignature = remember(chapterTasks) {
+        chapterTasks.joinToString("|") { "${it.id}:${it.status}:${it.adoptedImages}:${it.generatedImages}:${it.updatedAt}" }
     }
     val labelForState: (ArtPlaceholderState) -> String = remember(context) {
         { state ->
@@ -83,7 +95,7 @@ internal fun rememberChapterArtPlaceholders(
             }
         }
     }
-    LaunchedEffect(enabled, bookId, chapterIndex, taskSignature, adoptedOffsets) {
+    LaunchedEffect(enabled, bookId, chapterIndex, taskSignature, hasActiveTask, adoptedOffsets) {
         if (!enabled || bookId <= 0L || chapterIndex < 0) {
             placeholders = emptyList()
             return@LaunchedEffect
@@ -94,7 +106,8 @@ internal fun rememberChapterArtPlaceholders(
                     bookId = bookId,
                     chapterIndex = chapterIndex,
                     adoptedOffsets = adoptedOffsets,
-                    labelForState = labelForState
+                    labelForState = labelForState,
+                    hasActiveTask = hasActiveTask
                 )
             }
         }.getOrDefault(emptyList())

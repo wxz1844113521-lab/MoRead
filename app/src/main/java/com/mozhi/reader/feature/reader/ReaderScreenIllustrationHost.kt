@@ -18,7 +18,9 @@ import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.feature.reader.engine.ReaderPageImage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ReaderScreenEpubImageHost(
@@ -120,8 +122,28 @@ internal fun ReaderScreenArtQuickSheetHost(
         it.imagePath == image.imagePath && it.chapterIndex == image.chapterIndex
     }
     var versions by remember(art?.id) { mutableStateOf(listOfNotNull(art)) }
+    var stylePrefixes by remember(bookId, art?.id) { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(art?.id) {
         art?.let { current -> versions = viewModel.readerArtVersions(current).ifEmpty { listOf(current) } }
+    }
+    LaunchedEffect(bookId, art?.id) {
+        val runtime = viewModel.illustrationRuntime()
+        stylePrefixes = withContext(Dispatchers.IO) {
+            buildList {
+                runCatching {
+                    runtime.stylePresets.activeStyleForBook(bookId)?.let { preset ->
+                        add(com.mozhi.reader.core.illustration.vision.composeStylePrompt(preset))
+                    }
+                }
+                runCatching {
+                    add(runtime.directorPresets.resolveCurrent(imageModelSupportsTags = true).qualityPrefix)
+                    add(runtime.directorPresets.resolveCurrent(imageModelSupportsTags = false).qualityPrefix)
+                }
+                runCatching {
+                    add(runtime.apiSettings.current().positivePrompt)
+                }
+            }.filter(String::isNotBlank)
+        }
     }
     ReaderArtQuickSheet(
         image = image,
@@ -173,6 +195,7 @@ internal fun ReaderScreenArtQuickSheetHost(
             val chapter = art?.chapterIndex ?: image.chapterIndex
             onOpenIllustration(ReaderIllustrationRequest(bookId, chapter, emptyList()))
         },
-        onTranslatePrompt = { text -> viewModel.translatePromptText(context, text) }
+        onTranslatePrompt = { text -> viewModel.translatePromptText(context, text) },
+        extraStylePrefixes = stylePrefixes
     )
 }

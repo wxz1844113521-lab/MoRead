@@ -114,6 +114,32 @@ internal suspend fun IllustrationSessionService.runGenerateApproved(
     }
 }
 
+/**
+ * Concurrent streaming helper: generates and optionally reports a single approved shot inside an
+ * active streaming session without requiring the whole session to exit [SessionStatus.RUNNING].
+ * Callers must pass mutex-guarded progress callbacks and bound concurrency with a [Semaphore].
+ */
+internal suspend fun IllustrationSessionService.generateSingleApprovedShot(
+    sessionId: String,
+    shotId: String,
+    continueOnShotFailure: Boolean = true,
+    beforeImageRequest: suspend (requestKey: String, count: Int) -> Unit = { _, _ -> },
+    onImageRequestSettled: suspend (requestKey: String) -> Unit = {},
+    onImageGenerated: suspend (expectedImages: Int, generatedImages: Int) -> Unit = { _, _ -> },
+    onShotCandidateReady: suspend (shotId: String) -> Unit = {}
+): Boolean {
+    activeGeneratingSessions.add(sessionId)
+    return generateApprovedShot(
+        sessionId = sessionId,
+        shotId = shotId,
+        continueOnShotFailure = continueOnShotFailure,
+        beforeImageRequest = beforeImageRequest,
+        onImageGenerated = onImageGenerated,
+        onShotCandidateReady = onShotCandidateReady,
+        onImageRequestSettled = onImageRequestSettled
+    ).candidateReady
+}
+
 private suspend fun IllustrationSessionService.generateApprovedShot(
     sessionId: String,
     shotId: String,
@@ -145,8 +171,13 @@ private suspend fun IllustrationSessionService.generateApprovedShot(
                             val latest = repository.get(sessionId)
                             if (latest.status == SessionStatus.PAUSED) throw SessionPausedException()
                             validate(latest)
-                            gateway.validateReview(latest.input, step.version.frozenPrompt)
-                            require(latest.shots.first { it.id == shotId }.activeVersion().status == ShotStatus.QUEUED)
+                            val latestVersion = latest.shots.first { it.id == shotId }.activeVersion()
+                            require(latestVersion.status == ShotStatus.QUEUED)
+                            val checkPrompt = latestVersion.frozenPrompt
+                            require(checkPrompt.recipe.encode() == step.version.frozenPrompt.recipe.encode()) {
+                                "审核内容已变化，请重新审核。"
+                            }
+                            gateway.validateReview(latest.input, checkPrompt)
                         },
                         onSending = {
                             beforeImageRequest(step.requestKey, 1)
@@ -155,12 +186,17 @@ private suspend fun IllustrationSessionService.generateApprovedShot(
                                 val latest = repository.get(sessionId)
                                 if (latest.status == SessionStatus.PAUSED) throw SessionPausedException()
                                 validate(latest)
-                                gateway.validateReview(latest.input, step.version.frozenPrompt)
-                                require(latest.shots.first { it.id == shotId }.activeVersion().status == ShotStatus.QUEUED)
+                                val latestVersion = latest.shots.first { it.id == shotId }.activeVersion()
+                                require(latestVersion.status == ShotStatus.QUEUED)
+                                val checkPrompt = latestVersion.frozenPrompt
+                                require(checkPrompt.recipe.encode() == step.version.frozenPrompt.recipe.encode()) {
+                                    "审核内容已变化，请重新审核。"
+                                }
+                                gateway.validateReview(latest.input, checkPrompt)
                                 repository.update(sessionId) { current ->
                                     if (current.status == SessionStatus.PAUSED) throw SessionPausedException()
                                     current.copy(currentShotId = shotId, shots = current.shots.map {
-                                        if (it.id == shotId) it.replaceVersion(step.version.copy(status = ShotStatus.REQUESTING)) else it
+                                        if (it.id == shotId) it.replaceVersion(latestVersion.copy(status = ShotStatus.REQUESTING)) else it
                                     })
                                 }
                                 sending = true

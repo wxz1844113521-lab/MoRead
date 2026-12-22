@@ -239,7 +239,7 @@ internal fun ReaderIllustrationQuickPanelContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Button(
-                onClick = { onIllustrateChapter(); onDismiss() },
+                onClick = { onStartBatch(1); onDismiss() },
                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(1.25f).heightIn(min = 46.dp).testTag("reader-illustration-draw-chapter")

@@ -262,6 +262,71 @@ object StPresetFrozenPrompt {
     private fun stBudgetMessage(label: String, current: Int, limit: Int): String =
         "${label}超出模型预算（当前 $current / 上限 $limit 字符），不会静默截断，请点击编辑缩短后重新审核。"
 
+    /** Repaired prompt fields produced by deterministic local cleanup for auto-illustration mode. */
+    data class RepairedStPrompt(
+        val positive: String,
+        val negative: String,
+        val characters: List<String>,
+        val characterNegatives: List<String>,
+        val changed: Boolean
+    )
+
+    /**
+     * Deterministic local repair for minor ST/builtin prompt defects before failing a shot in
+     * automatic mode: strips leftover Han/non-ASCII segments (for non-multilingual models), repairs
+     * stray/unbalanced `::` weight markers, and normalizes punctuation/commas.
+     */
+    fun repairDraftPrompt(
+        positive: String,
+        negative: String,
+        characters: List<String>,
+        characterNegatives: List<String>,
+        caps: ImageCapabilities
+    ): RepairedStPrompt {
+        fun cleanField(raw: String): String {
+            var text = normalizeStPromptText(raw, multilingual = caps.multilingual)
+            text = repairUnbalancedWeights(text)
+            if (!caps.multilingual) {
+                text = text.split(',', '\n', '\r')
+                    .map { it.trim() }
+                    .filter { segment ->
+                        segment.isNotEmpty() &&
+                            segment.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+                    }
+                    .map { segment ->
+                        segment.filter { it == '\t' || it in ' '..'~' }.trim()
+                    }
+                    .filter { it.isNotEmpty() }
+                    .joinToString(", ")
+                text = repairUnbalancedWeights(text)
+            }
+            return text.replace(Regex("(?:,\\s*){2,}"), ", ").trim().trim(',').trim()
+        }
+
+        val repairedPos = cleanField(positive)
+        val repairedNeg = cleanField(negative)
+        val repairedChars = characters.map(::cleanField)
+        val repairedCharNegs = characterNegatives.map(::cleanField)
+        val changed = repairedPos != positive || repairedNeg != negative ||
+            repairedChars != characters || repairedCharNegs != characterNegatives
+        return RepairedStPrompt(repairedPos, repairedNeg, repairedChars, repairedCharNegs, changed)
+    }
+
+    /** Removes a trailing orphan `::` marker when a prompt has an odd number of `::` delimiters. */
+    internal fun repairUnbalancedWeights(text: String): String {
+        if (balancedWeights(text)) return text
+        val lastIdx = text.lastIndexOf("::")
+        return if (lastIdx >= 0) {
+            val fixed = text.removeRange(lastIdx, lastIdx + 2)
+                .replace(Regex("\\s{2,}"), " ")
+                .replace(Regex("\\s*,\\s*"), ", ")
+                .trim()
+                .trim(',')
+                .trim()
+            if (balancedWeights(fixed)) fixed else fixed.replace("::", "").trim()
+        } else text
+    }
+
     /** True when every `weight::…::` group is closed and non-overlapping. */
     internal fun balancedWeights(text: String): Boolean {
         var depth = 0

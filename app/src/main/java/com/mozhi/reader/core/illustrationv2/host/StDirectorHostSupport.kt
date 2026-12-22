@@ -1,6 +1,7 @@
 package com.mozhi.reader.core.illustrationv2.host
 
 import com.mozhi.reader.ai.client.ChatStreamSupport
+import com.mozhi.reader.ai.client.UncensoredModelUnavailableException
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard
 import com.mozhi.reader.ai.illustrationv2.ChapterFloorSplitter
@@ -21,6 +22,7 @@ import com.mozhi.reader.ai.stpreset.toDirectorImage
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -125,67 +127,82 @@ internal object StDirectorHostSupport {
             )
             val floorEmittedStart = emittedCount
             val emitQueue = Channel<StImageReplyParser.StParsedImage>(Channel.UNLIMITED)
-            val floorLedger = coroutineScope {
-                val consumer = launch {
-                    var cursor = maxOf(lastAnchorStart, floor.startOffset - 1)
-                    for (parsed in emitQueue) {
-                        val mappedBatch = StShotAnchorMapper.mapWithCursor(
-                            body, chapterIndex, readableEnd, listOf(parsed),
-                            flexible = flexibleAnchors,
-                            initialLastStart = cursor,
-                            streamingOrder = true
-                        )
-                        cursor = mappedBatch.lastStart
-                        lastAnchorStart = maxOf(lastAnchorStart, cursor)
-                        val mapped = mappedBatch.shots
-                        val mappedShot = mapped.firstOrNull() ?: continue
-                        val proposal = StShotAnchorMapper.proposedShots(mapped).firstOrNull() ?: continue
-                        val rawSnap = StDirectorSnapshot(document.id, document.name, listOf(parsed.toDirectorImage()), loreHits = loreBundle.frozenHits)
-                        val expandedImage = expandDollarMarkers(rawSnap, current.characters, current.outfits, selections, multilingual, isNsfw = effectiveNsfw).images.first()
-                        val streamed = StreamedStShot(document.id, document.name, expandedImage, mappedShot.passage, proposal, loreBundle.frozenHits)
-                        emittedShots += streamed
-                        onShotReady(streamed)
-                    }
-                }
-                var parser = StreamingStImageParser(maxImages = parserLimit) { _, _ -> }
-                val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.ST_MULTI_DIRECTOR) { chat ->
-                    ChatStreamSupport.chatStreamingWithRetry(
-                        client = chat.client,
-                        messages = rendered.messages,
-                        options = chat.options.copy(reasoning = null),
-                        onAttemptStart = {
-                            var seenInAttempt = 0
-                            parser = StreamingStImageParser(maxImages = parserLimit) { image, _ ->
-                                val key = normalizedStreamShotKey(image.regex, image.sceneComposition, seenInAttempt)
-                                seenInAttempt++
-                                if (emittedCount < totalCap && (emittedCount - floorEmittedStart) < parserLimit && emittedKeys.add(key)) {
-                                    emittedCount++
-                                    emitQueue.trySend(image)
-                                }
-                            }
-                        },
-                        onTextDelta = { delta -> parser.feed(delta) },
-                        isTruncatedReply = { !StImageReplyParser.isCompleteImagesReply(it) && parser.closedImageCount == 0 }
-                    )
-                }
-                parser.finish()
-                val extractedLedger = if (emittedCount == floorEmittedStart) {
-                    AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
-                    val parsed = StImageReplyParser.parse(raw, parserLimit)
-                    parsed.images.forEachIndexed { idx, image ->
-                        val key = normalizedStreamShotKey(image.regex, image.sceneComposition, idx)
-                        if (emittedCount < totalCap && (emittedCount - floorEmittedStart) < parserLimit && emittedKeys.add(key)) {
-                            emittedCount++
-                            emitQueue.trySend(image)
+            val floorLedger = try {
+                coroutineScope {
+                    val consumer = launch {
+                        var cursor = maxOf(lastAnchorStart, floor.startOffset - 1)
+                        for (parsed in emitQueue) {
+                            val mappedBatch = StShotAnchorMapper.mapWithCursor(
+                                body, chapterIndex, readableEnd, listOf(parsed),
+                                flexible = flexibleAnchors,
+                                initialLastStart = cursor,
+                                streamingOrder = true
+                            )
+                            cursor = mappedBatch.lastStart
+                            lastAnchorStart = maxOf(lastAnchorStart, cursor)
+                            val mapped = mappedBatch.shots
+                            val mappedShot = mapped.firstOrNull() ?: continue
+                            val proposal = StShotAnchorMapper.proposedShots(mapped).firstOrNull() ?: continue
+                            val rawSnap = StDirectorSnapshot(document.id, document.name, listOf(parsed.toDirectorImage()), loreHits = loreBundle.frozenHits)
+                            val expandedImage = expandDollarMarkers(rawSnap, current.characters, current.outfits, selections, multilingual, isNsfw = effectiveNsfw).images.first()
+                            val streamed = StreamedStShot(document.id, document.name, expandedImage, mappedShot.passage, proposal, loreBundle.frozenHits)
+                            emittedShots += streamed
+                            onShotReady(streamed)
                         }
                     }
-                    parsed.ledger
-                } else {
-                    parser.extractLedger()
+                    var parser = StreamingStImageParser(maxImages = parserLimit) { _, _ -> }
+                    val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.ST_MULTI_DIRECTOR) { chat ->
+                        ChatStreamSupport.chatStreamingWithRetry(
+                            client = chat.client,
+                            messages = rendered.messages,
+                            options = chat.options.copy(reasoning = null),
+                            onAttemptStart = {
+                                var seenInAttempt = 0
+                                parser = StreamingStImageParser(maxImages = parserLimit) { image, _ ->
+                                    val key = normalizedStreamShotKey(image.regex, image.sceneComposition, seenInAttempt)
+                                    seenInAttempt++
+                                    if (emittedCount < totalCap && (emittedCount - floorEmittedStart) < parserLimit && emittedKeys.add(key)) {
+                                        emittedCount++
+                                        emitQueue.trySend(image)
+                                    }
+                                }
+                            },
+                            onTextDelta = { delta -> parser.feed(delta) },
+                            isTruncatedReply = { !StImageReplyParser.isCompleteImagesReply(it) && parser.closedImageCount == 0 }
+                        )
+                    }
+                    parser.finish()
+                    val extractedLedger = if (emittedCount == floorEmittedStart) {
+                        AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
+                        val parsed = StImageReplyParser.parse(raw, parserLimit)
+                        parsed.images.forEachIndexed { idx, image ->
+                            val key = normalizedStreamShotKey(image.regex, image.sceneComposition, idx)
+                            if (emittedCount < totalCap && (emittedCount - floorEmittedStart) < parserLimit && emittedKeys.add(key)) {
+                                emittedCount++
+                                emitQueue.trySend(image)
+                            }
+                        }
+                        parsed.ledger
+                    } else {
+                        parser.extractLedger()
+                    }
+                    emitQueue.close()
+                    consumer.join()
+                    extractedLedger
                 }
-                emitQueue.close()
-                consumer.join()
-                extractedLedger
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (missing: UncensoredModelUnavailableException) {
+                throw missing
+            } catch (error: Exception) {
+                if (floors.size > 1 && emittedShots.isNotEmpty()) {
+                    runCatching {
+                        android.util.Log.w("StDirectorHost", "Skipping failed slice ${floorIndex + 1}/${floors.size}: ${error.message}")
+                    }
+                    rollingTailContext = StDirectorFloorSupport.nextTailContext(floor.text)
+                    continue
+                }
+                throw error
             }
             if (floorLedger.isNotBlank()) {
                 rollingPrevLedger = rollingLedger
@@ -281,52 +298,67 @@ internal object StDirectorHostSupport {
                 document, variablesInput, random,
                 mergeAdjacent = true, mergeSystemUser = document.mergeSystemUser
             )
-            val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.ST_MULTI_DIRECTOR) { chat ->
-                ChatStreamSupport.chatStreamingWithRetry(
-                    client = chat.client,
-                    messages = rendered.messages,
-                    options = chat.options.copy(reasoning = null),
-                    isTruncatedReply = { !StImageReplyParser.isCompleteImagesReply(it) }
-                )
-            }
-            AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
-            if (floors.size == 1) {
-                val outcome = StPresetDirector.parseOutcome(
-                    document, raw, body, chapterIndex, readableEnd, loreBundle.frozenHits, flexibleAnchors,
-                    maxImages = floorCap
-                )
-                mergedLoreHits = outcome.snapshot.loreHits
-                allImages += outcome.snapshot.images
-                allPassages += outcome.passages
-                allProposals += outcome.proposals
-                if (outcome.ledger.isNotBlank()) latestLedgerToSave = outcome.ledger
-            } else {
-                val parsed = StImageReplyParser.parse(raw, floorCap)
-                val mappedBatch = StShotAnchorMapper.mapWithCursor(
-                    body, chapterIndex, readableEnd, parsed.images,
-                    flexible = flexibleAnchors,
-                    initialLastStart = maxOf(lastAnchorStart, floor.startOffset - 1),
-                    streamingOrder = true
-                )
-                lastAnchorStart = maxOf(lastAnchorStart, mappedBatch.lastStart)
-                val baseOrder = allPassages.size
-                mappedBatch.shots.forEachIndexed { localIdx, mappedShot ->
-                    val globalOrder = baseOrder + localIdx
-                    val passageId = "st-img-$globalOrder"
-                    val normalizedPassage = mappedShot.passage.copy(id = passageId)
-                    val proposal = StShotAnchorMapper.proposedShots(listOf(mappedShot)).first()
-                        .copy(passageIds = listOf(passageId))
-                    allImages += mappedShot.image.toDirectorImage().copy(order = globalOrder)
-                    allPassages += normalizedPassage
-                    allProposals += proposal
+            try {
+                val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.ST_MULTI_DIRECTOR) { chat ->
+                    ChatStreamSupport.chatStreamingWithRetry(
+                        client = chat.client,
+                        messages = rendered.messages,
+                        options = chat.options.copy(reasoning = null),
+                        isTruncatedReply = { !StImageReplyParser.isCompleteImagesReply(it) }
+                    )
                 }
-                mergedLoreHits = StDirectorFloorSupport.mergeFrozenLoreHits(mergedLoreHits, loreBundle.frozenHits)
-                if (parsed.ledger.isNotBlank()) {
-                    rollingPrevLedger = rollingLedger
-                    rollingLedger = parsed.ledger
-                    latestLedgerToSave = parsed.ledger
+                AsyncStatusReplyGuard.requireNotStatusReply(raw, "ST 导演回复")
+                if (floors.size == 1) {
+                    val outcome = StPresetDirector.parseOutcome(
+                        document, raw, body, chapterIndex, readableEnd, loreBundle.frozenHits, flexibleAnchors,
+                        maxImages = floorCap
+                    )
+                    mergedLoreHits = outcome.snapshot.loreHits
+                    allImages += outcome.snapshot.images
+                    allPassages += outcome.passages
+                    allProposals += outcome.proposals
+                    if (outcome.ledger.isNotBlank()) latestLedgerToSave = outcome.ledger
+                } else {
+                    val parsed = StImageReplyParser.parse(raw, floorCap)
+                    val mappedBatch = StShotAnchorMapper.mapWithCursor(
+                        body, chapterIndex, readableEnd, parsed.images,
+                        flexible = flexibleAnchors,
+                        initialLastStart = maxOf(lastAnchorStart, floor.startOffset - 1),
+                        streamingOrder = true
+                    )
+                    lastAnchorStart = maxOf(lastAnchorStart, mappedBatch.lastStart)
+                    val baseOrder = allPassages.size
+                    mappedBatch.shots.forEachIndexed { localIdx, mappedShot ->
+                        val globalOrder = baseOrder + localIdx
+                        val passageId = "st-img-$globalOrder"
+                        val normalizedPassage = mappedShot.passage.copy(id = passageId)
+                        val proposal = StShotAnchorMapper.proposedShots(listOf(mappedShot)).first()
+                            .copy(passageIds = listOf(passageId))
+                        allImages += mappedShot.image.toDirectorImage().copy(order = globalOrder)
+                        allPassages += normalizedPassage
+                        allProposals += proposal
+                    }
+                    mergedLoreHits = StDirectorFloorSupport.mergeFrozenLoreHits(mergedLoreHits, loreBundle.frozenHits)
+                    if (parsed.ledger.isNotBlank()) {
+                        rollingPrevLedger = rollingLedger
+                        rollingLedger = parsed.ledger
+                        latestLedgerToSave = parsed.ledger
+                    }
+                    rollingTailContext = StDirectorFloorSupport.nextTailContext(floor.text)
                 }
-                rollingTailContext = StDirectorFloorSupport.nextTailContext(floor.text)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (missing: UncensoredModelUnavailableException) {
+                throw missing
+            } catch (error: Exception) {
+                if (floors.size > 1 && allPassages.isNotEmpty()) {
+                    runCatching {
+                        android.util.Log.w("StDirectorHost", "Skipping failed slice ${floorIndex + 1}/${floors.size}: ${error.message}")
+                    }
+                    rollingTailContext = StDirectorFloorSupport.nextTailContext(floor.text)
+                    continue
+                }
+                throw error
             }
         }
         if (floors.size > 1) require(allPassages.isNotEmpty()) { "ST 导演未返回可用分镜。" }

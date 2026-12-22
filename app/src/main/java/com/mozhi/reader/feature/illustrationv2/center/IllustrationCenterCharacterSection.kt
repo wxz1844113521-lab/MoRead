@@ -61,32 +61,6 @@ import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewMode
 import com.mozhi.reader.feature.reader.characters.appearanceNeedsLock
 import java.io.File
 
-internal data class CharacterListPartition(
-    val primary: List<NovelWorkbenchCharacterEntity>,
-    val minor: List<NovelWorkbenchCharacterEntity>
-)
-
-/**
- * Prioritizes characters with valid appearance descriptions (protagonists first, then locked),
- * folding empty/incomplete shells into the bottom minor section.
- */
-internal fun partitionCharacterGroups(
-    characters: List<NovelWorkbenchCharacterEntity>,
-    roles: Map<String, CharacterRole>
-): CharacterListPartition {
-    val withAppearance = ArrayList<NovelWorkbenchCharacterEntity>()
-    val incomplete = ArrayList<NovelWorkbenchCharacterEntity>()
-    characters.forEach { ch ->
-        if (ch.appearance.isBlank()) incomplete += ch else withAppearance += ch
-    }
-    val sortedPrimary = withAppearance.sortedWith(
-        compareByDescending<NovelWorkbenchCharacterEntity> { roles[it.name.trim()] == CharacterRole.PROTAGONIST }
-            .thenByDescending { it.appearanceLocked && it.confirmed }
-            .thenByDescending { it.updatedAt }
-    )
-    return CharacterListPartition(primary = sortedPrimary, minor = incomplete)
-}
-
 @Composable
 internal fun IllustrationCenterCharacterSection(
     center: IllustrationCenterState,
