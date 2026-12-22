@@ -3,6 +3,7 @@ package com.mozhi.reader.core.illustrationv2.host
 import android.content.Context
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.GenerationSessionInput
+import com.mozhi.reader.ai.illustrationv2.NovelAiSessionGateway
 import com.mozhi.reader.ai.illustrationv2.PlannedShot
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
 import com.mozhi.reader.ai.illustrationv2.SessionInvalidException
@@ -68,7 +69,10 @@ class V1396PlaceholderAndReplanTest {
         val writer = GenerationSessionStore(file)
         val reader = GenerationSessionStore(File(file.absolutePath))
         val before = reader.revisions.value
-        val session = GenerationSession(id = "s-rev", input = sampleInput(), status = SessionStatus.RUNNING)
+        val session = GenerationSession(
+            id = "s-rev", input = sampleInput(), shots = emptyList(),
+            status = SessionStatus.RUNNING, updatedAt = 1L
+        )
         writer.update { listOf(session) }
         assertEquals(before + 1L, reader.revisions.value)
         assertEquals(writer.revisions.value, reader.revisions.value)
@@ -121,7 +125,14 @@ class V1396PlaceholderAndReplanTest {
         val processor = NovelAiIllustrationAutomationProcessor(runtime, throttle, pipeline)
         val progress = mockk<IllustrationAutomationProgress>(relaxed = true)
         val policy = IllustrationAutomationPolicy(mode = IllustrationAutomationMode.IMMERSIVE, immersiveAuthorized = true)
-        coEvery { runtime.automationAvailabilityIssue(1L, 2) } returns null
+        val gateway = mockk<NovelAiSessionGateway>(relaxed = true)
+        every { runtime.gateway } returns gateway
+        coEvery { gateway.configurationFingerprint(any()) } returns "fp"
+        coEvery { runtime.activeNovelAiSchemeId(any()) } returns "nai"
+        coEvery { runtime.context(any(), any(), any()) } returns HostChapterContext(
+            chapterTitle = "", body = "", readableEnd = 0, characters = emptyList(),
+            outfits = emptyList(), schemes = emptyList(), notices = emptyList()
+        )
 
         // Case A: orphan sessionId missing from sessions-v2.json -> drops sessionId and runs streaming pipeline.
         coEvery { runtime.sessions.get("missing-id") } throws NoSuchElementException("missing")
@@ -137,7 +148,8 @@ class V1396PlaceholderAndReplanTest {
 
         // Case B: stale cross-version session raises SessionInvalidException -> replans fresh once via streaming.
         val staleSession = GenerationSession(
-            id = "stale-id", input = sampleInput(bookId = 1L, chapterIndex = 2), status = SessionStatus.READY
+            id = "stale-id", input = sampleInput(bookId = 1L, chapterIndex = 2),
+            shots = emptyList(), status = SessionStatus.READY, updatedAt = 1L
         )
         coEvery { runtime.sessions.get("stale-id") } returns staleSession
         coEvery { runtime.service.recover() } throws SessionInvalidException(ShotStatus.REVIEW, "快照变化")
@@ -242,7 +254,10 @@ class V1396PlaceholderAndReplanTest {
         every { runtime.database } returns db
         every { runtime.sessions.store } returns store
         coEvery { runtime.sessions.delete(any()) } returns Unit
-        val session = GenerationSession(id = "s-old", input = sampleInput(bookId = 5L, chapterIndex = 2), status = SessionStatus.READY)
+        val session = GenerationSession(
+            id = "s-old", input = sampleInput(bookId = 5L, chapterIndex = 2),
+            shots = emptyList(), status = SessionStatus.READY, updatedAt = 1L
+        )
         store.update { listOf(session) }
 
         val removed = clearChapterSessionsAndAdopted(runtime, bookId = 5L, chapterIndex = 2)
