@@ -19,7 +19,7 @@ import com.mozhi.reader.ai.media.PromptBreakdownSupport
 import com.mozhi.reader.ai.media.PromptTranslationService
 import com.mozhi.reader.ai.media.StyleSpec
 import com.mozhi.reader.ai.stpreset.StPresetDocument
-import com.mozhi.reader.ai.stpreset.StPresetPrompt
+import com.mozhi.reader.ai.stpreset.StPresetEntry
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.dao.AiProviderDao
 import com.mozhi.reader.core.database.entity.AiModelEntity
@@ -198,15 +198,16 @@ class V1394CoreUpgradeTest {
             mockk<IllustrationRepository>(relaxed = true),
             IllustrationPromptClientResolver.forTesting(clients)
         )
-        runtime.stDirectorPresets.importPreset(
+        runtime.stDirectorPresets.savePreset(
             StPresetDocument(
                 id = "st-floor-test",
                 name = "ST测试",
-                prompts = listOf(
-                    StPresetPrompt(identifier = "sys", name = "sys", role = "system", content = "LEDGER={{前章台账}} CTX={{上下文}} BODY={{正文}}")
+                entries = listOf(
+                    StPresetEntry(identifier = "sys", name = "sys", role = "system", content = "LEDGER={{前章台账}} CTX={{上下文}} BODY={{正文}}")
                 )
             )
         )
+        runtime.stDirectorPresets.setActivePreset("st-floor-test")
 
         val streamed = ArrayList<StDirectorHostSupport.StreamedStShot>()
         StDirectorHostSupport.streamStDirectorChapter(
