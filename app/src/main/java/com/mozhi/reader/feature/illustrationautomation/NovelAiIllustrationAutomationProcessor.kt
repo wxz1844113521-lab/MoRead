@@ -4,6 +4,7 @@ import com.mozhi.reader.ai.client.UncensoredModelUnavailableException
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.PlannedShot
 import com.mozhi.reader.ai.illustrationv2.ProposedShot
+import com.mozhi.reader.ai.illustrationv2.SessionInvalidException
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.reviewApprovalCandidates
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
@@ -52,6 +53,36 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             return FAILED
         }
 
+        if (task.sessionId.isNotBlank()) {
+            val existing = runCatching { runtime.sessions.get(task.sessionId) }.getOrNull()
+            val validExisting = existing != null &&
+                existing.input.bookId == task.bookId &&
+                existing.input.chapterIndex == task.chapterIndex &&
+                existing.input.fullChapterAuthorized
+            if (validExisting) {
+                try {
+                    return processExistingSession(task, existing!!, policy, progress)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (missingUncensored: UncensoredModelUnavailableException) {
+                    throw missingUncensored
+                } catch (_: SessionInvalidException) {
+                    // Cross-version rule/prompt/scheme change invalidated the old snapshot: replan fresh once
+                    // without deleting previously adopted formal illustrations.
+                    return runFreshOrStreaming(task.copy(sessionId = ""), policy, progress)
+                }
+            }
+            // Orphan or mismatched sessionId (e.g. cleared session file): drop it and replan fresh.
+            return runFreshOrStreaming(task.copy(sessionId = ""), policy, progress)
+        }
+        return runFreshOrStreaming(task, policy, progress)
+    }
+
+    private suspend fun runFreshOrStreaming(
+        task: IllustrationAutomationTask,
+        policy: IllustrationAutomationPolicy,
+        progress: IllustrationAutomationProgress
+    ): IllustrationAutomationOutcome {
         if (streamingPipeline != null && task.sessionId.isBlank() &&
             policy.mode in setOf(IllustrationAutomationMode.AUTO_ILLUSTRATION, IllustrationAutomationMode.IMMERSIVE)
         ) {
@@ -116,8 +147,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             if (streamedOutcome != null) return streamedOutcome
         }
 
-        val session = if (task.sessionId.isBlank()) createSession(task, policy, progress)
-            else runtime.sessions.get(task.sessionId)
+        val session = createSession(task, policy, progress)
         return processExistingSession(task, session, policy, progress)
     }
 

@@ -72,8 +72,9 @@ class IllustrationAutomationRepository @Inject constructor(
     }
 
     /**
-     * 批量连画/一键补画用：不存在则入队；已存在且状态为失败、暂停、结果待核对或已取消时，
-     * 原位重置回 QUEUED（保留 sessionId 等进度，处理器可复用会话补画），已完成/进行中的任务保持原状。
+     * 批量连画/一键补画用：不存在则入队；
+     * - [forceReplan] = false（默认/多章连画）：仅重置失败/暂停/待核对/已取消任务并保留进度，跳过已完成/已规划/进行中任务；
+     * - [forceReplan] = true（单章显式「画本章」）：非活跃进行中（ANALYZING/GENERATING）的历史任务统一重置回 QUEUED 并清空旧 sessionId 与计数，确保按新版流水线重规划。
      */
     suspend fun enqueueOrRequeue(
         bookId: Long,
@@ -82,7 +83,8 @@ class IllustrationAutomationRepository @Inject constructor(
         mode: IllustrationAutomationMode,
         origin: IllustrationAutomationTask.Origin,
         now: Long,
-        id: String = UUID.randomUUID().toString()
+        id: String = UUID.randomUUID().toString(),
+        forceReplan: Boolean = false
     ): IllustrationAutomationTask {
         require(bookId > 0)
         require(chapterIndex >= 0)
@@ -109,6 +111,22 @@ class IllustrationAutomationRepository @Inject constructor(
         val stored = requireNotNull(dao.task(bookId, chapterIndex, sourceFingerprint)) {
             "Inserted automation task could not be read back"
         }
+        val isActivelyRunning = stored.status in ACTIVE_RUNNING_STATUS_NAMES
+        if (forceReplan && !isActivelyRunning) {
+            val reset = stored.copy(
+                mode = mode.name,
+                origin = origin.name,
+                status = IllustrationAutomationTask.Status.QUEUED.name,
+                sessionId = "",
+                expectedImages = 0,
+                generatedImages = 0,
+                adoptedImages = 0,
+                error = "",
+                updatedAt = maxOf(now, stored.updatedAt)
+            )
+            dao.saveTask(reset)
+            return reset.toDomain()
+        }
         val resettable = stored.status in RETRYABLE_STATUS_NAMES
         val syncQueuedMode = stored.status == IllustrationAutomationTask.Status.QUEUED.name
         if (!resettable && !syncQueuedMode) return stored.toDomain()
@@ -126,22 +144,35 @@ class IllustrationAutomationRepository @Inject constructor(
     suspend fun tasksForChapter(bookId: Long, chapterIndex: Int): List<IllustrationAutomationTask> =
         dao.tasksForChapter(bookId, chapterIndex).map(IllustrationAutomationTaskEntity::toDomain)
 
-    /** 把可重试的未完成任务重置回 QUEUED 并保留已有会话与图片进度。 */
+    /** 把可重试的未完成任务重置回 QUEUED；当原会话缺失时传 [clearSession] = true 一并清理孤儿 sessionId 与计数。 */
     suspend fun requeue(
         task: IllustrationAutomationTask,
         mode: IllustrationAutomationMode,
-        now: Long
+        now: Long,
+        clearSession: Boolean = false
     ): IllustrationAutomationTask {
-        require(task.status.name in RETRYABLE_STATUS_NAMES) { "Only unfinished tasks can be requeued" }
+        require(clearSession || task.status.name in RETRYABLE_STATUS_NAMES) { "Only unfinished tasks can be requeued" }
         val reset = task.copy(
             mode = mode,
             status = IllustrationAutomationTask.Status.QUEUED,
+            sessionId = if (clearSession) "" else task.sessionId,
+            expectedImages = if (clearSession) 0 else task.expectedImages,
+            generatedImages = if (clearSession) 0 else task.generatedImages,
+            adoptedImages = if (clearSession) 0 else task.adoptedImages,
             error = "",
             updatedAt = maxOf(now, task.updatedAt)
         )
         dao.saveTask(reset.toEntity())
         return reset
     }
+
+    /** 清空某章节会话后同步解除自动化任务对已删会话的引用，避免下次重画命中孤儿 sessionId。 */
+    suspend fun clearChapterTaskSessions(
+        bookId: Long,
+        chapterIndex: Int,
+        now: Long,
+        reason: String = "Chapter session cleared"
+    ): Int = dao.clearChapterTaskSessions(bookId, chapterIndex, reason, now)
 
     suspend fun task(id: String): IllustrationAutomationTask? = dao.task(id)?.toDomain()
 
@@ -186,6 +217,10 @@ class IllustrationAutomationRepository @Inject constructor(
         dao.cancelTask(taskId, now) > 0
 
     private companion object {
+        val ACTIVE_RUNNING_STATUS_NAMES = setOf(
+            IllustrationAutomationTask.Status.ANALYZING.name,
+            IllustrationAutomationTask.Status.GENERATING.name
+        )
         val RETRYABLE_STATUS_NAMES = setOf(
             IllustrationAutomationTask.Status.FAILED.name,
             IllustrationAutomationTask.Status.PAUSED.name,

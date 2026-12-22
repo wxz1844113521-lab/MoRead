@@ -72,4 +72,7 @@ interface IllustrationAutomationDao {
 
     @Query("UPDATE illustration_automation_tasks SET status = 'CANCELLED', error = '用户已取消', updatedAt = :now WHERE id = :id AND status IN ('QUEUED','ANALYZING','PLANNED','GENERATING','PAUSED','WAITING_FOR_READER','UNKNOWN_RESULT','FAILED')")
     suspend fun cancelTask(id: String, now: Long): Int
+
+    @Query("UPDATE illustration_automation_tasks SET status = CASE WHEN status IN ('QUEUED','ANALYZING','PLANNED','GENERATING','PAUSED','WAITING_FOR_READER','UNKNOWN_RESULT') THEN 'CANCELLED' ELSE status END, sessionId = '', expectedImages = 0, generatedImages = 0, adoptedImages = 0, error = CASE WHEN status IN ('QUEUED','ANALYZING','PLANNED','GENERATING','PAUSED','WAITING_FOR_READER','UNKNOWN_RESULT') THEN :reason ELSE error END, updatedAt = :now WHERE bookId = :bookId AND chapterIndex = :chapterIndex")
+    suspend fun clearChapterTaskSessions(bookId: Long, chapterIndex: Int, reason: String, now: Long): Int
 }

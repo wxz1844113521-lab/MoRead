@@ -56,7 +56,6 @@ internal suspend fun clearChapterSessionsAndAdopted(
 ): Int {
     val sessions = runtime.sessions.store.load().sessions
         .filter { it.input.bookId == bookId && it.input.chapterIndex == chapterIndex }
-    if (sessions.isEmpty()) return 0
     sessions.forEach { session ->
         require(session.status != SessionStatus.RUNNING) { runningErrorMessage }
         require(session.shots.none { it.status in ACTIVE_SHOT_REQUEST_STATUSES }) { runningErrorMessage }
@@ -64,6 +63,14 @@ internal suspend fun clearChapterSessionsAndAdopted(
     sessions.forEach { session ->
         session.shots.forEach { shot -> deleteAdoptedAssetsForShot(runtime, shot) }
         runtime.sessions.delete(session.id)
+    }
+    runCatching {
+        runtime.database.illustrationAutomationDao().clearChapterTaskSessions(
+            bookId = bookId,
+            chapterIndex = chapterIndex,
+            reason = "Chapter session cleared",
+            now = System.currentTimeMillis()
+        )
     }
     return sessions.size
 }

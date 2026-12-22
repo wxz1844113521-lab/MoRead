@@ -7,6 +7,7 @@ import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.PlannedShot
 import com.mozhi.reader.ai.illustrationv2.ProposedShot
 import com.mozhi.reader.ai.illustrationv2.SelectedPassage
+import com.mozhi.reader.ai.illustrationv2.SessionStatus
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.fingerprint
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
@@ -203,6 +204,12 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                 first = first,
                 isNsfw = chapterNsfw
             )
+            // Mark session RUNNING immediately so in-paragraph progress placeholders render even before Room task Flow ticks.
+            runtime.service.sessionLock(session.id).withLock {
+                runtime.sessions.update(session.id) { current ->
+                    current.copy(status = SessionStatus.RUNNING)
+                }
+            }
             progress.analysisPrepared(session.id, first.expectedTotalHint.coerceAtLeast(1))
 
             val autoAdopt = policy.mode == IllustrationAutomationMode.IMMERSIVE ||
@@ -212,6 +219,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             val callbackMutex = Mutex()
             val workerJobs = ArrayList<Job>()
             var knownTotalHint = first.expectedTotalHint.coerceAtLeast(1)
+            var pipelineCompletedNormally = false
 
             fun launchShotWorker(shotId: String) {
                 workerJobs += launch {
@@ -227,36 +235,53 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                 }
             }
 
-            // Shot #1 starts generating immediately without waiting for shot #2..N from the LLM stream.
-            launchShotWorker(session.shots.first().id)
+            val finalSession = try {
+                // Shot #1 starts generating immediately without waiting for shot #2..N from the LLM stream.
+                launchShotWorker(session.shots.first().id)
 
-            while (true) {
-                val next = channel.receiveCatching().getOrNull() ?: break
-                val batch = mutableListOf(next)
                 while (true) {
-                    val extra = channel.tryReceive().getOrNull() ?: break
-                    batch += extra
+                    val next = channel.receiveCatching().getOrNull() ?: break
+                    val batch = mutableListOf(next)
+                    while (true) {
+                        val extra = channel.tryReceive().getOrNull() ?: break
+                        batch += extra
+                    }
+                    val ordered = batch.sortedBy { it.passage.startOffset }
+                    val addedIds = appendStreamedShots(session.id, effectiveChapter.body, effectiveChapter.readableEnd, ordered)
+                    val currentShotCount = runtime.service.sessionLock(session.id).withLock {
+                        runtime.sessions.get(session.id).shots.size
+                    }
+                    if (currentShotCount > knownTotalHint) {
+                        knownTotalHint = currentShotCount
+                        callbackMutex.withLock {
+                            progress.analysisPrepared(session.id, knownTotalHint)
+                        }
+                    }
+                    addedIds.forEach(::launchShotWorker)
                 }
-                val ordered = batch.sortedBy { it.passage.startOffset }
-                val addedIds = appendStreamedShots(session.id, effectiveChapter.body, effectiveChapter.readableEnd, ordered)
-                val currentShotCount = runtime.service.sessionLock(session.id).withLock {
-                    runtime.sessions.get(session.id).shots.size
-                }
-                if (currentShotCount > knownTotalHint) {
-                    knownTotalHint = currentShotCount
-                    callbackMutex.withLock {
-                        progress.analysisPrepared(session.id, knownTotalHint)
+
+                producer.join()
+                workerJobs.joinAll()
+                pipelineCompletedNormally = true
+                runtime.service.sessionLock(session.id).withLock {
+                    runtime.sessions.update(session.id) { current ->
+                        com.mozhi.reader.ai.illustrationv2.applyCompletedGenerationSession(current)
                     }
                 }
-                addedIds.forEach(::launchShotWorker)
-            }
-
-            producer.join()
-            workerJobs.joinAll()
-            runtime.service.activeGeneratingSessions.remove(session.id)
-            val finalSession = runtime.service.sessionLock(session.id).withLock {
-                runtime.sessions.update(session.id) { current ->
-                    com.mozhi.reader.ai.illustrationv2.applyCompletedGenerationSession(current)
+            } finally {
+                runtime.service.activeGeneratingSessions.remove(session.id)
+                if (!pipelineCompletedNormally) {
+                    withContext(NonCancellable) {
+                        runCatching {
+                            runtime.service.sessionLock(session.id).withLock {
+                                runtime.sessions.update(session.id) { current ->
+                                    if (current.status == SessionStatus.RUNNING) {
+                                        current.copy(status = SessionStatus.INTERRUPTED, currentShotId = null)
+                                    } else current
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if (finalSession.shots.any { it.status == ShotStatus.UNKNOWN || it.activeVersionOrNull()?.status == ShotStatus.UNKNOWN }) {

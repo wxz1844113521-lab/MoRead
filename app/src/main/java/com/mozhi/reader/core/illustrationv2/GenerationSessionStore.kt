@@ -4,6 +4,10 @@ import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.SessionStatus
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -11,6 +15,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
 data class GenerationSessionDocument(val schemaVersion: Int = 1, val sessions: List<GenerationSession>,
@@ -25,6 +30,9 @@ class GenerationSessionStore(
 ) {
     /** Exposed internally so repositories can co-locate their audit log beside the session file. */
     internal val storageFile: File get() = file
+    private val fileKey: String = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+    /** Shared in-process revision stream keyed by canonical file path; increments after every persisted write. */
+    val revisions: StateFlow<Long> = revisionFlowFor(fileKey).asStateFlow()
     private var verifiedLength: Long = -1L
     private var verifiedModified: Long = -1L
     internal var backupDecodeCountForTest: Int = 0
@@ -103,6 +111,7 @@ class GenerationSessionStore(
             }
         )
         recordVerified(file)
+        revisionFlowFor(fileKey).update { it + 1L }
     }
 
     private fun recordVerified(target: File) {
@@ -118,5 +127,9 @@ class GenerationSessionStore(
     private companion object {
         val processMutex = Mutex()
         val codec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val fileRevisions = ConcurrentHashMap<String, MutableStateFlow<Long>>()
+
+        fun revisionFlowFor(key: String): MutableStateFlow<Long> =
+            fileRevisions.computeIfAbsent(key) { MutableStateFlow(0L) }
     }
 }

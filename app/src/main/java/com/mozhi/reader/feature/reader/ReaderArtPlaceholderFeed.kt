@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.database.entity.PersonaEntity
@@ -65,9 +66,11 @@ internal fun rememberChapterArtPlaceholders(
     chapterIndex: Int,
     tasks: List<IllustrationAutomationTask>,
     adoptedOffsets: Set<Int>,
-    enabled: Boolean
+    enabled: Boolean,
+    resolveOffset: (Int) -> Int? = { it }
 ): List<EmbeddedArt> {
     val context = LocalContext.current
+    val sessionRevision by store.revisions.collectAsStateWithLifecycle()
     var placeholders by remember(bookId, chapterIndex) { mutableStateOf<List<EmbeddedArt>>(emptyList()) }
     val chapterTasks = remember(tasks, chapterIndex) {
         tasks.filter { it.chapterIndex == chapterIndex }
@@ -95,7 +98,7 @@ internal fun rememberChapterArtPlaceholders(
             }
         }
     }
-    LaunchedEffect(enabled, bookId, chapterIndex, taskSignature, hasActiveTask, adoptedOffsets) {
+    LaunchedEffect(enabled, bookId, chapterIndex, taskSignature, hasActiveTask, sessionRevision, adoptedOffsets) {
         if (!enabled || bookId <= 0L || chapterIndex < 0) {
             placeholders = emptyList()
             return@LaunchedEffect
@@ -107,6 +110,7 @@ internal fun rememberChapterArtPlaceholders(
                     chapterIndex = chapterIndex,
                     adoptedOffsets = adoptedOffsets,
                     labelForState = labelForState,
+                    resolveOffset = resolveOffset,
                     hasActiveTask = hasActiveTask
                 )
             }

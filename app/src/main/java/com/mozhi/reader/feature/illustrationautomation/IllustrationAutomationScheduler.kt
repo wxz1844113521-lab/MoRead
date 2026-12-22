@@ -132,7 +132,8 @@ class IllustrationAutomationScheduler @Inject constructor(
                 } else {
                     IllustrationAutomationTask.Origin.PREGENERATE
                 },
-                now = now++
+                now = now++,
+                forceReplan = chapterCount == 1
             )
             if (task.status.isResumable()) {
                 queued += index
@@ -167,6 +168,8 @@ class IllustrationAutomationScheduler @Inject constructor(
         val latest = repository.tasksForChapter(bookId, chapterIndex)
             .filter { it.sourceFingerprint == fingerprint }
             .maxByOrNull { it.updatedAt }
+        val latestSessionMissing = latest != null && latest.sessionId.isNotBlank() &&
+            runCatching { runtime.sessions.get(latest.sessionId) }.getOrNull() == null
         val task = when {
             latest == null -> repository.enqueueOrRequeue(
                 bookId = bookId,
@@ -176,6 +179,10 @@ class IllustrationAutomationScheduler @Inject constructor(
                 origin = IllustrationAutomationTask.Origin.CURRENT,
                 now = System.currentTimeMillis()
             )
+            latestSessionMissing && latest.status !in setOf(
+                IllustrationAutomationTask.Status.ANALYZING,
+                IllustrationAutomationTask.Status.GENERATING
+            ) -> repository.requeue(latest, policy.mode, System.currentTimeMillis(), clearSession = true)
             latest.status.isRetryableForRetry() ->
                 repository.requeue(latest, policy.mode, System.currentTimeMillis())
             latest.status.isResumable() -> latest

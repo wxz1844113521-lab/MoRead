@@ -39,7 +39,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
     @ApplicationContext private val context: Context,
     val library: LibraryRepository,
     private val consistency: ImageConsistencyRepository,
-    private val database: MoReadDatabase,
+    internal val database: MoReadDatabase,
     internal val apiSettings: ImageApiSettingsStore,
     internal val clients: AiClientFactory,
     media: AiMediaGenerationService,

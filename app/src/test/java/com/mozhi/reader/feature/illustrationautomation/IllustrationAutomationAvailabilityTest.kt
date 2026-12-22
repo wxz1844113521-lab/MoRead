@@ -205,7 +205,7 @@ class IllustrationAutomationAvailabilityTest {
             sessionId = "session-9"
         )
         fixture.failedTasks[0] = failed
-        coEvery { fixture.repository.requeue(any(), any(), any()) } answers {
+        coEvery { fixture.repository.requeue(any(), any(), any(), any()) } answers {
             firstArg<IllustrationAutomationTask>().copy(
                 mode = secondArg(),
                 status = IllustrationAutomationTask.Status.QUEUED,
@@ -215,7 +215,7 @@ class IllustrationAutomationAvailabilityTest {
 
         assertTrue(fixture.scheduler.retryChapterUnfinished(12L, 0))
         coVerify(exactly = 1) {
-            fixture.repository.requeue(match { it.id == "failed-0" && it.sessionId == "session-9" }, any(), any())
+            fixture.repository.requeue(match { it.id == "failed-0" && it.sessionId == "session-9" }, any(), any(), false)
         }
         assertEquals(listOf(12L), fixture.enqueuedWork)
     }
@@ -268,7 +268,7 @@ class IllustrationAutomationAvailabilityTest {
             coEvery { repository.tasksForChapter(12L, any()) } answers {
                 listOfNotNull(failedTasks[secondArg()])
             }
-            coEvery { repository.enqueueOrRequeue(any(), any(), any(), any(), any(), any(), any()) } answers {
+            coEvery { repository.enqueueOrRequeue(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 val chapterIndex = secondArg<Int>()
                 val mode = arg<IllustrationAutomationMode>(3)
                 val origin = arg<IllustrationAutomationTask.Origin>(4)

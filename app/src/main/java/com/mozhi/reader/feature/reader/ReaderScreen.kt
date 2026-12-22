@@ -516,8 +516,11 @@ fun ReaderScreen(
     val buttonMarks = remember(illustrationMarks, embeddedArtIds) { illustrationMarks.filter { it.id !in embeddedArtIds } }
     val artCaption = stringResource(R.string.reader_embedded_art_caption)
     val artCaptionBy = stringResource(R.string.reader_embedded_art_caption_persona)
-    val adoptedChapterOffsets = remember(visibleIllustrations, state.currentChapterIndex) {
-        visibleIllustrations.filter { it.chapterIndex == state.currentChapterIndex }.mapNotNull { it.charOffset }.toSet()
+    val adoptedChapterOffsets = remember(visibleIllustrations, illustrationMarks, state.currentChapterIndex) {
+        buildSet {
+            visibleIllustrations.filter { it.chapterIndex == state.currentChapterIndex }.mapNotNullTo(this) { it.charOffset }
+            illustrationMarks.filter { it.chapterIndex == state.currentChapterIndex }.mapTo(this) { it.startCharOffset }
+        }
     }
     val artPlaceholders = rememberChapterArtPlaceholders(
         viewModel.illustrationSessionStore, bookId, state.currentChapterIndex,
