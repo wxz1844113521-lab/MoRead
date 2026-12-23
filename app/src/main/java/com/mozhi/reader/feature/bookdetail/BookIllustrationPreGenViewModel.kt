@@ -105,7 +105,7 @@ class BookIllustrationPreGenViewModel @Inject constructor(
     ) { book, chapters, illustrations ->
         val titles = chapters.associate { it.chapterIndex to it.title }
         val currentIdx = (book?.lastReadChapterIndex ?: 0).coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
-        val illustratedSet = illustrations.map { it.chapterIndex }.toSet()
+        val illustratedSet = illustrations.mapNotNull { it.chapterIndex }.toSet()
         latestIllustratedChapters = illustratedSet
         BookPreGenMeta(
             title = book?.title.orEmpty(),

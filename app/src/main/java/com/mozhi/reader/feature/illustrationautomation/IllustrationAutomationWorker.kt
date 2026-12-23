@@ -58,7 +58,7 @@ class IllustrationAutomationWorker(
         val preGenRegistry = BookPreGenSessionRegistry.shared
         val foregroundArbiter = AutomationForegroundArbiter()
         val bookTitle = resolveBookTitle(bookId)
-        @Volatile var currentChapterActive = false
+        val currentChapterActive = java.util.concurrent.atomic.AtomicBoolean(false)
         val pipelineResult = runAutomationPipeline(
             bookId = bookId,
             planningConcurrency = 1,
@@ -91,12 +91,12 @@ class IllustrationAutomationWorker(
             loadPlanningConcurrency = {
                 val userPlanning = runCatching { dependencies.executionSettingsStore().current().planningConcurrency }
                     .getOrDefault(1).coerceIn(1, 2)
-                if (currentChapterActive) userPlanning
+                if (currentChapterActive.get()) userPlanning
                 else effectivePreGenPlanningConcurrency(userPlanning, preGenRegistry.activeConfig(bookId))
             },
             priorityGate = ChapterImagePriorityGate.shared,
             onCurrentChapterChanged = { chapterIndex ->
-                currentChapterActive = chapterIndex != null
+                currentChapterActive.set(chapterIndex != null)
                 foregroundArbiter.updateCurrentChapter(chapterIndex)?.let { refreshForeground(it) }
             },
             onChapterFinished = { chapterIndex ->
