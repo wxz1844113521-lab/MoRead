@@ -165,48 +165,34 @@ internal fun BookIllustrationPreGenCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.v13911_pregen_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (state.isRunning) {
-                            RunningBadgePill()
-                        } else if (state.totalChapters > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = primaryContainer.copy(alpha = 0.72f)
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.v13911_pregen_progress_pill,
-                                        state.illustratedChapterCount,
-                                        state.totalChapters
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = onPrimaryContainer,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
+                    Text(
+                        text = stringResource(R.string.v13911_pregen_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (state.isRunning) {
+                        RunningBadgePill()
+                    } else if (state.totalChapters > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = primaryContainer.copy(alpha = 0.72f)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.v13911_pregen_progress_pill,
+                                    state.illustratedChapterCount,
+                                    state.totalChapters
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = onPrimaryContainer,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
                         }
                     }
-
-                    Text(
-                        text = buildPreGenCardSubtitle(state),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("book-pregen-card-subtitle")
-                    )
                 }
 
                 if (state.isRunning) {
@@ -222,7 +208,7 @@ internal fun BookIllustrationPreGenCard(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                         )
                     }
                 } else {
@@ -246,6 +232,17 @@ internal fun BookIllustrationPreGenCard(
                 }
             }
 
+            Text(
+                text = buildPreGenCardSubtitle(state),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("book-pregen-card-subtitle")
+            )
+
             if (state.isRunning) {
                 val fraction = state.activeProgressFraction
                 if (fraction != null) {
@@ -253,6 +250,8 @@ internal fun BookIllustrationPreGenCard(
                         progress = { fraction },
                         color = accent,
                         trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(4.dp)
@@ -263,6 +262,7 @@ internal fun BookIllustrationPreGenCard(
                     LinearProgressIndicator(
                         color = accent,
                         trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        gapSize = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(4.dp)
@@ -384,7 +384,8 @@ private fun StopReasonBanner(
                     text = stringResource(R.string.v13911_pregen_continue),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = contentColor
+                    color = contentColor,
+                    maxLines = 1
                 )
             }
             IconButton(
