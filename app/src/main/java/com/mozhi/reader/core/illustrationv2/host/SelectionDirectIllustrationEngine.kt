@@ -360,6 +360,11 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         directService.generateApproved(draft.sessionId, listOf(draft.shotId), candidatesPerShot = 1)
         val generatedShot = directService.repository.get(draft.sessionId).shots.first { it.id == draft.shotId }
         val candidateVersion = generatedShot.versions.first { it.id == generatedShot.activeVersionId }
+        if (candidateVersion.status !in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED, ShotStatus.PAUSED) &&
+            candidateVersion.error.isNotBlank()
+        ) {
+            throw IllegalStateException(candidateVersion.error)
+        }
         val asset = directService.adopt(draft.sessionId, draft.shotId, candidateVersion.id, 0)
         SelectionDirectResult(
             sessionId = draft.sessionId,

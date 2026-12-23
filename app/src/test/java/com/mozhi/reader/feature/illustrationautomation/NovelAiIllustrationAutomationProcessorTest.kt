@@ -140,7 +140,7 @@ class NovelAiIllustrationAutomationProcessorTest {
         val harness = Harness(temporary.newFolder())
         every { harness.runtime.activeStDirectorPreset() } returns mockk<StPresetDocument>(relaxed = true)
         var createdId = ""
-        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true) } coAnswers {
+        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true, any()) } coAnswers {
             harness.fixture.create().also { createdId = it.id }
         }
         val progress = RecordingProgress()
@@ -149,7 +149,7 @@ class NovelAiIllustrationAutomationProcessorTest {
 
         assertEquals(IllustrationAutomationOutcome.COMPLETED, outcome)
         coVerify(exactly = 1) {
-            harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true)
+            harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true, any())
         }
         coVerify(exactly = 0) {
             harness.runtime.pickChapter(any(), any(), any(), any(), any(), any())
@@ -174,7 +174,7 @@ class NovelAiIllustrationAutomationProcessorTest {
         val harness = Harness(temporary.newFolder())
         every { harness.runtime.activeStDirectorPreset() } returns mockk<StPresetDocument>(relaxed = true)
         var createdId = ""
-        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true) } coAnswers {
+        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true, any()) } coAnswers {
             harness.fixture.create().also {
                 createdId = it.id
                 harness.fixture.gateway.failPreparingFor = setOf(it.shots[1].id)
@@ -291,7 +291,7 @@ class NovelAiIllustrationAutomationProcessorTest {
         val harness = Harness(temporary.newFolder())
         every { harness.runtime.activeStDirectorPreset() } returns mockk<StPresetDocument>(relaxed = true)
         var createdId = ""
-        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true) } coAnswers {
+        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true, any()) } coAnswers {
             harness.fixture.create().also { created ->
                 createdId = created.id
                 harness.fixture.gateway.failPreparingFor = setOf(created.shots[1].id)
@@ -317,7 +317,7 @@ class NovelAiIllustrationAutomationProcessorTest {
         val harness = Harness(temporary.newFolder())
         every { harness.runtime.activeStDirectorPreset() } returns mockk<StPresetDocument>(relaxed = true)
         var createdId = ""
-        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true) } coAnswers {
+        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true, any()) } coAnswers {
             harness.fixture.create().also { createdId = it.id }
         }
         val progress = RecordingProgress()
@@ -351,7 +351,7 @@ class NovelAiIllustrationAutomationProcessorTest {
         val harness = Harness(temporary.newFolder())
         every { harness.runtime.activeStDirectorPreset() } returns mockk<StPresetDocument>(relaxed = true)
         var createdId = ""
-        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true) } coAnswers {
+        coEvery { harness.runtime.startStDirectorChapter(7L, 2, any(), "scheme", any(), true, any(), true, any()) } coAnswers {
             harness.fixture.create().also { createdId = it.id }
         }
         val progress = RecordingProgress()

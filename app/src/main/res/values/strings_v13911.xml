@@ -76,6 +76,8 @@
     <string name="v13911_pregen_notif_daily_body">《%1$s》已暂停后续预画，已完成插图全部保留。</string>
     <string name="v13911_pregen_notif_circuit_title">批量预画已自动熔断</string>
     <string name="v13911_pregen_notif_circuit_body">《%1$s》连续 3 章失败，已停止预画以免白耗额度。%2$s</string>
+    <string name="v13911_pregen_stop_reason_daily">已达今日预画上限</string>
+    <string name="v13911_pregen_stop_reason_circuit">连续失败已触发熔断保护</string>
 
     <!-- Reader art quick sheet primary labels -->
     <string name="v13911_art_toolbar_prompt">提示词</string>

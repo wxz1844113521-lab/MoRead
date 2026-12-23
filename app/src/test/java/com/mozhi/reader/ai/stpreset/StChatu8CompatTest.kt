@@ -212,8 +212,9 @@ class StChatu8CompatTest {
         assertEquals(3, parsedUnclosed.images.size)
         assertEquals("832x1216, 竖图", parsedUnclosed.images[0].size)
 
-        val thirtyThree = runCatching { StImageReplyParser.parse(replyWithImages(33)) }
-        assertTrue(thirtyThree.isFailure)
+        val thirtyThree = StImageReplyParser.parse(replyWithImages(33))
+        assertEquals(StImageReplyParser.MAX_IMAGES, thirtyThree.images.size)
+        assertTrue(thirtyThree.warnings.isNotEmpty())
     }
 
     private fun freezeInput(snapshot: StDirectorSnapshot, recipeSize: String = ""): GenerationSessionInput {

@@ -140,6 +140,9 @@ class SelectionDirectAndSimpleModeTest {
         val media = mockk<AiMediaGenerationService>()
         coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } returns
             ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full").billingDecision("832x1216")
+        coEvery { media.currentDispatchSettings() } returns ImageGenerationDispatchSettings()
+        coEvery { media.currentImageConcurrency() } returns 1
+        every { media.imageSettingsStore() } returns apiSettings
         val persisted = CopyOnWriteArrayList<IllustrationEntity>()
         coEvery {
             media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())

@@ -16,8 +16,7 @@ import com.mozhi.reader.core.illustration.automation.PreGenStopReason
 
 internal const val PRE_GEN_STOP_NOTIFICATION_CHANNEL = "illustration_automation"
 private const val PRE_GEN_STOP_NOTIFICATION_BASE_ID = 7420
-private const val PRE_GEN_STOP_REASON_DAILY_LIMIT = "已达今日预画上限"
-private const val PRE_GEN_STOP_REASON_CIRCUIT_BREAKER = "连续失败已触发熔断保护"
+private const val PRE_GEN_STOP_REASON_DAILY_FALLBACK = "Daily pre-draw limit reached"
 
 internal class PreGenDailyLimitReachedException(
     val usedToday: Int,
@@ -96,7 +95,7 @@ internal suspend fun checkAndHandleDailyLimitBeforeImage(
         handlePreGenStopped(context, bookId, bookTitle, repository, PreGenStopReason.STOPPED_BY_DAILY_LIMIT)
     } else {
         BookPreGenSessionRegistry.shared.markStopped(bookId, PreGenStopReason.STOPPED_BY_DAILY_LIMIT)
-        runCatching { repository.cancelQueuedPregenerate(bookId, PRE_GEN_STOP_REASON_DAILY_LIMIT, System.currentTimeMillis()) }
+        runCatching { repository.cancelQueuedPregenerate(bookId, PRE_GEN_STOP_REASON_DAILY_FALLBACK, System.currentTimeMillis()) }
     }
     return PreGenDailyLimitReachedException(usedToday, config.dailyImageLimit)
 }
@@ -111,8 +110,8 @@ internal suspend fun handlePreGenStopped(
 ) {
     val firstStop = BookPreGenSessionRegistry.shared.markStoppedIfFirst(bookId, reason, detail)
     val stopMessage = when (reason) {
-        PreGenStopReason.STOPPED_BY_DAILY_LIMIT -> PRE_GEN_STOP_REASON_DAILY_LIMIT
-        PreGenStopReason.STOPPED_BY_CIRCUIT_BREAKER -> PRE_GEN_STOP_REASON_CIRCUIT_BREAKER
+        PreGenStopReason.STOPPED_BY_DAILY_LIMIT -> context.getString(R.string.v13911_pregen_stop_reason_daily)
+        PreGenStopReason.STOPPED_BY_CIRCUIT_BREAKER -> context.getString(R.string.v13911_pregen_stop_reason_circuit)
     }
     runCatching { repository.cancelQueuedPregenerate(bookId, stopMessage, System.currentTimeMillis()) }
     if (firstStop) {

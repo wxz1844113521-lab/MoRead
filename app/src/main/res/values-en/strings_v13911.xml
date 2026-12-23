@@ -76,6 +76,8 @@
     <string name="v13911_pregen_notif_daily_body">Queued pre-draw for "%1$s" paused safely. Finished images are kept.</string>
     <string name="v13911_pregen_notif_circuit_title">Pre-draw paused by circuit breaker</string>
     <string name="v13911_pregen_notif_circuit_body">"%1$s" failed 3 chapters in a row and stopped to save quota. %2$s</string>
+    <string name="v13911_pregen_stop_reason_daily">Daily pre-draw limit reached</string>
+    <string name="v13911_pregen_stop_reason_circuit">Stopped by consecutive-failure circuit breaker</string>
 
     <!-- Reader art quick sheet primary labels -->
     <string name="v13911_art_toolbar_prompt">Prompt</string>
