@@ -1,6 +1,27 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-23 · 仓库整理：main 扶正、旧分支/标签清理、文档归档、工作区清零）
+## 当前快照（2026-12-23 · v1.39.11：书籍详情「批量预画插图」高颜值工作台 + 4 项真机体验与 UI 精修云端全绿发包）
+
+- **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 改名为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
+- **最新关键提交（`fork/main`）**：功能与单测 `c74c8b8` → Kotlin IR suspend 默认参数修复 `169e5b2` → `AiClientException` 测试参数修复 `ba96525` → 预画入口卡排版精修 `7223cb8`（APK 对应，均带 `[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
+- **云端验收与 APK**：GitHub Actions run `#51351409256` 全绿（`2026-12-23T14:05:38Z` → `14:18:49Z`；**22 套件，137/137 单测全过**，0 失败/错误/跳过：含 `V13911PreGenAndUiPolishTest`(8)、`V13911UiPreviewTest`(10)、`V13910*`(14)、`V1399*`(10)、`V1398UiAndPickerTest`(8)、`V1394UiRedesignPreviewTest`(10)、`ReaderIllustrationViewer*`(12)、`QuickPanelActiveTasksChapterTitleTest`(5)、`IllustrationAutomation*`(55)、`HardcodedTextRatchetTest`(2)）；已覆盖发布 `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.35 MB / 29,723,247 字节**，更新于 `2026-12-23T14:18:45Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **模块一（书籍详情批量预画插图工作台，零 Room 表变更、零低电量保护）**：
+  - 新增 `IllustrationPreGenSettingsStore`（Preferences DataStore，带 `inMemory()` 测试工厂，持久化章数/节奏/日限/熔断）与 `BookPreGenSessionRegistry`（`StateFlow` 进程内会话上下文与停机摘要）；`IllustrationAutomationRepository` 复用 `generatedToday` 查询。
+  - 新增 `PreGenGuardrails.kt` 并接入 `IllustrationAutomationWorker` / `IllustrationAutomationPipelineScheduler` / `NovelAiIllustrationAutomationProcessor` / `StreamingChapterIllustrationPipeline` / `StreamingShotBatchExecutor`：落地三档出图节奏（`STEADY` 1/1/3.5s、`BALANCED` 1/2/1.5s、`FAST` 2/用户并发/默认）、每日预画上限优雅停机（不标 `FAILED`）与连续 3 章失败自动熔断（成功归零）+ 非进行中通知。
+  - 新增独立轻量 `BookIllustrationPreGenViewModel`（不改 `BookDetailViewModel` 签名）、`BookIllustrationPreGenCard`（挂 `detail-assets` 下方，继承书封氛围色，含空闲/运行/日限/熔断态，二层舒展排版零截断）与 `BookIllustrationPreGenSheet` + `BookIllustrationPreGenPickers`。
+- **模块二（4 项真机体验与 UI 精修）**：
+  - `ReaderArtQuickSheet` 高低频重排：全屏四格 `提示词/定位原文/智绘精修/保存`，正文四格 `全屏查看/提示词/智绘精修/保存`；`分享/设为封面`（及正文模式 `定位原文`）收进「更多操作」。
+  - `QuickPanelActiveTasksStrip` 清晰分层「进行中任务」与「未完成/失败」（含无活跃 `live` 的旧 `PLANNED` 残章），行尾提供一键「补画」与「清除」；`IllustrationSessionGeneration` 增加瞬时错误（429/500/502/503/504/网络/超时）1 次安全短重试。
+  - `ReaderIllustrationQuickPanel` 批量区去重为两个一键直达按钮「往后连画 3 章 / 5 章」。
+  - 智绘中心 `IllustrationCenterCreateSection` 移除旧版 `ChapterPlanDialog` 弹窗外壳，新增 `NovelAiGlobalPlanSupport.pickChapterWithGlobalLimit()` 读取全局镜头上限直跑（保留旧文件兼容既有单测）。
+- **门禁与 UI 真渲染预览**：`python scripts/check_governance.py` PASS（2012 源码文件，0 违规）；`strings_v13911.xml` 中英 87/87 严格 1:1 对齐；`feature/` 与 `ui/` 零新增硬编码中文；未改 Room 版本/表结构；亮/暗 10 张 v1.39.11 预览已下载至 `app/build/outputs/ui-preview/v13911-cloud/v13911/`（`index.html`）并逐张目视确认零截断、零重叠。
+- **待办与下一步**：真机覆盖安装最新 `v1.39-preview` APK 复测：① 书籍详情页批量预画工作台（范围/节奏/日限/熔断）；② 插图操作抽屉高低频四格；③ 快捷面板旧残章「补画」与去重连画 3/5 章；④ 智绘中心一键直跑规划。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-23 · 仓库整理：main 扶正、旧分支/标签清理、文档归档、工作区清零）
 
 - **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 已改名为 `upstream`，推送地址锁定为 `DISABLED`，仅只读参考、严禁推送。
 - **最新关键提交**：基于 v1.39.10 交接 `27313e2`（完整保留全部迭代历史）建立 `main`；随后为本次仓库整理提交（`[skip ci]`，见 `git log -1`）。
@@ -13,8 +34,6 @@
 - **待办与下一步**：真机覆盖安装最新 `v1.39-preview` APK 复测 v1.39.10 的四项（3~4 路并发当前章优先、队首章失败后恢复后续排队章、单章取消竞态、通知栏当前章优先）；GitHub 网页端可按需确认仓库可见性等设置。
 
 ---
-
-## 历史记录
 
 ### 快照（2026-12-23 12:51 +08:00 · v1.39.10：双章并发调度与优先级全量修复 + 3 处收口优化云端全绿发包）
 
