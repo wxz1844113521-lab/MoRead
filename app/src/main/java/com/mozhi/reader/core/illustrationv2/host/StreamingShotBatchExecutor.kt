@@ -39,7 +39,7 @@ internal suspend fun processSingleStreamingShot(
     imagePriority: ImagePriorityRequest? = null,
     maxConcurrency: Int = 1,
     interShotCooldownMillis: Long = 0L,
-    interShotCooldown: suspend (Long) -> Unit = { delay(it) }
+    interShotCooldown: (suspend (Long) -> Unit)? = null
 ) {
     val approved = try {
         runtime.service.analyze(sessionId, shotId)
@@ -143,7 +143,8 @@ internal suspend fun processSingleStreamingShot(
         permits.withPermit { runGenerate() }
     }
     if (interShotCooldownMillis > 0L) {
-        interShotCooldown(interShotCooldownMillis)
+        if (interShotCooldown != null) interShotCooldown(interShotCooldownMillis)
+        else delay(interShotCooldownMillis)
     }
 }
 

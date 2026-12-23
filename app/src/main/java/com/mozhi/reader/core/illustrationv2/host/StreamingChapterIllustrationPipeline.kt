@@ -80,7 +80,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         policy: IllustrationAutomationPolicy,
         progress: IllustrationAutomationProgress,
         interShotCooldownMillis: Long = DEFAULT_IMAGE_COOLDOWN_MILLIS,
-        interShotCooldown: suspend (Long) -> Unit = { delay(it) },
+        interShotCooldown: (suspend (Long) -> Unit)? = null,
         onPlanningCompleted: () -> Unit = {},
         planningConcurrency: Int = 1,
         priorityGate: ChapterImagePriorityGate = ChapterImagePriorityGate.shared

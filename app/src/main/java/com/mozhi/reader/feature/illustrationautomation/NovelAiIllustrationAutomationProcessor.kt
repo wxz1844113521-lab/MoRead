@@ -45,7 +45,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         throttle: IllustrationPlanningThrottle
     ) : this(runtime, throttle, null, true)
     /** Test seam for the inter-shot image cooldown; production waits with [delay]. */
-    internal var interShotCooldownSleeper: suspend (Long) -> Unit = { delay(it) }
+    internal var interShotCooldownSleeper: (suspend (Long) -> Unit)? = null
 
     override suspend fun process(
         task: IllustrationAutomationTask,
@@ -297,7 +297,10 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                     }
                 },
                 interShotCooldownMillis = effectiveCooldown,
-                interShotCooldown = { millis -> interShotCooldownSleeper(millis) },
+                interShotCooldown = { millis ->
+                    val sleeper = interShotCooldownSleeper
+                    if (sleeper != null) sleeper(millis) else delay(millis)
+                },
                 concurrency = effectiveConcurrency,
                 imagePriority = ImagePriorityRequest(
                     isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT,

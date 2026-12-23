@@ -169,7 +169,7 @@ private suspend fun IllustrationSessionService.generateApprovedShot(
     onShotCandidateReady: suspend (String) -> Unit,
     onImageRequestSettled: suspend (String) -> Unit,
     transientRetryDelayMillis: Long = TRANSIENT_SHOT_RETRY_DELAY_MILLIS,
-    transientRetrySleeper: suspend (Long) -> Unit = { delay(it) }
+    transientRetrySleeper: (suspend (Long) -> Unit)? = null
 ): ShotRunResult {
     var candidateReady = false
     var shotSent = false
@@ -264,7 +264,10 @@ private suspend fun IllustrationSessionService.generateApprovedShot(
                             }
                         }
                         if (resetToQueued) {
-                            if (transientRetryDelayMillis > 0L) transientRetrySleeper(transientRetryDelayMillis)
+                            if (transientRetryDelayMillis > 0L) {
+                                if (transientRetrySleeper != null) transientRetrySleeper(transientRetryDelayMillis)
+                                else delay(transientRetryDelayMillis)
+                            }
                             continue
                         }
                     }
