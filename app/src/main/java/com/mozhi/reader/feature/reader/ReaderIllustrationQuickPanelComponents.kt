@@ -181,18 +181,27 @@ internal fun QuickPanelActiveTasksStrip(
     chapterTitles: Map<Int, String> = emptyMap(),
     bookId: Long = 0L,
     liveProgressMap: Map<Pair<Long, Int>, ChapterIllustrationLiveProgress> = emptyMap(),
-    nowMsOverride: Long? = null
+    nowMsOverride: Long? = null,
+    onRetryChapter: ((Int) -> Unit)? = null
 ) {
-    val active = tasks.filter {
-        it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.QUEUED ||
-            it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING ||
-            it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED ||
-            it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.GENERATING
+    val running = tasks.filter { task ->
+        val live = liveProgressMap[(if (bookId > 0L) bookId else task.bookId) to task.chapterIndex]
+        task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.QUEUED ||
+            task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING ||
+            task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.GENERATING ||
+            (task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED && live != null)
     }
-    if (active.isEmpty()) return
+    val unfinished = tasks.filter { task ->
+        val live = liveProgressMap[(if (bookId > 0L) bookId else task.bookId) to task.chapterIndex]
+        task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.FAILED ||
+            task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PAUSED ||
+            task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.UNKNOWN_RESULT ||
+            (task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED && live == null)
+    }
+    if (running.isEmpty() && unfinished.isEmpty()) return
     var liveNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(active.isNotEmpty(), liveProgressMap.isNotEmpty(), nowMsOverride) {
-        if (nowMsOverride != null) return@LaunchedEffect
+    LaunchedEffect(running.isNotEmpty(), liveProgressMap.isNotEmpty(), nowMsOverride) {
+        if (nowMsOverride != null || running.isEmpty()) return@LaunchedEffect
         while (true) {
             liveNowMs = System.currentTimeMillis()
             delay(1_000L)
@@ -206,120 +215,248 @@ internal fun QuickPanelActiveTasksStrip(
         modifier = Modifier.fillMaxWidth().testTag("reader-illustration-active-tasks")
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.v139_quick_tasks_running, active.size),
-                style = MaterialTheme.typography.labelMedium,
-                color = muted,
-                fontWeight = FontWeight.Medium
-            )
-            active.take(3).forEach { task ->
-                val chapterLabel = chapterTitles[task.chapterIndex]?.trim()?.takeIf(String::isNotBlank)
-                    ?: stringResource(R.string.v139_quick_task_chapter, task.chapterIndex + 1)
-                val live = liveProgressMap[(if (bookId > 0L) bookId else task.bookId) to task.chapterIndex]
-                val elapsed = live?.elapsedSeconds(effectiveNow) ?: 0L
-                val isPlanning = live?.stage == ChapterLiveStage.PLANNING ||
-                    live?.stage == ChapterLiveStage.PREPARING ||
-                    (live == null && task.expectedImages <= 0 &&
-                        task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING)
-                val completed = maxOf(live?.completedImages ?: 0, task.generatedImages)
-                val total = maxOf(live?.totalImages ?: 0, task.expectedImages)
-                val adopted = maxOf(live?.adoptedImages ?: 0, task.adoptedImages)
-                val subtitle = when {
-                    live?.stage == ChapterLiveStage.PREPARING ->
-                        stringResource(R.string.v1398_live_sub_preparing, elapsed)
-                    live?.stage == ChapterLiveStage.PLANNING && live.floorTotal > 1 ->
-                        stringResource(R.string.v1398_live_sub_planning_floor, live.floorCurrent, live.floorTotal, elapsed)
-                    live?.stage == ChapterLiveStage.PLANNING ->
-                        stringResource(R.string.v1398_live_sub_planning, elapsed)
-                    live != null && total > 0 ->
-                        stringResource(R.string.v1398_live_sub_drawing, live.inFlightImages.coerceAtLeast(1), completed, total, adopted)
-                    total > 0 ->
-                        stringResource(R.string.v1398_live_sub_drawing_simple, completed, total, adopted)
-                    task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING ->
-                        stringResource(R.string.v139_queue_sub_analyzing)
-                    task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.QUEUED ->
-                        stringResource(R.string.v139_queue_sub_waiting_schedule)
-                    else -> ""
-                }
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    chapterLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (live?.nsfwRouted == true) {
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = accent.copy(alpha = 0.14f),
-                                        modifier = Modifier.testTag("reader-illustration-task-nsfw-${task.id}")
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.v1398_live_badge_nsfw),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = accent,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            if (subtitle.isNotBlank()) {
-                                Text(
-                                    subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = muted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("reader-illustration-task-subtitle-${task.id}")
-                                )
-                            }
-                        }
-                        androidx.compose.material3.TextButton(
-                            onClick = { onCancelTask(task) },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.testTag("reader-illustration-cancel-task-${task.id}")
-                        ) {
-                            Text(
-                                stringResource(R.string.v139_quick_task_cancel),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accent
-                            )
-                        }
-                    }
-                    val isActivelyRunning = live != null ||
-                        task.status in setOf(
-                            com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING,
-                            com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.GENERATING
-                        ) ||
-                        total > 0
-                    if (isActivelyRunning) {
-                        if (isPlanning || total <= 0) {
-                            LinearProgressIndicator(
-                                color = accent,
-                                trackColor = hairline,
-                                modifier = Modifier.fillMaxWidth().testTag("reader-illustration-task-progress-${task.id}")
-                            )
-                        } else {
-                            val fraction = (completed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                            LinearProgressIndicator(
-                                progress = { fraction },
-                                color = accent,
-                                trackColor = hairline,
-                                modifier = Modifier.fillMaxWidth().testTag("reader-illustration-task-progress-${task.id}")
-                            )
-                        }
-                    }
+            if (running.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.v139_quick_tasks_running, running.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = muted,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.testTag("reader-illustration-running-header")
+                )
+                running.take(3).forEach { task ->
+                    QuickPanelRunningTaskRow(
+                        task = task,
+                        chapterLabel = chapterTitles[task.chapterIndex]?.trim()?.takeIf(String::isNotBlank)
+                            ?: stringResource(R.string.v139_quick_task_chapter, task.chapterIndex + 1),
+                        live = liveProgressMap[(if (bookId > 0L) bookId else task.bookId) to task.chapterIndex],
+                        effectiveNow = effectiveNow,
+                        ink = ink,
+                        muted = muted,
+                        accent = accent,
+                        hairline = hairline,
+                        onCancelTask = onCancelTask
+                    )
                 }
             }
+            if (running.isNotEmpty() && unfinished.isNotEmpty()) {
+                HorizontalDivider(color = hairline)
+            }
+            if (unfinished.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.v13911_quick_tasks_unfinished, unfinished.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = muted,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.testTag("reader-illustration-unfinished-header")
+                )
+                unfinished.take(3).forEach { task ->
+                    QuickPanelUnfinishedTaskRow(
+                        task = task,
+                        chapterLabel = chapterTitles[task.chapterIndex]?.trim()?.takeIf(String::isNotBlank)
+                            ?: stringResource(R.string.v139_quick_task_chapter, task.chapterIndex + 1),
+                        ink = ink,
+                        muted = muted,
+                        accent = accent,
+                        onRetryChapter = onRetryChapter,
+                        onCancelTask = onCancelTask
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickPanelRunningTaskRow(
+    task: com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask,
+    chapterLabel: String,
+    live: ChapterIllustrationLiveProgress?,
+    effectiveNow: Long,
+    ink: Color,
+    muted: Color,
+    accent: Color,
+    hairline: Color,
+    onCancelTask: (com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask) -> Unit
+) {
+    val elapsed = live?.elapsedSeconds(effectiveNow) ?: 0L
+    val isPlanning = live?.stage == ChapterLiveStage.PLANNING ||
+        live?.stage == ChapterLiveStage.PREPARING ||
+        (live == null && task.expectedImages <= 0 &&
+            task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING)
+    val completed = maxOf(live?.completedImages ?: 0, task.generatedImages)
+    val total = maxOf(live?.totalImages ?: 0, task.expectedImages)
+    val adopted = maxOf(live?.adoptedImages ?: 0, task.adoptedImages)
+    val subtitle = when {
+        live?.stage == ChapterLiveStage.PREPARING ->
+            stringResource(R.string.v1398_live_sub_preparing, elapsed)
+        live?.stage == ChapterLiveStage.PLANNING && live.floorTotal > 1 ->
+            stringResource(R.string.v1398_live_sub_planning_floor, live.floorCurrent, live.floorTotal, elapsed)
+        live?.stage == ChapterLiveStage.PLANNING ->
+            stringResource(R.string.v1398_live_sub_planning, elapsed)
+        live != null && total > 0 ->
+            stringResource(R.string.v1398_live_sub_drawing, live.inFlightImages.coerceAtLeast(1), completed, total, adopted)
+        total > 0 ->
+            stringResource(R.string.v1398_live_sub_drawing_simple, completed, total, adopted)
+        task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING ->
+            stringResource(R.string.v139_queue_sub_analyzing)
+        task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.QUEUED ->
+            stringResource(R.string.v139_queue_sub_waiting_schedule)
+        else -> ""
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        chapterLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (live?.nsfwRouted == true) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = accent.copy(alpha = 0.14f),
+                            modifier = Modifier.testTag("reader-illustration-task-nsfw-${task.id}")
+                        ) {
+                            Text(
+                                stringResource(R.string.v1398_live_badge_nsfw),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("reader-illustration-task-subtitle-${task.id}")
+                    )
+                }
+            }
+            androidx.compose.material3.TextButton(
+                onClick = { onCancelTask(task) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.testTag("reader-illustration-cancel-task-${task.id}")
+            ) {
+                Text(
+                    stringResource(R.string.v139_quick_task_cancel),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent
+                )
+            }
+        }
+        val isActivelyRunning = live != null ||
+            task.status in setOf(
+                com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING,
+                com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.GENERATING
+            ) ||
+            total > 0
+        if (isActivelyRunning) {
+            if (isPlanning || total <= 0) {
+                LinearProgressIndicator(
+                    color = accent,
+                    trackColor = hairline,
+                    modifier = Modifier.fillMaxWidth().testTag("reader-illustration-task-progress-${task.id}")
+                )
+            } else {
+                val fraction = (completed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    color = accent,
+                    trackColor = hairline,
+                    modifier = Modifier.fillMaxWidth().testTag("reader-illustration-task-progress-${task.id}")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickPanelUnfinishedTaskRow(
+    task: com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask,
+    chapterLabel: String,
+    ink: Color,
+    muted: Color,
+    accent: Color,
+    onRetryChapter: ((Int) -> Unit)?,
+    onCancelTask: (com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask) -> Unit
+) {
+    val subtitle = when (task.status) {
+        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED -> if (task.expectedImages > 0) {
+            stringResource(R.string.v13911_quick_task_partial, task.generatedImages, task.expectedImages)
+        } else {
+            stringResource(R.string.v13911_quick_task_partial_empty)
+        }
+        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.FAILED -> task.error.trim().takeIf(String::isNotBlank)
+            ?: stringResource(R.string.v13911_quick_task_failed)
+        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PAUSED -> task.error.trim().takeIf(String::isNotBlank)
+            ?: stringResource(R.string.v13911_quick_task_paused)
+        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.UNKNOWN_RESULT -> stringResource(R.string.v13911_quick_task_unknown)
+        else -> ""
+    }
+    Row(
+        Modifier.fillMaxWidth().testTag("reader-illustration-unfinished-row-${task.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                chapterLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.FAILED) MaterialTheme.colorScheme.error else muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("reader-illustration-task-subtitle-${task.id}")
+                )
+            }
+        }
+        if (onRetryChapter != null) {
+            Surface(
+                onClick = { onRetryChapter(task.chapterIndex) },
+                shape = RoundedCornerShape(999.dp),
+                color = accent.copy(alpha = 0.14f),
+                contentColor = accent,
+                modifier = Modifier.testTag("reader-illustration-retry-task-${task.id}")
+            ) {
+                Text(
+                    stringResource(R.string.v13911_quick_task_retry),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+        androidx.compose.material3.TextButton(
+            onClick = { onCancelTask(task) },
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.testTag("reader-illustration-cancel-task-${task.id}")
+        ) {
+            Text(
+                stringResource(R.string.v13911_quick_task_clear),
+                style = MaterialTheme.typography.labelSmall,
+                color = muted
+            )
         }
     }
 }

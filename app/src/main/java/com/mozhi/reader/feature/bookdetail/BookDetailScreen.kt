@@ -346,6 +346,12 @@ fun BookDetailScreen(
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }
+                item(key = "detail-pregen") {
+                    BookIllustrationPreGenHost(
+                        snackbarHostState = snackbarHostState,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                }
                 item(key = "detail-index") {
                     state.embeddingProgress?.let { progress ->
                         BookIndexCard(

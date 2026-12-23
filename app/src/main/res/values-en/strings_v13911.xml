@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Book detail batch illustration pre-generation -->
+    <string name="v13911_pregen_title">Batch Pre-draw</string>
+    <string name="v13911_pregen_progress_pill">%1$d / %2$d ch done</string>
+    <string name="v13911_pregen_running_pill">Pre-drawing</string>
+    <string name="v13911_pregen_configure_start">Configure</string>
+    <string name="v13911_pregen_stop">Stop</string>
+    <string name="v13911_pregen_stop_full">Stop pre-draw</string>
+    <string name="v13911_pregen_continue">Resume</string>
+    <string name="v13911_pregen_idle_summary_count">Next %1$d chapters · %2$s · %3$s</string>
+    <string name="v13911_pregen_idle_summary_all">All remaining chapters · %1$s · %2$s</string>
+    <string name="v13911_pregen_running_status">Drawing: %1$s · Today %2$s · %3$d left</string>
+    <string name="v13911_pregen_running_status_queued">Preparing: %1$s · Today %2$s · %3$d left</string>
+    <string name="v13911_pregen_running_status_plain">Pre-draw queue active · Today %1$s · %2$d left</string>
+    <string name="v13911_pregen_today_limited">%1$d/%2$d imgs</string>
+    <string name="v13911_pregen_today_unlimited">%1$d imgs (no limit)</string>
+    <string name="v13911_pregen_limit_short_limited">%1$d/day cap</string>
+    <string name="v13911_pregen_limit_short_unlimited">Unlimited/day</string>
+    <string name="v13911_pregen_reading_pos">Reading: Ch %1$d · %2$s</string>
+    <string name="v13911_pregen_reading_pos_plain">Reading: Ch %1$d</string>
+    <string name="v13911_pregen_section_range">Range</string>
+    <string name="v13911_pregen_start_chapter_title">Start chapter</string>
+    <string name="v13911_pregen_start_current">From current (Ch %1$d)</string>
+    <string name="v13911_pregen_start_first">From chapter 1</string>
+    <string name="v13911_pregen_start_custom">From chapter %1$d</string>
+    <string name="v13911_pregen_start_picker_title">Choose start chapter</string>
+    <string name="v13911_pregen_start_opt_current">Continue from reading position</string>
+    <string name="v13911_pregen_start_opt_current_desc">Start at chapter %1$d where you are reading</string>
+    <string name="v13911_pregen_start_opt_first">Start from chapter 1</string>
+    <string name="v13911_pregen_start_opt_first_desc">Queue forward from the beginning (done chapters skipped)</string>
+    <string name="v13911_pregen_start_opt_custom">Pick a specific chapter</string>
+    <string name="v13911_pregen_start_opt_custom_desc">Open the wheel picker for any chapter number</string>
+    <string name="v13911_pregen_custom_wheel_title">Start chapter number</string>
+    <string name="v13911_pregen_chapter_num">Chapter %1$d</string>
+    <string name="v13911_pregen_count_title">Chapters to draw</string>
+    <string name="v13911_pregen_count_value">%1$d ch</string>
+    <string name="v13911_pregen_count_all">Remaining book</string>
+    <string name="v13911_pregen_count_picker_title">Chapters to pre-draw</string>
+    <string name="v13911_pregen_count_desc">Queue %1$d consecutive chapters (done skipped)</string>
+    <string name="v13911_pregen_count_all_desc">Draw through the end of the book (%1$d left)</string>
+    <string name="v13911_pregen_range_preview">Will draw: Ch %1$d → Ch %2$d · Completed chapters skipped</string>
+    <string name="v13911_pregen_section_pacing">Pacing &amp; Guardrails</string>
+    <string name="v13911_pregen_pacing_title">Generation pacing</string>
+    <string name="v13911_pregen_pacing_picker_title">Choose generation pacing</string>
+    <string name="v13911_pregen_pacing_steady_short">Steady</string>
+    <string name="v13911_pregen_pacing_steady_label">Steady (Recommended)</string>
+    <string name="v13911_pregen_pacing_steady_desc">Single-lane serial with extra cooldown to lower rate-limit and ban risk</string>
+    <string name="v13911_pregen_pacing_balanced_short">Balanced</string>
+    <string name="v13911_pregen_pacing_balanced_label">Balanced</string>
+    <string name="v13911_pregen_pacing_balanced_desc">Overlapped planning with up to 2 concurrent image requests</string>
+    <string name="v13911_pregen_pacing_fast_short">Fast</string>
+    <string name="v13911_pregen_pacing_fast_label">Fast</string>
+    <string name="v13911_pregen_pacing_fast_desc">Dual-chapter planning with your max image concurrency (for key pools/fast relays)</string>
+    <string name="v13911_pregen_daily_limit_title">Daily image cap</string>
+    <string name="v13911_pregen_daily_limit_sub">Today: %1$d / %2$d</string>
+    <string name="v13911_pregen_daily_limit_sub_unlimited">Today: %1$d (unlimited)</string>
+    <string name="v13911_pregen_daily_limit_value">%1$d imgs</string>
+    <string name="v13911_pregen_daily_limit_unlimited">Unlimited</string>
+    <string name="v13911_pregen_daily_limit_picker_title">Daily pre-draw cap</string>
+    <string name="v13911_pregen_daily_limit_opt_desc">Gently pauses queue once reached; finished art is kept</string>
+    <string name="v13911_pregen_daily_limit_unlimited_desc">No daily cap on pre-drawn images</string>
+    <string name="v13911_pregen_circuit_title">Failure circuit breaker</string>
+    <string name="v13911_pregen_circuit_desc">Auto-stop after 3 consecutive failed chapters to protect quota</string>
+    <string name="v13911_pregen_cta_start">Start pre-draw (%1$d ch)</string>
+    <string name="v13911_pregen_cta_start_plain">Start pre-draw</string>
+    <string name="v13911_pregen_stop_daily_limit">Daily cap reached (%1$d/%2$d imgs). Queue paused safely; resume tomorrow or raise the cap.</string>
+    <string name="v13911_pregen_stop_circuit_breaker">Stopped automatically after 3 consecutive failed chapters. %1$s</string>
+    <string name="v13911_pregen_enqueued_toast">Queued %1$d chapters for background pre-draw</string>
+    <string name="v13911_pregen_none_enqueued_toast">Selected chapters are already done or empty</string>
+    <string name="v13911_pregen_stopped_toast">Stopped background pre-draw queue</string>
+    <string name="v13911_pregen_issue_no_scheme">Enable an image scheme in Image Settings first</string>
+    <string name="v13911_pregen_issue_missing_key">Current image scheme is missing an API key</string>
+    <string name="v13911_pregen_issue_invalid">Current image configuration is unavailable</string>
+    <string name="v13911_pregen_notif_daily_title">Daily pre-draw cap reached</string>
+    <string name="v13911_pregen_notif_daily_body">Queued pre-draw for "%1$s" paused safely. Finished images are kept.</string>
+    <string name="v13911_pregen_notif_circuit_title">Pre-draw paused by circuit breaker</string>
+    <string name="v13911_pregen_notif_circuit_body">"%1$s" failed 3 chapters in a row and stopped to save quota. %2$s</string>
+
+    <!-- Reader art quick sheet primary labels -->
+    <string name="v13911_art_toolbar_prompt">Prompt</string>
+    <string name="v13911_art_toolbar_locate">Locate</string>
+    <string name="v13911_art_toolbar_polish">Polish</string>
+
+    <!-- Quick panel active vs unfinished separation & batch dedup -->
+    <string name="v13911_quick_tasks_unfinished">Unfinished / Failed (%1$d)</string>
+    <string name="v13911_quick_task_partial">Unfinished · %1$d/%2$d drawn</string>
+    <string name="v13911_quick_task_partial_empty">Unfinished · Ready to resume</string>
+    <string name="v13911_quick_task_failed">Failed · Tap Retry to finish</string>
+    <string name="v13911_quick_task_paused">Paused · Tap Retry to resume</string>
+    <string name="v13911_quick_task_unknown">Unknown result · Tap Retry</string>
+    <string name="v13911_quick_task_retry">Retry</string>
+    <string name="v13911_quick_task_clear">Clear</string>
+    <string name="v13911_quick_draw_next_batch">Draw next %1$d ch</string>
+</resources>

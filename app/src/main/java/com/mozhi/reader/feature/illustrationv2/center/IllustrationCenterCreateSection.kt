@@ -44,6 +44,7 @@ import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
 import com.mozhi.reader.feature.illustrationv2.host.clearChapterSession
 import com.mozhi.reader.feature.illustrationv2.host.deleteShot
 import com.mozhi.reader.feature.illustrationv2.host.needsSnapshotUpdate
+import com.mozhi.reader.feature.illustrationv2.host.pickChapterWithGlobalLimit
 import com.mozhi.reader.feature.illustrationv2.host.toIllustrationUi
 import com.mozhi.reader.feature.reader.ReaderIllustrationPassage
 import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
@@ -141,17 +142,12 @@ internal fun IllustrationCenterCreateSection(
         return
     }
 
-    if (chapterDialog) {
-        ChapterPlanDialog(
-            state, limit = chapterPlanLimit, onLimitChange = onChapterPlanLimit,
-            prepare = chapterPlanPrepare, onPrepareChange = onChapterPlanPrepare,
-            onDismiss = { onChapterDialog(false) },
-            onStart = { limit, prepare ->
-                activeShotId = null
-                onChapterDialog(false)
-                viewModel.pickChapter(limit, prepare)
-            }
-        )
+    LaunchedEffect(chapterDialog) {
+        if (chapterDialog) {
+            activeShotId = null
+            onChapterDialog(false)
+            viewModel.pickChapterWithGlobalLimit()
+        }
     }
 
     activeShotId?.let { id ->
@@ -257,7 +253,10 @@ internal fun IllustrationCenterCreateSection(
         primaryAction = primaryAction,
         errorBanner = state.error,
         onSelectPassages = { passagePickerOpen = true },
-        onPlanChapter = { onChapterDialog(true) },
+        onPlanChapter = {
+            activeShotId = null
+            viewModel.pickChapterWithGlobalLimit()
+        },
         onClearDrafts = {
             if (uiShots.isNotEmpty() || state.drafts.isNotEmpty() || state.sessions.isNotEmpty()) {
                 clearConfirmOpen = true
@@ -302,7 +301,10 @@ internal fun IllustrationCenterCreateSection(
                 StoryboardPrimaryActionKind.ADOPT_ALL -> viewModel.adoptSelected()
                 StoryboardPrimaryActionKind.GENERATE_ALL -> viewModel.approveAndGenerate(generatableIds)
                 StoryboardPrimaryActionKind.PLAN_CHAPTER,
-                StoryboardPrimaryActionKind.REPLAN_CHAPTER -> onChapterDialog(true)
+                StoryboardPrimaryActionKind.REPLAN_CHAPTER -> {
+                    activeShotId = null
+                    viewModel.pickChapterWithGlobalLimit()
+                }
             }
         }
     )

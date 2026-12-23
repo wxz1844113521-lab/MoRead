@@ -17,10 +17,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
@@ -255,19 +257,52 @@ internal fun ReaderArtQuickSheet(
                 }
             }
 
-            // Compact icon toolbar reusing the shared export controller (3 cells when opened from fullscreen).
+            // High-frequency 4-cell toolbar:
+            // - Fullscreen mode (onOpenViewer == null): Prompt | Locate | Studio Polish | Save
+            // - Body mode (onOpenViewer != null): Fullscreen | Prompt | Studio Polish | Save
+            val hasPrompt = !art?.prompt.isNullOrBlank()
             Row(
                 Modifier.fillMaxWidth().padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                onOpenViewer?.let { openViewer ->
+                if (onOpenViewer != null) {
                     CompactToolCell(
                         icon = Icons.Outlined.ZoomIn,
                         label = stringResource(R.string.reader_art_toolbar_fullscreen),
                         tag = "reader-art-quick-viewer",
                         palette = palette,
                         modifier = Modifier.weight(1f),
-                        onClick = openViewer
+                        onClick = onOpenViewer
+                    )
+                }
+                if (hasPrompt) {
+                    CompactToolCell(
+                        icon = Icons.Outlined.Description,
+                        label = stringResource(R.string.v13911_art_toolbar_prompt),
+                        tag = "reader-art-quick-prompt",
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onClick = { showPrompt = true }
+                    )
+                }
+                if (onOpenViewer == null) {
+                    CompactToolCell(
+                        icon = Icons.Outlined.MyLocation,
+                        label = stringResource(R.string.v13911_art_toolbar_locate),
+                        tag = "reader-art-quick-locate",
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onDismiss(); onLocate() }
+                    )
+                }
+                onOpenStudioPolish?.let { polish ->
+                    CompactToolCell(
+                        icon = Icons.Outlined.AutoAwesome,
+                        label = stringResource(R.string.v13911_art_toolbar_polish),
+                        tag = "reader-art-open-studio-polish",
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onDismiss(); polish() }
                     )
                 }
                 Box(Modifier.weight(1f)) {
@@ -301,25 +336,6 @@ internal fun ReaderArtQuickSheet(
                         )
                     }
                 }
-                CompactToolCell(
-                    icon = Icons.Outlined.Share,
-                    label = stringResource(R.string.i18n_cleanup_share),
-                    tag = "reader-art-compact-share",
-                    palette = palette,
-                    enabled = export.enabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = export.shareImage
-                )
-                onSetCover?.let { cover ->
-                    CompactToolCell(
-                        icon = Icons.Outlined.Image,
-                        label = stringResource(R.string.i18n_cleanup_set_as_cover),
-                        tag = "reader-art-set-cover",
-                        palette = palette,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onDismiss(); cover() }
-                    )
-                }
             }
             if (export.working) {
                 Text(
@@ -348,23 +364,27 @@ internal fun ReaderArtQuickSheet(
             ) {
                 Column {
                     QuickActionRow(
-                        stringResource(R.string.i18n_cleanup_locate_in_text),
-                        Icons.AutoMirrored.Outlined.ArrowBack,
-                        { onDismiss(); onLocate() },
-                        "reader-art-quick-locate"
+                        stringResource(R.string.i18n_cleanup_share),
+                        Icons.Outlined.Share,
+                        { export.shareImage() },
+                        "reader-art-compact-share"
                     )
-                    if (!art?.prompt.isNullOrBlank()) QuickActionRow(
-                        stringResource(R.string.i18n_cleanup_view_prompt),
-                        Icons.Outlined.Description,
-                        { showPrompt = true },
-                        "reader-art-quick-prompt"
-                    )
-                    onOpenStudioPolish?.let { polish -> QuickActionRow(
-                        stringResource(R.string.reader_art_open_studio_polish),
-                        Icons.Outlined.Description,
-                        { onDismiss(); polish() },
-                        "reader-art-open-studio-polish"
-                    ) }
+                    onSetCover?.let { cover ->
+                        QuickActionRow(
+                            stringResource(R.string.i18n_cleanup_set_as_cover),
+                            Icons.Outlined.Image,
+                            { onDismiss(); cover() },
+                            "reader-art-set-cover"
+                        )
+                    }
+                    if (onOpenViewer != null) {
+                        QuickActionRow(
+                            stringResource(R.string.i18n_cleanup_locate_in_text),
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            { onDismiss(); onLocate() },
+                            "reader-art-quick-locate"
+                        )
+                    }
                 }
             }
 

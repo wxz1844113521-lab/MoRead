@@ -15,6 +15,7 @@ import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.stpreset.StDirectorImage
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.illustration.automation.BookPreGenSessionRegistry
 import com.mozhi.reader.core.illustration.automation.ChapterImagePriorityGate
 import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
@@ -114,7 +115,17 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         fun notifyPlanningCompleted() {
             if (planningNotified.compareAndSet(false, true)) onPlanningCompleted()
         }
-        val effectivePlanningConcurrency = planningConcurrency.coerceIn(1, 2)
+        val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
+        val effectivePlanningConcurrency = if (preGenConfig != null) {
+            preGenConfig.pacing.effectivePlanningConcurrency()
+        } else {
+            planningConcurrency.coerceIn(1, 2)
+        }
+        val effectiveCooldownMillis = if (preGenConfig != null) {
+            preGenConfig.pacing.effectiveCooldownMillis(interShotCooldownMillis)
+        } else {
+            interShotCooldownMillis.coerceAtLeast(0L)
+        }
         val imagePriority = ImagePriorityRequest(
             isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT,
             chapterIndex = task.chapterIndex,
@@ -240,7 +251,12 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                 }
                 progress.analysisPrepared(session.id, first.expectedTotalHint.coerceAtLeast(1))
 
-                val concurrency = runtime.executionSettings.current().imageConcurrency.coerceIn(1, 4)
+                val userConcurrency = runtime.executionSettings.current().imageConcurrency.coerceIn(1, 4)
+                val concurrency = if (preGenConfig != null) {
+                    preGenConfig.pacing.effectiveImageConcurrency(userConcurrency)
+                } else {
+                    userConcurrency
+                }
                 val permits = Semaphore(concurrency)
                 val callbackMutex = Mutex()
                 val workerJobs = ArrayList<Job>()
@@ -258,7 +274,9 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                             autoAdopt = autoAdopt,
                             priorityGate = priorityGate,
                             imagePriority = imagePriority,
-                            maxConcurrency = concurrency
+                            maxConcurrency = concurrency,
+                            interShotCooldownMillis = effectiveCooldownMillis,
+                            interShotCooldown = interShotCooldown
                         )
                     }
                 }

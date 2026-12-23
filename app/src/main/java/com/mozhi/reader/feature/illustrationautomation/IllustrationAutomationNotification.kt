@@ -109,4 +109,39 @@ internal object IllustrationAutomationNotification {
             }
         )
     }
+
+    internal suspend fun buildWorkerForegroundInfo(
+        context: Context,
+        inputBookId: Long,
+        inputTaskId: String?,
+        repository: com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository,
+        resolveChapterTitle: suspend (Long, Int) -> String
+    ): ForegroundInfo {
+        val task = runCatching {
+            val bookId = inputBookId.takeIf { it > 0L }
+            if (bookId != null) orderedAutomationTasks(repository.scheduledTasks(bookId)).firstOrNull()
+            else inputTaskId?.takeIf(String::isNotBlank)?.let { repository.task(it) }
+        }.getOrNull()
+        val chapterIndex = task?.chapterIndex ?: 0
+        val stage = when (task?.status) {
+            com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING ->
+                AutomationForegroundStage.ANALYZING
+            com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.GENERATING ->
+                AutomationForegroundStage.GENERATING
+            else -> AutomationForegroundStage.PREPARING
+        }
+        val expected = (task?.let { it.expectedImages.coerceAtLeast(it.generatedImages) } ?: 0)
+            .coerceAtLeast(if (stage == AutomationForegroundStage.GENERATING) 1 else 0)
+        val chapterTitle = task?.let { resolveChapterTitle(it.bookId, chapterIndex) }.orEmpty()
+        return buildForegroundInfo(
+            context,
+            AutomationForegroundState(
+                chapterIndex = chapterIndex,
+                stage = stage,
+                generated = task?.generatedImages ?: 0,
+                expected = expected,
+                chapterTitle = chapterTitle
+            )
+        )
+    }
 }

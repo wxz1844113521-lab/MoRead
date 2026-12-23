@@ -167,10 +167,13 @@ private suspend fun IllustrationSessionService.generateApprovedShot(
     beforeImageRequest: suspend (String, Int) -> Unit,
     onImageGenerated: suspend (Int, Int) -> Unit,
     onShotCandidateReady: suspend (String) -> Unit,
-    onImageRequestSettled: suspend (String) -> Unit
+    onImageRequestSettled: suspend (String) -> Unit,
+    transientRetryDelayMillis: Long = TRANSIENT_SHOT_RETRY_DELAY_MILLIS,
+    transientRetrySleeper: suspend (Long) -> Unit = { delay(it) }
 ): ShotRunResult {
     var candidateReady = false
     var shotSent = false
+    var transientRetried = false
     while (true) {
         val step = prepareNextCandidateStep(sessionId, shotId)
         when (step) {
@@ -245,6 +248,26 @@ private suspend fun IllustrationSessionService.generateApprovedShot(
                     }
                     onImageGenerated(updated.shots.size, generated)
                 } catch (error: Exception) {
+                    val canRetryTransient = !transientRetried && shouldRetryTransientShotError(error)
+                    if (canRetryTransient) {
+                        transientRetried = true
+                        val resetToQueued = withContext(NonCancellable) {
+                            sessionLock(sessionId).withLock {
+                                val latest = repository.get(sessionId)
+                                val persisted = latest.shots.first { it.id == shotId }.activeVersion()
+                                if (latest.status == SessionStatus.PAUSED || persisted.status == ShotStatus.CANDIDATE) {
+                                    false
+                                } else {
+                                    setVersion(sessionId, shotId, persisted.copy(status = ShotStatus.QUEUED))
+                                    true
+                                }
+                            }
+                        }
+                        if (resetToQueued) {
+                            if (transientRetryDelayMillis > 0L) transientRetrySleeper(transientRetryDelayMillis)
+                            continue
+                        }
+                    }
                     val resolved = withContext(NonCancellable) {
                         sessionLock(sessionId).withLock {
                             val persisted = repository.get(sessionId).shots.first { it.id == shotId }.activeVersion()
@@ -286,3 +309,5 @@ private suspend fun IllustrationSessionService.generateApprovedShot(
     if (candidateReady) onShotCandidateReady(shotId)
     return ShotRunResult(candidateReady = candidateReady, sent = shotSent)
 }
+
+internal const val TRANSIENT_SHOT_RETRY_DELAY_MILLIS = 1_200L

@@ -169,21 +169,23 @@ class ReaderIllustrationViewerLongPressTest {
 
         // Fullscreen cell must be hidden when already in viewer.
         assertTrue(compose.onAllNodesWithTag("reader-art-quick-viewer").fetchSemanticsNodes().isEmpty())
-        // Core actions remain visible.
+        // High-frequency 4-cell primary toolbar: Prompt | Locate | Studio Polish | Save.
         compose.onNodeWithTag("reader-art-inline-redraw").assertIsDisplayed()
         compose.onNodeWithTag("reader-art-inline-edit").assertIsDisplayed()
+        compose.onNodeWithTag("reader-art-quick-prompt").assertIsDisplayed()
+        compose.onNodeWithTag("reader-art-quick-locate").assertIsDisplayed()
+        compose.onNodeWithTag("reader-art-open-studio-polish").assertIsDisplayed()
         compose.onNodeWithTag("reader-art-compact-save").assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-compact-share").assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-set-cover").assertIsDisplayed()
         compose.onNodeWithTag("reader-art-quick-高还原精画").assertIsDisplayed()
         compose.onNodeWithTag("reader-art-quick-detach").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("reader-art-quick-delete").performScrollTo().assertIsDisplayed()
-        // Expand "more" section and verify prompt/locate/studio polish remain available.
+        // Low-frequency Share / Set Cover are folded inside "more".
+        assertTrue(compose.onAllNodesWithTag("reader-art-compact-share").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("reader-art-set-cover").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("reader-art-more-section").performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("reader-art-quick-locate").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-quick-prompt").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-open-studio-polish").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader-art-compact-share").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader-art-set-cover").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun quickSheetFromReaderBodyShowsFullscreenCell() {
@@ -206,12 +208,16 @@ class ReaderIllustrationViewerLongPressTest {
                     onQuickEdit = {},
                     onLocate = {},
                     onRemove = {},
-                    onSetCover = {}
+                    onSetCover = {},
+                    onOpenStudioPolish = {}
                 )
             }
         }
         compose.waitForIdle()
         compose.onNodeWithTag("reader-art-quick-viewer").assertIsDisplayed()
+        compose.onNodeWithTag("reader-art-quick-prompt").assertIsDisplayed()
+        compose.onNodeWithTag("reader-art-open-studio-polish").assertIsDisplayed()
+        compose.onNodeWithTag("reader-art-compact-save").assertIsDisplayed()
     }
 
     private fun sampleArt() = IllustrationEntity(

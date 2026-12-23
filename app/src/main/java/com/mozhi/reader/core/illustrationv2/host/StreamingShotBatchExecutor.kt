@@ -15,6 +15,7 @@ import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationPro
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -36,7 +37,9 @@ internal suspend fun processSingleStreamingShot(
     autoAdopt: Boolean,
     priorityGate: ChapterImagePriorityGate? = null,
     imagePriority: ImagePriorityRequest? = null,
-    maxConcurrency: Int = 1
+    maxConcurrency: Int = 1,
+    interShotCooldownMillis: Long = 0L,
+    interShotCooldown: suspend (Long) -> Unit = { delay(it) }
 ) {
     val approved = try {
         runtime.service.analyze(sessionId, shotId)
@@ -138,6 +141,9 @@ internal suspend fun processSingleStreamingShot(
         priorityGate.withPermit(maxConcurrency, imagePriority) { runGenerate() }
     } else {
         permits.withPermit { runGenerate() }
+    }
+    if (interShotCooldownMillis > 0L) {
+        interShotCooldown(interShotCooldownMillis)
     }
 }
 

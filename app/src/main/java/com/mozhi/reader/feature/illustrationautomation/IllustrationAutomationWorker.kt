@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.mozhi.reader.R
+import com.mozhi.reader.core.illustration.automation.BookPreGenSessionRegistry
 import com.mozhi.reader.core.illustration.automation.ChapterImagePriorityGate
 import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
@@ -12,6 +13,7 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolic
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
+import com.mozhi.reader.core.illustration.automation.PreGenStopReason
 import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.media.IllustrationExecutionSettingsStore
 import dagger.hilt.EntryPoint
@@ -53,6 +55,7 @@ class IllustrationAutomationWorker(
             ?: taskId?.let { repository.task(it)?.bookId }
             ?: return Result.success()
 
+        val preGenRegistry = BookPreGenSessionRegistry.shared
         val foregroundArbiter = AutomationForegroundArbiter()
         val pipelineResult = runAutomationPipeline(
             bookId = bookId,
@@ -83,8 +86,9 @@ class IllustrationAutomationWorker(
             },
             taskUpdates = repository.observeTasks(bookId),
             loadPlanningConcurrency = {
-                runCatching { dependencies.executionSettingsStore().current().planningConcurrency }
+                val userPlanning = runCatching { dependencies.executionSettingsStore().current().planningConcurrency }
                     .getOrDefault(1).coerceIn(1, 2)
+                effectivePreGenPlanningConcurrency(userPlanning, preGenRegistry.activeConfig(bookId))
             },
             priorityGate = ChapterImagePriorityGate.shared,
             onCurrentChapterChanged = { chapterIndex ->
@@ -95,7 +99,27 @@ class IllustrationAutomationWorker(
             },
             concurrencyUpdates = dependencies.executionSettingsStore().settingsFlow
                 .map { it.planningConcurrency }
-                .distinctUntilChanged()
+                .distinctUntilChanged(),
+            isDailyLimitReached = { id ->
+                val cfg = preGenRegistry.activeConfig(id)
+                cfg != null && cfg.dailyImageLimit > 0 && isDailyLimitReached(
+                    runCatching { repository.generatedToday(id, LocalDate.now().toString()) }.getOrDefault(0), cfg
+                )
+            },
+            onDailyLimitReached = { id ->
+                handlePreGenStopped(applicationContext, id, resolveBookTitle(id), repository, PreGenStopReason.STOPPED_BY_DAILY_LIMIT)
+            },
+            circuitBreakerThreshold = { id ->
+                preGenRegistry.activeConfig(id)?.takeIf { it.circuitBreakerEnabled }?.circuitBreakerThreshold
+            },
+            onCircuitBreakerTripped = { id, detail ->
+                handlePreGenStopped(applicationContext, id, resolveBookTitle(id), repository, PreGenStopReason.STOPPED_BY_CIRCUIT_BREAKER, detail)
+            },
+            onPipelineEnded = { preGenRegistry.finishIfActive(it) },
+            isTaskFailed = { id ->
+                runCatching { repository.task(id) }.getOrNull()
+                    ?.takeIf { it.status == IllustrationAutomationTask.Status.FAILED }?.error
+            }
         )
         return if (pipelineResult == PipelineRunResult.RETRY) Result.retry() else Result.success()
     }
@@ -104,49 +128,26 @@ class IllustrationAutomationWorker(
         mode != IllustrationAutomationMode.MANUAL &&
             (mode != IllustrationAutomationMode.IMMERSIVE || immersiveAuthorized)
 
-    override suspend fun getForegroundInfo(): ForegroundInfo {
-        val taskId = inputData.getString(INPUT_TASK_ID)?.takeIf(String::isNotBlank)
-        val task = runCatching {
-            val repository = dependencies.automationRepository()
-            val bookId = inputData.getLong(INPUT_BOOK_ID, 0L).takeIf { it > 0L }
-            if (bookId != null) {
-                orderedAutomationTasks(repository.scheduledTasks(bookId)).firstOrNull()
-            } else {
-                taskId?.let { repository.task(it) }
-            }
-        }.getOrNull()
-        val chapterIndex = task?.chapterIndex ?: 0
-        val stage = when (task?.status) {
-            IllustrationAutomationTask.Status.ANALYZING -> AutomationForegroundStage.ANALYZING
-            IllustrationAutomationTask.Status.GENERATING -> AutomationForegroundStage.GENERATING
-            else -> AutomationForegroundStage.PREPARING
-        }
-        val expected = task
-            ?.let { it.expectedImages.coerceAtLeast(it.generatedImages) }
-            .orZero()
-            .coerceAtLeast(if (stage == AutomationForegroundStage.GENERATING) 1 else 0)
-        val chapterTitle = task?.let { resolveChapterTitle(it.bookId, chapterIndex) }.orEmpty()
-        return IllustrationAutomationNotification.buildForegroundInfo(
-            applicationContext,
-            AutomationForegroundState(
-                chapterIndex = chapterIndex,
-                stage = stage,
-                generated = task?.generatedImages ?: 0,
-                expected = expected,
-                chapterTitle = chapterTitle
-            )
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        IllustrationAutomationNotification.buildWorkerForegroundInfo(
+            context = applicationContext,
+            inputBookId = inputData.getLong(INPUT_BOOK_ID, 0L),
+            inputTaskId = inputData.getString(INPUT_TASK_ID),
+            repository = dependencies.automationRepository(),
+            resolveChapterTitle = ::resolveChapterTitle
         )
-    }
 
     private suspend fun resolveChapterTitle(bookId: Long, chapterIndex: Int): String =
         runCatching { dependencies.libraryRepository().getChapterTitle(bookId, chapterIndex)?.trim().orEmpty() }
             .getOrDefault("")
 
+    private suspend fun resolveBookTitle(bookId: Long): String =
+        runCatching { dependencies.libraryRepository().getBook(bookId)?.title?.trim().orEmpty() }
+            .getOrDefault("")
+
     private suspend fun refreshForeground(state: AutomationForegroundState) {
         runCatching { setForeground(IllustrationAutomationNotification.buildForegroundInfo(applicationContext, state)) }
     }
-
-    private fun Int?.orZero(): Int = this ?: 0
 
     internal class ProgressReporter(
         private val originalTask: IllustrationAutomationTask,
@@ -189,6 +190,11 @@ class IllustrationAutomationWorker(
 
         override suspend fun beforeImageRequest(requestKey: String, count: Int) {
             require(requestKey.isNotBlank() && count > 0)
+            val todayKey = LocalDate.now().toString()
+            checkAndHandleDailyLimitBeforeImage(latest.bookId, repository, todayKey)?.let { limitErr ->
+                if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) pauseBeforeRequest()
+                throw limitErr
+            }
             val expected = latest.expectedImages.coerceAtLeast(latest.generatedImages + count)
             IllustrationLiveProgressStore.imageRequestStarted(
                 latest.bookId, latest.chapterIndex, count, expected, requestKey = requestKey
@@ -204,7 +210,7 @@ class IllustrationAutomationWorker(
             val keys = (0 until count).map { index -> "$requestKey:image-$index" }
             repository.recordImageUsage(
                 bookId = latest.bookId,
-                localDate = LocalDate.now().toString(),
+                localDate = todayKey,
                 generationKeys = keys,
                 now = System.currentTimeMillis()
             )

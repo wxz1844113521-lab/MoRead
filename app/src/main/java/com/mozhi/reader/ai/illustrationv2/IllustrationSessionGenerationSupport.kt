@@ -1,6 +1,7 @@
 package com.mozhi.reader.ai.illustrationv2
 
 import com.mozhi.reader.ai.client.AiClientException
+import com.mozhi.reader.ai.client.isRetryableImageFailure
 import com.mozhi.reader.ai.director.DirectorModelType
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -71,6 +72,37 @@ internal fun isExplicitServerRejection(error: Throwable, depth: Int = 0): Boolea
         is AiClientException.Empty -> true
         is IllegalArgumentException -> true
         else -> error.cause?.let { isExplicitServerRejection(it, depth + 1) } ?: false
+    }
+}
+
+/**
+ * Returns true when a single-shot image failure is worth 1 lightweight automatic retry
+ * (transient HTTP 429/500/502/503/504, rate limit, or brief network/timeout blip).
+ * Deterministic rejections (400/401/403, content filter, invalid key, Han rejection,
+ * unsupported, malformed, cancellation) are never retried blindly.
+ */
+internal fun shouldRetryTransientShotError(error: Throwable, depth: Int = 0): Boolean {
+    if (depth >= 6) return false
+    return when (error) {
+        is CancellationException,
+        is SessionPausedException,
+        is SessionInvalidException,
+        is AiClientException.Cancelled,
+        is AiClientException.InvalidKey,
+        is AiClientException.ContentFiltered,
+        is AiClientException.Unsupported,
+        is AiClientException.Malformed,
+        is AiClientException.Empty,
+        is IllegalArgumentException -> false
+        is AiClientException.RateLimited,
+        is AiClientException.Network,
+        is AiClientException.Timeout,
+        is SocketTimeoutException,
+        is TimeoutException,
+        is IOException -> true
+        is AiClientException.Http -> isRetryableImageFailure(error.code, error.message)
+        is AiClientException.PromptPreparation -> error.cause?.let { shouldRetryTransientShotError(it, depth + 1) } ?: false
+        else -> error.cause?.let { shouldRetryTransientShotError(it, depth + 1) } ?: false
     }
 }
 

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Book detail batch illustration pre-generation -->
+    <string name="v13911_pregen_title">批量预画插图</string>
+    <string name="v13911_pregen_progress_pill">已画 %1$d / %2$d 章</string>
+    <string name="v13911_pregen_running_pill">预画进行中</string>
+    <string name="v13911_pregen_configure_start">配置并开始</string>
+    <string name="v13911_pregen_stop">停止</string>
+    <string name="v13911_pregen_stop_full">停止预画</string>
+    <string name="v13911_pregen_continue">继续预画</string>
+    <string name="v13911_pregen_idle_summary_count">从当前进度往后 %1$d 章 · %2$s · %3$s</string>
+    <string name="v13911_pregen_idle_summary_all">从当前进度预画全书剩余 · %1$s · %2$s</string>
+    <string name="v13911_pregen_running_status">正在绘制：%1$s · 今日 %2$s · 余 %3$d 章</string>
+    <string name="v13911_pregen_running_status_queued">准备中：%1$s · 今日 %2$s · 余 %3$d 章</string>
+    <string name="v13911_pregen_running_status_plain">后台预画队列运行中 · 今日 %1$s · 余 %2$d 章</string>
+    <string name="v13911_pregen_today_limited">%1$d/%2$d 张</string>
+    <string name="v13911_pregen_today_unlimited">%1$d 张（不限）</string>
+    <string name="v13911_pregen_limit_short_limited">日限 %1$d 张</string>
+    <string name="v13911_pregen_limit_short_unlimited">日限不限</string>
+    <string name="v13911_pregen_reading_pos">当前读至：第 %1$d 章 · %2$s</string>
+    <string name="v13911_pregen_reading_pos_plain">当前读至：第 %1$d 章</string>
+    <string name="v13911_pregen_section_range">预画范围</string>
+    <string name="v13911_pregen_start_chapter_title">起始章节</string>
+    <string name="v13911_pregen_start_current">从当前进度（第 %1$d 章）</string>
+    <string name="v13911_pregen_start_first">从第 1 章起</string>
+    <string name="v13911_pregen_start_custom">指定第 %1$d 章起</string>
+    <string name="v13911_pregen_start_picker_title">选择起始章节</string>
+    <string name="v13911_pregen_start_opt_current">从当前阅读进度继续</string>
+    <string name="v13911_pregen_start_opt_current_desc">第 %1$d 章起，衔接你正在阅读的章节</string>
+    <string name="v13911_pregen_start_opt_first">从第 1 章起</string>
+    <string name="v13911_pregen_start_opt_first_desc">从本书开头顺序向后补画（已完成自动跳过）</string>
+    <string name="v13911_pregen_start_opt_custom">指定起始章</string>
+    <string name="v13911_pregen_start_opt_custom_desc">打开数字滚轮挑选任意章号</string>
+    <string name="v13911_pregen_custom_wheel_title">选择起始章号</string>
+    <string name="v13911_pregen_chapter_num">第 %1$d 章</string>
+    <string name="v13911_pregen_count_title">预画章数</string>
+    <string name="v13911_pregen_count_value">%1$d 章</string>
+    <string name="v13911_pregen_count_all">全书剩余</string>
+    <string name="v13911_pregen_count_picker_title">选择预画章数</string>
+    <string name="v13911_pregen_count_desc">向后连续入队 %1$d 章，已完成自动跳过</string>
+    <string name="v13911_pregen_count_all_desc">从起始章一直预画到全书末章（剩余 %1$d 章）</string>
+    <string name="v13911_pregen_range_preview">将预画：第 %1$d 章 → 第 %2$d 章 · 已完成章节自动跳过</string>
+    <string name="v13911_pregen_section_pacing">节奏与保护</string>
+    <string name="v13911_pregen_pacing_title">出图节奏</string>
+    <string name="v13911_pregen_pacing_picker_title">选择出图节奏</string>
+    <string name="v13911_pregen_pacing_steady_short">稳妥节奏</string>
+    <string name="v13911_pregen_pacing_steady_label">稳妥防风控（推荐）</string>
+    <string name="v13911_pregen_pacing_steady_desc">单路串行 + 每张额外冷却，降低 NovelAI 等风控封号风险</string>
+    <string name="v13911_pregen_pacing_balanced_short">均衡节奏</string>
+    <string name="v13911_pregen_pacing_balanced_label">均衡</string>
+    <string name="v13911_pregen_pacing_balanced_desc">规划与生图流水线重叠，生图最多 2 路并发</string>
+    <string name="v13911_pregen_pacing_fast_short">全速节奏</string>
+    <string name="v13911_pregen_pacing_fast_label">全速</string>
+    <string name="v13911_pregen_pacing_fast_desc">双章规划并发 + 沿用当前最高生图并发（适合多密钥池/高并发中转）</string>
+    <string name="v13911_pregen_daily_limit_title">每日预画上限</string>
+    <string name="v13911_pregen_daily_limit_sub">今日已用 %1$d / %2$d</string>
+    <string name="v13911_pregen_daily_limit_sub_unlimited">今日已用 %1$d 张（不限）</string>
+    <string name="v13911_pregen_daily_limit_value">%1$d 张</string>
+    <string name="v13911_pregen_daily_limit_unlimited">不限</string>
+    <string name="v13911_pregen_daily_limit_picker_title">每日预画上限</string>
+    <string name="v13911_pregen_daily_limit_opt_desc">达到后温和暂停队列，保留已完成插图</string>
+    <string name="v13911_pregen_daily_limit_unlimited_desc">不限制今日预画张数</string>
+    <string name="v13911_pregen_circuit_title">异常自动熔断</string>
+    <string name="v13911_pregen_circuit_desc">连续 3 章失败自动停止，防止白耗额度</string>
+    <string name="v13911_pregen_cta_start">开始后台预画（%1$d 章）</string>
+    <string name="v13911_pregen_cta_start_plain">开始后台预画</string>
+    <string name="v13911_pregen_stop_daily_limit">已达今日预画上限（%1$d/%2$d 张），队列已温和停止；明天或调高上限后可继续。</string>
+    <string name="v13911_pregen_stop_circuit_breaker">连续 3 章失败已自动熔断，队列已停止。%1$s</string>
+    <string name="v13911_pregen_enqueued_toast">已加入 %1$d 章后台预画队列</string>
+    <string name="v13911_pregen_none_enqueued_toast">所选章节已完成或暂无可预画正文</string>
+    <string name="v13911_pregen_stopped_toast">已停止本书后台预画队列</string>
+    <string name="v13911_pregen_issue_no_scheme">请先在生图设置中启用一个生图方案</string>
+    <string name="v13911_pregen_issue_missing_key">当前生图方案缺少 API 密钥，请先配置</string>
+    <string name="v13911_pregen_issue_invalid">当前生图配置暂不可用，请检查生图设置</string>
+    <string name="v13911_pregen_notif_daily_title">批量预画已达今日上限</string>
+    <string name="v13911_pregen_notif_daily_body">《%1$s》已暂停后续预画，已完成插图全部保留。</string>
+    <string name="v13911_pregen_notif_circuit_title">批量预画已自动熔断</string>
+    <string name="v13911_pregen_notif_circuit_body">《%1$s》连续 3 章失败，已停止预画以免白耗额度。%2$s</string>
+
+    <!-- Reader art quick sheet primary labels -->
+    <string name="v13911_art_toolbar_prompt">提示词</string>
+    <string name="v13911_art_toolbar_locate">定位原文</string>
+    <string name="v13911_art_toolbar_polish">智绘精修</string>
+
+    <!-- Quick panel active vs unfinished separation & batch dedup -->
+    <string name="v13911_quick_tasks_unfinished">未完成 / 失败（%1$d）</string>
+    <string name="v13911_quick_task_partial">未完成 · 已画 %1$d/%2$d 张</string>
+    <string name="v13911_quick_task_partial_empty">未完成 · 待继续绘制</string>
+    <string name="v13911_quick_task_failed">失败 · 点击补画重试</string>
+    <string name="v13911_quick_task_paused">已暂停 · 可继续补画</string>
+    <string name="v13911_quick_task_unknown">结果待核对 · 可点补画</string>
+    <string name="v13911_quick_task_retry">补画</string>
+    <string name="v13911_quick_task_clear">清除</string>
+    <string name="v13911_quick_draw_next_batch">往后连画 %1$d 章</string>
+</resources>

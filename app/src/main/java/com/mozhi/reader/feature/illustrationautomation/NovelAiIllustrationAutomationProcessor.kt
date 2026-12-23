@@ -7,6 +7,7 @@ import com.mozhi.reader.ai.illustrationv2.ProposedShot
 import com.mozhi.reader.ai.illustrationv2.SessionInvalidException
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.reviewApprovalCandidates
+import com.mozhi.reader.core.illustration.automation.BookPreGenSessionRegistry
 import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
@@ -70,7 +71,11 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         }
         IllustrationLiveProgressStore.beginStage(task.bookId, task.chapterIndex, ChapterLiveStage.PREPARING)
         try {
-            val planningConcurrency = runtime.executionSettings.current().planningConcurrency.coerceIn(1, 2)
+            val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
+            val planningConcurrency = effectivePreGenPlanningConcurrency(
+                runtime.executionSettings.current().planningConcurrency,
+                preGenConfig
+            )
             return processInner(task, policy, progress, planningConcurrency, notifyPlanningCompleted)
         } finally {
             notifyPlanningCompleted()
@@ -121,12 +126,14 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         if (streamingPipeline != null && task.sessionId.isBlank() &&
             policy.mode in setOf(IllustrationAutomationMode.AUTO_ILLUSTRATION, IllustrationAutomationMode.IMMERSIVE)
         ) {
+            val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
+            val effectiveCooldown = effectivePreGenCooldownMillis(DEFAULT_IMAGE_COOLDOWN_MILLIS, preGenConfig)
             val streamedOutcome = try {
                 streamingPipeline.processChapter(
                     task = task,
                     policy = policy,
                     progress = progress,
-                    interShotCooldownMillis = DEFAULT_IMAGE_COOLDOWN_MILLIS,
+                    interShotCooldownMillis = effectiveCooldown,
                     interShotCooldown = interShotCooldownSleeper,
                     onPlanningCompleted = onPlanningCompleted,
                     planningConcurrency = planningConcurrency
@@ -265,6 +272,12 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             policy.mode == IllustrationAutomationMode.AUTO_ILLUSTRATION
         val continueOnShotFailure = autoAdopt
         if (sendableIds.isNotEmpty()) {
+            val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
+            val effectiveCooldown = effectivePreGenCooldownMillis(DEFAULT_IMAGE_COOLDOWN_MILLIS, preGenConfig)
+            val effectiveConcurrency = effectivePreGenImageConcurrency(
+                runtime.executionSettings.current().imageConcurrency,
+                preGenConfig
+            )
             runtime.service.generateApproved(
                 session.id,
                 sendableIds,
@@ -283,9 +296,9 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                         progress.imagesAdopted(session.id, adopted)
                     }
                 },
-                interShotCooldownMillis = DEFAULT_IMAGE_COOLDOWN_MILLIS,
+                interShotCooldownMillis = effectiveCooldown,
                 interShotCooldown = { millis -> interShotCooldownSleeper(millis) },
-                concurrency = runtime.executionSettings.current().imageConcurrency,
+                concurrency = effectiveConcurrency,
                 imagePriority = ImagePriorityRequest(
                     isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT,
                     chapterIndex = task.chapterIndex,

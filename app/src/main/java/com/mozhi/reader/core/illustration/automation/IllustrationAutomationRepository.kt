@@ -186,6 +186,9 @@ class IllustrationAutomationRepository @Inject constructor(
     fun observeTasks(bookId: Long): Flow<List<IllustrationAutomationTask>> =
         dao.observeTasks(bookId).map { tasks -> tasks.map(IllustrationAutomationTaskEntity::toDomain) }
 
+    suspend fun generatedToday(bookId: Long, localDate: String): Int =
+        dao.generatedToday(bookId, localDate)
+
     suspend fun recordImageUsage(
         bookId: Long,
         localDate: String,

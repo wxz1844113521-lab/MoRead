@@ -76,6 +76,7 @@ internal fun ReaderIllustrationQuickPanel(
     chapterIndex: Int = 0,
     onStartBatch: (Int) -> Unit = {},
     onRetryUnfinished: () -> Unit = {},
+    onRetryChapter: (Int) -> Unit = { onRetryUnfinished() },
     stylePresets: List<StylePreset> = emptyList(),
     activeStyleId: String? = null,
     onSelectStylePreset: (String?) -> Unit = {},
@@ -125,6 +126,7 @@ internal fun ReaderIllustrationQuickPanel(
             chapterIndex = chapterIndex,
             onStartBatch = onStartBatch,
             onRetryUnfinished = onRetryUnfinished,
+            onRetryChapter = onRetryChapter,
             stylePresets = stylePresets,
             activeStyleId = activeStyleId,
             onSelectStylePreset = onSelectStylePreset,
@@ -170,6 +172,7 @@ internal fun ReaderIllustrationQuickPanelContent(
     chapterIndex: Int = 0,
     onStartBatch: (Int) -> Unit = {},
     onRetryUnfinished: () -> Unit = {},
+    onRetryChapter: (Int) -> Unit = { onRetryUnfinished() },
     stylePresets: List<StylePreset> = emptyList(),
     activeStyleId: String? = null,
     onSelectStylePreset: (String?) -> Unit = {},
@@ -194,7 +197,6 @@ internal fun ReaderIllustrationQuickPanelContent(
     onAccent: Color = palette?.onAccent ?: MaterialTheme.colorScheme.onPrimary,
     hairline: Color = palette?.glassBorder ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
 ) {
-    var batchCount by remember { mutableStateOf(3) }
     var showStyleRow by remember { mutableStateOf(false) }
     var showPrefetchPicker by remember { mutableStateOf(false) }
     val simple = policy.toSimpleState()
@@ -325,7 +327,8 @@ internal fun ReaderIllustrationQuickPanelContent(
             onCancelTask = onCancelTask,
             chapterTitles = chapterTitles,
             bookId = bookId,
-            liveProgressMap = liveProgressMap
+            liveProgressMap = liveProgressMap,
+            onRetryChapter = onRetryChapter
         )
 
         ReaderQuickPanelShotList(
@@ -356,28 +359,32 @@ internal fun ReaderIllustrationQuickPanelContent(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BatchCountPill(
-                        selected = batchCount == 3,
-                        label = stringResource(R.string.v139_quick_draw_batch, 3),
-                        tag = "reader-illustration-batch-count-3",
-                        accent = accent, onAccent = onAccent, idle = pillIdle, muted = muted, hairline = hairline,
-                        onClick = { batchCount = 3 }, modifier = Modifier.weight(1f)
-                    )
-                    BatchCountPill(
-                        selected = batchCount == 5,
-                        label = stringResource(R.string.v139_quick_draw_batch, 5),
-                        tag = "reader-illustration-batch-count-5",
-                        accent = accent, onAccent = onAccent, idle = pillIdle, muted = muted, hairline = hairline,
-                        onClick = { batchCount = 5 }, modifier = Modifier.weight(1f)
-                    )
+                    OutlinedButton(
+                        onClick = { onStartBatch(3); onDismiss() },
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 40.dp).testTag("reader-illustration-batch-next-3")
+                    ) {
+                        Text(
+                            stringResource(R.string.v13911_quick_draw_next_batch, 3),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = accent,
+                            maxLines = 1
+                        )
+                    }
                     Button(
-                        onClick = { onStartBatch(batchCount); onDismiss() },
+                        onClick = { onStartBatch(5); onDismiss() },
                         colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
                         shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.heightIn(min = 38.dp).testTag("reader-illustration-batch-start")
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 40.dp).testTag("reader-illustration-batch-next-5")
                     ) {
-                        Text(stringResource(R.string.v139_quick_draw_batch, batchCount), style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            stringResource(R.string.v13911_quick_draw_next_batch, 5),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1
+                        )
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

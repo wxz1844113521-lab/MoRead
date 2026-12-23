@@ -266,6 +266,10 @@ internal fun ReaderIllustrationFlowHost(
             chapterIndex = chapterIndex,
             onStartBatch = onStartBatch,
             onRetryUnfinished = { onRetryChapter(chapterIndex) },
+            onRetryChapter = { idx ->
+                onDismissQuickPanel()
+                onRetryChapter(idx)
+            },
             stylePresets = readerStyleControl.presets,
             activeStyleId = readerStyleControl.activeStyleId,
             onSelectStylePreset = {
