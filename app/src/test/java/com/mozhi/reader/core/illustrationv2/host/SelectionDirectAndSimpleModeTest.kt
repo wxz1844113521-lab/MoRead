@@ -136,6 +136,7 @@ class SelectionDirectAndSimpleModeTest {
             imageClient, "NovelAI", presetId = "nai",
             settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full", activePresetId = "nai")
         )
+        coEvery { clients.resolveKeyPool("nai") } returns listOf("test-key")
 
         val media = mockk<AiMediaGenerationService>()
         coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } returns
