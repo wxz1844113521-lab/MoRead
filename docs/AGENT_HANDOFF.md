@@ -1,6 +1,26 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-23 · v1.39.11：书籍详情「批量预画插图」高颜值工作台 + 4 项真机体验与 UI 精修云端全绿发包）
+## 当前快照（2026-12-23 · v1.39.12：ST 多图导演解除自然语言模型限制 + 6 项审查隐患集中修复云端全绿发包）
+
+- **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 改名为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
+- **最新关键提交（`fork/main`）**：ST 自然语言解除限制 `4f5c537` → 6 项集中修复与回归单测 `545292c` → 可空类型与 `AtomicBoolean` 编译修复 `879a04f` → 停机文案外置双语与历史单测对齐 `df61cad` → `SelectionDirect` mock 补齐 `26c9794` / `f1e7b9a`（APK 对应，均带 `[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
+- **云端验收与 APK**：GitHub Actions run `#51383504014`（attempt 2）全绿（`2026-12-23T16:38:53Z` → `16:58:26Z`；**37 套件，267 项单测：0 失败 / 0 错误 / 2 跳过**，含 `V13912AuditFixesTest`、`V13912StPresetNaturalLanguageTest`、`V13911PreGenAndUiPolishTest`、`NovelAiIllustrationAutomationProcessorTest`(8/8)、`SelectionDirectAndSimpleModeTest`(2/2)、`StChatu8CompatTest`、`HardcodedTextRatchetTest` 等全过）；已覆盖发布 `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.36 MB / 29,740,639 字节**，更新于 `2026-12-23T16:58:22Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **ST 多图导演自然语言模型支持（`4f5c537`）**：解除 ST 多图预设对自然语言生图模型的拦截，优化自然语言组装、标点规范化、画幅透传与校验（不注入 NovelAI 默认负面词，不影响 NovelAI Tag 主路径）。
+- **6 项审查隐患集中修复**：
+  1. **批量预画停机隔离与通知去重**：`IllustrationAutomationDao` / `IllustrationAutomationRepository` 新增 `cancelQueuedPregenerate`（仅取消 `origin = 'PREGENERATE'` 排队任务，不改本书策略、不取消在读 `CURRENT` 章）；`BookPreGenSessionRegistry.markStoppedIfFirst` 保证通知原子去重；`ProgressReporter.beforeImageRequest` 与 `runAutomationPipeline` 仅对预画任务触发每日上限与熔断保护并确保停机通知必达；停机原因外置至 `strings_v13911.xml` 中英双语资源。
+  2. **批量预画节奏隔离**：`effectivePreGen*`、`StreamingChapterIllustrationPipeline`、`NovelAiIllustrationAutomationProcessor` 与 `IllustrationAutomationWorker` 对 `CURRENT` 在读章绕过 `STEADY`/`BALANCED` 慢速并发与冷却节流，仅对 `PREGENERATE` 预画章生效。
+  3. **划词直出 NSFW 清洗对齐**：`SelectionDirectIllustrationEngine.draftPrompt` 复用 `ChapterNsfwRoutingSupport.applyNsfwSnapshot`，安全剔除清洗后外貌变空的角色、同步清洗 `recipe.cast` 与孤立 `CHARACTER` 参考图，并在 `generateAndEmbed` 透传真实生成失败原因。
+  4. **ST 多图导演读取本书配图密度**：`resolveChapterShotLimit` 在「每章镜头上限 = 自动」时按 `fallbackPolicy.density` 解析（保留 `ADAPTIVE` 既有章节长度缩放）；`streamStDirectorChapter` / `startStDirectorChapter` / `NovelAiIllustrationRuntime.startStDirectorChapter` 透传并按需从 DAO 读取本书实际策略。
+  5. **OpenAI `chat/completions` 中转出图补漏**：`OpenAiMediaClient.generateImages(prompt, count, size)` 命中 `chat/completion` 时支持 `count > 1` 循环合并；`generateImagesViaChat` 忽略空白 `size` 不再拼出残缺 `"Canvas: ."`。
+  6. **书籍详情页「批量预画」实时刷新与断点续画**：`BookIllustrationPreGenViewModel` 监听任务与插图变化实时刷新「今日已画」；`startPreGen` 传 `allPregenerate = true` 全标 `PREGENERATE`；`resumeAfterStop()` 通过 `resolvePreGenResumeRange` 自动定位上次范围内首个未完成章继续往后排。
+- **门禁与数据库红线**：`python scripts/check_governance.py` PASS（2014 源码文件，0 违规）；未改 Room 版本号或表结构；`strings_v13911.xml` 中英 1:1 对齐；`HardcodedTextRatchetTest` 绿灯。
+- **待办与下一步**：真机覆盖安装最新 `v1.39-preview` APK 复测：① 边挂稳健批量预画边看书，确认当前在读章不被降速且日限/熔断不误伤在读章；② 划词直出 NSFW 清洗；③ ST 多图预设搭配 GPT/自然语言模型与「每章镜头上限 = 自动」；④ 书籍详情页预画卡「今日已画」实时跳动与断点续画。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-23 · v1.39.11：书籍详情「批量预画插图」高颜值工作台 + 4 项真机体验与 UI 精修云端全绿发包）
 
 - **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 改名为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
 - **最新关键提交（`fork/main`）**：功能与单测 `c74c8b8` → Kotlin IR suspend 默认参数修复 `169e5b2` → `AiClientException` 测试参数修复 `ba96525` → 预画入口卡排版精修 `7223cb8`（APK 对应，均带 `[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
