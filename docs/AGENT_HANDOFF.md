@@ -1,20 +1,24 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-22 21:54 +08:00 · v1.39.8 最终版：原地操作+实时进度+加密多密钥池+跨方案轮换真跑通云端全绿发包）
+## 当前快照（2026-12-23 09:46 +08:00 · v1.39.9：NSFW 空外貌修复 + 章间流水线重叠与规划并发(1/2) + 排队进度条误显修复）
 
 - **活跃分支与远端**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。
-- **最新关键提交（远端 `fork`）**：v1.39.8 主提交 `49b2eab` → 编译修复 `00d23bb` → 单测签名/作用域对齐 `b7eb75e` → 轮换族锁与夹具/基线对齐 `875c182` → 已绑定配方防二次轮换 `f270291`（APK 对应）→ 本次交接账本同步（`[skip ci]`）；前序 v1.39.7 为 `c911efc` / `64b0033`。
-- **云端验收与 APK**：GitHub Actions run `#51069429036`（attempt 2）全绿（`2026-12-22T13:27:53Z` → `13:53:38Z`；**32 套件，237/237 单测全过**，0 失败/错误/跳过：含 `CrossSchemeRotationIntegrationTest`、`ImageKeyPoolCoordinatorTest`、`ImageApiKeyPoolStoreTest`、`ImageRoutingIntegrationTest`、`ImageRoutingRegressionTest`、`ImageGeneration*`、`NovelAiSessionWireIntegrationTest`、`StPresetWireIntegrationTest`、`V1398UiAndPickerTest`、`ImageGenSettingsApiCardTest`、`DirectorPresetStoreTest`、`IllustrationLiveProgressStoreTest`、`ImageApiLinkedPresetsTest`、`NovelAiIllustrationRuntimeTest`、`V1394*`、`V1395*`、`V1396*`、`V139UiFlowPreviewTest`、`HardcodedTextRatchetTest`）；已覆盖发布 `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.26 MB / 29,629,499 字节**，更新于 `2026-12-22T13:53:35Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
-- **本轮完成（v1.39.8 最终版 · 全链路整合）**：
-  - **加密多密钥池 + 单 Key 防封保护（`ImageApiKeyPoolStore` / `ImageKeyPoolCoordinator` / `ImageApiKeyPoolSection`）**：兼容旧单 Key 平滑升级至 `EncryptedSharedPreferences` 池（`${alias}#pool`），支持批量粘贴/去重/脱敏展示/单条删除/复制与清空；NovelAI 单把 Key 强制并发 `= 1`、复用前 `1.5~3s` 随机冷却；`fastFailOnRateLimit` 让 429 立刻冷却切下一把、401/402/403 熔断切下一把（编辑池后自动复位）；错误文本脱敏防明文泄漏。
-  - **跨方案多渠道轮换真跑通（`ImageDispatchExecutor` + `SharedImageChannelRotation`）**：修通旧线 4 处断路（① `NovelAiSessionGateway.generate()` 解除 `resolvedClient` 死绑接入统一调度；② `ImageApiSettingsCard` 新增「多方案轮换防限流」开关与勾选；③ `ImageGenerationLanes` 键拼入 `keySlotHash` 避免多把官方 Key 撞同一域名串行；④ 429/401/402 快速交还并跨方案故障转移）；NSFW 严跳 `sfwOnly` 方案；关闭跨方案轮换时锁死当前方案（仍享池内多 Key 轮询）；已绑定自动配方发送时不二次轮换。
-  - **阅读原地操作 / 两级方案页 / 设置减法 / 实时进度**：配方条原地切方案（支持可选联动画风/导演/ST）与导演/ST、角色直达「角色」Tab、占位框点按原地开抽屉、智绘中心去假空态；方案两级纸墨页+吸底测试/保存栏+搜索/仅看生图模型选择器；AI 服务移除旧 `IMAGE` 与 `ST_MULTI_DIRECTOR` 槽位、常规提示词模型原地直选、导演预设支持隐藏内置与恢复；`IllustrationLiveProgressStore` 驱动顶栏呼吸点、快捷面板细进度条与正文规划/绘制区分。
-- **门禁与遗留**：`check_governance.py` PASS（1995 源码文件，0 违规）；`strings_v1398.xml` 双语 77/77 严格对齐；`HardcodedTextRatchetTest` 锁定 `ImageGenSettingsViewModel.kt` `15→14`；未改 Room 版本/表结构；保留未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/`。
-- **待办与下一步**：真机安装最新 `v1.39-preview` APK 复测多密钥池批量录入/脱敏状态/单 Key 防封、多方案轮换开关与勾选（以及关闭时的隔离性）、阅读页原地切方案/导演与实时进度条、新版方案编辑页与模型搜索选择器。
+- **最新关键提交（远端 `fork`）**：v1.39.9 主提交 `858cb4b` → 内联 `withPermit` lambda 修复 `8ced7ab` → 旧单测夹具对齐与空断言清理 `2e19519`（APK 对应）→ 本次交接账本同步（`[skip ci]`）；前序 v1.39.8 为 `f270291` / `4f1b0c9`。
+- **云端验收与 APK**：GitHub Actions run `#51219515901` 全绿（`2026-12-23T01:33:37Z` → `01:46:26Z`；**19 套件，105/105 单测全过**，0 失败/错误/跳过：含 `V1399NsfwCharacterAndPipelineTest`、`V1399UiAndSettingsTest`、`ChapterNsfwAndHighFidelityPipelineTest`、`ChapterNsfwAndCompositionUpgradeTest`、`BackgroundLlmGateTest`、`IllustrationPlanningThrottleTest`、`IllustrationAutomation*`、`V1395FlowPipelineTest`、`V1396PlaceholderAndReplanTest`、`V1398UiAndPickerTest`、`HardcodedTextRatchetTest`）；已覆盖发布 `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.28 MB / 29,650,383 字节**，更新于 `2026-12-23T01:46:21Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **本轮完成（v1.39.9）**：
+  - **P0 NSFW 空外貌报错根治**：`HostSoftCharacterSupport` 对 locked 与 soft 角色均在剥离衣物后过滤 `natural.isBlank() && tags.isBlank()`；`ChapterNsfwRoutingSupport.applyNsfwSnapshot()` 剔除剥离后变空角色并同步清理 `recipe.cast`、关联 `CHARACTER` `recipe.references` 与 `recipe.referenceVersions`；`NovelAiIllustrationRuntime.snapshot()` 对 `sourceChapter` 做 `.coerceAtLeast(0)` 兜底。
+  - **章间流水线重叠 + 可选规划并发(1/2) + 当前章生图高优先级**：`IllustrationExecutionSettingsStore`（DataStore，不改 Room）新增 `planningConcurrency`（默认 `1`，`coerceIn(1, 2)`），设置页「生图速度与数量」新增「规划并发数」单行与纸墨滚轮 `PlanningConcurrencyWheelPickerSheet`；`BackgroundLlmGate` / `IllustrationPlanningThrottle` 新增 `runWithConcurrency(1/2)` / `plan(maxConcurrency, ...)` 并共用 429/502/503/504 退避；拆出 `IllustrationAutomationPipelineScheduler` 实现章间流水线重叠（规划完成即时释放名额，默认 1 路规划最多 2 章在途，2 路最多 3 章）；新增 `ChapterImagePriorityGate` 确保 `CURRENT` 永远优先于 `PREGENERATE` 拿生图槽位。
+  - **UI 瑕疵与旧夹具顺带修复**：`QuickPanelActiveTasksStrip` 对纯 `QUEUED` 且无 `live` 进度的任务隐藏动态滚动条；对齐 `ChapterNsfwAndHighFidelityPipelineTest`（v1.39.8 遗留 17→18 参及密钥池 mock）与 `V1396PlaceholderAndReplanTest`（`processChapter` 新默认参数匹配）。
+- **门禁与遗留**：`check_governance.py` PASS（2000 源码文件，0 违规）；`strings_v1399.xml` 双语 8/8 严格对齐；`feature/` 与 `ui/` 零新增硬编码中文；未改 Room 版本/表结构；保留未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/`。
+- **待办与下一步**：真机覆盖安装最新 `v1.39-preview` APK 复测：① 第 148、149 章 NSFW 章节不再报「请绑定有已读来源的锁定外貌」且正常出图；② 148 进入生图时 149 立即开始规划（及设置页切换「规划并发数」1/2 路）；③ 149 等待调度时不误显动态进度条、且不抢占 148 生图名额。
 
 ---
 
 ## 历史记录
+
+### 快照（2026-12-22 21:54 +08:00 · v1.39.8 最终版：原地操作+实时进度+加密多密钥池+跨方案轮换真跑通云端全绿发包）
+
+- 提交 `f270291` / `4f1b0c9`，Actions run `#51069429036`（attempt 2）32 套件 237/237 全过，`MoRead-v1.39-preview-performance.apk`（28.26 MB / 29,629,499 字节，更新于 `2026-12-22T13:53:35Z`）。
 
 ### 快照（2026-12-22 17:51 +08:00 · v1.39.7 全屏查看器长按插图操作抽屉 + 真实章节名统一修复云端全绿发包）
 
