@@ -136,15 +136,18 @@ class V1396PlaceholderAndReplanTest {
 
         // Case A: orphan sessionId missing from sessions-v2.json -> drops sessionId and runs streaming pipeline.
         coEvery { runtime.sessions.get("missing-id") } throws NoSuchElementException("missing")
-        coEvery { pipeline.processChapter(match { it.sessionId.isEmpty() }, policy, progress, any(), any()) } returns
-            IllustrationAutomationOutcome.COMPLETED
+        coEvery {
+            pipeline.processChapter(match { it.sessionId.isEmpty() }, policy, progress, any(), any(), any(), any(), any())
+        } returns IllustrationAutomationOutcome.COMPLETED
         val orphanTask = IllustrationAutomationTask(
             id = "t-orphan", bookId = 1L, chapterIndex = 2, sourceFingerprint = "fp",
             mode = IllustrationAutomationMode.IMMERSIVE, origin = IllustrationAutomationTask.Origin.CURRENT,
             status = IllustrationAutomationTask.Status.QUEUED, sessionId = "missing-id", createdAt = 1L, updatedAt = 2L
         )
         assertEquals(IllustrationAutomationOutcome.COMPLETED, processor.process(orphanTask, policy, progress))
-        coVerify(exactly = 1) { pipeline.processChapter(match { it.sessionId.isEmpty() }, policy, progress, any(), any()) }
+        coVerify(exactly = 1) {
+            pipeline.processChapter(match { it.sessionId.isEmpty() }, policy, progress, any(), any(), any(), any(), any())
+        }
 
         // Case B: stale cross-version session raises SessionInvalidException -> replans fresh once via streaming.
         val staleSession = GenerationSession(
@@ -155,7 +158,9 @@ class V1396PlaceholderAndReplanTest {
         coEvery { runtime.service.recover() } throws SessionInvalidException(ShotStatus.REVIEW, "快照变化")
         val staleTask = orphanTask.copy(id = "t-stale", sessionId = "stale-id")
         assertEquals(IllustrationAutomationOutcome.COMPLETED, processor.process(staleTask, policy, progress))
-        coVerify(exactly = 2) { pipeline.processChapter(match { it.sessionId.isEmpty() }, policy, progress, any(), any()) }
+        coVerify(exactly = 2) {
+            pipeline.processChapter(match { it.sessionId.isEmpty() }, policy, progress, any(), any(), any(), any(), any())
+        }
     }
 
     @Test fun forceReplanResetsCompletedAndPlannedTasksWhileBatchSkipsCompleted() = runTest {

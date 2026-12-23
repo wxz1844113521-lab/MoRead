@@ -128,21 +128,24 @@ class ChapterNsfwAndHighFidelityPipelineTest {
         every { imageClient.capabilities } returns ImageCapabilities(tags = true, seed = true, perCharacterPrompt = true, maxCharacters = 4, maxPromptChars = 2000, maxNegativePromptChars = 2000)
         val clients = mockk<AiClientFactory>()
         every { clients.forModel(uncensoredProvider, uncensoredModel) } returns ResolvedChatClient(uncensoredChat, ChatOptions.Default, uncensoredProvider, "grok-uncensored")
-        coEvery { clients.imageGeneration("nai") } returns ResolvedImageGeneration(
+        val naiResolved = ResolvedImageGeneration(
             imageClient, "NovelAI", presetId = "nai",
             settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full", activePresetId = "nai")
         )
-        coEvery { clients.imageGenerationForRequest("nai", any()) } returns ResolvedImageGeneration(
-            imageClient, "NovelAI", presetId = "nai",
-            settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full", activePresetId = "nai")
-        )
+        coEvery { clients.imageGeneration("nai") } returns naiResolved
+        coEvery { clients.imageGenerationForRequest("nai", any()) } returns naiResolved
+        coEvery { clients.resolveKeyPool("nai") } returns listOf("mock-key-1")
+        coEvery { clients.imageGenerationWithKey(any(), any(), any(), any(), any(), any()) } returns naiResolved
 
         val generatedRecipes = CopyOnWriteArrayList<ImageRecipe>()
         val media = mockk<AiMediaGenerationService>()
+        coEvery { media.currentDispatchSettings() } returns ImageGenerationDispatchSettings()
+        coEvery { media.currentImageConcurrency() } returns 1
+        every { media.imageSettingsStore() } returns apiSettings
         coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } returns
             ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full").billingDecision("832x1216")
         coEvery {
-            media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+            media.generateIllustration(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
             val recipe = arg<ImageRecipe?>(10)!!
             generatedRecipes += recipe

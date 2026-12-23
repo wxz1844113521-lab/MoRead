@@ -208,10 +208,10 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             val first = channel.receiveCatching().getOrNull()
             if (first == null) {
                 producer.join()
-                if (hasStPreset && producerError != null) throw producerError!!
+                if (hasStPreset && producerError != null) throw producerError
                 if (!hasStPreset && producerError != null) {
                     // Let caller handle builtin fallback / transient error preservation.
-                    throw producerError!!
+                    throw producerError
                 }
                 return@coroutineScope null
             }
@@ -328,7 +328,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                 return@coroutineScope IllustrationAutomationOutcome.NEEDS_APPROVAL
             }
             if (producerError != null && !emittedAny) {
-                throw producerError!!
+                throw producerError
             }
             if (!autoAdopt) {
                 return@coroutineScope IllustrationAutomationOutcome.NEEDS_ADOPTION
