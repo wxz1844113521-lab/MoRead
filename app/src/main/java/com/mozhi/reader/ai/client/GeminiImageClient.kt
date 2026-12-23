@@ -1,6 +1,7 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.ai.media.ImageCapabilities
+import com.mozhi.reader.ai.media.ModelFamily
 import java.util.Base64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -31,7 +32,7 @@ class GeminiImageClient(
     private val base = normalizeGeminiBase(baseUrl.ifBlank { DEFAULT_BASE_URL })
     override val capabilities: ImageCapabilities get() = ImageCapabilities(
         maxReferences = 3, maxCharacterReferences = 3, tags = false, multilingual = true,
-        imageToImage = true
+        imageToImage = true, modelFamily = ModelFamily.NATURAL_LANGUAGE
     )
 
     override suspend fun generateImages(prompt: String, count: Int, size: String?): List<GeneratedImage> =

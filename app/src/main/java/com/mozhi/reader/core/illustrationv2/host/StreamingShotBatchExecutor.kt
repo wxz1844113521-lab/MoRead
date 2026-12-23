@@ -50,7 +50,6 @@ internal suspend fun processSingleStreamingShot(
             val frozen = active.frozenPrompt
             if (!frozen.draft) return@withLock frozen
             val caps = runtime.clients.imageGeneration(session.input.schemeId).client.capabilities
-            val allowNonTag = session.input.stDirector?.presetId == "builtin-multi-shot"
             val repaired = StPresetFrozenPrompt.repairDraftPrompt(
                 positive = frozen.positive,
                 negative = frozen.negative,
@@ -64,7 +63,7 @@ internal suspend fun processSingleStreamingShot(
                 throw IllegalStateException("提示词清洗后为空，已停止该镜头并标记失败。")
             }
             StPresetFrozenPrompt.validate(
-                repairedPositive, repaired.negative, repairedChars, caps, allowNonTag = allowNonTag
+                repairedPositive, repaired.negative, repairedChars, caps, allowNonTag = true
             )
             val updatedRecipe = frozen.recipe.copy(
                 promptOverride = repairedPositive,

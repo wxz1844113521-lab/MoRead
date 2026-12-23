@@ -154,7 +154,7 @@ class NovelAiSessionGateway(
         if (input.stDirector != null) {
             com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.validate(
                 prompt.positive, prompt.negative, prompt.character, resolved.client.capabilities,
-                allowNonTag = input.stDirector.presetId == "builtin-multi-shot"
+                allowNonTag = true
             )
         } else {
             validateDirectedFields(prompt.positive, prompt.negative, prompt.targetModelType, resolved.client.capabilities)

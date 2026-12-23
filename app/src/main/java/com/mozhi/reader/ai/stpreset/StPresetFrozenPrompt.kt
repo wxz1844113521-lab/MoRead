@@ -27,23 +27,35 @@ import com.mozhi.reader.ai.media.SlotCenter
  */
 object StPresetFrozenPrompt {
 
-    fun freeze(input: GenerationSessionInput, shot: PlannedShot, capabilities: ImageCapabilities): FrozenPrompt {
+    fun freeze(
+        input: GenerationSessionInput,
+        shot: PlannedShot,
+        capabilities: ImageCapabilities,
+        @Suppress("UNUSED_PARAMETER") allowNonTag: Boolean = true
+    ): FrozenPrompt {
         val snapshot = input.stDirector ?: error("这不是 ST 多图导演会话。")
-        val allowNonTag = snapshot.presetId == "builtin-multi-shot"
-        require(capabilities.tags || allowNonTag) { "ST 多图导演仅支持 NovelAI tags 方案。" }
         val preset = input.director
         val image = stImageForShot(input, shot)
-        val scene = normalizeStPromptText(image.sceneComposition, capabilities.multilingual)
+        val scene = normalizeStPromptText(image.sceneComposition, capabilities.multilingual, tags = capabilities.tags)
         val sortedCharacters = image.characters.sortedBy { it.index }
         var characters = sortedCharacters
-            .map { normalizeStPromptText(it.prompt, capabilities.multilingual) }
-        var positive = DirectorPromptBuilder.composePositive(preset, scene)
+            .map { normalizeStPromptText(it.prompt, capabilities.multilingual, tags = capabilities.tags) }
+        var positive = if (capabilities.tags) {
+            DirectorPromptBuilder.composePositive(preset, scene)
+        } else {
+            composeNaturalPositive(preset.qualityPrefix, scene)
+        }
         if (!capabilities.perCharacterPrompt && characters.isNotEmpty()) {
-            // Relay/non-slot models merge character captions into the base prompt; weight-aware dedupe
-            // removes repeated quality/general tags without breaking `weight::...::` blocks.
-            positive = ImagePromptQuality.mergeUniqueTags(
-                NovelAiPromptGuard.mergeCharacterPrompts(positive, characters).trim()
-            )
+            positive = if (capabilities.tags) {
+                // Relay/non-slot tag models merge character captions into the base prompt; weight-aware dedupe
+                // removes repeated quality/general tags without breaking `weight::...::` blocks.
+                ImagePromptQuality.mergeUniqueTags(
+                    NovelAiPromptGuard.mergeCharacterPrompts(positive, characters).trim()
+                )
+            } else {
+                // Natural-language models keep complete sentences/paragraphs verbatim without Danbooru comma dedupe.
+                mergeNaturalLanguageBlocks(positive, characters)
+            }
             characters = emptyList()
         }
         val isNsfwShot = input.recipe.nsfw || NsfwPromptSanitizer.containsNsfwSignal(
@@ -62,10 +74,17 @@ object StPresetFrozenPrompt {
         }
         val globalUcExtra = if (capabilities.perCharacterPrompt && characters.isNotEmpty()) ""
         else rawUcSlots.filter(String::isNotBlank).joinToString(", ")
-        val presetNegative = preset.negativePrompt.trim().ifBlank { DirectorPresets.DEFAULT_NEGATIVE }
-        var negative = ImagePromptQuality.mergeUniqueTags(
-            presetNegative, globalUcExtra, ImagePromptQuality.defaultNegativeFor(capabilities.modelFamily)
-        )
+        var negative = if (capabilities.tags) {
+            val presetNegative = preset.negativePrompt.trim().ifBlank { DirectorPresets.DEFAULT_NEGATIVE }
+            ImagePromptQuality.mergeUniqueTags(
+                presetNegative, globalUcExtra, ImagePromptQuality.defaultNegativeFor(capabilities.modelFamily)
+            )
+        } else {
+            val explicitPresetNegative = stripDefaultNovelAiNegative(preset.negativePrompt, preset.id)
+            listOf(explicitPresetNegative, globalUcExtra.trim())
+                .filter(String::isNotBlank)
+                .joinToString(", ")
+        }
         if (isNsfwShot) {
             negative = NsfwPromptSanitizer.sanitizeNegativePrompt(negative)
         }
@@ -173,7 +192,7 @@ object StPresetFrozenPrompt {
     private fun stDraftDefects(positive: String, negative: String, characters: List<String>,
         caps: ImageCapabilities): List<String> = buildList {
         stPromptChecks(positive, negative, characters, caps).forEach { (label, text, limit) ->
-            if (!balancedWeights(text)) add("${label}的 NovelAI 权重语法（1.3::…::）不完整")
+            if (caps.tags && !balancedWeights(text)) add("${label}的 NovelAI 权重语法（1.3::…::）不完整")
             if (!caps.multilingual) {
                 if (text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }) {
                     add("当前生图模型要求英文${label}；文本中仍有中文")
@@ -185,25 +204,68 @@ object StPresetFrozenPrompt {
         }
     }
 
+    private fun composeNaturalPositive(qualityPrefix: String, scene: String): String {
+        val prefix = qualityPrefix.trim().trimEnd(',').trim()
+        val body = scene.trim()
+        if (prefix.isEmpty()) return body
+        if (body.isEmpty()) return prefix
+        if (body.startsWith(prefix, ignoreCase = true)) return body
+        return when {
+            prefix.endsWith('\n') -> "$prefix$body"
+            prefix.last() in ".!?。！？" -> "$prefix $body"
+            else -> "$prefix, $body"
+        }
+    }
+
+    private fun mergeNaturalLanguageBlocks(base: String, characters: List<String>): String =
+        (listOf(base) + characters)
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .joinToString("\n")
+
+    private fun stripDefaultNovelAiNegative(raw: String, presetId: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed == DirectorPresets.DEFAULT_NEGATIVE) return ""
+        if (presetId != DirectorPresets.NATURAL_ID) return trimmed
+        val defaultTokens = DirectorPresets.DEFAULT_NEGATIVE
+            .split(',').map { it.trim().lowercase() }.filter(String::isNotEmpty).toSet()
+        return trimmed.split(',')
+            .map(String::trim)
+            .filter { it.isNotEmpty() && it.lowercase() !in defaultTokens }
+            .joinToString(", ")
+    }
+
     /**
-     * Safe punctuation normalization before validation: full-width commas become `, `, smart quotes become
-     * ASCII quotes, full-width colons become ASCII colons (restoring weights like `1.2：：tag：：`),
-     * zero-width characters are removed and comma separators are re-spaced/collapsed.
+     * Safe punctuation normalization before validation: strips zero-width chars, normalizes NBSP/smart quotes/
+     * dashes/ellipses/full-width colons, and for tag models collapses comma separators.
      * Multilingual models keep full-width commas verbatim so Chinese prose is never mangled.
      */
-    internal fun normalizeStPromptText(raw: String, multilingual: Boolean = false): String {
+    internal fun normalizeStPromptText(raw: String, multilingual: Boolean = false, tags: Boolean = true): String {
         val cleaned = raw
             .replace("\u200B", "").replace("\uFEFF", "")
+            .replace('\u00A0', ' ')
             .replace('“', '"').replace('”', '"')
             .replace('‘', '\'').replace('’', '\'')
+            .replace("—", " - ").replace('–', '-')
+            .replace("…", "...")
             .replace('：', ':')
         val withCommas = if (multilingual) cleaned else cleaned.replace('，', ',').replace('、', ',')
-        return withCommas
-            .replace(Regex("\\s*,\\s*"), ", ")
-            .replace(Regex("(?:,\\s*){2,}"), ", ")
-            .trim()
-            .trim(',')
-            .trim()
+        return if (tags) {
+            withCommas
+                .replace(Regex("[ \\t]{2,}"), " ")
+                .replace(Regex("\\s*,\\s*"), ", ")
+                .replace(Regex("(?:,\\s*){2,}"), ", ")
+                .trim()
+                .trim(',')
+                .trim()
+        } else {
+            withCommas
+                .replace(Regex("[ \\t]{2,}"), " ")
+                .lines()
+                .joinToString("\n") { it.trim() }
+                .replace(Regex("\n{3,}"), "\n\n")
+                .trim()
+        }
     }
 
     /** Review-time validation for the ST path (also re-run after manual prompt edits). */
@@ -212,9 +274,8 @@ object StPresetFrozenPrompt {
         negative: String,
         characters: List<String>,
         capabilities: ImageCapabilities,
-        allowNonTag: Boolean = false
+        @Suppress("UNUSED_PARAMETER") allowNonTag: Boolean = true
     ) {
-        require(capabilities.tags || allowNonTag) { "ST 多图导演仅支持 NovelAI tags 方案。" }
         validateStFields(positive, negative, characters, capabilities)
     }
 
@@ -224,11 +285,11 @@ object StPresetFrozenPrompt {
         require(positive.isNotBlank()) { "ST 导演场景提示词不能为空。" }
         require(characters.all { it.isNotBlank() }) { "ST 角色槽位提示词不能为空。" }
         require(characters.size <= caps.maxCharacters && (characters.isEmpty() || caps.perCharacterPrompt)) {
-            "当前 NovelAI 模型不支持 ${characters.size} 个角色槽位，请减少人数或切换支持多角色提示词（V4.5）的模型。"
+            "当前生图模型不支持 ${characters.size} 个角色槽位，请减少人数或切换支持多角色提示词（V4.5）的模型。"
         }
         stPromptChecks(positive, negative, characters, caps).forEach { (label, text, limit) ->
             require(text.none { it == '<' || it == '>' }) { "${label}包含 XML 标签字符，疑似多图输出残留；已停止审核。" }
-            require(balancedWeights(text)) {
+            require(!caps.tags || balancedWeights(text)) {
                 "${label}的 NovelAI 权重语法（1.3::…::）不完整，请修正后重新审核。"
             }
             if (!caps.multilingual) {
@@ -284,23 +345,32 @@ object StPresetFrozenPrompt {
         caps: ImageCapabilities
     ): RepairedStPrompt {
         fun cleanField(raw: String): String {
-            var text = normalizeStPromptText(raw, multilingual = caps.multilingual)
-            text = repairUnbalancedWeights(text)
+            var text = normalizeStPromptText(raw, multilingual = caps.multilingual, tags = caps.tags)
+            if (caps.tags) text = repairUnbalancedWeights(text)
             if (!caps.multilingual) {
-                text = text.split(',', '\n', '\r')
-                    .map { it.trim() }
-                    .filter { segment ->
-                        segment.isNotEmpty() &&
-                            segment.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
-                    }
-                    .map { segment ->
-                        segment.filter { it == '\t' || it in ' '..'~' }.trim()
-                    }
-                    .filter { it.isNotEmpty() }
-                    .joinToString(", ")
-                text = repairUnbalancedWeights(text)
+                if (caps.tags) {
+                    text = text.split(',', '\n', '\r')
+                        .map { it.trim() }
+                        .filter { segment ->
+                            segment.isNotEmpty() &&
+                                segment.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+                        }
+                        .map { segment -> segment.filter { it == '\t' || it in ' '..'~' }.trim() }
+                        .filter { it.isNotEmpty() }
+                        .joinToString(", ")
+                    text = repairUnbalancedWeights(text)
+                } else {
+                    text = text.lines()
+                        .map { line ->
+                            line.filter { it == '\t' || it in ' '..'~' }
+                                .replace(Regex("[ \\t]{2,}"), " ")
+                                .trim()
+                        }
+                        .filter(String::isNotEmpty)
+                        .joinToString("\n")
+                }
             }
-            return text.replace(Regex("(?:,\\s*){2,}"), ", ").trim().trim(',').trim()
+            return if (caps.tags) text.replace(Regex("(?:,\\s*){2,}"), ", ").trim().trim(',').trim() else text.trim()
         }
 
         val repairedPos = cleanField(positive)
@@ -348,7 +418,7 @@ object StPresetFrozenPrompt {
     /** 非多语言模型下静默过滤模型抄进 `<uc>` 的中文占位词（如“路人屏蔽”），避免整张图失败。 */
     private fun sanitizeUc(uc: String, caps: ImageCapabilities): String {
         if (caps.multilingual) return stripCharacterPrefix(uc)
-        val stripped = normalizeStPromptText(stripCharacterPrefix(uc), multilingual = false)
+        val stripped = normalizeStPromptText(stripCharacterPrefix(uc), multilingual = false, tags = caps.tags)
         if (stripped.isEmpty()) return stripped
         return stripped.split(',', '，', '\n')
             .map(String::trim)

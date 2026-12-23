@@ -1,6 +1,7 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.ai.media.ImageCapabilities
+import com.mozhi.reader.ai.media.ModelFamily
 import java.util.Base64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -30,7 +31,7 @@ class GrokImageClient(
     private val base = openAiCompatibleBase(baseUrl.ifBlank { DEFAULT_BASE_URL }, "/images/generations")
     override val capabilities: ImageCapabilities get() = ImageCapabilities(
         maxReferences = 1, maxCharacterReferences = 1, tags = false, seed = false,
-        imageToImage = true
+        multilingual = true, imageToImage = true, modelFamily = ModelFamily.NATURAL_LANGUAGE
     )
 
     override suspend fun generateImages(prompt: String, count: Int, size: String?): List<GeneratedImage> =

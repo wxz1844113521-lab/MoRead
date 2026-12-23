@@ -26,6 +26,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MultipartBody
 import okhttp3.MediaType.Companion.toMediaType
 import com.mozhi.reader.ai.media.ImageCapabilities
+import com.mozhi.reader.ai.media.ModelFamily
 import com.mozhi.reader.core.media.isNovelAiDialectModel
 data class GeneratedImage(
     val bytes: ByteArray?,
@@ -90,9 +91,12 @@ class OpenAiMediaClient(
         val gemini = name.contains("gemini") && name.contains("image")
         val gemini3 = gemini && name.contains("gemini-3")
         val max = if (gpt) 16 else if (chat && gemini3) 14 else if (chat && gemini) 3 else if (chat) 4 else 0
+        val novelAiDialect = isNovelAiDialectModel(name)
         return ImageCapabilities(maxReferences = max,
             maxCharacterReferences = if (gemini3) { if (name.contains("pro")) 5 else 4 } else max,
-            tags = isNovelAiDialectModel(name), imageToImage = max > 0 && !isNovelAiDialectModel(name))
+            tags = novelAiDialect, multilingual = !novelAiDialect,
+            imageToImage = max > 0 && !novelAiDialect,
+            modelFamily = if (novelAiDialect) ModelFamily.GENERIC_TAGS else ModelFamily.NATURAL_LANGUAGE)
     }
     /** This model documents ratio tokens and '*' pixel sizes instead of OpenAI's 'x' sizes. */
     private fun imageWireSize(size: String): String {
@@ -163,7 +167,7 @@ class OpenAiMediaClient(
         }
         // gpt-image 系经中转常暴露在 chat/completions；按端点路径切换请求与解析方式。
         if (path.contains("chat/completion", ignoreCase = true)) {
-            return generateImagesViaChat(prompt, path)
+            return generateImagesViaChat(prompt, path, size = size)
         }
         // 部分中转（如 New API 的 NovelAI 通道）只接受 n=1；逐张请求，语义与多张一致。
         if (isNovelAiDialectModel(model.modelName) && count > 1) {
