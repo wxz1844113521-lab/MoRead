@@ -229,6 +229,8 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             )
             // Register before marking RUNNING so a concurrent chapter's recover() never flags this session INTERRUPTED.
             runtime.service.activeGeneratingSessions.add(session.id)
+            val autoAdopt = policy.mode == IllustrationAutomationMode.IMMERSIVE ||
+                policy.mode == IllustrationAutomationMode.AUTO_ILLUSTRATION
             var pipelineCompletedNormally = false
             val finalSession = try {
                 runtime.service.sessionLock(session.id).withLock {
@@ -238,8 +240,6 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                 }
                 progress.analysisPrepared(session.id, first.expectedTotalHint.coerceAtLeast(1))
 
-                val autoAdopt = policy.mode == IllustrationAutomationMode.IMMERSIVE ||
-                    policy.mode == IllustrationAutomationMode.AUTO_ILLUSTRATION
                 val concurrency = runtime.executionSettings.current().imageConcurrency.coerceIn(1, 4)
                 val permits = Semaphore(concurrency)
                 val callbackMutex = Mutex()
