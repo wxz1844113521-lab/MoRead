@@ -116,11 +116,9 @@ internal suspend fun processSingleStreamingShot(
             shotId = shotId,
             continueOnShotFailure = true,
             beforeImageRequest = { key, count ->
-                IllustrationLiveProgressStore.imageRequestStarted(liveBookId, liveChapterIndex, count)
                 callbackMutex.withLock { progress.beforeImageRequest(key, count) }
             },
             onImageRequestSettled = { key ->
-                IllustrationLiveProgressStore.imageRequestFinished(liveBookId, liveChapterIndex, 1)
                 callbackMutex.withLock { progress.imageRequestFinished(key) }
             },
             onImageGenerated = { expected, generated ->

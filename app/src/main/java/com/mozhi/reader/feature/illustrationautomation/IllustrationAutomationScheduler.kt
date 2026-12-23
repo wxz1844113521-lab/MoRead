@@ -203,10 +203,10 @@ class IllustrationAutomationScheduler @Inject constructor(
             return
         }
         val scheduled = orderedAutomationTasks(repository.scheduledTasks(bookId))
-        val first = scheduled.firstOrNull() ?: return
-        if (first.status in AUTOMATION_BARRIER_STATUSES) return
-        val firstChapter = first.chapterIndex
-        val issue = availabilityIssue(bookId, firstChapter)
+        val runnable = scheduled.firstOrNull {
+            it.status.isResumable() && it.status !in AUTOMATION_BARRIER_STATUSES
+        } ?: return
+        val issue = availabilityIssue(bookId, runnable.chapterIndex)
         if (issue != null) {
             scheduled.filter { it.status.isResumable() }.forEach { pauseForConfiguration(it, issue) }
             workCanceller(bookId)
@@ -260,13 +260,14 @@ class IllustrationAutomationScheduler @Inject constructor(
         }
         if (cancelled && existing != null) {
             val remaining = orderedAutomationTasks(repository.scheduledTasks(existing.bookId))
-            val hasNextRunnable = remaining.firstOrNull()?.let { first ->
-                first.status.isResumable() && first.status !in AUTOMATION_BARRIER_STATUSES
-            } == true
-            if (wasActive) {
-                workCanceller(existing.bookId)
-                if (hasNextRunnable) workEnqueuer(existing.bookId)
-            } else if (remaining.isEmpty()) {
+            val hasNextRunnable = remaining.any {
+                it.status.isResumable() && it.status !in AUTOMATION_BARRIER_STATUSES
+            }
+            if (hasNextRunnable) {
+                // Keep the Worker alive so sibling concurrent chapters are never killed;
+                // the pipeline observer cancels only this chapter coroutine and frees its slot.
+                if (wasActive) workEnqueuer(existing.bookId)
+            } else {
                 workCanceller(existing.bookId)
             }
         }

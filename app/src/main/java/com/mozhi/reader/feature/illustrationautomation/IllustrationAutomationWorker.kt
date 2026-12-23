@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.mozhi.reader.R
+import com.mozhi.reader.core.illustration.automation.ChapterImagePriorityGate
 import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
@@ -19,6 +20,8 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -50,12 +53,10 @@ class IllustrationAutomationWorker(
             ?: taskId?.let { repository.task(it)?.bookId }
             ?: return Result.success()
 
-        val planningConcurrency = runCatching {
-            dependencies.executionSettingsStore().current().planningConcurrency
-        }.getOrDefault(1).coerceIn(1, 2)
+        val foregroundArbiter = AutomationForegroundArbiter()
         val pipelineResult = runAutomationPipeline(
             bookId = bookId,
-            planningConcurrency = planningConcurrency,
+            planningConcurrency = 1,
             loadTasks = { repository.scheduledTasks(it) },
             isPolicyEnabled = { repository.policy(it).isEnabled() },
             prepareTask = { task -> prepareRunnableAutomationTask(task, repository) },
@@ -73,13 +74,28 @@ class IllustrationAutomationWorker(
                     runAttemptCount = runAttemptCount,
                     chapterTitle = resolveChapterTitle(runnableTask.bookId, runnableTask.chapterIndex),
                     isPolicyEnabled = { repository.policy(it).isEnabled() },
-                    onForeground = { refreshForeground(it) },
+                    onForeground = { state -> foregroundArbiter.report(state)?.let { refreshForeground(it) } },
                     onPlanningCompleted = onPlanningCompleted
                 )
             },
             clearLiveProgress = { targetBookId, targetChapterIndex ->
                 IllustrationLiveProgressStore.clear(targetBookId, targetChapterIndex)
-            }
+            },
+            taskUpdates = repository.observeTasks(bookId),
+            loadPlanningConcurrency = {
+                runCatching { dependencies.executionSettingsStore().current().planningConcurrency }
+                    .getOrDefault(1).coerceIn(1, 2)
+            },
+            priorityGate = ChapterImagePriorityGate.shared,
+            onCurrentChapterChanged = { chapterIndex ->
+                foregroundArbiter.updateCurrentChapter(chapterIndex)?.let { refreshForeground(it) }
+            },
+            onChapterFinished = { chapterIndex ->
+                foregroundArbiter.remove(chapterIndex)?.let { refreshForeground(it) }
+            },
+            concurrencyUpdates = dependencies.executionSettingsStore().settingsFlow
+                .map { it.planningConcurrency }
+                .distinctUntilChanged()
         )
         return if (pipelineResult == PipelineRunResult.RETRY) Result.retry() else Result.success()
     }
@@ -174,7 +190,9 @@ class IllustrationAutomationWorker(
         override suspend fun beforeImageRequest(requestKey: String, count: Int) {
             require(requestKey.isNotBlank() && count > 0)
             val expected = latest.expectedImages.coerceAtLeast(latest.generatedImages + count)
-            IllustrationLiveProgressStore.imageRequestStarted(latest.bookId, latest.chapterIndex, count, expected)
+            IllustrationLiveProgressStore.imageRequestStarted(
+                latest.bookId, latest.chapterIndex, count, expected, requestKey = requestKey
+            )
             onForeground(AutomationForegroundState(
                 chapterIndex = latest.chapterIndex,
                 stage = AutomationForegroundStage.GENERATING,
@@ -225,7 +243,9 @@ class IllustrationAutomationWorker(
 
         override suspend fun imageRequestFinished(requestKey: String) {
             if (requestKey.isNotBlank()) {
-                IllustrationLiveProgressStore.imageRequestFinished(latest.bookId, latest.chapterIndex, 1)
+                IllustrationLiveProgressStore.imageRequestFinished(
+                    latest.bookId, latest.chapterIndex, 1, requestKey = requestKey
+                )
                 activeRequests = (activeRequests - 1).coerceAtLeast(0)
             }
         }
@@ -335,22 +355,28 @@ class IllustrationAutomationWorker(
             activeRequests = 0
         }
 
-        suspend fun markUnknownIfRequestMayBeInFlight(): Boolean {
-            val stored = repository.task(latest.id) ?: return false
+        suspend fun markUnknownIfRequestMayBeInFlight(): Boolean = withContext(NonCancellable) {
+            val stored = repository.task(latest.id) ?: return@withContext false
             if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
                 latest = stored
                 activeRequests = 0
-                return false
+                return@withContext false
             }
-            if (stored.status !in ACTIVE_STATUSES && activeRequests == 0) return false
-            repository.saveProgress(stored.copy(
+            if (stored.status !in ACTIVE_STATUSES && activeRequests == 0) return@withContext false
+            val rechecked = repository.task(latest.id) ?: return@withContext false
+            if (rechecked.status == IllustrationAutomationTask.Status.CANCELLED) {
+                latest = rechecked
+                activeRequests = 0
+                return@withContext false
+            }
+            repository.saveProgress(rechecked.copy(
                 status = IllustrationAutomationTask.Status.UNKNOWN_RESULT,
                 error = "Request outcome is unknown; a retry will create another preserved session version",
                 updatedAt = System.currentTimeMillis()
             ))
-            latest = stored.copy(status = IllustrationAutomationTask.Status.UNKNOWN_RESULT)
+            latest = rechecked.copy(status = IllustrationAutomationTask.Status.UNKNOWN_RESULT)
             activeRequests = 0
-            return true
+            true
         }
 
         private suspend fun beforeRequest(

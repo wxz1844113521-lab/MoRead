@@ -38,6 +38,8 @@ data class ChapterIllustrationLiveProgress(
  */
 class ChapterLiveProgressTracker {
     private val mutable = MutableStateFlow<Map<Pair<Long, Int>, ChapterIllustrationLiveProgress>>(emptyMap())
+    private val keysLock = Any()
+    private val activeRequestKeys = mutableMapOf<Pair<Long, Int>, MutableSet<String>>()
     val state: StateFlow<Map<Pair<Long, Int>, ChapterIllustrationLiveProgress>> = mutable.asStateFlow()
 
     fun progressFor(bookId: Long, chapterIndex: Int): ChapterIllustrationLiveProgress? =
@@ -100,10 +102,19 @@ class ChapterLiveProgressTracker {
         chapterIndex: Int,
         count: Int = 1,
         totalHint: Int = 0,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        requestKey: String = ""
     ) {
         if (bookId <= 0L || chapterIndex < 0) return
         val key = bookId to chapterIndex
+        val increment = if (requestKey.isNotBlank()) {
+            val added = synchronized(keysLock) {
+                activeRequestKeys.getOrPut(key) { mutableSetOf() }.add(requestKey)
+            }
+            if (added) count.coerceAtLeast(1) else 0
+        } else {
+            count.coerceAtLeast(1)
+        }
         mutable.update { current ->
             val prev = current[key]
             val sameStage = prev?.stage == ChapterLiveStage.DRAWING
@@ -115,7 +126,7 @@ class ChapterLiveProgressTracker {
                 updatedAtMs = nowMs
             )).copy(
                 stage = ChapterLiveStage.DRAWING,
-                inFlightImages = ((prev?.inFlightImages ?: 0) + count.coerceAtLeast(1)),
+                inFlightImages = ((prev?.inFlightImages ?: 0) + increment),
                 totalImages = maxOf(totalHint, prev?.totalImages ?: 0),
                 stageStartedAtMs = if (sameStage && prev.stageStartedAtMs > 0L) prev.stageStartedAtMs else nowMs,
                 updatedAtMs = nowMs
@@ -128,14 +139,27 @@ class ChapterLiveProgressTracker {
         bookId: Long,
         chapterIndex: Int,
         count: Int = 1,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        requestKey: String = ""
     ) {
         if (bookId <= 0L || chapterIndex < 0) return
         val key = bookId to chapterIndex
+        val decrement = if (requestKey.isNotBlank()) {
+            val removed = synchronized(keysLock) {
+                val set = activeRequestKeys[key] ?: return@synchronized false
+                val ok = set.remove(requestKey)
+                if (set.isEmpty()) activeRequestKeys.remove(key)
+                ok
+            }
+            if (removed) count.coerceAtLeast(1) else 0
+        } else {
+            count.coerceAtLeast(1)
+        }
+        if (decrement <= 0) return
         mutable.update { current ->
             val prev = current[key] ?: return@update current
             val next = prev.copy(
-                inFlightImages = (prev.inFlightImages - count.coerceAtLeast(1)).coerceAtLeast(0),
+                inFlightImages = (prev.inFlightImages - decrement).coerceAtLeast(0),
                 updatedAtMs = nowMs
             )
             current + (key to next)
@@ -177,12 +201,14 @@ class ChapterLiveProgressTracker {
 
     fun clear(bookId: Long, chapterIndex: Int) {
         val key = bookId to chapterIndex
+        synchronized(keysLock) { activeRequestKeys.remove(key) }
         mutable.update { current ->
             if (key !in current) current else current - key
         }
     }
 
     fun clearAll() {
+        synchronized(keysLock) { activeRequestKeys.clear() }
         mutable.value = emptyMap()
     }
 }
@@ -220,15 +246,17 @@ object IllustrationLiveProgressStore {
         chapterIndex: Int,
         count: Int = 1,
         totalHint: Int = 0,
-        nowMs: Long = System.currentTimeMillis()
-    ) = shared.imageRequestStarted(bookId, chapterIndex, count, totalHint, nowMs)
+        nowMs: Long = System.currentTimeMillis(),
+        requestKey: String = ""
+    ) = shared.imageRequestStarted(bookId, chapterIndex, count, totalHint, nowMs, requestKey)
 
     fun imageRequestFinished(
         bookId: Long,
         chapterIndex: Int,
         count: Int = 1,
-        nowMs: Long = System.currentTimeMillis()
-    ) = shared.imageRequestFinished(bookId, chapterIndex, count, nowMs)
+        nowMs: Long = System.currentTimeMillis(),
+        requestKey: String = ""
+    ) = shared.imageRequestFinished(bookId, chapterIndex, count, nowMs, requestKey)
 
     fun updateCounts(
         bookId: Long,

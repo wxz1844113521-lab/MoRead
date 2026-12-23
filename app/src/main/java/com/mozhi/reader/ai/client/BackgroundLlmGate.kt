@@ -3,32 +3,42 @@ package com.mozhi.reader.ai.client
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 
 /**
- * Process-wide gate for background text-model calls (chapter planning, character analysis,
- * story-look tracking). [run] keeps strict serial execution with at least [baseCooldownMillis]
- * between calls; [runWithConcurrency] optionally allows up to 2 concurrent calls while sharing
- * the same cooldown and exponential backoff window (5s -> 10s -> 20s -> 30s on 429/502/503/504).
- * Cancellation is always rethrown and never swallowed.
+ * Process-wide unified gate for background text-model calls (chapter planning, character analysis,
+ * story-look tracking).
+ *
+ * [run] (and `runWithConcurrency(1)`) executes exclusively with no overlapping calls and keeps at
+ * least [baseCooldownMillis] between calls. [runWithConcurrency] with `maxConcurrency == 2` shares
+ * the exact same in-flight accounting so total active calls never exceed 2 across all callers,
+ * staggers concurrent starts by [staggerMillis], and shares the exponential backoff window
+ * (5s -> 10s -> 20s -> 30s on 429/502/503/504). Cancellation is always rethrown.
  */
 @Singleton
 class BackgroundLlmGate @Inject constructor() {
     internal var clock: () -> Long = System::currentTimeMillis
     internal var sleeper: suspend (Long) -> Unit = { delay(it) }
     internal var baseCooldownMillis: Long = DEFAULT_COOLDOWN_MILLIS
+    internal var staggerMillis: Long = DEFAULT_STAGGER_MILLIS
     internal var backoffBaseMillis: Long = TRANSIENT_BACKOFF_BASE_MILLIS
     internal var maxBackoffMillis: Long = MAX_BACKOFF_MILLIS
 
-    private val mutex = Mutex()
-    private val pacingMutex = Mutex()
-    private val dualPermits = Semaphore(2)
+    private class Waiter(
+        val exclusive: Boolean,
+        val deferred: CompletableDeferred<Unit> = CompletableDeferred()
+    )
+
     private val stateLock = Any()
+    private val pacingMutex = Mutex()
+    private val waiters = mutableListOf<Waiter>()
+    private var inFlight = 0
+    private var exclusiveInFlight = false
     private var nextAllowedAtMillis = 0L
+    private var nextStartAtMillis = 0L
     private var consecutiveTransientFailures = 0
 
     /** Diagnostic view of the current cooldown window. */
@@ -38,28 +48,96 @@ class BackgroundLlmGate @Inject constructor() {
     internal val transientFailureCount: Int
         get() = synchronized(stateLock) { consecutiveTransientFailures }
 
-    suspend fun <T> run(block: suspend () -> T): T = mutex.withLock {
-        awaitCooldownWindow()
-        executeWithBackoff(block)
-    }
+    suspend fun <T> run(block: suspend () -> T): T = runInternal(maxConcurrency = 1, block = block)
 
     /**
      * Executes [block] with up to [maxConcurrency] (clamped to 1..2) parallel calls sharing the
-     * process-wide cooldown and transient-failure backoff window.
+     * unified process-wide permit pool, start stagger, cooldown and transient-failure backoff.
      */
-    suspend fun <T> runWithConcurrency(maxConcurrency: Int, block: suspend () -> T): T {
-        if (maxConcurrency <= 1) return run(block)
-        return dualPermits.withPermit {
+    suspend fun <T> runWithConcurrency(maxConcurrency: Int, block: suspend () -> T): T =
+        runInternal(maxConcurrency = maxConcurrency.coerceIn(1, 2), block = block)
+
+    private suspend fun <T> runInternal(maxConcurrency: Int, block: suspend () -> T): T {
+        val exclusive = maxConcurrency <= 1
+        acquireSlot(exclusive)
+        try {
             pacingMutex.withLock {
-                awaitCooldownWindow()
+                awaitPacingWindow(advanceStagger = !exclusive)
             }
-            executeWithBackoff(block)
+            return executeWithBackoff(block)
+        } finally {
+            releaseSlot(exclusive)
         }
     }
 
-    private suspend fun awaitCooldownWindow() {
-        val waitMillis = synchronized(stateLock) { nextAllowedAtMillis - clock() }
+    private suspend fun acquireSlot(exclusive: Boolean) {
+        val waiter = Waiter(exclusive)
+        val mustWait = synchronized(stateLock) {
+            if (waiters.isEmpty() && canEnterLocked(exclusive)) {
+                inFlight++
+                if (exclusive) exclusiveInFlight = true
+                false
+            } else {
+                waiters.add(waiter)
+                true
+            }
+        }
+        if (mustWait) {
+            try {
+                waiter.deferred.await()
+            } catch (cancelled: CancellationException) {
+                val granted = synchronized(stateLock) {
+                    val removed = waiters.remove(waiter)
+                    if (!removed) {
+                        inFlight = (inFlight - 1).coerceAtLeast(0)
+                        if (exclusive) exclusiveInFlight = false
+                    }
+                    collectGrantedWaitersLocked()
+                }
+                granted.forEach { it.deferred.complete(Unit) }
+                throw cancelled
+            }
+        }
+    }
+
+    private fun releaseSlot(exclusive: Boolean) {
+        val granted = synchronized(stateLock) {
+            inFlight = (inFlight - 1).coerceAtLeast(0)
+            if (exclusive) exclusiveInFlight = false
+            collectGrantedWaitersLocked()
+        }
+        granted.forEach { it.deferred.complete(Unit) }
+    }
+
+    private fun canEnterLocked(exclusive: Boolean): Boolean =
+        if (exclusive) inFlight == 0 else !exclusiveInFlight && inFlight < MAX_CONCURRENCY
+
+    private fun collectGrantedWaitersLocked(): List<Waiter> {
+        val granted = mutableListOf<Waiter>()
+        while (waiters.isNotEmpty()) {
+            val head = waiters.first()
+            if (!canEnterLocked(head.exclusive)) break
+            waiters.removeAt(0)
+            inFlight++
+            if (head.exclusive) exclusiveInFlight = true
+            granted += head
+        }
+        return granted
+    }
+
+    private suspend fun awaitPacingWindow(advanceStagger: Boolean) {
+        val now = clock()
+        val earliest = synchronized(stateLock) {
+            if (advanceStagger) maxOf(nextAllowedAtMillis, nextStartAtMillis) else nextAllowedAtMillis
+        }
+        val waitMillis = earliest - now
         if (waitMillis > 0L) sleeper(waitMillis)
+        if (advanceStagger && staggerMillis > 0L) {
+            val startAt = clock()
+            synchronized(stateLock) {
+                nextStartAtMillis = maxOf(nextStartAtMillis, startAt + staggerMillis)
+            }
+        }
     }
 
     private suspend fun <T> executeWithBackoff(block: suspend () -> T): T = try {
@@ -95,8 +173,10 @@ class BackgroundLlmGate @Inject constructor() {
 
     companion object {
         const val DEFAULT_COOLDOWN_MILLIS = 2_500L
+        const val DEFAULT_STAGGER_MILLIS = 800L
         const val TRANSIENT_BACKOFF_BASE_MILLIS = 5_000L
         const val MAX_BACKOFF_MILLIS = 30_000L
+        private const val MAX_CONCURRENCY = 2
         internal val TRANSIENT_STATUS_CODES = setOf(429, 502, 503, 504)
 
         /** Shared gate used by every background LLM caller in the process. */
@@ -106,12 +186,14 @@ class BackgroundLlmGate @Inject constructor() {
             nowMillis: () -> Long,
             sleeper: suspend (Long) -> Unit,
             baseCooldownMillis: Long = DEFAULT_COOLDOWN_MILLIS,
-            maxBackoffMillis: Long = MAX_BACKOFF_MILLIS
+            maxBackoffMillis: Long = MAX_BACKOFF_MILLIS,
+            staggerMillis: Long = DEFAULT_STAGGER_MILLIS
         ): BackgroundLlmGate = BackgroundLlmGate().apply {
             clock = nowMillis
             this.sleeper = sleeper
             this.baseCooldownMillis = baseCooldownMillis
             this.maxBackoffMillis = maxBackoffMillis
+            this.staggerMillis = staggerMillis
             backoffBaseMillis = TRANSIENT_BACKOFF_BASE_MILLIS.coerceAtMost(maxBackoffMillis)
         }
     }

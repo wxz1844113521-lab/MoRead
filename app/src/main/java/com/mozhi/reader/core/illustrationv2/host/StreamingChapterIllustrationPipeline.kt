@@ -117,7 +117,8 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         val effectivePlanningConcurrency = planningConcurrency.coerceIn(1, 2)
         val imagePriority = ImagePriorityRequest(
             isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT,
-            chapterIndex = task.chapterIndex
+            chapterIndex = task.chapterIndex,
+            bookId = task.bookId
         )
 
         progress.beforeTextAnalysis()
@@ -226,41 +227,42 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                 first = first,
                 isNsfw = chapterNsfw
             )
-            // Mark session RUNNING immediately so in-paragraph progress placeholders render even before Room task Flow ticks.
-            runtime.service.sessionLock(session.id).withLock {
-                runtime.sessions.update(session.id) { current ->
-                    current.copy(status = SessionStatus.RUNNING)
-                }
-            }
-            progress.analysisPrepared(session.id, first.expectedTotalHint.coerceAtLeast(1))
-
-            val autoAdopt = policy.mode == IllustrationAutomationMode.IMMERSIVE ||
-                policy.mode == IllustrationAutomationMode.AUTO_ILLUSTRATION
-            val concurrency = runtime.executionSettings.current().imageConcurrency.coerceIn(1, 4)
-            val permits = Semaphore(concurrency)
-            val callbackMutex = Mutex()
-            val workerJobs = ArrayList<Job>()
-            var knownTotalHint = first.expectedTotalHint.coerceAtLeast(1)
+            // Register before marking RUNNING so a concurrent chapter's recover() never flags this session INTERRUPTED.
+            runtime.service.activeGeneratingSessions.add(session.id)
             var pipelineCompletedNormally = false
-
-            fun launchShotWorker(shotId: String) {
-                workerJobs += launch {
-                    processSingleStreamingShot(
-                        runtime = runtime,
-                        sessionId = session.id,
-                        shotId = shotId,
-                        progress = progress,
-                        callbackMutex = callbackMutex,
-                        permits = permits,
-                        autoAdopt = autoAdopt,
-                        priorityGate = priorityGate,
-                        imagePriority = imagePriority,
-                        maxConcurrency = concurrency
-                    )
-                }
-            }
-
             val finalSession = try {
+                runtime.service.sessionLock(session.id).withLock {
+                    runtime.sessions.update(session.id) { current ->
+                        current.copy(status = SessionStatus.RUNNING)
+                    }
+                }
+                progress.analysisPrepared(session.id, first.expectedTotalHint.coerceAtLeast(1))
+
+                val autoAdopt = policy.mode == IllustrationAutomationMode.IMMERSIVE ||
+                    policy.mode == IllustrationAutomationMode.AUTO_ILLUSTRATION
+                val concurrency = runtime.executionSettings.current().imageConcurrency.coerceIn(1, 4)
+                val permits = Semaphore(concurrency)
+                val callbackMutex = Mutex()
+                val workerJobs = ArrayList<Job>()
+                var knownTotalHint = first.expectedTotalHint.coerceAtLeast(1)
+
+                fun launchShotWorker(shotId: String) {
+                    workerJobs += launch {
+                        processSingleStreamingShot(
+                            runtime = runtime,
+                            sessionId = session.id,
+                            shotId = shotId,
+                            progress = progress,
+                            callbackMutex = callbackMutex,
+                            permits = permits,
+                            autoAdopt = autoAdopt,
+                            priorityGate = priorityGate,
+                            imagePriority = imagePriority,
+                            maxConcurrency = concurrency
+                        )
+                    }
+                }
+
                 // Shot #1 starts generating immediately without waiting for shot #2..N from the LLM stream.
                 launchShotWorker(session.shots.first().id)
                 IllustrationLiveProgressStore.updateCounts(

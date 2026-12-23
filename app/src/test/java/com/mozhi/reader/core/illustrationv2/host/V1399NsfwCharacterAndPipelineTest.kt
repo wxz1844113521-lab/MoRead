@@ -368,8 +368,8 @@ class V1399NsfwCharacterAndPipelineTest {
     }
 
     @Test
-    fun pipelineStopsLaunchingAfterBarrierStatus() = runBlocking {
-        val tasks = listOf(
+    fun pipelineSkipsBarrierChapterAndContinuesLaterQueuedChapters() = runBlocking {
+        val tasks = mutableListOf(
             task("t1", 0, IllustrationAutomationTask.Origin.CURRENT, status = IllustrationAutomationTask.Status.FAILED),
             task("t2", 1, IllustrationAutomationTask.Origin.PREGENERATE)
         )
@@ -377,19 +377,23 @@ class V1399NsfwCharacterAndPipelineTest {
         val result = runAutomationPipeline(
             bookId = 1L,
             planningConcurrency = 2,
-            loadTasks = { tasks },
+            loadTasks = { synchronized(tasks) { tasks.toList() } },
             isPolicyEnabled = { true },
             prepareTask = { it },
             disablePolicyIfQueued = {},
             runTask = { item, onPlanningCompleted ->
                 started += item.chapterIndex
                 onPlanningCompleted()
+                synchronized(tasks) {
+                    val idx = tasks.indexOfFirst { it.id == item.id }
+                    if (idx >= 0) tasks[idx] = tasks[idx].copy(status = IllustrationAutomationTask.Status.COMPLETED)
+                }
                 PipelineTaskAction.COMPLETED
             },
             clearLiveProgress = { _, _ -> }
         )
         assertEquals(PipelineRunResult.SUCCESS, result)
-        assertTrue("Barrier must block launching any task, got $started", started.isEmpty())
+        assertEquals("Failed chapter must be skipped without blocking queued chapter 1", listOf(1), started)
     }
 
     private fun task(

@@ -288,7 +288,8 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 concurrency = runtime.executionSettings.current().imageConcurrency,
                 imagePriority = ImagePriorityRequest(
                     isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT,
-                    chapterIndex = task.chapterIndex
+                    chapterIndex = task.chapterIndex,
+                    bookId = task.bookId
                 )
             )
         }

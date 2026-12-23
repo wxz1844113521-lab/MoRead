@@ -233,6 +233,31 @@ class IllustrationAutomationAvailabilityTest {
         assertTrue(fixture.enqueuedWork.isEmpty())
     }
 
+    @Test fun scheduleBookSkipsFailedHeadAndEnqueuesSubsequentQueuedChapter() = runBlocking {
+        val fixture = SchedulerFixture(chapterCount = 4)
+        fixture.savedPolicy = IllustrationAutomationPolicy(
+            mode = IllustrationAutomationMode.IMMERSIVE,
+            immersiveAuthorized = true,
+            preGenerateChapters = 2
+        )
+        val failedHead = task(
+            id = "failed-1",
+            chapterIndex = 1,
+            status = IllustrationAutomationTask.Status.FAILED
+        )
+        val queuedNext = task(
+            id = "queued-2",
+            chapterIndex = 2,
+            status = IllustrationAutomationTask.Status.QUEUED
+        ).copy(origin = IllustrationAutomationTask.Origin.PREGENERATE)
+        coEvery { fixture.repository.scheduledTasks(12L) } returns listOf(failedHead, queuedNext)
+
+        fixture.scheduler.scheduleBook(12L)
+
+        assertEquals(listOf(12L), fixture.enqueuedWork)
+        coVerify(exactly = 1) { fixture.runtime.context(12L, 2, true) }
+    }
+
     private inner class SchedulerFixture(chapterCount: Int) {
         val library = mockk<LibraryRepository>(relaxed = true)
         val repository = mockk<IllustrationAutomationRepository>(relaxed = true)

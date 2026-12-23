@@ -63,10 +63,16 @@ class IllustrationAutomationCancelAndGuardTest {
         }
     }
 
-    @Test fun schedulerCancellingActiveTaskForcesWorkerCancelAndReenqueuesNextRunnable() = runTest {
+    @Test fun schedulerCancellingActiveTaskKeepsWorkerAliveWhenAnotherRunnableExistsEvenBehindFailed() = runTest {
         val repo = mockk<IllustrationAutomationRepository>(relaxed = true)
         val runtime = mockk<NovelAiIllustrationRuntime>(relaxed = true)
         val active = task("t-gen", IllustrationAutomationTask.Status.GENERATING, chapterIndex = 2)
+        val failedHead = task(
+            "t-failed",
+            IllustrationAutomationTask.Status.FAILED,
+            chapterIndex = 1,
+            origin = IllustrationAutomationTask.Origin.CURRENT
+        )
         val next = task(
             "t-next",
             IllustrationAutomationTask.Status.QUEUED,
@@ -75,7 +81,7 @@ class IllustrationAutomationCancelAndGuardTest {
         )
         coEvery { repo.task("t-gen") } returns active
         coEvery { repo.cancelTask("t-gen", 99L) } returns true
-        coEvery { repo.scheduledTasks(7L) } returns listOf(next)
+        coEvery { repo.scheduledTasks(7L) } returns listOf(failedHead, next)
 
         val scheduler = IllustrationAutomationScheduler(context, repo, runtime)
         val events = mutableListOf<String>()
@@ -83,8 +89,25 @@ class IllustrationAutomationCancelAndGuardTest {
         scheduler.workEnqueuer = { events += "enqueue:$it" }
 
         assertTrue(scheduler.cancelTask("t-gen", 99L))
-        assertEquals(listOf("cancel:7", "enqueue:7"), events)
+        assertEquals(listOf("enqueue:7"), events)
         coVerify(exactly = 1) { repo.cancelTask("t-gen", 99L) }
+    }
+
+    @Test fun schedulerCancellingLastActiveTaskCancelsWorker() = runTest {
+        val repo = mockk<IllustrationAutomationRepository>(relaxed = true)
+        val runtime = mockk<NovelAiIllustrationRuntime>(relaxed = true)
+        val active = task("t-gen", IllustrationAutomationTask.Status.GENERATING, chapterIndex = 2)
+        coEvery { repo.task("t-gen") } returns active
+        coEvery { repo.cancelTask("t-gen", 100L) } returns true
+        coEvery { repo.scheduledTasks(7L) } returns emptyList()
+
+        val scheduler = IllustrationAutomationScheduler(context, repo, runtime)
+        val events = mutableListOf<String>()
+        scheduler.workCanceller = { events += "cancel:$it" }
+        scheduler.workEnqueuer = { events += "enqueue:$it" }
+
+        assertTrue(scheduler.cancelTask("t-gen", 100L))
+        assertEquals(listOf("cancel:7"), events)
     }
 
     @Test fun schedulerCancelAllStopsFailedUnknownAndResumableAndAlwaysCancelsWorker() = runTest {
