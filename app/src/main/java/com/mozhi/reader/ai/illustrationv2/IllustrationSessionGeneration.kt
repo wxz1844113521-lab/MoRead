@@ -113,9 +113,9 @@ internal suspend fun IllustrationSessionService.runGenerateApproved(
                             }
                         }
                         if (imagePriority != null) {
-                            priorityGate.withPermit(limit, imagePriority, runShot)
+                            priorityGate.withPermit(limit, imagePriority) { runShot() }
                         } else {
-                            permits.withPermit(runShot)
+                            permits.withPermit { runShot() }
                         }
                     }
                 }

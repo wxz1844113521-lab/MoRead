@@ -137,9 +137,9 @@ internal suspend fun processSingleStreamingShot(
         )
     }
     if (priorityGate != null && imagePriority != null) {
-        priorityGate.withPermit(maxConcurrency, imagePriority, runGenerate)
+        priorityGate.withPermit(maxConcurrency, imagePriority) { runGenerate() }
     } else {
-        permits.withPermit(runGenerate)
+        permits.withPermit { runGenerate() }
     }
 }
 
