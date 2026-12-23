@@ -49,6 +49,9 @@ class IllustrationPlanningThrottle internal constructor(
 
     suspend fun <T> plan(block: suspend () -> T): T = gate.run(block)
 
+    suspend fun <T> plan(maxConcurrency: Int, block: suspend () -> T): T =
+        gate.runWithConcurrency(maxConcurrency, block)
+
     /** 5s → 10s → 20s → 30s (cap), for consecutive transient failures starting at 1. */
     internal fun transientBackoffMillis(failures: Int): Long = gate.transientBackoffMillis(failures)
 

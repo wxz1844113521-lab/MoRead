@@ -7,8 +7,10 @@ import com.mozhi.reader.ai.illustrationv2.fingerprint
 import com.mozhi.reader.ai.illustrationv2.generateSingleApprovedShot
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt
+import com.mozhi.reader.core.illustration.automation.ChapterImagePriorityGate
 import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
+import com.mozhi.reader.core.illustration.automation.ImagePriorityRequest
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationProgress
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -31,7 +33,10 @@ internal suspend fun processSingleStreamingShot(
     progress: IllustrationAutomationProgress,
     callbackMutex: Mutex,
     permits: Semaphore,
-    autoAdopt: Boolean
+    autoAdopt: Boolean,
+    priorityGate: ChapterImagePriorityGate? = null,
+    imagePriority: ImagePriorityRequest? = null,
+    maxConcurrency: Int = 1
 ) {
     val approved = try {
         runtime.service.analyze(sessionId, shotId)
@@ -105,7 +110,7 @@ internal suspend fun processSingleStreamingShot(
     val sessionInput = runtime.sessions.get(sessionId).input
     val liveBookId = sessionInput.bookId
     val liveChapterIndex = sessionInput.chapterIndex
-    permits.withPermit {
+    val runGenerate: suspend () -> Unit = {
         runtime.service.generateSingleApprovedShot(
             sessionId = sessionId,
             shotId = shotId,
@@ -130,6 +135,11 @@ internal suspend fun processSingleStreamingShot(
                 }
             }
         )
+    }
+    if (priorityGate != null && imagePriority != null) {
+        priorityGate.withPermit(maxConcurrency, imagePriority, runGenerate)
+    } else {
+        permits.withPermit(runGenerate)
     }
 }
 

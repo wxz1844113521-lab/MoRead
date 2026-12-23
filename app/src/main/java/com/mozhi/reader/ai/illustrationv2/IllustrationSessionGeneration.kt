@@ -1,5 +1,7 @@
 package com.mozhi.reader.ai.illustrationv2
 
+import com.mozhi.reader.core.illustration.automation.ChapterImagePriorityGate
+import com.mozhi.reader.core.illustration.automation.ImagePriorityRequest
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -30,7 +32,9 @@ internal suspend fun IllustrationSessionService.runGenerateApproved(
     onShotCandidateReady: suspend (shotId: String) -> Unit = {},
     interShotCooldownMillis: Long = 0L,
     interShotCooldown: suspend (Long) -> Unit = { delay(it) },
-    concurrency: Int = 1
+    concurrency: Int = 1,
+    imagePriority: ImagePriorityRequest? = null,
+    priorityGate: ChapterImagePriorityGate = ChapterImagePriorityGate.shared
 ) {
     val limit = concurrency.coerceIn(1, 4)
     val orderedIds = sessionLock(sessionId).withLock {
@@ -67,11 +71,21 @@ internal suspend fun IllustrationSessionService.runGenerateApproved(
             var aborted = false
             orderedIds.forEachIndexed { index, shotId ->
                 if (!aborted) {
-                    val result = generateApprovedShot(
-                        sessionId, shotId, continueOnShotFailure,
-                        guardedBeforeRequest, guardedImageGenerated, guardedCandidateReady,
-                        guardedRequestSettled
-                    )
+                    val result = if (imagePriority != null) {
+                        priorityGate.withPermit(limit, imagePriority) {
+                            generateApprovedShot(
+                                sessionId, shotId, continueOnShotFailure,
+                                guardedBeforeRequest, guardedImageGenerated, guardedCandidateReady,
+                                guardedRequestSettled
+                            )
+                        }
+                    } else {
+                        generateApprovedShot(
+                            sessionId, shotId, continueOnShotFailure,
+                            guardedBeforeRequest, guardedImageGenerated, guardedCandidateReady,
+                            guardedRequestSettled
+                        )
+                    }
                     if (result.aborted) aborted = true
                     if (!aborted && result.sent && interShotCooldownMillis > 0L) {
                         val latest = repository.get(sessionId)
@@ -88,14 +102,20 @@ internal suspend fun IllustrationSessionService.runGenerateApproved(
             coroutineScope {
                 orderedIds.forEach { shotId ->
                     launch(start = CoroutineStart.UNDISPATCHED) {
-                        permits.withPermit {
-                            if (aborted.get()) return@withPermit
-                            val result = generateApprovedShot(
-                                sessionId, shotId, continueOnShotFailure,
-                                guardedBeforeRequest, guardedImageGenerated, guardedCandidateReady,
-                                guardedRequestSettled
-                            )
-                            if (result.aborted) aborted.set(true)
+                        val runShot: suspend () -> Unit = {
+                            if (!aborted.get()) {
+                                val result = generateApprovedShot(
+                                    sessionId, shotId, continueOnShotFailure,
+                                    guardedBeforeRequest, guardedImageGenerated, guardedCandidateReady,
+                                    guardedRequestSettled
+                                )
+                                if (result.aborted) aborted.set(true)
+                            }
+                        }
+                        if (imagePriority != null) {
+                            priorityGate.withPermit(limit, imagePriority, runShot)
+                        } else {
+                            permits.withPermit(runShot)
                         }
                     }
                 }

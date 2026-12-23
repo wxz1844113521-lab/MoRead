@@ -47,4 +47,20 @@ interface IllustrationAutomationProcessor {
         policy: IllustrationAutomationPolicy,
         progress: IllustrationAutomationProgress
     ): IllustrationAutomationOutcome
+
+    /**
+     * Pipeline-aware overload that fires [onPlanningCompleted] once the chapter's LLM planning
+     * phase finishes (or on exit), allowing the next chapter to start planning while this chapter
+     * finishes drawing.
+     */
+    suspend fun process(
+        task: IllustrationAutomationTask,
+        policy: IllustrationAutomationPolicy,
+        progress: IllustrationAutomationProgress,
+        onPlanningCompleted: () -> Unit
+    ): IllustrationAutomationOutcome = try {
+        process(task, policy, progress)
+    } finally {
+        onPlanningCompleted()
+    }
 }

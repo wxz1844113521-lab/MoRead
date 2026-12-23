@@ -5,14 +5,15 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 
 /**
- * Process-wide serial gate for background text-model calls (chapter planning, character analysis,
- * story-look tracking). Only one background LLM request may run at a time, and back-to-back calls
- * keep at least [baseCooldownMillis] between them so a relay is never stampeded into HTTP 503.
- * Transient upstream failures (429 / 502 / 503 / 504) escalate the next window exponentially
- * (5s -> 10s -> 20s -> 30s, capped at [maxBackoffMillis]); a successful call resets the backoff.
+ * Process-wide gate for background text-model calls (chapter planning, character analysis,
+ * story-look tracking). [run] keeps strict serial execution with at least [baseCooldownMillis]
+ * between calls; [runWithConcurrency] optionally allows up to 2 concurrent calls while sharing
+ * the same cooldown and exponential backoff window (5s -> 10s -> 20s -> 30s on 429/502/503/504).
  * Cancellation is always rethrown and never swallowed.
  */
 @Singleton
@@ -24,27 +25,54 @@ class BackgroundLlmGate @Inject constructor() {
     internal var maxBackoffMillis: Long = MAX_BACKOFF_MILLIS
 
     private val mutex = Mutex()
+    private val pacingMutex = Mutex()
+    private val dualPermits = Semaphore(2)
+    private val stateLock = Any()
     private var nextAllowedAtMillis = 0L
     private var consecutiveTransientFailures = 0
 
     /** Diagnostic view of the current cooldown window. */
     internal val nextAllowedAt: Long
-        @Synchronized get() = nextAllowedAtMillis
+        get() = synchronized(stateLock) { nextAllowedAtMillis }
 
     internal val transientFailureCount: Int
-        @Synchronized get() = consecutiveTransientFailures
+        get() = synchronized(stateLock) { consecutiveTransientFailures }
 
     suspend fun <T> run(block: suspend () -> T): T = mutex.withLock {
-        val waitMillis = nextAllowedAtMillis - clock()
+        awaitCooldownWindow()
+        executeWithBackoff(block)
+    }
+
+    /**
+     * Executes [block] with up to [maxConcurrency] (clamped to 1..2) parallel calls sharing the
+     * process-wide cooldown and transient-failure backoff window.
+     */
+    suspend fun <T> runWithConcurrency(maxConcurrency: Int, block: suspend () -> T): T {
+        if (maxConcurrency <= 1) return run(block)
+        return dualPermits.withPermit {
+            pacingMutex.withLock {
+                awaitCooldownWindow()
+            }
+            executeWithBackoff(block)
+        }
+    }
+
+    private suspend fun awaitCooldownWindow() {
+        val waitMillis = synchronized(stateLock) { nextAllowedAtMillis - clock() }
         if (waitMillis > 0L) sleeper(waitMillis)
-        try {
-            val result = block()
+    }
+
+    private suspend fun <T> executeWithBackoff(block: suspend () -> T): T = try {
+        val result = block()
+        synchronized(stateLock) {
             consecutiveTransientFailures = 0
             nextAllowedAtMillis = clock() + baseCooldownMillis
-            result
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
+        }
+        result
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Throwable) {
+        synchronized(stateLock) {
             if (isTransientPlanningError(error)) {
                 consecutiveTransientFailures++
                 nextAllowedAtMillis = clock() + transientBackoffMillis(consecutiveTransientFailures)
@@ -52,8 +80,8 @@ class BackgroundLlmGate @Inject constructor() {
                 consecutiveTransientFailures = 0
                 nextAllowedAtMillis = clock() + baseCooldownMillis
             }
-            throw error
         }
+        throw error
     }
 
     /** 5s -> 10s -> 20s -> 30s (cap), for consecutive transient failures starting at 1. */

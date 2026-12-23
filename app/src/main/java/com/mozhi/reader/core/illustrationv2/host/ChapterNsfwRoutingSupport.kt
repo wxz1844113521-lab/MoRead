@@ -4,6 +4,7 @@ import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.illustrationv2.GenerationSessionInput
 import com.mozhi.reader.ai.media.ChapterNsfwDetector
 import com.mozhi.reader.ai.media.NsfwPromptSanitizer
+import com.mozhi.reader.ai.media.ReferenceKind
 import com.mozhi.reader.core.media.ChapterNsfwMode
 import com.mozhi.reader.core.media.ImageApiPreset
 import com.mozhi.reader.core.media.ImageApiProvider
@@ -81,21 +82,50 @@ internal object ChapterNsfwRoutingSupport {
 
     fun applyNsfwSnapshot(input: GenerationSessionInput, isNsfw: Boolean): GenerationSessionInput {
         if (!isNsfw) return input
-        val strippedCast = input.characterSnapshot.map { ch ->
-            ch.copy(
-                appearance = NsfwPromptSanitizer.stripWardrobeTokens(ch.appearance, tags = !ch.appearance.containsHan()),
+        val strippedCastRaw = input.characterSnapshot.mapNotNull { ch ->
+            val cleanedAppearance = NsfwPromptSanitizer.stripWardrobeTokens(
+                ch.appearance,
+                tags = !ch.appearance.containsHan()
+            ).trim()
+            if (cleanedAppearance.isBlank()) null else ch.copy(
+                appearance = cleanedAppearance,
                 wardrobe = ""
             )
         }
-        val strippedLooks = input.recipe.cast.map { look ->
-            look.copy(
-                natural = NsfwPromptSanitizer.stripWardrobeTokens(look.natural, tags = !look.natural.containsHan()),
-                tags = NsfwPromptSanitizer.stripWardrobeTokens(look.tags, tags = true)
+        val snapshotKeys = strippedCastRaw.mapTo(mutableSetOf()) { it.key }
+        val strippedLooks = input.recipe.cast.mapNotNull { look ->
+            if (input.characterSnapshot.isNotEmpty() && look.characterKey !in snapshotKeys) return@mapNotNull null
+            val cleanedNatural = NsfwPromptSanitizer.stripWardrobeTokens(
+                look.natural,
+                tags = !look.natural.containsHan()
+            ).trim()
+            val cleanedTags = NsfwPromptSanitizer.stripWardrobeTokens(
+                look.tags,
+                tags = true
+            ).trim()
+            if (cleanedNatural.isBlank() && cleanedTags.isBlank()) null else look.copy(
+                natural = cleanedNatural,
+                tags = cleanedTags
             )
         }
+        val keptLookKeys = strippedLooks.mapTo(mutableSetOf()) { it.characterKey }
+        val strippedCast = if (input.recipe.cast.isNotEmpty()) {
+            strippedCastRaw.filter { it.key in keptLookKeys }
+        } else strippedCastRaw
+        val allowedCharacterKeys = if (input.recipe.cast.isNotEmpty()) keptLookKeys else snapshotKeys
+        val filteredReferences = input.recipe.references.filter { ref ->
+            ref.kind != ReferenceKind.CHARACTER || (ref.characterKey != null && ref.characterKey in allowedCharacterKeys)
+        }
+        val keptReferenceIds = filteredReferences.mapTo(mutableSetOf()) { it.assetId }
+        val filteredReferenceVersions = input.recipe.referenceVersions.filterKeys { it in keptReferenceIds }
         return input.copy(
             characterSnapshot = strippedCast,
-            recipe = input.recipe.copy(nsfw = true, cast = strippedLooks),
+            recipe = input.recipe.copy(
+                nsfw = true,
+                cast = strippedLooks,
+                references = filteredReferences,
+                referenceVersions = filteredReferenceVersions
+            ),
             director = input.director.copy(
                 negativePrompt = NsfwPromptSanitizer.sanitizeNegativePrompt(input.director.negativePrompt)
             )

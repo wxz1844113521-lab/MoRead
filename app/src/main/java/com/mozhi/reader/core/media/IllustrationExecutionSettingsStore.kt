@@ -14,11 +14,13 @@ import kotlinx.coroutines.flow.map
 
 data class IllustrationExecutionSettings(
     val imageConcurrency: Int = 1,
-    val maxShotsPerChapter: Int = 0
+    val maxShotsPerChapter: Int = 0,
+    val planningConcurrency: Int = 1
 ) {
     fun normalized(): IllustrationExecutionSettings = copy(
         imageConcurrency = imageConcurrency.coerceIn(1, 4),
-        maxShotsPerChapter = normalizeShotLimit(maxShotsPerChapter)
+        maxShotsPerChapter = normalizeShotLimit(maxShotsPerChapter),
+        planningConcurrency = planningConcurrency.coerceIn(1, 2)
     )
 
     private fun normalizeShotLimit(value: Int): Int = when {
@@ -54,6 +56,11 @@ class IllustrationExecutionSettingsStore private constructor(
         write(next)
     }
 
+    suspend fun setPlanningConcurrency(value: Int) {
+        val next = current().copy(planningConcurrency = value).normalized()
+        write(next)
+    }
+
     private suspend fun write(value: IllustrationExecutionSettings) {
         val normalized = value.normalized()
         val store = dataStore
@@ -64,18 +71,21 @@ class IllustrationExecutionSettingsStore private constructor(
         store.edit { preferences ->
             preferences[KEY_IMAGE_CONCURRENCY] = normalized.imageConcurrency
             preferences[KEY_MAX_SHOTS] = normalized.maxShotsPerChapter
+            preferences[KEY_PLANNING_CONCURRENCY] = normalized.planningConcurrency
         }
     }
 
     private fun read(preferences: Preferences): IllustrationExecutionSettings =
         IllustrationExecutionSettings(
             imageConcurrency = preferences[KEY_IMAGE_CONCURRENCY] ?: 1,
-            maxShotsPerChapter = preferences[KEY_MAX_SHOTS] ?: 0
+            maxShotsPerChapter = preferences[KEY_MAX_SHOTS] ?: 0,
+            planningConcurrency = preferences[KEY_PLANNING_CONCURRENCY] ?: 1
         ).normalized()
 
     companion object {
         private val KEY_IMAGE_CONCURRENCY = intPreferencesKey("illustration_execution_image_concurrency")
         private val KEY_MAX_SHOTS = intPreferencesKey("illustration_execution_max_shots_per_chapter")
+        private val KEY_PLANNING_CONCURRENCY = intPreferencesKey("illustration_execution_planning_concurrency")
 
         internal fun inMemory(
             initial: IllustrationExecutionSettings = IllustrationExecutionSettings()

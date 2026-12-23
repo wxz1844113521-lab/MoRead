@@ -12,12 +12,14 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
+import com.mozhi.reader.core.illustration.automation.ImagePriorityRequest
 import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
 import com.mozhi.reader.core.illustrationv2.host.ChapterNsfwRoutingSupport
 import com.mozhi.reader.core.illustrationv2.host.HostCharacterSelection
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.illustrationv2.host.StreamingChapterIllustrationPipeline
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationOutcome.*
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import javax.inject.Inject
@@ -48,16 +50,30 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         task: IllustrationAutomationTask,
         policy: IllustrationAutomationPolicy,
         progress: IllustrationAutomationProgress
+    ): IllustrationAutomationOutcome = process(task, policy, progress) {}
+
+    override suspend fun process(
+        task: IllustrationAutomationTask,
+        policy: IllustrationAutomationPolicy,
+        progress: IllustrationAutomationProgress,
+        onPlanningCompleted: () -> Unit
     ): IllustrationAutomationOutcome {
         require(policy.mode != IllustrationAutomationMode.MANUAL)
         if (policy.mode == IllustrationAutomationMode.IMMERSIVE) require(policy.immersiveAuthorized)
+        val planningNotified = AtomicBoolean(false)
+        val notifyPlanningCompleted: () -> Unit = {
+            if (planningNotified.compareAndSet(false, true)) onPlanningCompleted()
+        }
         if (runtime.automationAvailabilityIssue(task.bookId, task.chapterIndex) != null) {
+            notifyPlanningCompleted()
             return FAILED
         }
         IllustrationLiveProgressStore.beginStage(task.bookId, task.chapterIndex, ChapterLiveStage.PREPARING)
         try {
-            return processInner(task, policy, progress)
+            val planningConcurrency = runtime.executionSettings.current().planningConcurrency.coerceIn(1, 2)
+            return processInner(task, policy, progress, planningConcurrency, notifyPlanningCompleted)
         } finally {
+            notifyPlanningCompleted()
             IllustrationLiveProgressStore.clear(task.bookId, task.chapterIndex)
         }
     }
@@ -65,7 +81,9 @@ class NovelAiIllustrationAutomationProcessor private constructor(
     private suspend fun processInner(
         task: IllustrationAutomationTask,
         policy: IllustrationAutomationPolicy,
-        progress: IllustrationAutomationProgress
+        progress: IllustrationAutomationProgress,
+        planningConcurrency: Int,
+        onPlanningCompleted: () -> Unit
     ): IllustrationAutomationOutcome {
 
         if (task.sessionId.isNotBlank()) {
@@ -76,7 +94,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 existing.input.fullChapterAuthorized
             if (validExisting) {
                 try {
-                    return processExistingSession(task, existing!!, policy, progress)
+                    return processExistingSession(task, existing!!, policy, progress, planningConcurrency, onPlanningCompleted)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (missingUncensored: UncensoredModelUnavailableException) {
@@ -84,19 +102,21 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 } catch (_: SessionInvalidException) {
                     // Cross-version rule/prompt/scheme change invalidated the old snapshot: replan fresh once
                     // without deleting previously adopted formal illustrations.
-                    return runFreshOrStreaming(task.copy(sessionId = ""), policy, progress)
+                    return runFreshOrStreaming(task.copy(sessionId = ""), policy, progress, planningConcurrency, onPlanningCompleted)
                 }
             }
             // Orphan or mismatched sessionId (e.g. cleared session file): drop it and replan fresh.
-            return runFreshOrStreaming(task.copy(sessionId = ""), policy, progress)
+            return runFreshOrStreaming(task.copy(sessionId = ""), policy, progress, planningConcurrency, onPlanningCompleted)
         }
-        return runFreshOrStreaming(task, policy, progress)
+        return runFreshOrStreaming(task, policy, progress, planningConcurrency, onPlanningCompleted)
     }
 
     private suspend fun runFreshOrStreaming(
         task: IllustrationAutomationTask,
         policy: IllustrationAutomationPolicy,
-        progress: IllustrationAutomationProgress
+        progress: IllustrationAutomationProgress,
+        planningConcurrency: Int,
+        onPlanningCompleted: () -> Unit
     ): IllustrationAutomationOutcome {
         if (streamingPipeline != null && task.sessionId.isBlank() &&
             policy.mode in setOf(IllustrationAutomationMode.AUTO_ILLUSTRATION, IllustrationAutomationMode.IMMERSIVE)
@@ -107,7 +127,9 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                     policy = policy,
                     progress = progress,
                     interShotCooldownMillis = DEFAULT_IMAGE_COOLDOWN_MILLIS,
-                    interShotCooldown = interShotCooldownSleeper
+                    interShotCooldown = interShotCooldownSleeper,
+                    onPlanningCompleted = onPlanningCompleted,
+                    planningConcurrency = planningConcurrency
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -125,7 +147,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                         chapter.body.length,
                         policy
                     ) ?: illustrationDensityLimit(policy, chapter.body.length)
-                    val passages = throttle.plan {
+                    val passages = throttle.plan(planningConcurrency) {
                         runtime.pickChapter(
                             task.bookId, task.chapterIndex, builtinLimit, fullChapterAuthorized = true,
                             beforeAnalysis = { progress.beforeTextAnalysis() },
@@ -156,21 +178,23 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 }.getOrElse { fallbackFailure ->
                     throw (error.takeIf(::isTransientPlanningError) ?: fallbackFailure)
                 }.let { fallbackSession ->
-                    return processExistingSession(task, fallbackSession, policy, progress)
+                    return processExistingSession(task, fallbackSession, policy, progress, planningConcurrency, onPlanningCompleted)
                 }
             }
             if (streamedOutcome != null) return streamedOutcome
         }
 
-        val session = createSession(task, policy, progress)
-        return processExistingSession(task, session, policy, progress)
+        val session = createSession(task, policy, progress, planningConcurrency)
+        return processExistingSession(task, session, policy, progress, planningConcurrency, onPlanningCompleted)
     }
 
     private suspend fun processExistingSession(
         task: IllustrationAutomationTask,
         session: GenerationSession,
         policy: IllustrationAutomationPolicy,
-        progress: IllustrationAutomationProgress
+        progress: IllustrationAutomationProgress,
+        planningConcurrency: Int = 1,
+        onPlanningCompleted: () -> Unit = {}
     ): IllustrationAutomationOutcome {
         require(session.input.bookId == task.bookId && session.input.chapterIndex == task.chapterIndex)
         require(session.input.fullChapterAuthorized) { "CHAPTER_AUTHORIZATION_MISSING" }
@@ -188,7 +212,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         }
         for (shot in unknownShots) {
             val usesLlmPlanning = current.input.stDirector == null
-            throttled(usesLlmPlanning) {
+            throttled(usesLlmPlanning, planningConcurrency) {
                 runtime.service.retryUnknownAsNewVersion(
                     session.id,
                     shot.id,
@@ -205,7 +229,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         }
         for (shot in failedShots) {
             val usesLlmPlanning = current.input.stDirector == null
-            throttled(usesLlmPlanning) {
+            throttled(usesLlmPlanning, planningConcurrency) {
                 runtime.service.redraw(
                     session.id,
                     shot.id,
@@ -222,10 +246,11 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         for (shot in pendingAnalysis) {
             progress.beforeTextAnalysis(session.id)
             val usesLlmPlanning = current.input.stDirector == null
-            throttled(usesLlmPlanning) { runtime.service.analyze(session.id, shot.id) }
+            throttled(usesLlmPlanning, planningConcurrency) { runtime.service.analyze(session.id, shot.id) }
             progress.analysisPrepared(session.id, current.shots.size)
             current = runtime.sessions.get(session.id)
         }
+        onPlanningCompleted()
         current = runtime.sessions.get(session.id)
         if (policy.mode == IllustrationAutomationMode.SMART_ASSISTED) return NEEDS_APPROVAL
         val approval = current.reviewApprovalCandidates()
@@ -260,7 +285,11 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 },
                 interShotCooldownMillis = DEFAULT_IMAGE_COOLDOWN_MILLIS,
                 interShotCooldown = { millis -> interShotCooldownSleeper(millis) },
-                concurrency = runtime.executionSettings.current().imageConcurrency
+                concurrency = runtime.executionSettings.current().imageConcurrency,
+                imagePriority = ImagePriorityRequest(
+                    isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT,
+                    chapterIndex = task.chapterIndex
+                )
             )
         }
         current = runtime.sessions.get(session.id)
@@ -287,7 +316,8 @@ class NovelAiIllustrationAutomationProcessor private constructor(
     private suspend fun createSession(
         task: IllustrationAutomationTask,
         policy: IllustrationAutomationPolicy,
-        progress: IllustrationAutomationProgress
+        progress: IllustrationAutomationProgress,
+        planningConcurrency: Int = 1
     ): com.mozhi.reader.ai.illustrationv2.GenerationSession {
         val chapter = runtime.context(task.bookId, task.chapterIndex, fullChapterAuthorized = true, includeSoftCharacters = true)
         require(hostFingerprint(chapter.body) == task.sourceFingerprint) { "CHAPTER_CHANGED" }
@@ -298,7 +328,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         if (runtime.activeStDirectorPreset() != null) {
             // 单次 LLM 产出整章分镜与提示词；后续 analyze() 在本地冻结，不再二次调用模型。
             progress.beforeTextAnalysis()
-            val session = throttle.plan {
+            val session = throttle.plan(planningConcurrency) {
                 runtime.startStDirectorChapter(
                     task.bookId,
                     task.chapterIndex,
@@ -320,7 +350,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         progress.beforeTextAnalysis()
         var builtinFailure: Exception? = null
         val builtinSession = try {
-            throttle.plan {
+            throttle.plan(planningConcurrency) {
                 runtime.startBuiltinMultiShotChapter(
                     task.bookId,
                     task.chapterIndex,
@@ -344,7 +374,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             return builtinSession
         }
         val passages = try {
-            throttle.plan {
+            throttle.plan(planningConcurrency) {
                 runtime.pickChapter(
                     task.bookId,
                     task.chapterIndex,
@@ -381,8 +411,8 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         return session
     }
 
-    private suspend fun <T> throttled(usesLlm: Boolean, block: suspend () -> T): T =
-        if (usesLlm) throttle.plan(block) else block()
+    private suspend fun <T> throttled(usesLlm: Boolean, planningConcurrency: Int = 1, block: suspend () -> T): T =
+        if (usesLlm) throttle.plan(planningConcurrency, block) else block()
 
     /** Keeps generated/adopted shots intact and reports the most actionable non-terminal outcome. */
     private fun incompleteOutcome(session: GenerationSession): IllustrationAutomationOutcome {

@@ -12,6 +12,7 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepos
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.core.media.IllustrationExecutionSettingsStore
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -28,6 +29,7 @@ interface IllustrationAutomationEntryPoint {
     fun automationProcessor(): IllustrationAutomationProcessor
     fun automationScheduler(): IllustrationAutomationScheduler
     fun libraryRepository(): LibraryRepository
+    fun executionSettingsStore(): IllustrationExecutionSettingsStore
 }
 
 class IllustrationAutomationWorker(
@@ -48,80 +50,38 @@ class IllustrationAutomationWorker(
             ?: taskId?.let { repository.task(it)?.bookId }
             ?: return Result.success()
 
-        while (true) {
-            val task = orderedAutomationTasks(repository.scheduledTasks(bookId)).firstOrNull()
-                ?: return Result.success()
-            if (task.status in AUTOMATION_BARRIER_STATUSES) return Result.success()
-            val needsReset = task.status in setOf(
-                IllustrationAutomationTask.Status.ANALYZING,
-                IllustrationAutomationTask.Status.GENERATING,
-                IllustrationAutomationTask.Status.UNKNOWN_RESULT
-            )
-            val runnableTask = if (needsReset) {
-                task.copy(
-                    status = if (task.sessionId.isBlank()) IllustrationAutomationTask.Status.QUEUED
-                    else IllustrationAutomationTask.Status.PLANNED,
-                    error = "",
-                    updatedAt = System.currentTimeMillis()
+        val planningConcurrency = runCatching {
+            dependencies.executionSettingsStore().current().planningConcurrency
+        }.getOrDefault(1).coerceIn(1, 2)
+        val pipelineResult = runAutomationPipeline(
+            bookId = bookId,
+            planningConcurrency = planningConcurrency,
+            loadTasks = { repository.scheduledTasks(it) },
+            isPolicyEnabled = { repository.policy(it).isEnabled() },
+            prepareTask = { task -> prepareRunnableAutomationTask(task, repository) },
+            disablePolicyIfQueued = { task ->
+                if (task.status == IllustrationAutomationTask.Status.QUEUED) {
+                    repository.disable(task.bookId, System.currentTimeMillis())
+                }
+            },
+            runTask = { runnableTask, onPlanningCompleted ->
+                executeAutomationPipelineTask(
+                    context = applicationContext,
+                    task = runnableTask,
+                    repository = repository,
+                    processor = dependencies.automationProcessor(),
+                    runAttemptCount = runAttemptCount,
+                    chapterTitle = resolveChapterTitle(runnableTask.bookId, runnableTask.chapterIndex),
+                    isPolicyEnabled = { repository.policy(it).isEnabled() },
+                    onForeground = { refreshForeground(it) },
+                    onPlanningCompleted = onPlanningCompleted
                 )
-            } else task
-            if (needsReset) {
-                repository.saveProgress(runnableTask.copy(
-                    error = "Retrying as a new attempt; previous versions remain in session history"
-                ))
+            },
+            clearLiveProgress = { targetBookId, targetChapterIndex ->
+                IllustrationLiveProgressStore.clear(targetBookId, targetChapterIndex)
             }
-
-            val policy = repository.policy(runnableTask.bookId)
-            if (!policy.isEnabled()) {
-                if (runnableTask.status == IllustrationAutomationTask.Status.QUEUED) {
-                    repository.disable(runnableTask.bookId, System.currentTimeMillis())
-                }
-                return Result.success()
-            }
-            val chapterTitle = resolveChapterTitle(runnableTask.bookId, runnableTask.chapterIndex)
-            refreshForeground(AutomationForegroundState(
-                runnableTask.chapterIndex, AutomationForegroundStage.PREPARING, chapterTitle = chapterTitle
-            ))
-            val reporter = ProgressReporter(
-                runnableTask, policy, repository, applicationContext, chapterTitle = chapterTitle
-            ) { state ->
-                refreshForeground(state)
-            }
-            val outcome = try {
-                val outcome = dependencies.automationProcessor().process(runnableTask, policy, reporter)
-                reporter.finish(outcome)
-                outcome
-            } catch (stopped: AutomationStoppedException) {
-                withContext(NonCancellable) { reporter.ensureStoppedOutOfActiveState() }
-                return Result.success()
-            } catch (deferred: AutomationDeferredException) {
-                return Result.success()
-            } catch (cancelled: CancellationException) {
-                withContext(NonCancellable) { reporter.markUnknownIfRequestMayBeInFlight() }
-                throw cancelled
-            } catch (failure: Exception) {
-                val reason = automationFailureReason(applicationContext, failure)
-                if (shouldRetryAutomationFailure(failure, runAttemptCount)) {
-                    reporter.markUnknownIfRequestMayBeInFlight()
-                    reporter.recordFailure(reason)
-                    return Result.retry()
-                } else {
-                    reporter.markFailed(reason)
-                    return Result.success()
-                }
-            }
-            when {
-                outcome == IllustrationAutomationOutcome.COMPLETED -> continue
-                outcome != IllustrationAutomationOutcome.UNKNOWN_RESULT -> return Result.success()
-                runAttemptCount < AUTOMATION_MAX_RETRY_ATTEMPTS -> return Result.retry()
-                else -> {
-                    reporter.markFailed(reporter.lastError().ifBlank {
-                        applicationContext.getString(R.string.v134_engine_error_unknown)
-                    })
-                    return Result.success()
-                }
-            }
-        }
+        )
+        return if (pipelineResult == PipelineRunResult.RETRY) Result.retry() else Result.success()
     }
 
     private fun IllustrationAutomationPolicy.isEnabled(): Boolean =

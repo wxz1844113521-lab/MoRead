@@ -295,20 +295,28 @@ internal fun QuickPanelActiveTasksStrip(
                             )
                         }
                     }
-                    if (isPlanning || total <= 0) {
-                        LinearProgressIndicator(
-                            color = accent,
-                            trackColor = hairline,
-                            modifier = Modifier.fillMaxWidth().testTag("reader-illustration-task-progress-${task.id}")
-                        )
-                    } else {
-                        val fraction = (completed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                        LinearProgressIndicator(
-                            progress = { fraction },
-                            color = accent,
-                            trackColor = hairline,
-                            modifier = Modifier.fillMaxWidth().testTag("reader-illustration-task-progress-${task.id}")
-                        )
+                    val isActivelyRunning = live != null ||
+                        task.status in setOf(
+                            com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING,
+                            com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.GENERATING
+                        ) ||
+                        total > 0
+                    if (isActivelyRunning) {
+                        if (isPlanning || total <= 0) {
+                            LinearProgressIndicator(
+                                color = accent,
+                                trackColor = hairline,
+                                modifier = Modifier.fillMaxWidth().testTag("reader-illustration-task-progress-${task.id}")
+                            )
+                        } else {
+                            val fraction = (completed.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                color = accent,
+                                trackColor = hairline,
+                                modifier = Modifier.fillMaxWidth().testTag("reader-illustration-task-progress-${task.id}")
+                            )
+                        }
                     }
                 }
             }

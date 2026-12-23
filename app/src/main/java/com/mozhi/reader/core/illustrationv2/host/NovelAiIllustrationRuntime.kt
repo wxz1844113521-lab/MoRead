@@ -166,7 +166,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
                 verifyLookEvidence(bookId, look, scope, authorized)
                 val outfit = selection.outfitId?.let { id -> current.outfits.firstOrNull { it.id == id }
                     ?: error("所选服装已删除或停用，请重新绑定。") }
-                val sourceChapter = look.attributes.mapNotNull { it.chapterIndex }.maxOrNull() ?: look.sinceChapter
+                val sourceChapter = (look.attributes.mapNotNull { it.chapterIndex }.maxOrNull() ?: look.sinceChapter).coerceAtLeast(0)
                 val sourceEnd = look.attributes.filter { it.chapterIndex == sourceChapter }.mapNotNull { it.end }.maxOrNull() ?: 0
                 if (sourceChapter !in authorized) {
                     require(library.getChapter(bookId, sourceChapter) != null) { "角色来源章节不存在。" }

@@ -120,6 +120,7 @@ fun ImageGenSettingsScreen(
             onAnalysisEnabled = globalViewModel::setAnalysisEnabled,
             onImageConcurrencyChange = globalViewModel::setImageConcurrency,
             onMaxShotsPerChapterChange = globalViewModel::setMaxShotsPerChapter,
+            onPlanningConcurrencyChange = globalViewModel::setPlanningConcurrency,
             schemeSummary = schemeSummary,
             stylePage = {
                 GlobalStylePresetPageContent(
@@ -200,6 +201,7 @@ internal fun ImageGenSettingsContent(
     onAnalysisEnabled: (Boolean) -> Unit,
     onImageConcurrencyChange: (Int) -> Unit = {},
     onMaxShotsPerChapterChange: (Int) -> Unit = {},
+    onPlanningConcurrencyChange: (Int) -> Unit = {},
     schemeSummary: String = "",
     stylePage: @Composable () -> Unit = {},
     directorPage: @Composable () -> Unit = {},
@@ -238,6 +240,7 @@ internal fun ImageGenSettingsContent(
                         onAnalysisEnabled = onAnalysisEnabled,
                         onImageConcurrencyChange = onImageConcurrencyChange,
                         onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
+                        onPlanningConcurrencyChange = onPlanningConcurrencyChange,
                         promptModelSection = promptModelSection
                     )
                 }
@@ -323,6 +326,7 @@ private fun ImageGenSettingsHome(
     onAnalysisEnabled: (Boolean) -> Unit,
     onImageConcurrencyChange: (Int) -> Unit,
     onMaxShotsPerChapterChange: (Int) -> Unit,
+    onPlanningConcurrencyChange: (Int) -> Unit = {},
     promptModelSection: @Composable () -> Unit = {}
 ) {
     Column(
@@ -357,7 +361,9 @@ private fun ImageGenSettingsHome(
             imageConcurrency = global.imageConcurrency,
             maxShotsPerChapter = global.maxShotsPerChapter,
             onImageConcurrencyChange = onImageConcurrencyChange,
-            onMaxShotsPerChapterChange = onMaxShotsPerChapterChange
+            onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
+            planningConcurrency = global.planningConcurrency,
+            onPlanningConcurrencyChange = onPlanningConcurrencyChange
         )
 
         promptModelSection()

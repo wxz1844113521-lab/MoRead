@@ -15,11 +15,13 @@ import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.stpreset.StDirectorImage
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.illustration.automation.ChapterImagePriorityGate
 import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
+import com.mozhi.reader.core.illustration.automation.ImagePriorityRequest
 import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
 import com.mozhi.reader.feature.illustrationautomation.DEFAULT_IMAGE_COOLDOWN_MILLIS
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationOutcome
@@ -28,6 +30,7 @@ import com.mozhi.reader.feature.illustrationautomation.IllustrationPlanningThrot
 import com.mozhi.reader.feature.illustrationautomation.illustrationDensityLimit
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
@@ -76,7 +79,10 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         policy: IllustrationAutomationPolicy,
         progress: IllustrationAutomationProgress,
         interShotCooldownMillis: Long = DEFAULT_IMAGE_COOLDOWN_MILLIS,
-        interShotCooldown: suspend (Long) -> Unit = { delay(it) }
+        interShotCooldown: suspend (Long) -> Unit = { delay(it) },
+        onPlanningCompleted: () -> Unit = {},
+        planningConcurrency: Int = 1,
+        priorityGate: ChapterImagePriorityGate = ChapterImagePriorityGate.shared
     ): IllustrationAutomationOutcome? {
         if (task.sessionId.isNotBlank()) return null
         if (policy.mode !in setOf(IllustrationAutomationMode.AUTO_ILLUSTRATION, IllustrationAutomationMode.IMMERSIVE)) {
@@ -104,6 +110,15 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         val channel = Channel<StreamedShotEnvelope>(Channel.UNLIMITED)
         var producerError: Exception? = null
         var emittedAny = false
+        val planningNotified = AtomicBoolean(false)
+        fun notifyPlanningCompleted() {
+            if (planningNotified.compareAndSet(false, true)) onPlanningCompleted()
+        }
+        val effectivePlanningConcurrency = planningConcurrency.coerceIn(1, 2)
+        val imagePriority = ImagePriorityRequest(
+            isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT,
+            chapterIndex = task.chapterIndex
+        )
 
         progress.beforeTextAnalysis()
         IllustrationLiveProgressStore.beginStage(
@@ -114,7 +129,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             val producer = launch {
                 try {
                     if (hasStPreset) {
-                        throttle.plan {
+                        throttle.plan(effectivePlanningConcurrency) {
                             StDirectorHostSupport.streamStDirectorChapter(
                                 runtime = runtime,
                                 bookId = task.bookId,
@@ -142,7 +157,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                             }
                         }
                     } else {
-                        throttle.plan {
+                        throttle.plan(effectivePlanningConcurrency) {
                             promptResolver.runWithContentFilterFallback(isNsfw = chapterNsfw, role = ModelRole.IMAGE_PROMPT) { chat ->
                                 BuiltinMultiShotChapterRunner.runStreaming(
                                     runtime = runtime,
@@ -186,6 +201,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                     producerError = error
                 } finally {
                     channel.close()
+                    if (emittedAny) notifyPlanningCompleted()
                 }
             }
 
@@ -236,7 +252,10 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                         progress = progress,
                         callbackMutex = callbackMutex,
                         permits = permits,
-                        autoAdopt = autoAdopt
+                        autoAdopt = autoAdopt,
+                        priorityGate = priorityGate,
+                        imagePriority = imagePriority,
+                        maxConcurrency = concurrency
                     )
                 }
             }

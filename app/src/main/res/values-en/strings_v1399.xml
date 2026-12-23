@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v1399_exec_planning_title">Planning concurrency</string>
+    <string name="v1399_exec_planning_row_sub_pipeline">1 slot · Pipeline overlap (recommended, keeps ledger)</string>
+    <string name="v1399_exec_planning_row_sub_parallel">2 slots · Dual-chapter planning (faster, needs relay support)</string>
+    <string name="v1399_exec_planning_picker_hint">With 1 slot, the next chapter starts planning as soon as the current chapter starts drawing. Use 2 slots for dual-chapter planning (shared backoff remains active).</string>
+    <string name="v1399_exec_planning_opt_1_label">1 slot · Pipeline overlap (recommended)</string>
+    <string name="v1399_exec_planning_opt_1_desc">Preserves cross-chapter ledger order; next chapter plans once drawing starts</string>
+    <string name="v1399_exec_planning_opt_2_label">2 slots · Dual-chapter planning</string>
+    <string name="v1399_exec_planning_opt_2_desc">Faster when the text relay allows concurrency; shares 429/5xx backoff</string>
+</resources>

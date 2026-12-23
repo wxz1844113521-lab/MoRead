@@ -124,11 +124,14 @@ class IllustrationSessionService(
         onShotCandidateReady: suspend (shotId: String) -> Unit = {},
         interShotCooldownMillis: Long = 0L,
         interShotCooldown: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
-        concurrency: Int = 1
+        concurrency: Int = 1,
+        imagePriority: com.mozhi.reader.core.illustration.automation.ImagePriorityRequest? = null,
+        priorityGate: com.mozhi.reader.core.illustration.automation.ChapterImagePriorityGate =
+            com.mozhi.reader.core.illustration.automation.ChapterImagePriorityGate.shared
     ) = runGenerateApproved(
         sessionId, shotIds, candidatesPerShot, beforeImageRequest, onImageRequestSettled,
         onImageGenerated, continueOnShotFailure, onShotCandidateReady,
-        interShotCooldownMillis, interShotCooldown, concurrency
+        interShotCooldownMillis, interShotCooldown, concurrency, imagePriority, priorityGate
     )
 
     internal suspend fun prepareNextCandidateStep(sessionId: String, shotId: String): ShotCandidateStep =

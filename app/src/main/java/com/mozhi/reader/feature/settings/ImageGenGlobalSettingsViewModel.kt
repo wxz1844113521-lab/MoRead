@@ -57,7 +57,8 @@ data class ImageGenGlobalState(
     val uncensoredSettings: UncensoredPromptSettings = UncensoredPromptSettings(),
     val availablePromptModels: List<PromptModelOption> = emptyList(),
     val imageConcurrency: Int = 1,
-    val maxShotsPerChapter: Int = 0
+    val maxShotsPerChapter: Int = 0,
+    val planningConcurrency: Int = 1
 )
 
 private data class ImageGenGlobalSnapshot(
@@ -73,7 +74,8 @@ private data class ImageGenGlobalSnapshot(
     val uncensoredSettings: UncensoredPromptSettings,
     val availablePromptModels: List<PromptModelOption>,
     val imageConcurrency: Int,
-    val maxShotsPerChapter: Int
+    val maxShotsPerChapter: Int,
+    val planningConcurrency: Int
 )
 
 @HiltViewModel
@@ -93,6 +95,8 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val snapshot = withContext(Dispatchers.IO) {
                 runCatching {
+                    val exec = executionSettings.current()
+                    val regular = loadRegularPromptInfo()
                     ImageGenGlobalSnapshot(
                         policy = defaults.configuredDefaultPolicy(),
                         analysis = runtime.characterAnalysis.document().settings,
@@ -100,13 +104,14 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                         directorFile = loadDirectors(),
                         stFile = loadStPresets(),
                         globalLore = loadGlobalLore(),
-                        regularPromptModelLabel = loadRegularPromptInfo().first,
-                        regularPromptProviderId = loadRegularPromptInfo().second,
-                        regularPromptModelName = loadRegularPromptInfo().third,
+                        regularPromptModelLabel = regular.first,
+                        regularPromptProviderId = regular.second,
+                        regularPromptModelName = regular.third,
                         uncensoredSettings = uncensoredSettings.current(),
                         availablePromptModels = loadAvailablePromptModels(),
-                        imageConcurrency = executionSettings.current().imageConcurrency,
-                        maxShotsPerChapter = executionSettings.current().maxShotsPerChapter
+                        imageConcurrency = exec.imageConcurrency,
+                        maxShotsPerChapter = exec.maxShotsPerChapter,
+                        planningConcurrency = exec.planningConcurrency
                     )
                 }.getOrNull()
             }
@@ -124,7 +129,8 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                     uncensoredSettings = loaded.uncensoredSettings,
                     availablePromptModels = loaded.availablePromptModels,
                     imageConcurrency = loaded.imageConcurrency,
-                    maxShotsPerChapter = loaded.maxShotsPerChapter
+                    maxShotsPerChapter = loaded.maxShotsPerChapter,
+                    planningConcurrency = loaded.planningConcurrency
                 )
             } ?: mutable.value).copy(loaded = true)
         }
@@ -185,6 +191,16 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { executionSettings.setImageConcurrency(normalized) }
                 .onFailure { mutable.value = mutable.value.copy(imageConcurrency = previous) }
+        }
+    }
+
+    fun setPlanningConcurrency(value: Int) {
+        val normalized = value.coerceIn(1, 2)
+        val previous = mutable.value.planningConcurrency
+        mutable.value = mutable.value.copy(planningConcurrency = normalized)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { executionSettings.setPlanningConcurrency(normalized) }
+                .onFailure { mutable.value = mutable.value.copy(planningConcurrency = previous) }
         }
     }
 

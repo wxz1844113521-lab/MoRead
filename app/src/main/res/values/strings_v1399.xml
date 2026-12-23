@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v1399_exec_planning_title">规划并发数</string>
+    <string name="v1399_exec_planning_row_sub_pipeline">1 路 · 流水线重叠（推荐，保持跨章账本）</string>
+    <string name="v1399_exec_planning_row_sub_parallel">2 路 · 双章并发规划（更快，需中转支持）</string>
+    <string name="v1399_exec_planning_picker_hint">默认 1 路会在上一章开始绘图时立刻重叠规划下一章；设为 2 路可双章并发规划（遇限流仍自动退避保护）。</string>
+    <string name="v1399_exec_planning_opt_1_label">1 路 · 流水线重叠（推荐）</string>
+    <string name="v1399_exec_planning_opt_1_desc">保持跨章账本连续；当前章开始绘图后，下一章立刻开始规划</string>
+    <string name="v1399_exec_planning_opt_2_label">2 路 · 双章并发规划</string>
+    <string name="v1399_exec_planning_opt_2_desc">更快，需文本中转支持并发；遇 429/5xx 仍共用退避窗口</string>
+</resources>

@@ -65,7 +65,7 @@ internal fun buildHostCharacters(
                     tags = NsfwPromptSanitizer.stripWardrobeTokens(patched.tags, tags = true)
                 )
             } else patched
-            listOf(finalLook)
+            if (finalLook.natural.isBlank() && finalLook.tags.isBlank()) emptyList() else listOf(finalLook)
         }.orEmpty()
         HostCharacter(character.characterKey, character.name, appearances, true, aliases)
     }.filter { it.appearances.isNotEmpty() }
@@ -82,7 +82,6 @@ internal fun buildHostCharacters(
             val appearance = if (isNsfw) {
                 NsfwPromptSanitizer.stripWardrobeTokens(rawAppearance, tags = !rawAppearance.containsHan())
             } else rawAppearance
-            if (!isNsfw && appearance.isBlank()) return@mapNotNull null
             val englishBase = resolveEnglishTags(character.characterKey, character.name, "", character.appearance)
             val rawEnglishTags = when {
                 englishBase.isNotBlank() -> applyStoryLookPatch(englishBase, patch, false, isNsfw)
@@ -91,6 +90,7 @@ internal fun buildHostCharacters(
                 else -> ""
             }
             val englishTags = if (isNsfw) NsfwPromptSanitizer.stripWardrobeTokens(rawEnglishTags, tags = true) else rawEnglishTags
+            if (appearance.isBlank() && englishTags.isBlank()) return@mapNotNull null
             val look = LookSpec(
                 id = "soft-${character.characterKey}",
                 characterKey = character.characterKey,
