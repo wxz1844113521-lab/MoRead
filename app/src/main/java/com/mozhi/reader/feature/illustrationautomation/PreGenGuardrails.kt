@@ -11,10 +11,13 @@ import com.mozhi.reader.R
 import com.mozhi.reader.core.illustration.automation.BookPreGenRunState
 import com.mozhi.reader.core.illustration.automation.BookPreGenSessionRegistry
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.PreGenStopReason
 
 internal const val PRE_GEN_STOP_NOTIFICATION_CHANNEL = "illustration_automation"
 private const val PRE_GEN_STOP_NOTIFICATION_BASE_ID = 7420
+private const val PRE_GEN_STOP_REASON_DAILY_LIMIT = "已达今日预画上限"
+private const val PRE_GEN_STOP_REASON_CIRCUIT_BREAKER = "连续失败已触发熔断保护"
 
 internal class PreGenDailyLimitReachedException(
     val usedToday: Int,
@@ -23,8 +26,9 @@ internal class PreGenDailyLimitReachedException(
 
 internal fun effectivePreGenPlanningConcurrency(
     userPlanningConcurrency: Int,
-    config: BookPreGenRunState?
-): Int = if (config != null && config.active) {
+    config: BookPreGenRunState?,
+    origin: IllustrationAutomationTask.Origin = IllustrationAutomationTask.Origin.PREGENERATE
+): Int = if (origin != IllustrationAutomationTask.Origin.CURRENT && config != null && config.active) {
     config.pacing.effectivePlanningConcurrency()
 } else {
     userPlanningConcurrency.coerceIn(1, 2)
@@ -32,8 +36,9 @@ internal fun effectivePreGenPlanningConcurrency(
 
 internal fun effectivePreGenImageConcurrency(
     userImageConcurrency: Int,
-    config: BookPreGenRunState?
-): Int = if (config != null && config.active) {
+    config: BookPreGenRunState?,
+    origin: IllustrationAutomationTask.Origin = IllustrationAutomationTask.Origin.PREGENERATE
+): Int = if (origin != IllustrationAutomationTask.Origin.CURRENT && config != null && config.active) {
     config.pacing.effectiveImageConcurrency(userImageConcurrency)
 } else {
     userImageConcurrency.coerceIn(1, 4)
@@ -41,8 +46,9 @@ internal fun effectivePreGenImageConcurrency(
 
 internal fun effectivePreGenCooldownMillis(
     defaultCooldownMillis: Long,
-    config: BookPreGenRunState?
-): Long = if (config != null && config.active) {
+    config: BookPreGenRunState?,
+    origin: IllustrationAutomationTask.Origin = IllustrationAutomationTask.Origin.PREGENERATE
+): Long = if (origin != IllustrationAutomationTask.Origin.CURRENT && config != null && config.active) {
     config.pacing.effectiveCooldownMillis(defaultCooldownMillis)
 } else {
     defaultCooldownMillis.coerceAtLeast(0L)
@@ -76,14 +82,22 @@ internal class ConsecutiveFailureTracker(
 internal suspend fun checkAndHandleDailyLimitBeforeImage(
     bookId: Long,
     repository: IllustrationAutomationRepository,
-    todayKey: String
+    todayKey: String,
+    origin: IllustrationAutomationTask.Origin = IllustrationAutomationTask.Origin.PREGENERATE,
+    context: Context? = null,
+    bookTitle: String = ""
 ): PreGenDailyLimitReachedException? {
+    if (origin != IllustrationAutomationTask.Origin.PREGENERATE) return null
     val config = BookPreGenSessionRegistry.shared.activeConfig(bookId) ?: return null
     if (config.dailyImageLimit <= 0) return null
     val usedToday = runCatching { repository.generatedToday(bookId, todayKey) }.getOrDefault(0)
     if (!isDailyLimitReached(usedToday, config)) return null
-    BookPreGenSessionRegistry.shared.markStopped(bookId, PreGenStopReason.STOPPED_BY_DAILY_LIMIT)
-    runCatching { repository.disable(bookId, System.currentTimeMillis()) }
+    if (context != null) {
+        handlePreGenStopped(context, bookId, bookTitle, repository, PreGenStopReason.STOPPED_BY_DAILY_LIMIT)
+    } else {
+        BookPreGenSessionRegistry.shared.markStopped(bookId, PreGenStopReason.STOPPED_BY_DAILY_LIMIT)
+        runCatching { repository.cancelQueuedPregenerate(bookId, PRE_GEN_STOP_REASON_DAILY_LIMIT, System.currentTimeMillis()) }
+    }
     return PreGenDailyLimitReachedException(usedToday, config.dailyImageLimit)
 }
 
@@ -95,9 +109,15 @@ internal suspend fun handlePreGenStopped(
     reason: PreGenStopReason,
     detail: String = ""
 ) {
-    BookPreGenSessionRegistry.shared.markStopped(bookId, reason, detail)
-    runCatching { repository.disable(bookId, System.currentTimeMillis()) }
-    notifyPreGenStopped(context, bookId, bookTitle, reason, detail)
+    val firstStop = BookPreGenSessionRegistry.shared.markStoppedIfFirst(bookId, reason, detail)
+    val stopMessage = when (reason) {
+        PreGenStopReason.STOPPED_BY_DAILY_LIMIT -> PRE_GEN_STOP_REASON_DAILY_LIMIT
+        PreGenStopReason.STOPPED_BY_CIRCUIT_BREAKER -> PRE_GEN_STOP_REASON_CIRCUIT_BREAKER
+    }
+    runCatching { repository.cancelQueuedPregenerate(bookId, stopMessage, System.currentTimeMillis()) }
+    if (firstStop) {
+        notifyPreGenStopped(context, bookId, bookTitle, reason, detail)
+    }
 }
 
 internal fun notifyPreGenStopped(

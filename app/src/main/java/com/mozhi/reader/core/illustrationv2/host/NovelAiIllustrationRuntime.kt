@@ -255,10 +255,11 @@ class NovelAiIllustrationRuntime @Inject constructor(
     suspend fun startStDirectorChapter(bookId: Long, chapterIndex: Int, selections: List<HostCharacterSelection>,
         schemeId: String, instruction: String = "", fullChapterAuthorized: Boolean = false,
         random: kotlin.random.Random = kotlin.random.Random.Default,
-        flexibleAnchors: Boolean = false): GenerationSession =
+        flexibleAnchors: Boolean = false,
+        policy: com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy? = null): GenerationSession =
         StDirectorHostSupport.startStDirectorChapter(
             this, bookId, chapterIndex, selections, schemeId, instruction,
-            fullChapterAuthorized, random, flexibleAnchors
+            fullChapterAuthorized, random, flexibleAnchors, policy = policy
         )
 
     /**

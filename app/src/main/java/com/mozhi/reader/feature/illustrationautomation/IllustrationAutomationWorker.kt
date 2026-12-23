@@ -57,6 +57,8 @@ class IllustrationAutomationWorker(
 
         val preGenRegistry = BookPreGenSessionRegistry.shared
         val foregroundArbiter = AutomationForegroundArbiter()
+        val bookTitle = resolveBookTitle(bookId)
+        @Volatile var currentChapterActive = false
         val pipelineResult = runAutomationPipeline(
             bookId = bookId,
             planningConcurrency = 1,
@@ -76,6 +78,7 @@ class IllustrationAutomationWorker(
                     processor = dependencies.automationProcessor(),
                     runAttemptCount = runAttemptCount,
                     chapterTitle = resolveChapterTitle(runnableTask.bookId, runnableTask.chapterIndex),
+                    bookTitle = bookTitle,
                     isPolicyEnabled = { repository.policy(it).isEnabled() },
                     onForeground = { state -> foregroundArbiter.report(state)?.let { refreshForeground(it) } },
                     onPlanningCompleted = onPlanningCompleted
@@ -88,10 +91,12 @@ class IllustrationAutomationWorker(
             loadPlanningConcurrency = {
                 val userPlanning = runCatching { dependencies.executionSettingsStore().current().planningConcurrency }
                     .getOrDefault(1).coerceIn(1, 2)
-                effectivePreGenPlanningConcurrency(userPlanning, preGenRegistry.activeConfig(bookId))
+                if (currentChapterActive) userPlanning
+                else effectivePreGenPlanningConcurrency(userPlanning, preGenRegistry.activeConfig(bookId))
             },
             priorityGate = ChapterImagePriorityGate.shared,
             onCurrentChapterChanged = { chapterIndex ->
+                currentChapterActive = chapterIndex != null
                 foregroundArbiter.updateCurrentChapter(chapterIndex)?.let { refreshForeground(it) }
             },
             onChapterFinished = { chapterIndex ->
@@ -107,13 +112,13 @@ class IllustrationAutomationWorker(
                 )
             },
             onDailyLimitReached = { id ->
-                handlePreGenStopped(applicationContext, id, resolveBookTitle(id), repository, PreGenStopReason.STOPPED_BY_DAILY_LIMIT)
+                handlePreGenStopped(applicationContext, id, bookTitle, repository, PreGenStopReason.STOPPED_BY_DAILY_LIMIT)
             },
             circuitBreakerThreshold = { id ->
                 preGenRegistry.activeConfig(id)?.takeIf { it.circuitBreakerEnabled }?.circuitBreakerThreshold
             },
             onCircuitBreakerTripped = { id, detail ->
-                handlePreGenStopped(applicationContext, id, resolveBookTitle(id), repository, PreGenStopReason.STOPPED_BY_CIRCUIT_BREAKER, detail)
+                handlePreGenStopped(applicationContext, id, bookTitle, repository, PreGenStopReason.STOPPED_BY_CIRCUIT_BREAKER, detail)
             },
             onPipelineEnded = { preGenRegistry.finishIfActive(it) },
             isTaskFailed = { id ->
@@ -155,7 +160,8 @@ class IllustrationAutomationWorker(
         private val repository: IllustrationAutomationRepository,
         private val context: Context,
         private val chapterTitle: String = "",
-        private val onForeground: suspend (AutomationForegroundState) -> Unit
+        private val onForeground: suspend (AutomationForegroundState) -> Unit,
+        private val bookTitle: String = ""
     ) : IllustrationAutomationProgress {
         private var latest = originalTask
         private var currentPolicy = initialPolicy
@@ -191,7 +197,7 @@ class IllustrationAutomationWorker(
         override suspend fun beforeImageRequest(requestKey: String, count: Int) {
             require(requestKey.isNotBlank() && count > 0)
             val todayKey = LocalDate.now().toString()
-            checkAndHandleDailyLimitBeforeImage(latest.bookId, repository, todayKey)?.let { limitErr ->
+            checkAndHandleDailyLimitBeforeImage(latest.bookId, repository, todayKey, latest.origin, context, bookTitle)?.let { limitErr ->
                 if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) pauseBeforeRequest()
                 throw limitErr
             }

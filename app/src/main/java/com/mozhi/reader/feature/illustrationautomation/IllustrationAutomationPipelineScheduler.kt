@@ -34,6 +34,7 @@ private data class PipelineTaskFinished(
     val taskId: String,
     val chapterIndex: Int,
     val action: PipelineTaskAction,
+    val origin: IllustrationAutomationTask.Origin = IllustrationAutomationTask.Origin.PREGENERATE,
     val failed: Boolean = false,
     val errorMessage: String = ""
 )
@@ -84,6 +85,7 @@ internal suspend fun runAutomationPipeline(
     var inPlanningCount = 0
 
     var stopLaunching = false
+    var stopPregenerate = false
     var shouldRetry = false
     var cancelActiveForPolicyOff = false
     var dailyLimitNotified = false
@@ -141,10 +143,10 @@ internal suspend fun runAutomationPipeline(
                     pendingSettledIds += event.taskId
                     val failureReason = if (event.failed) event.errorMessage
                         else isTaskFailed(event.taskId)
-                    if (failureReason != null) {
+                    if (failureReason != null && event.origin == IllustrationAutomationTask.Origin.PREGENERATE) {
                         val threshold = circuitBreakerThreshold(bookId)
                         if (threshold != null && threshold > 0 && failureTracker.onFailed()) {
-                            stopLaunching = true
+                            stopPregenerate = true
                             if (!circuitBreakerNotified) {
                                 circuitBreakerNotified = true
                                 onCircuitBreakerTripped(bookId, failureReason)
@@ -225,9 +227,9 @@ internal suspend fun runAutomationPipeline(
                 activeJobsSnapshot().forEach { it.cancel() }
             }
 
-            if (!stopLaunching && !cancelActiveForPolicyOff) {
+            if (!stopLaunching && !stopPregenerate && !cancelActiveForPolicyOff) {
                 if (isDailyLimitReached(bookId)) {
-                    stopLaunching = true
+                    stopPregenerate = true
                     if (!dailyLimitNotified) {
                         dailyLimitNotified = true
                         onDailyLimitReached(bookId)
@@ -244,18 +246,18 @@ internal suspend fun runAutomationPipeline(
                 val ordered = orderedAutomationTasks(latestTasks)
 
                 while (!stopLaunching && activeJobCount() < maxActiveChapters) {
-                    if (isDailyLimitReached(bookId)) {
-                        stopLaunching = true
+                    if (!stopPregenerate && isDailyLimitReached(bookId)) {
+                        stopPregenerate = true
                         if (!dailyLimitNotified) {
                             dailyLimitNotified = true
                             onDailyLimitReached(bookId)
                         }
-                        break
                     }
                     val candidate = ordered.firstOrNull { task ->
                         task.chapterIndex !in inFlightChapters &&
                             task.status !in AUTOMATION_BARRIER_STATUSES &&
-                            task.id !in settledTaskStamps
+                            task.id !in settledTaskStamps &&
+                            (!stopPregenerate || task.origin == IllustrationAutomationTask.Origin.CURRENT)
                     } ?: break
                     if (!tryReservePlanningSlot(planningLimit)) break
                     val runnable = prepareTask(candidate)
@@ -284,7 +286,7 @@ internal suspend fun runAutomationPipeline(
                         entered.set(true)
                         try {
                             val action = runTask(runnable, releasePermit)
-                            events.trySend(PipelineTaskFinished(runnable.id, runnable.chapterIndex, action))
+                            events.trySend(PipelineTaskFinished(runnable.id, runnable.chapterIndex, action, runnable.origin))
                         } catch (cancelled: CancellationException) {
                             val singleCancelled = synchronized(activeJobsLock) {
                                 runnable.id in singleCancelledTaskIds
@@ -294,12 +296,13 @@ internal suspend fun runAutomationPipeline(
                                     PipelineTaskFinished(
                                         runnable.id,
                                         runnable.chapterIndex,
-                                        PipelineTaskAction.SINGLE_CHAPTER_TERMINAL
+                                        PipelineTaskAction.SINGLE_CHAPTER_TERMINAL,
+                                        runnable.origin
                                     )
                                 )
                             } else {
                                 events.trySend(
-                                    PipelineTaskFinished(runnable.id, runnable.chapterIndex, PipelineTaskAction.STOP_QUEUE)
+                                    PipelineTaskFinished(runnable.id, runnable.chapterIndex, PipelineTaskAction.STOP_QUEUE, runnable.origin)
                                 )
                                 throw cancelled
                             }
@@ -327,7 +330,8 @@ internal suspend fun runAutomationPipeline(
                                     runnable.id,
                                     runnable.chapterIndex,
                                     if (singleCancelled) PipelineTaskAction.SINGLE_CHAPTER_TERMINAL
-                                    else PipelineTaskAction.STOP_QUEUE
+                                    else PipelineTaskAction.STOP_QUEUE,
+                                    runnable.origin
                                 )
                             )
                             wake.trySend(Unit)
@@ -388,12 +392,13 @@ internal suspend fun executeAutomationPipelineTask(
     chapterTitle: String,
     isPolicyEnabled: suspend (Long) -> Boolean,
     onForeground: suspend (AutomationForegroundState) -> Unit,
-    onPlanningCompleted: () -> Unit
+    onPlanningCompleted: () -> Unit,
+    bookTitle: String = ""
 ): PipelineTaskAction {
     val policy = repository.policy(task.bookId)
     onForeground(AutomationForegroundState(task.chapterIndex, AutomationForegroundStage.PREPARING, chapterTitle = chapterTitle))
     val reporter = IllustrationAutomationWorker.ProgressReporter(
-        task, policy, repository, context, chapterTitle = chapterTitle, onForeground = onForeground
+        task, policy, repository, context, chapterTitle = chapterTitle, onForeground = onForeground, bookTitle = bookTitle
     )
     val outcome = try {
         val result = processor.process(task, policy, reporter, onPlanningCompleted)
@@ -401,7 +406,7 @@ internal suspend fun executeAutomationPipelineTask(
         result
     } catch (_: PreGenDailyLimitReachedException) {
         withContext(NonCancellable) { reporter.ensureStoppedOutOfActiveState() }
-        return PipelineTaskAction.STOP_QUEUE
+        return PipelineTaskAction.SINGLE_CHAPTER_TERMINAL
     } catch (_: IllustrationAutomationWorker.AutomationStoppedException) {
         withContext(NonCancellable) { reporter.ensureStoppedOutOfActiveState() }
         val policyStillOn = runCatching { isPolicyEnabled(task.bookId) }.getOrDefault(false)

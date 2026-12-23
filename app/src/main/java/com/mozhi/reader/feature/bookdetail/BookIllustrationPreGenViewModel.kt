@@ -93,6 +93,8 @@ class BookIllustrationPreGenViewModel @Inject constructor(
     private val registry = BookPreGenSessionRegistry.shared
     private val generatedTodayFlow = MutableStateFlow(0)
     private val submittingFlow = MutableStateFlow(false)
+    private var latestTasks: List<IllustrationAutomationTask> = emptyList()
+    private var latestIllustratedChapters: Set<Int> = emptySet()
     private val eventChannel = Channel<BookPreGenEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
 
@@ -103,14 +105,15 @@ class BookIllustrationPreGenViewModel @Inject constructor(
     ) { book, chapters, illustrations ->
         val titles = chapters.associate { it.chapterIndex to it.title }
         val currentIdx = (book?.lastReadChapterIndex ?: 0).coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
-        val illustratedCount = illustrations.map { it.chapterIndex }.distinct().size
+        val illustratedSet = illustrations.map { it.chapterIndex }.toSet()
+        latestIllustratedChapters = illustratedSet
         BookPreGenMeta(
             title = book?.title.orEmpty(),
             totalChapters = chapters.size,
             currentChapterIndex = currentIdx,
             currentChapterTitle = titles[currentIdx].orEmpty(),
             chapterTitles = titles,
-            illustratedChapterCount = illustratedCount
+            illustratedChapterCount = illustratedSet.size
         )
     }
 
@@ -121,6 +124,7 @@ class BookIllustrationPreGenViewModel @Inject constructor(
         generatedTodayFlow,
         submittingFlow
     ) { tasks, liveMap, runMap, todayCount, submitting ->
+        latestTasks = tasks
         BookPreGenRuntimeSnapshot(tasks, liveMap, runMap[bookId], todayCount, submitting)
     }
 
@@ -186,6 +190,14 @@ class BookIllustrationPreGenViewModel @Inject constructor(
 
     init {
         refreshDailyUsage()
+        viewModelScope.launch {
+            combine(
+                automationRepository.observeTasks(bookId),
+                illustrationRepository.observeForBook(bookId)
+            ) { _, _ -> Unit }.collect {
+                refreshDailyUsage()
+            }
+        }
     }
 
     fun refreshDailyUsage() {
@@ -244,7 +256,8 @@ class BookIllustrationPreGenViewModel @Inject constructor(
                         bookId = bookId,
                         startChapterIndex = safeStart,
                         chapterCount = resolvedCount,
-                        allowAutoImmersive = true
+                        allowAutoImmersive = true,
+                        allPregenerate = true
                     )
                 }
                 val issue = result.issue
@@ -281,8 +294,15 @@ class BookIllustrationPreGenViewModel @Inject constructor(
 
     fun resumeAfterStop() {
         val snapshot = uiState.value
-        val nextStart = registry.stateFor(bookId)?.startChapterIndex ?: snapshot.currentChapterIndex
-        startPreGen(nextStart, snapshot.settings.chapterCount)
+        val (nextStart, nextCount) = resolvePreGenResumeRange(
+            lastRun = registry.stateFor(bookId),
+            tasks = latestTasks,
+            illustratedChapters = latestIllustratedChapters,
+            currentChapterIndex = snapshot.currentChapterIndex,
+            defaultChapterCount = snapshot.settings.chapterCount,
+            totalChapters = snapshot.totalChapters
+        )
+        startPreGen(nextStart, nextCount)
     }
 
     private fun computeActiveFraction(
@@ -326,5 +346,47 @@ class BookIllustrationPreGenViewModel @Inject constructor(
             IllustrationAutomationTask.Status.ANALYZING,
             IllustrationAutomationTask.Status.GENERATING
         )
+    }
+}
+
+private val RESUME_REQUEUE_STATUSES = setOf(
+    IllustrationAutomationTask.Status.PAUSED,
+    IllustrationAutomationTask.Status.FAILED,
+    IllustrationAutomationTask.Status.CANCELLED,
+    IllustrationAutomationTask.Status.QUEUED
+)
+
+/**
+ * Resolves the next `(startChapterIndex, chapterCount)` for resuming a stopped batch pre-generation
+ * run by locating the first unfinished chapter inside the previous target range.
+ */
+internal fun resolvePreGenResumeRange(
+    lastRun: BookPreGenRunState?,
+    tasks: List<IllustrationAutomationTask>,
+    illustratedChapters: Set<Int>,
+    currentChapterIndex: Int,
+    defaultChapterCount: Int,
+    totalChapters: Int
+): Pair<Int, Int> {
+    if (totalChapters <= 0) return currentChapterIndex to defaultChapterCount
+    if (lastRun == null || lastRun.targetChapters <= 0) {
+        return currentChapterIndex to defaultChapterCount
+    }
+    val start = lastRun.startChapterIndex.coerceIn(0, totalChapters - 1)
+    val end = (start + lastRun.targetChapters - 1).coerceIn(start, totalChapters - 1)
+    val latestByChapter = tasks.groupBy { it.chapterIndex }.mapValues { (_, list) ->
+        list.maxWithOrNull(compareBy<IllustrationAutomationTask> { it.updatedAt }.thenBy { it.createdAt })
+    }
+    val firstUnfinished = (start..end).firstOrNull { chapterIndex ->
+        val task = latestByChapter[chapterIndex]
+        val needsRetry = task != null && task.status in RESUME_REQUEUE_STATUSES
+        val notDoneYet = task?.status != IllustrationAutomationTask.Status.COMPLETED &&
+            chapterIndex !in illustratedChapters
+        needsRetry || notDoneYet
+    }
+    return if (firstUnfinished != null) {
+        firstUnfinished to (end - firstUnfinished + 1)
+    } else {
+        currentChapterIndex to defaultChapterCount
     }
 }

@@ -74,7 +74,8 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
             val planningConcurrency = effectivePreGenPlanningConcurrency(
                 runtime.executionSettings.current().planningConcurrency,
-                preGenConfig
+                preGenConfig,
+                task.origin
             )
             return processInner(task, policy, progress, planningConcurrency, notifyPlanningCompleted)
         } finally {
@@ -127,7 +128,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             policy.mode in setOf(IllustrationAutomationMode.AUTO_ILLUSTRATION, IllustrationAutomationMode.IMMERSIVE)
         ) {
             val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
-            val effectiveCooldown = effectivePreGenCooldownMillis(DEFAULT_IMAGE_COOLDOWN_MILLIS, preGenConfig)
+            val effectiveCooldown = effectivePreGenCooldownMillis(DEFAULT_IMAGE_COOLDOWN_MILLIS, preGenConfig, task.origin)
             val streamedOutcome = try {
                 streamingPipeline.processChapter(
                     task = task,
@@ -273,10 +274,11 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         val continueOnShotFailure = autoAdopt
         if (sendableIds.isNotEmpty()) {
             val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
-            val effectiveCooldown = effectivePreGenCooldownMillis(DEFAULT_IMAGE_COOLDOWN_MILLIS, preGenConfig)
+            val effectiveCooldown = effectivePreGenCooldownMillis(DEFAULT_IMAGE_COOLDOWN_MILLIS, preGenConfig, task.origin)
             val effectiveConcurrency = effectivePreGenImageConcurrency(
                 runtime.executionSettings.current().imageConcurrency,
-                preGenConfig
+                preGenConfig,
+                task.origin
             )
             runtime.service.generateApproved(
                 session.id,
@@ -352,7 +354,8 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                     selectedCharacters,
                     schemeId,
                     fullChapterAuthorized = true,
-                    flexibleAnchors = true
+                    flexibleAnchors = true,
+                    policy = policy
                 )
             }
             progress.analysisPrepared(session.id, session.shots.size)

@@ -74,16 +74,34 @@ class BookPreGenSessionRegistry {
         lastError: String = "",
         nowMs: Long = System.currentTimeMillis()
     ) {
-        if (bookId <= 0L) return
+        markStoppedIfFirst(bookId, reason, lastError, nowMs)
+    }
+
+    /** Atomically marks the session stopped; returns true only on the first stop transition for [reason]. */
+    fun markStoppedIfFirst(
+        bookId: Long,
+        reason: PreGenStopReason,
+        lastError: String = "",
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (bookId <= 0L) return false
+        var transitioned = false
         mutableState.update { current ->
             val existing = current[bookId] ?: BookPreGenRunState()
-            current + (bookId to existing.copy(
-                active = false,
-                stopReason = reason,
-                lastError = lastError.take(200),
-                stoppedAtMs = nowMs
-            ))
+            if (!existing.active && existing.stopReason == reason) {
+                transitioned = false
+                current
+            } else {
+                transitioned = true
+                current + (bookId to existing.copy(
+                    active = false,
+                    stopReason = reason,
+                    lastError = lastError.take(200),
+                    stoppedAtMs = nowMs
+                ))
+            }
         }
+        return transitioned
     }
 
     /** Clears active status once the worker finishes; retains any guardrail stop reason for UI display. */

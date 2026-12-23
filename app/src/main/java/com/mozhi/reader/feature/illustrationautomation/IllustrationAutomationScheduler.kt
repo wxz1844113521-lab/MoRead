@@ -92,7 +92,8 @@ class IllustrationAutomationScheduler @Inject constructor(
         bookId: Long,
         startChapterIndex: Int,
         chapterCount: Int,
-        allowAutoImmersive: Boolean = true
+        allowAutoImmersive: Boolean = true,
+        allPregenerate: Boolean = false
     ): BatchEnqueueResult {
         if (bookId <= 0L || startChapterIndex < 0 || chapterCount <= 0) return BatchEnqueueResult()
         val chapters = runtime.library.getChapters(bookId)
@@ -127,7 +128,7 @@ class IllustrationAutomationScheduler @Inject constructor(
                 chapterIndex = index,
                 sourceFingerprint = hostHash(body),
                 mode = policy.mode,
-                origin = if (index == startChapterIndex) {
+                origin = if (!allPregenerate && index == startChapterIndex) {
                     IllustrationAutomationTask.Origin.CURRENT
                 } else {
                     IllustrationAutomationTask.Origin.PREGENERATE

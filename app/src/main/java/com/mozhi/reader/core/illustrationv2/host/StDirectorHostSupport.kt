@@ -21,6 +21,7 @@ import com.mozhi.reader.ai.stpreset.StreamingStImageParser
 import com.mozhi.reader.ai.stpreset.toDirectorImage
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
+import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
 import kotlinx.coroutines.CancellationException
@@ -62,6 +63,7 @@ internal object StDirectorHostSupport {
         flexibleAnchors: Boolean,
         isNsfw: Boolean? = null,
         maxFloorChars: Int = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS,
+        policy: IllustrationAutomationPolicy? = null,
         onShotReady: suspend (StreamedStShot) -> Unit
     ): List<StreamedStShot> = withContext(Dispatchers.IO) {
         val document = runtime.stDirectorPresets.activePreset() ?: error("请先导入并启用一个 ST 多图导演预设。")
@@ -74,7 +76,7 @@ internal object StDirectorHostSupport {
         val shotLimit = resolveChapterShotLimit(
             runtime.executionSettings.current().maxShotsPerChapter,
             body.length,
-            IllustrationAutomationPolicy()
+            resolveEffectivePolicy(runtime, bookId, policy)
         )
         val totalCap = shotLimit ?: StImageReplyParser.MAX_IMAGES
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
@@ -238,7 +240,8 @@ internal object StDirectorHostSupport {
         random: Random,
         flexibleAnchors: Boolean,
         isNsfw: Boolean? = null,
-        maxFloorChars: Int = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS
+        maxFloorChars: Int = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS,
+        policy: IllustrationAutomationPolicy? = null
     ): GenerationSession = withContext(Dispatchers.IO) {
         val document = runtime.stDirectorPresets.activePreset() ?: error("请先导入并启用一个 ST 多图导演预设。")
         val effectiveNsfw = isNsfw ?: ChapterNsfwRoutingSupport.resolveChapterNsfwForBook(runtime, bookId, chapterIndex)
@@ -250,7 +253,7 @@ internal object StDirectorHostSupport {
         val shotLimit = resolveChapterShotLimit(
             runtime.executionSettings.current().maxShotsPerChapter,
             body.length,
-            IllustrationAutomationPolicy()
+            resolveEffectivePolicy(runtime, bookId, policy)
         )
         val totalCap = shotLimit ?: StImageReplyParser.MAX_IMAGES
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
@@ -383,6 +386,14 @@ internal object StDirectorHostSupport {
         val windows = allPassages.map { passage -> LoreMatcher.windowBefore(body, passage.startOffset, readableEnd) }
         runtime.sessions.create(input, allProposals.map { it.passageIds }, allProposals, windows)
     }
+
+    private suspend fun resolveEffectivePolicy(
+        runtime: NovelAiIllustrationRuntime,
+        bookId: Long,
+        explicit: IllustrationAutomationPolicy?
+    ): IllustrationAutomationPolicy = explicit ?: runCatching {
+        IllustrationAutomationRepository(runtime.database.illustrationAutomationDao()).policy(bookId)
+    }.getOrDefault(IllustrationAutomationPolicy())
 
     /** 读取上一章末尾约 800 字作为 `{{上下文}}`；第 0 章或读取失败时返回空串。 */
     suspend fun previousChapterTail(

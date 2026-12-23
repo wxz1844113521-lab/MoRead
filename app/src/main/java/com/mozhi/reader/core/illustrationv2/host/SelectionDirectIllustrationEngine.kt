@@ -183,32 +183,25 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             runtime.directorPresets.resolveCurrent(resolvedImage.client.capabilities.tags)
         }
         val directorSnapshot = buildDirectorSnapshot(directorPreset, stylePreset, overrides.isNsfw)
-        val overriddenCharacters = if (overrides.isNsfw) {
-            baseInput.characterSnapshot.map { ch ->
-                ch.copy(
-                    appearance = NsfwPromptSanitizer.stripWardrobeTokens(ch.appearance, tags = !ch.appearance.containsHan()),
-                    wardrobe = ""
-                )
-            }
-        } else {
-            baseInput.characterSnapshot
-        }
         val settingsApi = resolvedImage.settings
         val styleSize = settingsApi?.let { stylePresetTargetSize(stylePreset, it) } ?: baseInput.recipe.size
         val baseStyleGen = settingsApi?.let { stylePresetGenerationParameters(stylePreset, it) } ?: baseInput.recipe.generation
         val styleGen = if (overrides.highFidelity && settingsApi != null) {
             HighFidelityPromptSupport.enhanceGenerationParameters(baseStyleGen, settingsApi)
         } else baseStyleGen
-        val overriddenInput = baseInput.copy(
-            characterSnapshot = overriddenCharacters,
-            recipe = baseInput.recipe.copy(
-                nsfw = overrides.isNsfw,
-                size = styleSize,
-                generation = styleGen,
-                taskInstruction = effectiveInstruction
+        val overriddenInput = ChapterNsfwRoutingSupport.applyNsfwSnapshot(
+            baseInput.copy(
+                recipe = baseInput.recipe.copy(
+                    nsfw = overrides.isNsfw,
+                    size = styleSize,
+                    generation = styleGen,
+                    taskInstruction = effectiveInstruction
+                ),
+                director = directorSnapshot
             ),
-            director = directorSnapshot
+            overrides.isNsfw
         )
+        val survivingCharacterKeys = overriddenInput.characterSnapshot.map { it.key }
         val summary = passages.joinToString(" … ") { it.text.trim() }.take(160)
         val window = if (overrides.highFidelity) {
             LoreMatcher.windowBefore(
@@ -228,7 +221,7 @@ class SelectionDirectIllustrationEngine @Inject constructor(
                 ProposedShot(
                     passageIds = passages.map { it.id },
                     summary = summary,
-                    characterKeys = selections.map { it.characterKey }
+                    characterKeys = survivingCharacterKeys
                 )
             ),
             windows = listOf(window)
@@ -326,7 +319,7 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             positive = finalFrozen.positive,
             negative = finalFrozen.negative,
             characterPrompts = finalFrozen.character,
-            matchedCharacterKeys = selections.map { it.characterKey },
+            matchedCharacterKeys = survivingCharacterKeys,
             schemeId = effectiveSchemeId,
             schemeName = schemeName,
             stylePresetId = stylePreset?.id,

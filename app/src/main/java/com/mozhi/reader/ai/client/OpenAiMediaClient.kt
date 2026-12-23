@@ -167,7 +167,10 @@ class OpenAiMediaClient(
         }
         // gpt-image 系经中转常暴露在 chat/completions；按端点路径切换请求与解析方式。
         if (path.contains("chat/completion", ignoreCase = true)) {
-            return generateImagesViaChat(prompt, path, size = size)
+            return (0 until count.coerceIn(1, 4)).flatMap {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                generateImagesViaChat(prompt, path, size = size).take(1)
+            }
         }
         // 部分中转（如 New API 的 NovelAI 通道）只接受 n=1；逐张请求，语义与多张一致。
         if (isNovelAiDialectModel(model.modelName) && count > 1) {
@@ -231,7 +234,8 @@ class OpenAiMediaClient(
     private suspend fun generateImagesViaChat(prompt: String, path: String,
         references: List<ImageReferenceInput> = emptyList(), size: String? = null): List<GeneratedImage> {
         val userText = listOf(userMessagePrefix.trim(), prompt.trim()).filter(String::isNotBlank).joinToString("\n\n")
-        val text = if (size == null) userText else "$userText\nCanvas: $size."
+        val cleanSize = size?.trim()?.takeIf(String::isNotBlank)
+        val text = if (cleanSize == null) userText else "$userText\nCanvas: $cleanSize."
         val content: JsonElement = if (references.isEmpty()) JsonPrimitive(text) else JsonArray(
             listOf(JsonObject(mapOf("type" to JsonPrimitive("text"), "text" to JsonPrimitive(text)))) + references.map { ref ->
                 JsonObject(mapOf("type" to JsonPrimitive("image_url"), "image_url" to JsonObject(mapOf(

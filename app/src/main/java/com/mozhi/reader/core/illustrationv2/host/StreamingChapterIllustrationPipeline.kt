@@ -115,7 +115,8 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         fun notifyPlanningCompleted() {
             if (planningNotified.compareAndSet(false, true)) onPlanningCompleted()
         }
-        val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
+        val isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT
+        val preGenConfig = if (isCurrentOrigin) null else BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
         val effectivePlanningConcurrency = if (preGenConfig != null) {
             preGenConfig.pacing.effectivePlanningConcurrency()
         } else {
@@ -127,7 +128,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
             interShotCooldownMillis.coerceAtLeast(0L)
         }
         val imagePriority = ImagePriorityRequest(
-            isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT,
+            isCurrentOrigin = isCurrentOrigin,
             chapterIndex = task.chapterIndex,
             bookId = task.bookId
         )
@@ -152,7 +153,8 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                                 fullChapterAuthorized = true,
                                 random = Random.Default,
                                 flexibleAnchors = true,
-                                isNsfw = chapterNsfw
+                                isNsfw = chapterNsfw,
+                                policy = policy
                             ) { shot ->
                                 emittedAny = true
                                 channel.trySend(

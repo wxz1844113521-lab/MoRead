@@ -215,6 +215,10 @@ class IllustrationAutomationRepository @Inject constructor(
             now = now
         )
 
+    /** 仅取消排队中的批量预画任务（PREGENERATE），不影响本书策略或当前在读（CURRENT）任务。 */
+    suspend fun cancelQueuedPregenerate(bookId: Long, reason: String, now: Long): Int =
+        dao.cancelQueuedPregenerate(bookId = bookId, reason = reason, now = now)
+
     /** 取消单个排队/进行中的任务（用户主动取消，不计为失败）。 */
     suspend fun cancelTask(taskId: String, now: Long): Boolean =
         dao.cancelTask(taskId, now) > 0
@@ -232,6 +236,8 @@ class IllustrationAutomationRepository @Inject constructor(
         )
     }
 }
+
+fun IllustrationAutomationPolicyEntity.toDomainPolicy(): IllustrationAutomationPolicy = toDomain()
 
 private fun IllustrationAutomationPolicyEntity.toDomain(): IllustrationAutomationPolicy {
     val storedCustomCount = density.substringAfter("CUSTOM:", missingDelimiterValue = "")
