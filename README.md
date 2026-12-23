@@ -6,13 +6,15 @@
 
 <p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
-<p align="center">A minimal, native Android reader for local books, with a customizable AI reading companion.</p>
+<p align="center">Personal custom build of MoRead — a local-first Android reader for local books, with a redesigned illustration workflow and a customizable AI reading companion.</p>
 
 <p align="center">
-  <a href="https://github.com/ovo066/MoRead/releases"><img src="https://img.shields.io/github/v/release/ovo066/MoRead?label=Download&color=0a0a0a" alt="Latest release" /></a>
+  <a href="https://github.com/wxz1844113521-lab/MoRead/releases/tag/v1.39-preview"><img src="https://img.shields.io/badge/Download-v1.39--preview-0a0a0a" alt="Download v1.39-preview" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-0a0a0a" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-0a0a0a" alt="License GPL-3.0" />
 </p>
+
+> **Fork notice:** This is a personal custom build based on the original **[ovo066/MoRead](https://github.com/ovo066/MoRead)** (GPL-3.0) by ovo066. All credit for the original project belongs to its author; this fork keeps the same GPL-3.0 license and adds personal customizations.
 
 MoRead is a local-first reading app with no account requirement or analytics. Import your own books and, optionally, connect directly to an AI provider using your own API key (BYOK)—there is no MoRead proxy server. Without a network connection or API key, it remains a fully usable offline reader.
 
@@ -100,7 +102,7 @@ This list describes the current source tree. For features in a packaged release,
 
 ## Download
 
-Get the latest officially signed APK from [Releases](https://github.com/ovo066/MoRead/releases). Requires **Android 8.0 (API 26) or later**.
+Download the latest personal build from the [v1.39-preview Release](https://github.com/wxz1844113521-lab/MoRead/releases/tag/v1.39-preview): [MoRead-v1.39-preview-performance.apk](https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk). Requires **Android 8.0 (API 26) or later**. For the original upstream project, see [ovo066/MoRead](https://github.com/ovo066/MoRead).
 
 ## Getting started
 
@@ -126,4 +128,4 @@ MoRead does not provide, bundle, recommend, or distribute book content, and has 
 
 ## License
 
-Licensed under [GPL-3.0](LICENSE). MoRead reuses Legado’s GPL-3.0 chapter-splitting rules and draws on its reader-rendering design. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the complete third-party notices.
+Licensed under [GPL-3.0](LICENSE). This repository is a personal fork of [ovo066/MoRead](https://github.com/ovo066/MoRead) by ovo066, developed under the same license. MoRead reuses Legado’s GPL-3.0 chapter-splitting rules and draws on its reader-rendering design. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the complete third-party notices.

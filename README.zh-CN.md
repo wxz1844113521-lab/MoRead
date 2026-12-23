@@ -6,13 +6,15 @@
 
 <p align="center"><a href="README.md">English</a> · <b>简体中文</b></p>
 
-<p align="center">极简的原生 Android 本地小说阅读器，内建可深度定制的 AI 伴读。</p>
+<p align="center">MoRead 个人定制版：极简的原生 Android 本地小说阅读器，重构了文生图插图工作流，内建可深度定制的 AI 伴读。</p>
 
 <p align="center">
-  <a href="https://github.com/ovo066/MoRead/releases"><img src="https://img.shields.io/github/v/release/ovo066/MoRead?label=%E4%B8%8B%E8%BD%BD&color=0a0a0a" alt="Release" /></a>
+  <a href="https://github.com/wxz1844113521-lab/MoRead/releases/tag/v1.39-preview"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-v1.39--preview-0a0a0a" alt="下载 v1.39-preview" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-0a0a0a" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-0a0a0a" alt="License GPL-3.0" />
 </p>
+
+> **二开说明：** 本仓库是个人定制版，基于原作者 **[ovo066/MoRead](https://github.com/ovo066/MoRead)**（GPL-3.0）二开，原作者为 ovo066。原项目的全部成果与著作权归原作者所有；本仓库沿用 GPL-3.0 许可，仅加入个人定制与插图工作流重构。
 
 墨知是一款纯本地、无账号、无数据采集的阅读应用：书籍由你自己导入，AI 功能使用你自己的 API Key（BYOK）直连服务商，不经任何中转服务器。没有网络、没有 Key 时，它就是一个完整可用的本地阅读器。
 
@@ -99,7 +101,7 @@
 
 ## 下载
 
-前往 [Releases](https://github.com/ovo066/MoRead/releases) 下载最新正式签名 APK。系统要求 Android 8.0（API 26）及以上。
+前往 [v1.39-preview Release](https://github.com/wxz1844113521-lab/MoRead/releases/tag/v1.39-preview) 下载最新个人定制版 APK：[MoRead-v1.39-preview-performance.apk](https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk)。系统要求 Android 8.0（API 26）及以上。原上游项目请见 [ovo066/MoRead](https://github.com/ovo066/MoRead)。
 
 ## 快速上手
 
@@ -126,4 +128,4 @@
 
 ## 许可
 
-本项目以 [GPL-3.0](LICENSE) 许可开源。项目复用了 Legado（GPL-3.0）的章节切分规则集并参考了其阅读器渲染设计，完整第三方清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本项目基于原作者 [ovo066/MoRead](https://github.com/ovo066/MoRead) 二次开发，沿用 [GPL-3.0](LICENSE) 许可。墨知复用了 Legado（GPL-3.0）的章节切分规则集并参考了其阅读器渲染设计，完整第三方清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

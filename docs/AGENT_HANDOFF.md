@@ -1,19 +1,30 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-23 12:51 +08:00 · v1.39.10：双章并发调度与优先级全量修复 + 3 处收口优化云端全绿发包）
+## 当前快照（2026-12-23 · 仓库整理：main 扶正、旧分支/标签清理、文档归档、工作区清零）
 
-- **活跃分支与远端**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。
-- **最新关键提交（远端 `fork`）**：v1.39.10 主提交（含 8 项 review 修复与 3 处收口优化）`c787156` → `autoAdopt` 变量作用域修复 `3c49be3`（APK 对应）→ 本次交接账本同步（`[skip ci]`）；前序 v1.39.9 为 `2e19519` / `3ecc1d4`。
-- **云端验收与 APK**：GitHub Actions run `#51248562498` 全绿（`2026-12-23T04:37:05Z` → `04:50:41Z`；**20 套件，106/106 单测全过**，0 失败/错误/跳过：含 `V13910ConcurrencySchedulingTest`(7)、`V13910ReviewFixesTest`(6)、`V13910StreamingRecoverRaceTest`(1)、`IllustrationAutomationAvailabilityTest`(17)、`IllustrationAutomationCancelAndGuardTest`(5)、`V1399*`、`BackgroundLlmGateTest`、`IllustrationPlanningThrottleTest`、`IllustrationLiveProgressStoreTest`、`V1395FlowPipelineTest`、`V1396PlaceholderAndReplanTest`、`HardcodedTextRatchetTest`）；已覆盖发布 `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.28 MB / 29,650,383 字节**，更新于 `2026-12-23T04:50:38Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
-- **本轮完成（v1.39.10）**：
-  - **并发调度与优先级全量落地 + 8 项 review 修复**：`BackgroundLlmGate` 统一独占/双并发信号量与交错启动；`ChapterImagePriorityGate` 按 `bookId` 动态重算当前章并支持快车道预留；`IllustrationAutomationPipelineScheduler` 接入任务流/并发流实时唤醒、单章精确取消与 `settledTaskStamps` 防忙轮询；新增 `AutomationForegroundArbiter` 锁定通知栏优先展示当前在读章；`IllustrationLiveProgressStore` 支持 `requestKey` 去重；`StreamingChapterIllustrationPipeline` 注册 `activeGeneratingSessions` 防并发 `recover()` 误标中断（并修复 `autoAdopt` 作用域编译错误）。
-  - **3 处收口优化与单测**：① `ChapterImagePriorityGate` 将 `pregenAllowance` 收紧为 `if (maxLimit >= 2) 1 else 0`（3~4 路高并发下预画章最多占 1 路，剩余 1~3 路全留给当前在读章）；② `IllustrationAutomationScheduler.scheduleBook` 跳过队首 `FAILED`/`WAITING_FOR_READER` 阻断章，继续校验并拉起后续 `QUEUED` 章；③ `IllustrationAutomationPipelineScheduler` 改为 `CoroutineStart.LAZY` 先登记 `activeJobs` 与 `invokeOnCompletion` 再 `job.start()`（含启动前取消幂等清理），封死刚启动瞬间点取消的竞态。补齐 `maxPermits=4` 与 `scheduleBook` 跳过队首失败章回归单测。
-- **门禁与遗留**：`check_governance.py` PASS（2004 源码文件，0 违规）；`feature/` 与 `ui/` 零新增硬编码中文；未改 Room 版本/表结构；保留未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/` 及 `scripts/__pycache__/`；`hardcoded-han-baseline.txt` 仅为 CRLF/LF 提示未提交。
-- **待办与下一步**：真机覆盖安装最新 `v1.39-preview` APK 复测：① 生图并发开到 3~4 路时当前章占 2~3 路全速出图、预画章最多占 1 路；② 队首章失败后重进书籍或重开自动配图仍能正常拉起后续排队章；③ 单章规划/生成瞬间点取消能精确中止且不拖停兄弟章节；④ 通知栏始终优先锁定当前在读章进度。
+- **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 已改名为 `upstream`，推送地址锁定为 `DISABLED`，仅只读参考、严禁推送。
+- **最新关键提交**：基于 v1.39.10 交接 `27313e2`（完整保留全部迭代历史）建立 `main`；随后为本次仓库整理提交（`[skip ci]`，见 `git log -1`）。
+- **工作流调整**：`.github/workflows/android-ci.yml` 移除 `push` / `pull_request` 自动触发，仅保留 `workflow_dispatch:`；`.github/workflows/cloud-dev-verify.yml` 在 `on.push.branches` 增加 `main`（保留 `feature/**`、`cloud/**`），差异基线改取 `origin/main`；`.github/workflows/release.yml` 发布说明路径改到 `docs/archive/releases/`。
+- **门面更新**：`README.md` / `README.zh-CN.md` 顶部改为个人定制版说明与 `wxz1844113521-lab/MoRead` 的 `v1.39-preview` Release 下载入口，并保留基于原作者 `ovo066/MoRead`（GPL-3.0）二开的致谢、原仓链接与许可说明。
+- **线上清理**：删除 `fork` 旧分支 `feature/novelai-worldbook-rebuild`、`develop`、`feature/v139-illustration-flow-redesign`、`archive/task-a-20261210`，本地仅保留 `main`；删除 `fork` 与本地 6 个无效旧测试标签 `debug-latest`、`performance-20261215`、`performance-20261215-center`、`performance-20261215-center2`、`performance-20261215-chapter-flow`、`performance-latest`；`v1.39-preview`、`v1.6.0`、`baseline/moread-1.28.0` 原样保留。
+- **仓库整理**：`docs/` 历史阶段文档归档至 `docs/archive/`（`handoffs/`、`plans/`、`releases/`、`reviews/`、`GOVERNANCE_REPORT-2026-12-07.md`、旧规划与评估文档）；顶层保留 `AGENT_HANDOFF.md`、`images/`、`BUILD_NOTES.md`、`CODE_MAP.md`、`LOCALIZATION.md`、`READER_STYLE_CSS.md`、`TABLET_UI.md`、`WORKTREE_GUIDE.md`；`FilmMaster_DNA_精简视觉设定集.json` 无代码/脚本引用，移入 `docs/archive/`；清理未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt` 与 `scripts/__pycache__/`，`.gitignore` 增加 `__pycache__/` 与 `*.pyc`；还原 `hardcoded-han-baseline.txt` 换行符差异。
+- **门禁与工作区**：`python3 scripts/check_governance.py` PASS（0 违规）；`git status` 完全干净；未改动 `app/src/main/` 任何正式业务代码。
+- **保留未删项**：`v1.39-preview` 标签与 Release 未删除或覆盖；上级目录 `_phone_backup`、`KeyNest`、`_research`、`_stda`、`ST导演蒸馏交付_20261217` 及 `.md` 文档未触碰。
+- **待办与下一步**：真机覆盖安装最新 `v1.39-preview` APK 复测 v1.39.10 的四项（3~4 路并发当前章优先、队首章失败后恢复后续排队章、单章取消竞态、通知栏当前章优先）；GitHub 网页端可按需确认仓库可见性等设置。
 
 ---
 
 ## 历史记录
+
+### 快照（2026-12-23 12:51 +08:00 · v1.39.10：双章并发调度与优先级全量修复 + 3 处收口优化云端全绿发包）
+
+- **活跃分支与远端（当时）**：`feature/v139-illustration-flow-redesign`（仅推 `fork` = `wxz1844113521-lab/MoRead`，严禁推 `origin` / 擅自合 `develop`）；基线 `develop` 已同步 `fork/develop`（`fda9785`），旧快照 `feature/task-a` 已归档至 `fork/archive/task-a-20261210`（`8fcc374`）。后续整理见顶部快照。
+- **最新关键提交（远端 `fork`）**：v1.39.10 主提交（含 8 项 review 修复与 3 处收口优化）`c787156` → `autoAdopt` 变量作用域修复 `3c49be3`（APK 对应）→ 交接账本同步 `27313e2`（`[skip ci]`）；前序 v1.39.9 为 `2e19519` / `3ecc1d4`。
+- **云端验收与 APK**：GitHub Actions run `#51248562498` 全绿（`2026-12-23T04:37:05Z` → `04:50:41Z`；**20 套件，106/106 单测全过**，0 失败/错误/跳过：含 `V13910ConcurrencySchedulingTest`(7)、`V13910ReviewFixesTest`(6)、`V13910StreamingRecoverRaceTest`(1)、`IllustrationAutomationAvailabilityTest`(17)、`IllustrationAutomationCancelAndGuardTest`(5)、`V1399*`、`BackgroundLlmGateTest`、`IllustrationPlanningThrottleTest`、`IllustrationLiveProgressStoreTest`、`V1395FlowPipelineTest`、`V1396PlaceholderAndReplanTest`、`HardcodedTextRatchetTest`）；已覆盖发布 `v1.39-preview` → `MoRead-v1.39-preview-performance.apk`（**28.28 MB / 29,650,383 字节**，更新于 `2026-12-23T04:50:38Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **本轮完成（v1.39.10）**：
+  - **并发调度与优先级全量落地 + 8 项 review 修复**：`BackgroundLlmGate` 统一独占/双并发信号量与交错启动；`ChapterImagePriorityGate` 按 `bookId` 动态重算当前章并支持快车道预留；`IllustrationAutomationPipelineScheduler` 接入任务流/并发流实时唤醒、单章精确取消与 `settledTaskStamps` 防忙轮询；新增 `AutomationForegroundArbiter` 锁定通知栏优先展示当前在读章；`IllustrationLiveProgressStore` 支持 `requestKey` 去重；`StreamingChapterIllustrationPipeline` 注册 `activeGeneratingSessions` 防并发 `recover()` 误标中断（并修复 `autoAdopt` 作用域编译错误）。
+  - **3 处收口优化与单测**：① `ChapterImagePriorityGate` 将 `pregenAllowance` 收紧为 `if (maxLimit >= 2) 1 else 0`（3~4 路高并发下预画章最多占 1 路，剩余 1~3 路全留给当前在读章）；② `IllustrationAutomationScheduler.scheduleBook` 跳过队首 `FAILED`/`WAITING_FOR_READER` 阻断章，继续校验并拉起后续 `QUEUED` 章；③ `IllustrationAutomationPipelineScheduler` 改为 `CoroutineStart.LAZY` 先登记 `activeJobs` 与 `invokeOnCompletion` 再 `job.start()`（含启动前取消幂等清理），封死刚启动瞬间点取消的竞态。补齐 `maxPermits=4` 与 `scheduleBook` 跳过队首失败章回归单测。
+- **当时门禁与遗留**：`check_governance.py` PASS（2004 源码文件，0 违规）；`feature/` 与 `ui/` 零新增硬编码中文；未改 Room 版本/表结构；当时保留未跟踪草稿 `V134UiGalleryPreviewTest.kt`、`V135UiGalleryPreviewTest.kt`、`docs/reviews/` 及 `scripts/__pycache__/`（已在本次整理中清理/归档）；`hardcoded-han-baseline.txt` 仅为 CRLF/LF 提示未提交。
 
 ### 快照（2026-12-23 09:46 +08:00 · v1.39.9：NSFW 空外貌修复 + 章间流水线重叠与规划并发(1/2) + 排队进度条误显修复）
 

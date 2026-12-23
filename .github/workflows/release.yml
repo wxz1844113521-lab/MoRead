@@ -101,7 +101,7 @@ jobs:
           TITLE="墨知 ${RELEASE_TAG#v}"
           APK_PATH=$(find dist -maxdepth 1 -type f -name '*.apk' -print -quit)
 
-          NOTES_PATH="docs/releases/${RELEASE_TAG}.md"
+          NOTES_PATH="docs/archive/releases/${RELEASE_TAG}.md"
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             if test -s "$NOTES_PATH"; then
               gh release create "$RELEASE_TAG" --verify-tag --notes-file "$NOTES_PATH" --latest --title "$TITLE"

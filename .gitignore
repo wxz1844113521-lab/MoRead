@@ -56,3 +56,7 @@ keystore.properties
 
 # Windows cache created from an unexpanded environment-variable path
 /%SystemDrive%/
+
+# Python bytecode cache
+__pycache__/
+*.pyc

@@ -37,8 +37,10 @@ MoRead 是为用户量身打造的**纸墨感个人沉浸阅读器**，长期随
 
 ## 四、仓库与分支边界
 
-- **只推送到个人 fork**（`wxz1844113521-lab/MoRead`）的 `feature/**` 或 `cloud/**` 分支（同步基线时才推 `fork/develop`）。
-- 除非用户明确要求，**绝不推送到上游 `origin`（`ovo066/MoRead`），绝不合并到 `develop` 或 `main`**。
+- **主分支为 `main`**，远端为个人 fork `fork`（`wxz1844113521-lab/MoRead`）；所有推送、分支与标签操作仅限 `fork`。
+- 原上游 `ovo066/MoRead` 已改名为远端 `upstream`，**仅只读参考**，其推送地址已锁定为 `DISABLED`：严禁向 `upstream` 推送、删除分支/标签或发起合并。
+- `main` 日常提交直接推送到 `fork/main`（常规为快进推送，不强推）；`feature/**` 与 `cloud/**` 仍可用于云端验证分支。
+- `v1.39-preview` 是用户手机下载 APK 的直链标签，由云端工作流维护，严禁手动删除、覆盖或改名。
 - 严禁将密钥、API Key、Token、`keystore.properties`、`*.jks`、`*.keystore`、`local.properties` 或 `*.apk` 提交进仓库。
 
 ## 五、职责分工：云端沙箱写代码，GitHub Actions 跑重构建

@@ -3,6 +3,7 @@ name: Cloud Dev Verify & UI Preview
 on:
   push:
     branches:
+      - "main"
       - "feature/**"
       - "cloud/**"
   workflow_dispatch:
@@ -125,10 +126,10 @@ jobs:
                 TEST_ARGS+=(--tests "*${cls}")
               done < <(find app/src/test -type f -name '*Ui*PreviewTest.kt' | sort)
             fi
-            git fetch --no-tags origin develop:refs/remotes/origin/develop 2>/dev/null || true
+            git fetch --no-tags origin main:refs/remotes/origin/main 2>/dev/null || true
             DIFF_BASE=""
-            if git rev-parse --verify origin/develop >/dev/null 2>&1; then
-              DIFF_BASE="$(git merge-base HEAD origin/develop || true)"
+            if git rev-parse --verify origin/main >/dev/null 2>&1; then
+              DIFF_BASE="$(git merge-base HEAD origin/main || true)"
             fi
             if [[ -z "$DIFF_BASE" && -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
               DIFF_BASE="$BEFORE_SHA"
