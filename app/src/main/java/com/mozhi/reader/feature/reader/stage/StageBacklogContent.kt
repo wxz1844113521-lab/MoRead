@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.sp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.novel.VnIllustrationAct
 import com.mozhi.reader.core.stage.BeatKind
-import com.mozhi.reader.core.stage.StageChapter
 import com.mozhi.reader.feature.reader.novelvn.VnIllustrationActsList
 import com.mozhi.reader.ui.components.MoReadSegmented
 import com.mozhi.reader.ui.theme.MoReadSpacing
