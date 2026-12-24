@@ -168,18 +168,18 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         val selectionText = passages.joinToString("\n\n") { it.text.trim() }
         val selections = resolveCharacterSelections(chapterContext, selectionText, overrides.selectedCharacterKeys)
         val resolvedImage = runtime.clients.imageGeneration(effectiveSchemeId)
-        val preservePermanentOnly = overrides.isNsfw || chapterContext.characters.any { it.outfitSplitActive && it.wardrobe.isBlank() }
-        val effectiveInstruction = SelectionDirectComicSupport.buildEffectiveInstruction(
-            overrides, resolvedImage.client.capabilities.tags, preservePermanentOnly
-        )
         val baseInput = runtime.snapshot(
             bookId = bookId,
             chapterIndex = chapterIndex,
             passages = passages,
             selections = selections,
             schemeId = effectiveSchemeId,
-            instruction = effectiveInstruction,
+            instruction = "",
             fullChapterAuthorized = false
+        )
+        val preservePermanentOnly = overrides.isNsfw || baseInput.characterSnapshot.any { it.outfitSplitActive && it.wardrobe.isBlank() }
+        val effectiveInstruction = SelectionDirectComicSupport.buildEffectiveInstruction(
+            overrides, resolvedImage.client.capabilities.tags, preservePermanentOnly
         )
         val stylePreset = overrides.stylePresetId?.let { id ->
             runtime.stylePresets.load().presets.firstOrNull { it.id == id }
@@ -233,7 +233,7 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         val session = directService.repository.create(
             input = overriddenInput,
             groups = listOf(passages.map { it.id }),
-            proposals = listOf(ProposedShot(passages.map { it.id }, summary, survivingCharacterKeys)),
+            proposals = listOf(ProposedShot(passageIds = passages.map { it.id }, summary = summary, characterKeys = survivingCharacterKeys)),
             windows = listOf(window)
         )
         val shot = session.shots.first()
