@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -207,11 +208,20 @@ fun UnifiedCharacterCardRow(
         }
     }.joinToString(" · ")
 
+    val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val secondaryInk = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.92f else 0.84f)
+    val aliasInk = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.88f else 0.78f)
+    val placeholderInk = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.74f else 0.66f)
+    val lockTint = MaterialTheme.colorScheme.primary.copy(alpha = if (isLightSurface) 0.92f else 0.84f)
+    val previewIconTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.90f else 0.82f)
+    val formattedAliases = remember(card.aliases) {
+        card.aliases.split(',', '，', '、').map(String::trim).filter(String::isNotEmpty).joinToString("、")
+    }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLightSurface) 0.44f else 0.34f)),
         modifier = modifier.fillMaxWidth().testTag("unified-char-card-${card.characterKey}")
     ) {
         Row(
@@ -225,37 +235,29 @@ fun UnifiedCharacterCardRow(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = card.name,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (card.aliases.isNotBlank()) {
-                        Text(
-                            text = card.aliases.replace(',', '、'),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
                     if (card.narrativeRole == CharacterRole.PROTAGONIST) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isLightSurface) 0.94f else 0.85f)
                         ) {
                             Text(
                                 text = stringResource(R.string.sw_char_badge_protagonist),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                             )
                         }
                     }
@@ -263,23 +265,31 @@ fun UnifiedCharacterCardRow(
                         Icon(
                             imageVector = Icons.Outlined.Lock,
                             contentDescription = stringResource(R.string.sw_char_badge_locked),
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.76f),
-                            modifier = Modifier.size(13.dp)
+                            tint = lockTint,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
+                }
+                if (formattedAliases.isNotEmpty()) {
+                    Text(
+                        text = formattedAliases,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = aliasInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 Text(
                     text = summaryText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (hasAppearance) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f),
+                    color = if (hasAppearance) secondaryInk else placeholderInk,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = metaLine,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isLightSurface) 0.92f else 0.84f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -291,7 +301,7 @@ fun UnifiedCharacterCardRow(
                 Icon(
                     imageVector = Icons.Outlined.VolumeUp,
                     contentDescription = stringResource(R.string.sw_char_preview_voice),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = previewIconTint,
                     modifier = Modifier.size(19.dp)
                 )
             }

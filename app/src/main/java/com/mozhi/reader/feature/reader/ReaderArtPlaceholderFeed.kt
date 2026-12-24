@@ -44,12 +44,14 @@ internal fun buildMergedEmbeddedArt(
         val caption = image.displayName.trim().takeIf { it.isNotEmpty() }
             ?: image.sourceText.trim().take(18).takeIf { it.isNotEmpty() }?.let { if (it.length >= 18) "$it…" else it }
             ?: by?.let { String.format(artCaptionBy, it) } ?: artCaption
+        val panelCount = com.mozhi.reader.ai.media.ImageRecipeCodec.decode(image.recipeJson)?.comicPanelCount ?: 1
         mark.chapterIndex to EmbeddedArt(
             anchor = mark.startCharOffset, imagePath = image.imagePath, illustrationId = image.id,
             sourceOffset = image.charOffset, pixelWidth = image.pixelWidth, pixelHeight = image.pixelHeight,
             caption = caption, widthFraction = displayMode.widthFraction, heightFraction = displayMode.heightFraction,
             displayModeKey = displayMode.key, allowShrinkToFit = displayMode.allowShrinkToFit,
-            forcePageBreak = displayMode.forcePageBreak, collapsedStrip = displayMode.collapsedStrip
+            forcePageBreak = displayMode.forcePageBreak, collapsedStrip = displayMode.collapsedStrip,
+            comicPanelCount = panelCount
         )
     }.groupBy({ it.first }, { it.second })
     return if (placeholders.isEmpty()) realArt

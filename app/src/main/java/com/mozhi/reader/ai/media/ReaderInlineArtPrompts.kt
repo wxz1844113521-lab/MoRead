@@ -59,13 +59,18 @@ object ReaderInlineArtPrompts {
     fun inlineRecipeFor(
         art: com.mozhi.reader.core.database.entity.IllustrationEntity,
         positive: String,
-        negativeOverride: String? = null
+        negativeOverride: String? = null,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
     ): ImageRecipe {
         val decoded = ImageRecipeCodec.decode(art.recipeJson)
         val base = decoded ?: ImageRecipe(
             style = StyleSpec(presetId = "", natural = "", tags = "", negative = "", fixedPositive = ""),
             purpose = ImagePurpose.INLINE
         )
+        val effectivePanelCount = if (panelMode.isMultiPanel) panelMode.panelCount else decoded?.comicPanelCount ?: 1
+        val effectiveSize = if (panelMode.isMultiPanel) {
+            ComicPanelPromptSupport.preferredCanvasSize(panelMode, base.size)
+        } else base.size
         return base.copy(
             style = base.style.copy(
                 referenceIds = emptyList(),
@@ -78,6 +83,7 @@ object ReaderInlineArtPrompts {
             references = emptyList(),
             seed = null,
             seedIsAutomatic = false,
+            size = effectiveSize,
             backend = "",
             promptOverride = positive,
             generationChannelPresetId = null,
@@ -98,7 +104,8 @@ object ReaderInlineArtPrompts {
             savedAudit = null,
             editSourceVersion = null,
             planStatus = ImagePlanStatus.READY,
-            planFailureReason = ""
+            planFailureReason = "",
+            comicPanelCount = effectivePanelCount
         )
     }
 }

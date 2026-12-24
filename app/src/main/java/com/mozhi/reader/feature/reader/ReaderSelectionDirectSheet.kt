@@ -77,7 +77,10 @@ fun ReaderSelectionDirectSheet(
     onClickGenerate: () -> Unit,
     onClickMode: () -> Unit = {},
     onClickStyle: () -> Unit = {},
-    onClickScheme: () -> Unit = {}
+    onClickScheme: () -> Unit = {},
+    onSelectGateMode: (SelectionDirectGateMode) -> Unit = {},
+    onSelectPanelMode: (com.mozhi.reader.ai.media.ComicPanelMode) -> Unit = {},
+    onCancelBusy: () -> Unit = {}
 ) {
     MoReadBottomSheet(
         onDismissRequest = onDismiss,
@@ -87,23 +90,15 @@ fun ReaderSelectionDirectSheet(
         scrimColor = palette?.scrim ?: BottomSheetDefaults.ScrimColor
     ) {
         ReaderSelectionDirectContent(
-            state = state,
-            palette = palette,
-            onDismiss = onDismiss,
-            onToggleNsfw = onToggleNsfw,
-            onToggleHighFidelity = onToggleHighFidelity,
-            onOpenUncensoredConfig = onOpenUncensoredConfig,
-            onToggleCharacter = onToggleCharacter,
-            onEditCharacter = onEditCharacter,
-            onDraftPositiveChange = onDraftPositiveChange,
-            onDraftNegativeChange = onDraftNegativeChange,
-            onDraftCharacterPromptChange = onDraftCharacterPromptChange,
-            onClearDraft = onClearDraft,
-            onClickDraftPrompt = onClickDraftPrompt,
-            onClickGenerate = onClickGenerate,
-            onClickMode = onClickMode,
-            onClickStyle = onClickStyle,
-            onClickScheme = onClickScheme
+            state = state, palette = palette, onDismiss = onDismiss,
+            onToggleNsfw = onToggleNsfw, onToggleHighFidelity = onToggleHighFidelity,
+            onOpenUncensoredConfig = onOpenUncensoredConfig, onToggleCharacter = onToggleCharacter,
+            onEditCharacter = onEditCharacter, onDraftPositiveChange = onDraftPositiveChange,
+            onDraftNegativeChange = onDraftNegativeChange, onDraftCharacterPromptChange = onDraftCharacterPromptChange,
+            onClearDraft = onClearDraft, onClickDraftPrompt = onClickDraftPrompt,
+            onClickGenerate = onClickGenerate, onClickMode = onClickMode,
+            onClickStyle = onClickStyle, onClickScheme = onClickScheme,
+            onSelectGateMode = onSelectGateMode, onSelectPanelMode = onSelectPanelMode, onCancelBusy = onCancelBusy
         )
     }
 }
@@ -127,7 +122,10 @@ fun ReaderSelectionDirectContent(
     onClickGenerate: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onClickMode: () -> Unit = {},
     onClickStyle: () -> Unit = {},
-    onClickScheme: () -> Unit = {}
+    onClickScheme: () -> Unit = {},
+    onSelectGateMode: (SelectionDirectGateMode) -> Unit = {},
+    onSelectPanelMode: (com.mozhi.reader.ai.media.ComicPanelMode) -> Unit = {},
+    onCancelBusy: () -> Unit = {}
 ) {
     var excerptExpanded by remember { mutableStateOf(false) }
     val ink = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface
@@ -187,6 +185,13 @@ fun ReaderSelectionDirectContent(
                 Icon(Icons.Outlined.Close, stringResource(R.string.i18n_cleanup_close), tint = ink)
             }
         }
+
+        // Restrained dual-gate toggle: Direct (default) vs Draft-first spacious Chinese confirm
+        SelectionDirectGateToggle(
+            mode = state.gateMode, onSelect = onSelectGateMode,
+            ink = ink, muted = muted, accent = if (state.isNsfw) nsfwAccent else accent,
+            surfaceColor = cardBg, borderColor = hairline
+        )
 
         // Scrollable middle body so bottom action buttons always stay anchored
         Column(
@@ -373,6 +378,15 @@ fun ReaderSelectionDirectContent(
                 }
             }
 
+            // Single-line paper-ink frame format wheel entry (no FilterChip wall)
+            ComicPanelSettingRow(
+                mode = state.panelMode, onSelect = onSelectPanelMode,
+                ink = ink, muted = muted, accent = if (state.isNsfw) nsfwAccent else accent,
+                surfaceColor = cardBg, borderColor = hairline,
+                pickerContainerColor = palette?.glassStrong ?: MaterialTheme.colorScheme.surface,
+                testTag = "selection-direct-panel-format-row"
+            )
+
             // 5. Streamlined prompt editor
             AnimatedVisibility(visible = state.draftExpanded) {
                 ReaderSelectionDirectPromptEditor(
@@ -396,100 +410,55 @@ fun ReaderSelectionDirectContent(
             }
         }
 
-        // 6. Pinned bottom dual action buttons
+        // 6. Pinned bottom dual action buttons (clean cancel while busy)
+        val draftFirst = state.gateMode == SelectionDirectGateMode.DRAFT_FIRST
+        val busy = state.isDrafting || state.isGenerating
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedButton(
-                onClick = onClickDraftPrompt,
-                enabled = !state.isDrafting && !state.isGenerating,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, hairline),
-                modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("selection-direct-draft-btn")
-            ) {
-                if (state.isDrafting) {
-                    CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.v139_direct_drafting))
-                } else {
-                    Text(
-                        stringResource(
-                            if (state.draftExpanded) R.string.v139_direct_action_redraft
-                            else R.string.v139_direct_action_draft
-                        )
-                    )
+            if (busy) {
+                OutlinedButton(
+                    onClick = onCancelBusy, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, hairline),
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("selection-direct-cancel-btn")
+                ) {
+                    Text(stringResource(if (state.isDrafting) R.string.sw2_gate_cancel_draft else R.string.sw2_gate_cancel_gen), color = ink)
+                }
+            } else if (!draftFirst) {
+                OutlinedButton(
+                    onClick = onClickDraftPrompt, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, hairline),
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("selection-direct-draft-btn")
+                ) {
+                    Text(stringResource(if (state.draftExpanded) R.string.v139_direct_action_redraft else R.string.v139_direct_action_draft))
                 }
             }
             Button(
-                onClick = onClickGenerate,
-                enabled = !state.isDrafting && !state.isGenerating,
+                onClick = if (draftFirst) onClickDraftPrompt else onClickGenerate,
+                enabled = !busy,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (state.isNsfw) nsfwAccent else accent,
                     contentColor = if (state.isNsfw) Color.White else onAccent
                 ),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1.3f).heightIn(min = 46.dp).testTag("selection-direct-generate-btn")
+                modifier = Modifier.weight(1.3f).heightIn(min = 46.dp).testTag(if (draftFirst) "selection-direct-draft-btn" else "selection-direct-generate-btn")
             ) {
-                if (state.isGenerating) {
-                    CircularProgressIndicator(
-                        Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = if (state.isNsfw) Color.White else onAccent
-                    )
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = if (state.isNsfw) Color.White else onAccent)
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.v139_direct_generating))
+                    Text(stringResource(if (state.isDrafting) R.string.v139_direct_drafting else R.string.v139_direct_generating))
                 } else {
                     Text(
                         stringResource(
-                            if (state.draftExpanded) R.string.v139_direct_action_generate_from_draft
-                            else R.string.v139_direct_action_generate
+                            when {
+                                draftFirst -> R.string.sw2_gate_action_draft
+                                state.draftExpanded -> R.string.v139_direct_action_generate_from_draft
+                                else -> R.string.sw2_gate_action_generate
+                            }
                         ),
                         fontWeight = FontWeight.SemiBold
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun HeaderTogglePill(
-    label: String,
-    active: Boolean,
-    activeColor: Color,
-    muted: Color,
-    surfaceColor: Color,
-    borderColor: Color,
-    tag: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = if (active) activeColor.copy(alpha = 0.14f) else surfaceColor,
-        border = BorderStroke(1.dp, if (active) activeColor.copy(alpha = 0.55f) else borderColor),
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Box(
-                Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(if (active) activeColor else muted.copy(alpha = 0.45f))
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (active) activeColor else muted
-            )
         }
     }
 }

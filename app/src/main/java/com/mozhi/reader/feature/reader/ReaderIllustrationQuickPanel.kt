@@ -94,7 +94,9 @@ internal fun ReaderIllustrationQuickPanel(
     liveProgressMap: Map<Pair<Long, Int>, ChapterIllustrationLiveProgress> = emptyMap(),
     onClickScheme: (() -> Unit)? = null,
     onClickMode: (() -> Unit)? = null,
-    onClickCharacters: (() -> Unit)? = null
+    onClickCharacters: (() -> Unit)? = null,
+    autoComicStrategy: Int = 0,
+    onAutoComicStrategyChange: (Int) -> Unit = {}
 ) {
     val ink = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface
     val muted = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
@@ -143,13 +145,9 @@ internal fun ReaderIllustrationQuickPanel(
             bookId = bookId,
             liveProgressMap = liveProgressMap,
             onClickScheme = onClickScheme,
-            onClickMode = onClickMode,
-            onClickCharacters = onClickCharacters,
-            ink = ink,
-            muted = muted,
-            accent = accent,
-            onAccent = onAccent,
-            hairline = hairline
+            onClickMode = onClickMode, onClickCharacters = onClickCharacters,
+            autoComicStrategy = autoComicStrategy, onAutoComicStrategyChange = onAutoComicStrategyChange,
+            ink = ink, muted = muted, accent = accent, onAccent = onAccent, hairline = hairline
         )
     }
 }
@@ -191,6 +189,8 @@ internal fun ReaderIllustrationQuickPanelContent(
     onClickScheme: (() -> Unit)? = null,
     onClickMode: (() -> Unit)? = null,
     onClickCharacters: (() -> Unit)? = null,
+    autoComicStrategy: Int = 0,
+    onAutoComicStrategyChange: (Int) -> Unit = {},
     ink: Color = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface,
     muted: Color = palette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant,
     accent: Color = palette?.accent ?: MaterialTheme.colorScheme.primary,
@@ -436,12 +436,8 @@ internal fun ReaderIllustrationQuickPanelContent(
                         )
                     }
                 }
-                ReaderIllustrationShotLimitRow(
-                    maxShotsPerChapter = maxShotsPerChapter,
-                    onMaxShotsPerChapterChange = onMaxShotsPerChapterChange,
-                    ink = ink,
-                    muted = muted
-                )
+                ReaderIllustrationShotLimitRow(maxShotsPerChapter, onMaxShotsPerChapterChange, ink, muted)
+                ReaderComicStrategyRow(autoComicStrategy, onAutoComicStrategyChange, ink, muted)
             }
         }
 

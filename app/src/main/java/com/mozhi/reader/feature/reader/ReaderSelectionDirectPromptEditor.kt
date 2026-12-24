@@ -63,7 +63,13 @@ data class SelectionDirectSheetState(
     val draftCharacterPrompts: List<String> = emptyList(),
     val draftWarning: String? = null,
     val isDrafting: Boolean = false,
-    val isGenerating: Boolean = false
+    val isGenerating: Boolean = false,
+    val gateMode: SelectionDirectGateMode = SelectionDirectGateMode.DIRECT,
+    val panelMode: com.mozhi.reader.ai.media.ComicPanelMode = com.mozhi.reader.ai.media.ComicPanelMode.SINGLE,
+    val draftConfirmOpen: Boolean = false,
+    val draftChineseOverview: String = "",
+    val draftPanelsZh: List<String> = emptyList(),
+    val quickModifier: String = ""
 )
 
 /**

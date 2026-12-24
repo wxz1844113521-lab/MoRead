@@ -24,6 +24,8 @@ import com.mozhi.reader.ai.illustrationv2.fingerprint
 import com.mozhi.reader.ai.illustrationv2.freezeDirectedPrompt
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.lorebook.LoreMatcher
+import com.mozhi.reader.ai.media.ComicPanelMode
+import com.mozhi.reader.ai.media.ComicPanelPromptSupport
 import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
@@ -49,7 +51,11 @@ data class SelectionDirectOverrides(
     val stylePresetId: String? = null,
     val directorPresetId: String? = null,
     val selectedCharacterKeys: Set<String>? = null,
-    val extraInstruction: String = ""
+    val extraInstruction: String = "",
+    val panelMode: ComicPanelMode = ComicPanelMode.SINGLE,
+    val panelDrafts: List<String> = emptyList(),
+    val preferChineseDraft: Boolean = false,
+    val quickModifier: String = ""
 )
 
 data class SelectionDirectDraft(
@@ -71,7 +77,10 @@ data class SelectionDirectDraft(
     val promptModelLabel: String,
     val isNsfw: Boolean,
     val highFidelity: Boolean = false,
-    val draftWarning: String? = null
+    val draftWarning: String? = null,
+    val panelMode: ComicPanelMode = ComicPanelMode.SINGLE,
+    val chineseDescription: String = "",
+    val panelDescriptionsZh: List<String> = emptyList()
 )
 
 data class SelectionDirectResult(
@@ -159,7 +168,10 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         val selectionText = passages.joinToString("\n\n") { it.text.trim() }
         val selections = resolveCharacterSelections(chapterContext, selectionText, overrides.selectedCharacterKeys)
         val resolvedImage = runtime.clients.imageGeneration(effectiveSchemeId)
-        val effectiveInstruction = buildEffectiveInstruction(overrides, resolvedImage.client.capabilities.tags)
+        val preservePermanentOnly = overrides.isNsfw || chapterContext.characters.any { it.outfitSplitActive && it.wardrobe.isBlank() }
+        val effectiveInstruction = SelectionDirectComicSupport.buildEffectiveInstruction(
+            overrides, resolvedImage.client.capabilities.tags, preservePermanentOnly
+        )
         val baseInput = runtime.snapshot(
             bookId = bookId,
             chapterIndex = chapterIndex,
@@ -184,7 +196,10 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         }
         val directorSnapshot = buildDirectorSnapshot(directorPreset, stylePreset, overrides.isNsfw)
         val settingsApi = resolvedImage.settings
-        val styleSize = settingsApi?.let { stylePresetTargetSize(stylePreset, it) } ?: baseInput.recipe.size
+        val styleSize = SelectionDirectComicSupport.resolveSizeForPanelMode(
+            overrides.panelMode,
+            settingsApi?.let { stylePresetTargetSize(stylePreset, it) } ?: baseInput.recipe.size
+        )
         val baseStyleGen = settingsApi?.let { stylePresetGenerationParameters(stylePreset, it) } ?: baseInput.recipe.generation
         val styleGen = if (overrides.highFidelity && settingsApi != null) {
             HighFidelityPromptSupport.enhanceGenerationParameters(baseStyleGen, settingsApi)
@@ -195,7 +210,8 @@ class SelectionDirectIllustrationEngine @Inject constructor(
                     nsfw = overrides.isNsfw,
                     size = styleSize,
                     generation = styleGen,
-                    taskInstruction = effectiveInstruction
+                    taskInstruction = effectiveInstruction,
+                    comicPanelCount = overrides.panelMode.panelCount
                 ),
                 director = directorSnapshot
             ),
@@ -217,13 +233,7 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         val session = directService.repository.create(
             input = overriddenInput,
             groups = listOf(passages.map { it.id }),
-            proposals = listOf(
-                ProposedShot(
-                    passageIds = passages.map { it.id },
-                    summary = summary,
-                    characterKeys = survivingCharacterKeys
-                )
-            ),
+            proposals = listOf(ProposedShot(passages.map { it.id }, summary, survivingCharacterKeys)),
             windows = listOf(window)
         )
         val shot = session.shots.first()
@@ -243,34 +253,25 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             characterNotes, window, selectionText, overriddenInput.recipe.taskInstruction
         )
         val scene = promptResolver.runWithContentFilterFallback(
-            isNsfw = overrides.isNsfw,
-            role = ModelRole.IMAGE_PROMPT,
-            preferUncensored = overrides.useUncensoredModel
+            isNsfw = overrides.isNsfw, role = ModelRole.IMAGE_PROMPT, preferUncensored = overrides.useUncensoredModel
         ) { chat ->
             promptModelLabel = "${chat.provider.name} · ${chat.modelName}"
-            val options = chat.options.copy(
+            val opts = chat.options.copy(
                 temperature = overriddenInput.director.temperature ?: chat.options.temperature,
                 topP = overriddenInput.director.topP ?: chat.options.topP,
                 maxTokens = overriddenInput.director.maxTokens ?: chat.options.maxTokens,
                 reasoning = null
             )
-            val raw = ChatStreamSupport.chatStreamingWithRetry(chat.client, messages, options)
-            DirectorPromptBuilder.cleanOutput(overriddenInput.director, raw)
+            DirectorPromptBuilder.cleanOutput(overriddenInput.director, ChatStreamSupport.chatStreamingWithRetry(chat.client, messages, opts))
         }
         val basePlan = DirectorPlan(
             recipe = overriddenInput.recipe.copy(
                 style = overriddenInput.recipe.style.copy(tags = "", natural = "", fixedPositive = "", negative = ""),
-                cast = emptyList(),
-                frozenCharacterPrompts = null,
-                characterCenters = emptyList(),
-                promptOverride = "",
-                exactRequest = false,
-                savedAudit = null,
-                automaticRouting = false,
-                useAdvancedRules = false
+                cast = emptyList(), frozenCharacterPrompts = null, characterCenters = emptyList(),
+                promptOverride = "", exactRequest = false, savedAudit = null,
+                automaticRouting = false, useAdvancedRules = false
             ),
-            scene = scene,
-            hits = hits
+            scene = scene, hits = hits
         )
         val frozen = freezeDirectedPrompt(
             input = overriddenInput,
@@ -287,13 +288,26 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             }
         }
         val sanitizedNegative = if (overrides.isNsfw) NsfwPromptSanitizer.sanitizeNegativePrompt(frozen.negative) else frozen.negative
+        val panelPositive = SelectionDirectComicSupport.injectPanelStructure(
+            positive = frozen.positive,
+            mode = overrides.panelMode,
+            panelDescriptions = overrides.panelDrafts,
+            useTags = resolvedImage.client.capabilities.tags,
+            novelAiV5 = ComicPanelPromptSupport.isNovelAiV5(settingsApi)
+        )
         val boundRecipe = with(runtime.gateway) {
             frozen.recipe.copy(
                 nsfw = overrides.isNsfw,
+                comicPanelCount = overrides.panelMode.panelCount,
+                promptOverride = panelPositive,
                 style = frozen.recipe.style.copy(negative = sanitizedNegative)
             ).bindGenerationParameters(overriddenInput, resolvedImage)
         }
+        val (zhOverview, zhPanels) = if (overrides.preferChineseDraft) {
+            generateChineseDraft(selectionText, overrides, characterNotes)
+        } else "" to emptyList()
         val finalFrozen = frozen.copy(
+            positive = panelPositive,
             negative = sanitizedNegative,
             recipe = boundRecipe,
             baseRecipe = boundRecipe,
@@ -332,7 +346,10 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             promptModelLabel = promptModelLabel,
             isNsfw = overrides.isNsfw,
             highFidelity = overrides.highFidelity,
-            draftWarning = if (finalFrozen.draft) "提示词需编辑修正为有效英文后方可出图" else null
+            draftWarning = if (finalFrozen.draft) "提示词需编辑修正为有效英文后方可出图" else null,
+            panelMode = overrides.panelMode,
+            chineseDescription = zhOverview,
+            panelDescriptionsZh = zhPanels
         )
     }
 
@@ -425,41 +442,47 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             context.characters.filter { it.key in explicitKeys }
         } else {
             context.characters.filter { ch ->
-                (listOf(ch.name, ch.key) + ch.aliases)
-                    .map(String::trim)
-                    .filter(String::isNotEmpty)
+                (listOf(ch.name, ch.key) + ch.aliases).map(String::trim).filter(String::isNotEmpty)
                     .any { token -> selectionText.contains(token, ignoreCase = true) }
             }
         }
-        return matched.mapNotNull { ch ->
-            ch.appearances.firstOrNull()?.let { look ->
-                HostCharacterSelection(ch.key, look.id)
-            }
-        }
+        return matched.mapNotNull { ch -> ch.appearances.firstOrNull()?.let { HostCharacterSelection(ch.key, it.id) } }
     }
 
     private fun buildDirectorSnapshot(
         director: com.mozhi.reader.ai.director.DirectorPreset,
         style: com.mozhi.reader.core.illustration.vision.StylePreset?,
         isNsfw: Boolean
-    ): DirectorPresetSnapshot {
-        val base = runtime.styleAwareDirectorSnapshot(director, style)
-        return if (!isNsfw) base else base.copy(
-            negativePrompt = NsfwPromptSanitizer.sanitizeNegativePrompt(base.negativePrompt)
-        )
+    ): DirectorPresetSnapshot = runtime.styleAwareDirectorSnapshot(director, style).let { base ->
+        if (!isNsfw) base else base.copy(negativePrompt = NsfwPromptSanitizer.sanitizeNegativePrompt(base.negativePrompt))
     }
 
-    private fun buildEffectiveInstruction(overrides: SelectionDirectOverrides, useTags: Boolean): String {
-        val base = overrides.extraInstruction.trim()
-        val parts = buildList {
-            if (overrides.isNsfw) {
-                add("NSFW 成人向无审查场景：忠实还原原文中的亲密动作、着装/裸露与神态细节，不要回避或软化描述。")
-            }
-            if (overrides.highFidelity) {
-                add(HighFidelityPromptSupport.buildGuidance(useTags))
-            }
-            if (base.isNotBlank()) add(base)
-        }
-        return parts.joinToString("\n")
+    private suspend fun generateChineseDraft(
+        excerpt: String,
+        overrides: SelectionDirectOverrides,
+        characterNotes: List<Pair<String, String>>
+    ): Pair<String, List<String>> = runCatching {
+        val messages = SelectionDirectComicSupport.buildChineseDraftMessages(
+            excerpt, overrides.panelMode, characterNotes, overrides.extraInstruction, overrides.isNsfw, overrides.quickModifier
+        )
+        val raw = promptResolver.runWithContentFilterFallback(
+            isNsfw = overrides.isNsfw, role = ModelRole.IMAGE_PROMPT, preferUncensored = overrides.useUncensoredModel
+        ) { chat -> ChatStreamSupport.chatStreamingWithRetry(chat.client, messages, chat.options.copy(reasoning = null)) }
+        SelectionDirectComicSupport.parseChineseDraftReply(raw, overrides.panelMode)
+    }.getOrElse { cancelled ->
+        if (cancelled is CancellationException) throw cancelled
+        SelectionDirectComicSupport.fallbackChineseDraft(excerpt, overrides.panelMode)
+    }
+
+    /** Syncs edited Chinese draft into final English/V5 prompt before generation. */
+    suspend fun compileChineseDraftPrompt(
+        draft: SelectionDirectDraft,
+        editedChineseOverview: String,
+        editedPanels: List<String>,
+        panelMode: ComicPanelMode
+    ): String = withContext(Dispatchers.IO) {
+        SelectionDirectComicSupport.compileChineseDraftPrompt(
+            runtime, promptResolver, draft, editedChineseOverview, editedPanels, panelMode
+        )
     }
 }

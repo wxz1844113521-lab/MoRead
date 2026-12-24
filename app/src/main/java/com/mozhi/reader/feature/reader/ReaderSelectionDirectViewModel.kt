@@ -28,6 +28,7 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -71,6 +72,7 @@ class ReaderSelectionDirectViewModel @Inject constructor(
 
     private var cachedChapterContext: HostChapterContext? = null
     private var sfwOnlySchemeIds: Set<String> = emptySet()
+    private var activeTaskJob: Job? = null
 
     fun openForPassages(
         bookId: Long,
@@ -167,7 +169,23 @@ class ReaderSelectionDirectViewModel @Inject constructor(
         )
     }
 
-    fun dismiss() { mutable.value = ReaderSelectionDirectUiState(embedTick = mutable.value.embedTick) }
+    fun dismiss() {
+        cancelBusy()
+        mutable.value = ReaderSelectionDirectUiState(embedTick = mutable.value.embedTick)
+    }
+
+    fun cancelBusy() { activeTaskJob?.cancel(); activeTaskJob = null; mutable.value = mutable.value.copy(sheet = SelectionDirectDraftReducer.clearBusyFlags(mutable.value.sheet)) }
+    fun setGateMode(mode: SelectionDirectGateMode) { mutable.value = mutable.value.copy(sheet = mutable.value.sheet.copy(gateMode = mode)) }
+    fun setPanelMode(mode: com.mozhi.reader.ai.media.ComicPanelMode) { mutable.value = mutable.value.copy(activeDraft = null, sheet = SelectionDirectDraftReducer.switchPanelMode(mutable.value.sheet, mode)) }
+    fun updateDraftChineseOverview(v: String) { mutable.value = mutable.value.copy(sheet = SelectionDirectDraftReducer.updateChineseOverview(mutable.value.sheet, v)) }
+    fun updateDraftChinesePanel(index: Int, v: String) { mutable.value = mutable.value.copy(sheet = SelectionDirectDraftReducer.updateChinesePanel(mutable.value.sheet, index, v)) }
+    fun closeDraftConfirm() { mutable.value = mutable.value.copy(sheet = mutable.value.sheet.copy(draftConfirmOpen = false)) }
+    fun applyQuickTweakAndRedraft(modifierHint: String) {
+        val cur = mutable.value
+        if (cur.sheet.isDrafting || cur.sheet.isGenerating) return
+        mutable.value = cur.copy(sheet = SelectionDirectDraftReducer.appendQuickModifier(cur.sheet, modifierHint))
+        draftPrompt()
+    }
 
     fun toggleNsfw(enabled: Boolean) {
         val current = mutable.value
@@ -322,28 +340,32 @@ class ReaderSelectionDirectViewModel @Inject constructor(
     fun draftPrompt() {
         val cur = mutable.value
         if (cur.sheet.isDrafting || cur.sheet.isGenerating) return
+        val draftFirst = cur.sheet.gateMode == SelectionDirectGateMode.DRAFT_FIRST
         mutable.value = cur.copy(errorMessage = null, sheet = cur.sheet.copy(isDrafting = true))
-        viewModelScope.launch {
+        activeTaskJob = viewModelScope.launch {
             try {
-                val draft = engine.draftPrompt(cur.bookId, cur.chapterIndex, cur.passages, buildOverrides(cur))
+                val draft = engine.draftPrompt(cur.bookId, cur.chapterIndex, cur.passages, buildOverrides(cur, draftFirst))
                 mutable.value = mutable.value.copy(
                     activeDraft = draft,
                     sheet = mutable.value.sheet.copy(
                         isDrafting = false,
-                        draftExpanded = true,
+                        draftExpanded = !draftFirst,
+                        draftConfirmOpen = draftFirst,
                         draftPositive = draft.positive,
                         draftNegative = draft.negative,
                         draftCharacterPrompts = draft.characterPrompts,
                         draftWarning = draft.draftWarning,
-                        promptModelLabel = draft.promptModelLabel
+                        promptModelLabel = draft.promptModelLabel,
+                        draftChineseOverview = draft.chineseDescription,
+                        draftPanelsZh = draft.panelDescriptionsZh
                     )
                 )
             } catch (cancelled: CancellationException) {
+                mutable.value = mutable.value.copy(sheet = mutable.value.sheet.copy(isDrafting = false))
                 throw cancelled
             } catch (missing: UncensoredModelUnavailableException) {
                 mutable.value = mutable.value.copy(
-                    uncensoredMissingDialog = true,
-                    errorMessage = missing.message,
+                    uncensoredMissingDialog = true, errorMessage = missing.message,
                     sheet = mutable.value.sheet.copy(isDrafting = false)
                 )
             } catch (err: Exception) {
@@ -351,6 +373,8 @@ class ReaderSelectionDirectViewModel @Inject constructor(
                     errorMessage = err.message ?: err.javaClass.simpleName,
                     sheet = mutable.value.sheet.copy(isDrafting = false)
                 )
+            } finally {
+                activeTaskJob = null
             }
         }
     }
@@ -359,26 +383,27 @@ class ReaderSelectionDirectViewModel @Inject constructor(
         val cur = mutable.value
         if (cur.sheet.isDrafting || cur.sheet.isGenerating) return
         mutable.value = cur.copy(errorMessage = null, sheet = cur.sheet.copy(isGenerating = true))
-        viewModelScope.launch {
+        activeTaskJob = viewModelScope.launch {
             try {
                 val draft = cur.activeDraft
-                if (cur.sheet.draftExpanded && draft != null) {
-                    engine.generateAndEmbed(
-                        draft = draft,
-                        editedPositive = cur.sheet.draftPositive,
-                        editedNegative = cur.sheet.draftNegative,
-                        editedCharacterPrompts = cur.sheet.draftCharacterPrompts
-                    )
+                if ((cur.sheet.draftExpanded || cur.sheet.draftConfirmOpen) && draft != null) {
+                    val zhChanged = cur.sheet.draftConfirmOpen &&
+                        (cur.sheet.draftChineseOverview.trim() != draft.chineseDescription.trim() ||
+                            cur.sheet.draftPanelsZh != draft.panelDescriptionsZh)
+                    val resolvedPositive = if (zhChanged) {
+                        engine.compileChineseDraftPrompt(draft, cur.sheet.draftChineseOverview, cur.sheet.draftPanelsZh, cur.sheet.panelMode)
+                    } else cur.sheet.draftPositive
+                    engine.generateAndEmbed(draft, resolvedPositive, cur.sheet.draftNegative, cur.sheet.draftCharacterPrompts)
                 } else {
-                    engine.generateDirect(cur.bookId, cur.chapterIndex, cur.passages, buildOverrides(cur))
+                    engine.generateDirect(cur.bookId, cur.chapterIndex, cur.passages, buildOverrides(cur, false))
                 }
                 mutable.value = ReaderSelectionDirectUiState(embedTick = cur.embedTick + 1)
             } catch (cancelled: CancellationException) {
+                mutable.value = mutable.value.copy(sheet = mutable.value.sheet.copy(isGenerating = false))
                 throw cancelled
             } catch (missing: UncensoredModelUnavailableException) {
                 mutable.value = mutable.value.copy(
-                    uncensoredMissingDialog = true,
-                    errorMessage = missing.message,
+                    uncensoredMissingDialog = true, errorMessage = missing.message,
                     sheet = mutable.value.sheet.copy(isGenerating = false)
                 )
             } catch (err: Exception) {
@@ -386,6 +411,8 @@ class ReaderSelectionDirectViewModel @Inject constructor(
                     errorMessage = err.message ?: err.javaClass.simpleName,
                     sheet = mutable.value.sheet.copy(isGenerating = false)
                 )
+            } finally {
+                activeTaskJob = null
             }
         }
     }
@@ -449,14 +476,14 @@ class ReaderSelectionDirectViewModel @Inject constructor(
         }
     }
 
-    private fun buildOverrides(cur: ReaderSelectionDirectUiState): SelectionDirectOverrides =
+    private fun buildOverrides(cur: ReaderSelectionDirectUiState, preferChineseDraft: Boolean): SelectionDirectOverrides =
         SelectionDirectOverrides(
-            isNsfw = cur.sheet.isNsfw,
-            useUncensoredModel = cur.sheet.isNsfw,
-            highFidelity = cur.sheet.highFidelity,
-            schemeId = cur.selectedSchemeId,
+            isNsfw = cur.sheet.isNsfw, useUncensoredModel = cur.sheet.isNsfw,
+            highFidelity = cur.sheet.highFidelity, schemeId = cur.selectedSchemeId,
             stylePresetId = cur.selectedStyleId,
             selectedCharacterKeys = cur.sheet.characters.filter { it.selected }.map { it.key }.toSet(),
-            extraInstruction = cur.extraInstruction
+            extraInstruction = cur.extraInstruction, panelMode = cur.sheet.panelMode,
+            panelDrafts = if (cur.sheet.panelMode.isMultiPanel) cur.sheet.draftPanelsZh else emptyList(),
+            preferChineseDraft = preferChineseDraft, quickModifier = cur.sheet.quickModifier
         )
 }

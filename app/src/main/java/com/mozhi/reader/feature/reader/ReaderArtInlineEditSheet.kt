@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.ComicPanelMode
 import com.mozhi.reader.ai.media.ImageRecipeCodec
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.ui.components.MoReadBottomSheet
@@ -68,9 +69,13 @@ internal fun ReaderArtInlineEditSheet(
     palette: ReaderPalette,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onSubmitManual: (String, String) -> Unit,
-    onSubmitAi: (String) -> Unit
+    onSubmitManual: (String, String, ComicPanelMode) -> Unit,
+    onSubmitAi: (String, ComicPanelMode) -> Unit
 ) {
+    val initialPanelMode = remember(art.id) {
+        ComicPanelMode.fromPanelCount(ImageRecipeCodec.decode(art.recipeJson)?.comicPanelCount ?: 1)
+    }
+    var panelMode by remember(art.id) { mutableStateOf(initialPanelMode) }
     var tab by remember(art.id) { mutableStateOf(InlineEditTab.AI) }
     var positive by remember(art.id) { mutableStateOf(art.prompt) }
     var negative by remember(art.id) {
@@ -193,8 +198,19 @@ internal fun ReaderArtInlineEditSheet(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp)
                         .testTag("reader-art-inline-instruction")
                 )
+                ComicPanelSettingRow(
+                    mode = panelMode,
+                    onSelect = { panelMode = it },
+                    ink = palette.onBackground,
+                    muted = palette.muted,
+                    accent = palette.accent,
+                    surfaceColor = palette.onBackground.copy(alpha = 0.045f),
+                    borderColor = palette.onBackground.copy(alpha = 0.10f),
+                    pickerContainerColor = palette.glassStrong,
+                    testTag = "inline-edit-panel-format-row"
+                )
                 Button(
-                    onClick = { onSubmitAi(instruction); onDismiss() },
+                    onClick = { onSubmitAi(instruction, panelMode); onDismiss() },
                     enabled = !busy,
                     shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -262,8 +278,19 @@ internal fun ReaderArtInlineEditSheet(
                         modifier = Modifier.fillMaxWidth().testTag("reader-art-inline-negative")
                     )
                 }
+                ComicPanelSettingRow(
+                    mode = panelMode,
+                    onSelect = { panelMode = it },
+                    ink = palette.onBackground,
+                    muted = palette.muted,
+                    accent = palette.accent,
+                    surfaceColor = palette.onBackground.copy(alpha = 0.045f),
+                    borderColor = palette.onBackground.copy(alpha = 0.10f),
+                    pickerContainerColor = palette.glassStrong,
+                    testTag = "inline-edit-manual-panel-format-row"
+                )
                 Button(
-                    onClick = { onSubmitManual(positive, negative); onDismiss() },
+                    onClick = { onSubmitManual(positive, negative, panelMode); onDismiss() },
                     enabled = !busy && positive.isNotBlank(),
                     shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(

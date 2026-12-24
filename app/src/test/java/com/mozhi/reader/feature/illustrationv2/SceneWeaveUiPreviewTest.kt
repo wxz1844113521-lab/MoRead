@@ -104,7 +104,7 @@ class SceneWeaveUiPreviewTest {
     private fun sampleCard(avatarPath: String?) = UnifiedCharacterCard(
         characterKey = "linwan",
         name = "林晚",
-        aliases = "晚晚, 小林",
+        aliases = "晚晚, 小林, 清霜姑娘, 枕雨客",
         gender = "FEMALE",
         permanentAppearance = "银色长发及腰，琥珀色瞳孔，左眼角一颗极淡的泪痣",
         defaultOutfit = "月白色立领长衫，深靛色披肩，木质发簪",

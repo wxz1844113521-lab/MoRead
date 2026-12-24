@@ -91,7 +91,7 @@ internal fun ReaderSelectionDirectDialogHost(
         }
     }
 
-    if (state.visible) {
+    if (state.visible && !state.sheet.draftConfirmOpen) {
         ReaderSelectionDirectSheet(
             state = state.sheet,
             palette = palette,
@@ -108,7 +108,28 @@ internal fun ReaderSelectionDirectDialogHost(
             onClickDraftPrompt = directViewModel::draftPrompt,
             onClickGenerate = directViewModel::generate,
             onClickStyle = directViewModel::openStylePicker,
-            onClickScheme = directViewModel::openSchemePicker
+            onClickScheme = directViewModel::openSchemePicker,
+            onSelectGateMode = directViewModel::setGateMode,
+            onSelectPanelMode = directViewModel::setPanelMode,
+            onCancelBusy = directViewModel::cancelBusy
+        )
+    }
+
+    if (state.visible && state.sheet.draftConfirmOpen) {
+        SelectionDirectDraftConfirmDialog(
+            state = state.sheet,
+            palette = palette,
+            onBack = directViewModel::closeDraftConfirm,
+            onClose = directViewModel::dismiss,
+            onPanelModeChange = directViewModel::setPanelMode,
+            onChineseOverviewChange = directViewModel::updateDraftChineseOverview,
+            onChinesePanelChange = directViewModel::updateDraftChinesePanel,
+            onPositiveChange = directViewModel::updateDraftPositive,
+            onNegativeChange = directViewModel::updateDraftNegative,
+            onQuickTweak = directViewModel::applyQuickTweakAndRedraft,
+            onRedraft = directViewModel::draftPrompt,
+            onCancelBusy = directViewModel::cancelBusy,
+            onConfirmGenerate = directViewModel::generate
         )
     }
 
@@ -306,6 +327,8 @@ internal fun ReaderIllustrationFlowHost(
             },
             maxShotsPerChapter = execution.maxShotsPerChapter,
             onMaxShotsPerChapterChange = executionViewModel::setMaxShotsPerChapter,
+            autoComicStrategy = execution.autoComicStrategy,
+            onAutoComicStrategyChange = executionViewModel::setAutoComicStrategy,
             chapterTitles = chapterTitles,
             bookId = bookId,
             liveProgressMap = liveProgressMap,

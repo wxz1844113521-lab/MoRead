@@ -29,7 +29,9 @@ data class EmbeddedArt(
     /** True starts the illustration block on a dedicated fresh page when prior lines exist. */
     val forcePageBreak: Boolean = false,
     /** True renders a compact single-line paper-ink pill instead of an image bitmap. */
-    val collapsedStrip: Boolean = false
+    val collapsedStrip: Boolean = false,
+    /** Number of comic panels inside this image (1 = standard single illustration). */
+    val comicPanelCount: Int = 1
 )
 
 /** 这一段（显示正文区间 [[start], [end])）后面该排哪些图；按锚点先后。 */
@@ -84,12 +86,18 @@ internal fun embeddedArtLines(
             )
         )
     }
+    val minAspect = if (art.comicPanelCount >= 2) EMBEDDED_ART_COMIC_MIN_ASPECT else EMBEDDED_ART_MIN_ASPECT
     val aspect = if (art.pixelWidth > 0 && art.pixelHeight > 0) {
-        (art.pixelWidth.toFloat() / art.pixelHeight).coerceIn(EMBEDDED_ART_MIN_ASPECT, EMBEDDED_ART_MAX_ASPECT)
+        (art.pixelWidth.toFloat() / art.pixelHeight).coerceIn(minAspect, EMBEDDED_ART_MAX_ASPECT)
     } else 1f
     var imageWidth = width * art.widthFraction.coerceIn(0.3f, 1f)
     var imageHeight = imageWidth / aspect
-    val baseMaxHeight = spec.visibleHeight * (art.heightFraction ?: if (aspect < 0.9f) EMBEDDED_ART_PORTRAIT_HEIGHT else EMBEDDED_ART_LANDSCAPE_HEIGHT)
+    val comicHeightCap = com.mozhi.reader.ai.media.ComicPanelPromptSupport.embeddedHeightFractionFor(
+        art.comicPanelCount, aspect
+    )
+    val defaultHeightCap = if (aspect < 0.9f) EMBEDDED_ART_PORTRAIT_HEIGHT else EMBEDDED_ART_LANDSCAPE_HEIGHT
+    val resolvedHeightFraction = art.heightFraction ?: comicHeightCap ?: defaultHeightCap
+    val baseMaxHeight = spec.visibleHeight * resolvedHeightFraction
     val maxHeight = if (heightLimitPx != null && heightLimitPx > 0f) minOf(baseMaxHeight, heightLimitPx) else baseMaxHeight
     if (imageHeight > maxHeight) {
         imageHeight = maxHeight
@@ -160,6 +168,7 @@ private const val EMBEDDED_ART_MIN_FIT_HEIGHT = 0.22f
 private const val EMBEDDED_ART_FIT_EPSILON = 0.5f
 
 private const val EMBEDDED_ART_MIN_ASPECT = 0.45f
+private const val EMBEDDED_ART_COMIC_MIN_ASPECT = 0.36f
 private const val EMBEDDED_ART_MAX_ASPECT = 2.6f
 private const val EMBEDDED_ART_LANDSCAPE_HEIGHT = 0.48f
 private const val EMBEDDED_ART_PORTRAIT_HEIGHT = 0.6f

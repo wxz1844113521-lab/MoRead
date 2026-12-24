@@ -48,6 +48,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -98,6 +99,7 @@ internal fun ReaderIllustrationCompareOverlay(
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    var decisionBarHeightPx by remember { mutableIntStateOf(0) }
     var pickerOpen by remember { mutableStateOf(false) }
     var confirmDeleteOpen by remember { mutableStateOf(false) }
 
@@ -252,12 +254,17 @@ internal fun ReaderIllustrationCompareOverlay(
                 )
             }
 
-            // 1px translucent hairline (drawn in two segments so the center knob stays crisp) + centered double-arrow knob
+            // 1px translucent hairline (stops cleanly above the bottom decision bar and keeps center knob crisp)
             if (state.peekSide == null && canvasSize.width > 0) {
                 val dividerX = (canvasSize.width * effectiveSplit).roundToInt()
                 val knobPx = with(density) { 40.dp.roundToPx() }
-                val topLineBottom = (canvasSize.height / 2 - knobPx / 2).coerceAtLeast(0)
-                val bottomLineTop = (canvasSize.height / 2 + knobPx / 2).coerceAtMost(canvasSize.height)
+                val fallbackBottomReserve = with(density) { 84.dp.roundToPx() }
+                val bottomReserve = if (decisionBarHeightPx > 0) decisionBarHeightPx else fallbackBottomReserve
+                val bottomLineEnd = (canvasSize.height - bottomReserve).coerceAtLeast(0)
+                val centerY = canvasSize.height / 2
+                val topLineBottom = (centerY - knobPx / 2).coerceAtLeast(0)
+                val bottomLineTop = (centerY + knobPx / 2).coerceAtMost(bottomLineEnd)
+                val bottomLineHeightPx = (bottomLineEnd - bottomLineTop).coerceAtLeast(0)
                 Box(
                     Modifier
                         .offset { IntOffset(dividerX - 1, 0) }
@@ -265,19 +272,21 @@ internal fun ReaderIllustrationCompareOverlay(
                         .height(with(density) { topLineBottom.toDp() })
                         .background(Color.White.copy(alpha = 0.78f))
                 )
-                Box(
-                    Modifier
-                        .offset { IntOffset(dividerX - 1, bottomLineTop) }
-                        .width(1.dp)
-                        .height(with(density) { (canvasSize.height - bottomLineTop).coerceAtLeast(0).toDp() })
-                        .background(Color.White.copy(alpha = 0.78f))
-                )
+                if (bottomLineHeightPx > 0) {
+                    Box(
+                        Modifier
+                            .offset { IntOffset(dividerX - 1, bottomLineTop) }
+                            .width(1.dp)
+                            .height(with(density) { bottomLineHeightPx.toDp() })
+                            .background(Color.White.copy(alpha = 0.78f))
+                    )
+                }
                 Surface(
                     shape = CircleShape,
                     color = Color(0xE8141416),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.72f)),
                     modifier = Modifier
-                        .offset { IntOffset(dividerX - knobPx / 2, canvasSize.height / 2 - knobPx / 2) }
+                        .offset { IntOffset(dividerX - knobPx / 2, centerY - knobPx / 2) }
                         .size(40.dp)
                         .testTag("reader-curtain-knob")
                 ) {
@@ -352,6 +361,7 @@ internal fun ReaderIllustrationCompareOverlay(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .onSizeChanged { decisionBarHeightPx = it.height }
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))))
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -400,17 +410,19 @@ internal fun ReaderIllustrationCompareOverlay(
                             maxLines = 1
                         )
                     }
+                    val deleteTint = Color(0xFFFFB4AB)
                     TextButton(
                         onClick = { confirmDeleteOpen = true },
                         contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier.testTag("reader-compare-delete-btn")
                     ) {
-                        Icon(Icons.Outlined.DeleteOutline, null, tint = Color(0xFFFF8A80), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.DeleteOutline, null, tint = deleteTint, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(3.dp))
                         Text(
                             stringResource(R.string.sw_compare_delete_new),
-                            color = Color(0xFFFF8A80),
-                            style = MaterialTheme.typography.labelLarge
+                            color = deleteTint,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }

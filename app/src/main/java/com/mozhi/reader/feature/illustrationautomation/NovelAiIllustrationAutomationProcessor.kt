@@ -369,16 +369,15 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         ) ?: illustrationDensityLimit(policy, chapter.body.length)
         progress.beforeTextAnalysis()
         var builtinFailure: Exception? = null
+        val chapterNsfw = ChapterNsfwRoutingSupport.resolveChapterNsfw(runtime, chapter.body, chapter.chapterTitle)
+        val autoComicNote = com.mozhi.reader.core.illustrationv2.host.SelectionDirectComicSupport.buildAutoComicInstruction(
+            runtime.executionSettings.current().autoComicStrategy, policy, chapter.body, chapterNsfw
+        )
         val builtinSession = try {
             throttle.plan(planningConcurrency) {
                 runtime.startBuiltinMultiShotChapter(
-                    task.bookId,
-                    task.chapterIndex,
-                    selectedCharacters,
-                    schemeId,
-                    instruction = "",
-                    fullChapterAuthorized = true,
-                    imageLimit = builtinLimit
+                    task.bookId, task.chapterIndex, selectedCharacters, schemeId,
+                    instruction = autoComicNote, fullChapterAuthorized = true, imageLimit = builtinLimit
                 )
             }
         } catch (cancelled: CancellationException) {
@@ -414,7 +413,6 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             if (primary != null) throw primary
             require(passages.isNotEmpty()) { "NO_VISUAL_SCENES" }
         }
-        val chapterNsfw = ChapterNsfwRoutingSupport.resolveChapterNsfw(runtime, chapter.body, chapter.chapterTitle)
         val effectiveSchemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(runtime, schemeId, chapterNsfw)
         val input = ChapterNsfwRoutingSupport.applyNsfwSnapshot(
             runtime.snapshot(task.bookId, task.chapterIndex, passages, selectedCharacters,

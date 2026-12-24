@@ -1751,12 +1751,12 @@ fun ReaderScreen(
             palette = palette,
             busy = art.id in inPlaceRedrawingIds,
             onDismiss = { inlineEditArt = null },
-            onSubmitManual = { positive, negative ->
-                inlineArtController.editPromptInPlace(bookId, art, positive, negative)
+            onSubmitManual = { positive, negative, panelMode ->
+                inlineArtController.editPromptInPlace(bookId, art, positive, negative, panelMode)
                 inlineEditArt = null
             },
-            onSubmitAi = { instruction ->
-                inlineArtController.aiTweakInPlace(bookId, art, instruction)
+            onSubmitAi = { instruction, panelMode ->
+                inlineArtController.aiTweakInPlace(bookId, art, instruction, panelMode)
                 inlineEditArt = null
             }
         )

@@ -170,7 +170,9 @@ data class ImageRecipe(
     /** Natural paragraphs included in the bounded planner window. */
     val plannerSourceSegments: Int = 0,
     /** True when the passage exceeded the planner budget and only a head+tail window was sent. */
-    val plannerSourceCompressed: Boolean = false
+    val plannerSourceCompressed: Boolean = false,
+    /** Number of comic panels inside this single image (1 = standard single illustration). */
+    val comicPanelCount: Int = 1
 ) {
     fun encode(): String = ImageRecipeCodec.json.encodeToString(serializer(), this)
 }

@@ -36,6 +36,17 @@ class IllustrationExecutionSettingsViewModel @Inject constructor(
         }
     }
 
+    fun setAutoComicStrategy(value: Int) {
+        val previous = mutable.value.autoComicStrategy
+        val clamped = value.coerceIn(0, 2)
+        mutable.value = mutable.value.copy(autoComicStrategy = clamped)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { store.setAutoComicStrategy(clamped) }
+                .onSuccess { mutable.value = store.current() }
+                .onFailure { mutable.value = mutable.value.copy(autoComicStrategy = previous) }
+        }
+    }
+
     private fun normalize(value: Int): Int = when {
         value == -1 || value == 0 -> value
         value > 0 -> value.coerceIn(1, 20)

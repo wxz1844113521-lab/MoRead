@@ -15,12 +15,14 @@ import kotlinx.coroutines.flow.map
 data class IllustrationExecutionSettings(
     val imageConcurrency: Int = 1,
     val maxShotsPerChapter: Int = 0,
-    val planningConcurrency: Int = 1
+    val planningConcurrency: Int = 1,
+    val autoComicStrategy: Int = 0
 ) {
     fun normalized(): IllustrationExecutionSettings = copy(
         imageConcurrency = imageConcurrency.coerceIn(1, 4),
         maxShotsPerChapter = normalizeShotLimit(maxShotsPerChapter),
-        planningConcurrency = planningConcurrency.coerceIn(1, 2)
+        planningConcurrency = planningConcurrency.coerceIn(1, 2),
+        autoComicStrategy = autoComicStrategy.coerceIn(0, 2)
     )
 
     private fun normalizeShotLimit(value: Int): Int = when {
@@ -61,6 +63,11 @@ class IllustrationExecutionSettingsStore private constructor(
         write(next)
     }
 
+    suspend fun setAutoComicStrategy(value: Int) {
+        val next = current().copy(autoComicStrategy = value).normalized()
+        write(next)
+    }
+
     private suspend fun write(value: IllustrationExecutionSettings) {
         val normalized = value.normalized()
         val store = dataStore
@@ -72,6 +79,7 @@ class IllustrationExecutionSettingsStore private constructor(
             preferences[KEY_IMAGE_CONCURRENCY] = normalized.imageConcurrency
             preferences[KEY_MAX_SHOTS] = normalized.maxShotsPerChapter
             preferences[KEY_PLANNING_CONCURRENCY] = normalized.planningConcurrency
+            preferences[KEY_AUTO_COMIC_STRATEGY] = normalized.autoComicStrategy
         }
     }
 
@@ -79,13 +87,15 @@ class IllustrationExecutionSettingsStore private constructor(
         IllustrationExecutionSettings(
             imageConcurrency = preferences[KEY_IMAGE_CONCURRENCY] ?: 1,
             maxShotsPerChapter = preferences[KEY_MAX_SHOTS] ?: 0,
-            planningConcurrency = preferences[KEY_PLANNING_CONCURRENCY] ?: 1
+            planningConcurrency = preferences[KEY_PLANNING_CONCURRENCY] ?: 1,
+            autoComicStrategy = preferences[KEY_AUTO_COMIC_STRATEGY] ?: 0
         ).normalized()
 
     companion object {
         private val KEY_IMAGE_CONCURRENCY = intPreferencesKey("illustration_execution_image_concurrency")
         private val KEY_MAX_SHOTS = intPreferencesKey("illustration_execution_max_shots_per_chapter")
         private val KEY_PLANNING_CONCURRENCY = intPreferencesKey("illustration_execution_planning_concurrency")
+        private val KEY_AUTO_COMIC_STRATEGY = intPreferencesKey("illustration_execution_auto_comic_strategy")
 
         internal fun inMemory(
             initial: IllustrationExecutionSettings = IllustrationExecutionSettings()

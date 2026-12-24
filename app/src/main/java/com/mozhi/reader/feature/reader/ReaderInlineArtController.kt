@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.ai.media.ComicPanelMode
+import com.mozhi.reader.ai.media.ComicPanelPromptSupport
 import com.mozhi.reader.ai.media.ImagePromptComposer
 import com.mozhi.reader.ai.media.ImageRecipeCodec
 import com.mozhi.reader.ai.media.ReaderInlineArtPrompts
@@ -64,13 +66,19 @@ class ReaderInlineArtController @Inject constructor(
         bookId: Long,
         art: IllustrationEntity,
         editedPositive: String,
-        editedNegative: String
+        editedNegative: String,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
     ) = launchInPlace(art) {
-        performPromptEdit(bookId, art, editedPositive, editedNegative)
+        performPromptEdit(bookId, art, editedPositive, editedNegative, panelMode)
     }
 
-    fun aiTweakInPlace(bookId: Long, art: IllustrationEntity, userInstruction: String) = launchInPlace(art) {
-        performAiTweak(bookId, art, userInstruction)
+    fun aiTweakInPlace(
+        bookId: Long,
+        art: IllustrationEntity,
+        userInstruction: String,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+    ) = launchInPlace(art) {
+        performAiTweak(bookId, art, userInstruction, panelMode)
     }
 
     private fun launchInPlace(art: IllustrationEntity, block: suspend () -> Unit) {
@@ -117,28 +125,40 @@ class ReaderInlineArtController @Inject constructor(
         bookId: Long,
         art: IllustrationEntity,
         editedPositive: String,
-        editedNegative: String
+        editedNegative: String,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
     ) {
         val settings = settingsStore.current()
         val positive = normalizePrompt(editedPositive, settings, negative = false)
         if (positive.isBlank()) throw BlankInlinePromptException()
         val negative = normalizePrompt(editedNegative, settings, negative = true)
-        generateAndReplace(bookId, art, positive, negative.takeIf(String::isNotBlank))
+        generateAndReplace(bookId, art, positive, negative.takeIf(String::isNotBlank), panelMode)
     }
 
     /** 「AI 一句话改」：基于原提示词 + 原文语境 + 用户指令改写提示词后直接后台出图。 */
-    internal suspend fun performAiTweak(bookId: Long, art: IllustrationEntity, userInstruction: String) {
+    internal suspend fun performAiTweak(
+        bookId: Long,
+        art: IllustrationEntity,
+        userInstruction: String,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+    ) {
         val settings = settingsStore.current()
         val basePrompt = art.prompt.trim()
         if (basePrompt.isBlank()) throw BlankInlinePromptException()
-        val advice = ReaderInlineArtPrompts.tweakAdvice(userInstruction, art.sourceText)
+        val panelAdvice = if (panelMode.isMultiPanel) {
+            "\n" + ComicPanelPromptSupport.buildComicInstructionBlock(
+                mode = panelMode,
+                useTags = !settings.model.contains("gpt", ignoreCase = true)
+            )
+        } else ""
+        val advice = ReaderInlineArtPrompts.tweakAdvice(userInstruction, art.sourceText) + panelAdvice
         val rewritten = ReaderInlineArtPrompts.stripFullWidthNotes(
             promptComposer.revise(basePrompt, advice, planSettings = settings)
         )
         if (rewritten.isBlank()) throw BlankInlinePromptException()
         val savedNegative = ImageRecipeCodec.decode(art.recipeJson)?.style?.negative.orEmpty()
         val negative = normalizePrompt(savedNegative, settings, negative = true)
-        generateAndReplace(bookId, art, rewritten, negative.takeIf(String::isNotBlank))
+        generateAndReplace(bookId, art, rewritten, negative.takeIf(String::isNotBlank), panelMode)
     }
 
     internal suspend fun normalizePrompt(raw: String, settings: ImageApiSettings, negative: Boolean): String {
@@ -158,15 +178,23 @@ class ReaderInlineArtController @Inject constructor(
         bookId: Long,
         art: IllustrationEntity,
         positive: String,
-        negative: String?
+        negative: String?,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
     ) {
-        val recipe = ReaderInlineArtPrompts.inlineRecipeFor(art, positive, negative)
+        val settings = settingsStore.current()
+        val finalPositive = ComicPanelPromptSupport.injectComicPromptStructure(
+            basePrompt = positive,
+            mode = panelMode,
+            useTags = !settings.model.contains("gpt", ignoreCase = true) && !settings.model.contains("gemini", ignoreCase = true),
+            novelAiV5 = ComicPanelPromptSupport.isNovelAiV5(settings)
+        )
+        val recipe = ReaderInlineArtPrompts.inlineRecipeFor(art, finalPositive, negative, panelMode)
         val candidate = media.generateIllustration(
             bookId = bookId,
             chapterIndex = art.chapterIndex,
             charOffset = art.charOffset,
             sourceText = art.sourceText,
-            prompt = positive,
+            prompt = finalPositive,
             personaId = art.createdByPersonaId,
             textAnchorJson = art.textAnchorJson,
             persist = false,

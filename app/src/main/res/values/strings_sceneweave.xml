@@ -124,4 +124,67 @@
     <string name="sw_compare_adopted_notice">已切换正文采用版本</string>
     <string name="sw_compare_deleted_notice">已删除该版本</string>
     <string name="sw_voice_preview_sample">山风掠过檐角，故事从这一刻开始。</string>
+
+    <!-- SceneWeave Batch 2: Multi-Panel Comic Mode -->
+    <string name="sw2_panel_format_label">画面形式</string>
+    <string name="sw2_panel_picker_title">选择画面形式</string>
+    <string name="sw2_panel_picker_hint">单张默认最快最稳；多格适合冲突、对话与情绪转折。</string>
+    <string name="sw2_panel_single">单张插画（默认）</string>
+    <string name="sw2_panel_single_short">单张</string>
+    <string name="sw2_panel_single_desc">保持原有单幅插画构图与出图节奏</string>
+    <string name="sw2_panel_two">二格分镜</string>
+    <string name="sw2_panel_two_short">二格</string>
+    <string name="sw2_panel_two_desc">上下双格对比，适合眼神交错与动作转折</string>
+    <string name="sw2_panel_three">三格分镜</string>
+    <string name="sw2_panel_three_short">三格</string>
+    <string name="sw2_panel_three_desc">起承转三拍递进，适合紧凑对话与剧情推进</string>
+    <string name="sw2_panel_four">四格分镜</string>
+    <string name="sw2_panel_four_short">四格</string>
+    <string name="sw2_panel_four_desc">2×2 清晰四格，适合连贯喜剧或情绪四连拍</string>
+
+    <!-- Auto Comic Strategy -->
+    <string name="sw2_comic_strategy_label">多格分镜策略</string>
+    <string name="sw2_comic_strategy_title">自动配图多格分镜策略</string>
+    <string name="sw2_comic_strategy_hint">默认关闭以保持单张最稳速度；开启后仅在合适段落尝试一图多格。</string>
+    <string name="sw2_comic_strategy_off">关闭（始终单张）</string>
+    <string name="sw2_comic_strategy_off_short">关闭</string>
+    <string name="sw2_comic_strategy_off_desc">日常边读边画始终生成单张插画，零额外耗时</string>
+    <string name="sw2_comic_strategy_key">仅精彩冲突与对话段落自动尝试</string>
+    <string name="sw2_comic_strategy_key_short">精彩冲突/对话</string>
+    <string name="sw2_comic_strategy_key_desc">遇到高张力对话或转折段落时自动切至 2~3 格</string>
+    <string name="sw2_comic_strategy_active">积极使用</string>
+    <string name="sw2_comic_strategy_active_short">积极使用</string>
+    <string name="sw2_comic_strategy_active_desc">更多对话与多拍叙事段落优先尝试 2~4 格分镜</string>
+
+    <!-- Selection Direct Dual Gate & Spacious Chinese Draft Confirm -->
+    <string name="sw2_gate_direct">直接出图</string>
+    <string name="sw2_gate_draft">先看草稿</string>
+    <string name="sw2_gate_action_generate">立即出图</string>
+    <string name="sw2_gate_action_draft">生成草稿</string>
+    <string name="sw2_gate_cancel_draft">取消写词</string>
+    <string name="sw2_gate_cancel_gen">取消出图</string>
+
+    <string name="sw2_draft_title">画面草稿</string>
+    <string name="sw2_draft_zh_label">中文画面描述</string>
+    <string name="sw2_draft_zh_placeholder">描述你想看到的景别、人物动作、神态与光影氛围…</string>
+    <string name="sw2_draft_panel_tab">第 %1$d 格</string>
+    <string name="sw2_draft_panel_placeholder">写下第 %1$d 格的景别、动作与表情…</string>
+    <string name="sw2_draft_overview_toggle">总览</string>
+    <string name="sw2_draft_single_panel_toggle">分格</string>
+    <string name="sw2_draft_fold_excerpt">原文选段</string>
+    <string name="sw2_draft_fold_en_prompt">英文提示词</string>
+    <string name="sw2_draft_en_positive_label">正向提示词</string>
+    <string name="sw2_draft_en_negative_label">负向提示词</string>
+    <string name="sw2_draft_redraft">重写草稿</string>
+    <string name="sw2_draft_confirm_generate">确认出图</string>
+    <string name="sw2_draft_generating">正在出图…</string>
+    <string name="sw2_draft_drafting">正在写词…</string>
+    <string name="sw2_draft_tweak_tense">氛围更紧张</string>
+    <string name="sw2_draft_tweak_lighting">加深光影</string>
+    <string name="sw2_draft_tweak_rain">雨夜质感</string>
+    <string name="sw2_draft_tweak_soft">情绪更柔</string>
+    <string name="sw2_draft_tweak_hint_tense">增强戏剧张力与构图压迫感，人物表情更克制紧绷</string>
+    <string name="sw2_draft_tweak_hint_lighting">强化明暗对比、侧逆光与空气丁达尔光影</string>
+    <string name="sw2_draft_tweak_hint_rain">加入微雨湿润反光、潮湿发丝与冷暖夜景层次</string>
+    <string name="sw2_draft_tweak_hint_soft">柔化光线与色彩过渡，眼神和氛围更细腻温柔</string>
 </resources>

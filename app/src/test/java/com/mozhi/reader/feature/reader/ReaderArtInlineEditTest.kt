@@ -85,8 +85,8 @@ class ReaderArtInlineEditTest {
             ReaderArtInlineEditSheet(
                 art = art(), palette = palette, busy = false,
                 onDismiss = { dismissed++ },
-                onSubmitManual = { positive, negative -> manual = positive to negative },
-                onSubmitAi = {}
+                onSubmitManual = { positive, negative, _ -> manual = positive to negative },
+                onSubmitAi = { _, _ -> }
             )
         }
         compose.onNodeWithTag("reader-art-inline-edit-sheet").assertIsDisplayed()
@@ -112,8 +112,8 @@ class ReaderArtInlineEditTest {
             ReaderArtInlineEditSheet(
                 art = art(), palette = palette, busy = false,
                 onDismiss = {},
-                onSubmitManual = { _, _ -> manual++ },
-                onSubmitAi = { ai++ }
+                onSubmitManual = { _, _, _ -> manual++ },
+                onSubmitAi = { _, _ -> ai++ }
             )
         }
         compose.onNodeWithTag("reader-art-inline-instruction").assertIsDisplayed()
@@ -136,8 +136,8 @@ class ReaderArtInlineEditTest {
             ReaderArtInlineEditSheet(
                 art = art(), palette = palette, busy = false,
                 onDismiss = { dismissed++ },
-                onSubmitManual = { _, _ -> },
-                onSubmitAi = { submitted = it }
+                onSubmitManual = { _, _, _ -> },
+                onSubmitAi = { text, _ -> submitted = text }
             )
         }
         compose.onNodeWithTag("reader-art-inline-tab-ai").assertIsSelected()
@@ -155,8 +155,8 @@ class ReaderArtInlineEditTest {
             ReaderArtInlineEditSheet(
                 art = art(), palette = palette, busy = false,
                 onDismiss = { dismissed++ },
-                onSubmitManual = { _, _ -> },
-                onSubmitAi = { submitted = it }
+                onSubmitManual = { _, _, _ -> },
+                onSubmitAi = { text, _ -> submitted = text }
             )
         }
         compose.onNodeWithTag("reader-art-inline-quick-换特写").performScrollTo().performClick()
@@ -172,7 +172,7 @@ class ReaderArtInlineEditTest {
         render {
             ReaderArtInlineEditSheet(
                 art = art(), palette = palette, busy = true,
-                onDismiss = {}, onSubmitManual = { _, _ -> }, onSubmitAi = {}
+                onDismiss = {}, onSubmitManual = { _, _, _ -> }, onSubmitAi = { _, _ -> }
             )
         }
         compose.onNodeWithTag("reader-art-inline-edit-busy").assertIsDisplayed()

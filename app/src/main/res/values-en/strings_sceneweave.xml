@@ -124,4 +124,67 @@
     <string name="sw_compare_adopted_notice">Switched active version</string>
     <string name="sw_compare_deleted_notice">Deleted version</string>
     <string name="sw_voice_preview_sample">Mountain wind brushes the eaves, and the story begins here.</string>
+
+    <!-- SceneWeave Batch 2: Multi-Panel Comic Mode -->
+    <string name="sw2_panel_format_label">Frame format</string>
+    <string name="sw2_panel_picker_title">Choose frame format</string>
+    <string name="sw2_panel_picker_hint">Single is fastest and steadiest; multi-panel suits tension, dialogue, and beats.</string>
+    <string name="sw2_panel_single">Single illustration (default)</string>
+    <string name="sw2_panel_single_short">Single</string>
+    <string name="sw2_panel_single_desc">Keep classic single-frame composition and speed</string>
+    <string name="sw2_panel_two">2-panel comic</string>
+    <string name="sw2_panel_two_short">2 panels</string>
+    <string name="sw2_panel_two_desc">Vertical 2-beat contrast for glances and quick turns</string>
+    <string name="sw2_panel_three">3-panel comic</string>
+    <string name="sw2_panel_three_short">3 panels</string>
+    <string name="sw2_panel_three_desc">Setup, turn, and reaction for tight dialogue scenes</string>
+    <string name="sw2_panel_four">4-panel comic</string>
+    <string name="sw2_panel_four_short">4 panels</string>
+    <string name="sw2_panel_four_desc">Clean 2×2 grid for sequential beats or light comedy</string>
+
+    <!-- Auto Comic Strategy -->
+    <string name="sw2_comic_strategy_label">Multi-panel strategy</string>
+    <string name="sw2_comic_strategy_title">Auto-illustrate panel strategy</string>
+    <string name="sw2_comic_strategy_hint">Off by default for fast single frames; when enabled, tries multi-panel on fitting scenes.</string>
+    <string name="sw2_comic_strategy_off">Off (always single)</string>
+    <string name="sw2_comic_strategy_off_short">Off</string>
+    <string name="sw2_comic_strategy_off_desc">Always draw single illustrations with zero extra overhead</string>
+    <string name="sw2_comic_strategy_key">Auto-try on conflict &amp; dialogue</string>
+    <string name="sw2_comic_strategy_key_short">Key scenes</string>
+    <string name="sw2_comic_strategy_key_desc">Try 2–3 panels on tense dialogue or turning-point passages</string>
+    <string name="sw2_comic_strategy_active">Active</string>
+    <string name="sw2_comic_strategy_active_short">Active</string>
+    <string name="sw2_comic_strategy_active_desc">Prefer 2–4 panels on dialogue and multi-beat scenes</string>
+
+    <!-- Selection Direct Dual Gate & Spacious Chinese Draft Confirm -->
+    <string name="sw2_gate_direct">Direct</string>
+    <string name="sw2_gate_draft">Draft first</string>
+    <string name="sw2_gate_action_generate">Draw now</string>
+    <string name="sw2_gate_action_draft">Draft prompt</string>
+    <string name="sw2_gate_cancel_draft">Cancel draft</string>
+    <string name="sw2_gate_cancel_gen">Cancel draw</string>
+
+    <string name="sw2_draft_title">Scene Draft</string>
+    <string name="sw2_draft_zh_label">Scene description</string>
+    <string name="sw2_draft_zh_placeholder">Describe framing, pose, expression, lighting, and mood…</string>
+    <string name="sw2_draft_panel_tab">Panel %1$d</string>
+    <string name="sw2_draft_panel_placeholder">Describe framing, action, and expression for panel %1$d…</string>
+    <string name="sw2_draft_overview_toggle">Overview</string>
+    <string name="sw2_draft_single_panel_toggle">By panel</string>
+    <string name="sw2_draft_fold_excerpt">Source excerpt</string>
+    <string name="sw2_draft_fold_en_prompt">English prompt</string>
+    <string name="sw2_draft_en_positive_label">Positive prompt</string>
+    <string name="sw2_draft_en_negative_label">Negative prompt</string>
+    <string name="sw2_draft_redraft">Rewrite draft</string>
+    <string name="sw2_draft_confirm_generate">Confirm &amp; draw</string>
+    <string name="sw2_draft_generating">Drawing…</string>
+    <string name="sw2_draft_drafting">Drafting…</string>
+    <string name="sw2_draft_tweak_tense">More tension</string>
+    <string name="sw2_draft_tweak_lighting">Deeper lighting</string>
+    <string name="sw2_draft_tweak_rain">Rainy night</string>
+    <string name="sw2_draft_tweak_soft">Softer mood</string>
+    <string name="sw2_draft_tweak_hint_tense">Heighten dramatic tension, framing pressure, and restrained expressions</string>
+    <string name="sw2_draft_tweak_hint_lighting">Deepen contrast with strong rim lighting and atmospheric rays</string>
+    <string name="sw2_draft_tweak_hint_rain">Add rain reflections, damp hair, and cool-warm night depth</string>
+    <string name="sw2_draft_tweak_hint_soft">Soften lighting transitions with gentle gaze and warm mood</string>
 </resources>
