@@ -132,17 +132,31 @@ fun TheaterAmbientSheet(
                 MoReadRow(
                     title = stringResource(R.string.theater_ambient_scene_label),
                     subtitle = ambientSceneDesc(settings.ambientScene),
-                    trailingText = ambientSceneLabel(settings.ambientScene),
+                    trailing = {
+                        Text(
+                            text = ambientSceneLabel(settings.ambientScene),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    },
                     icon = Icons.Outlined.GraphicEq,
                     onClick = { showSceneWheel = true }
                 )
                 MoReadRow(
                     title = stringResource(R.string.theater_ambient_volume_label),
                     subtitle = stringResource(R.string.theater_ambient_volume_desc),
-                    trailingText = stringResource(
-                        R.string.theater_ambient_volume_value,
-                        settings.ambientVolumePercent
-                    ),
+                    trailing = {
+                        Text(
+                            text = stringResource(
+                                R.string.theater_ambient_volume_value,
+                                settings.ambientVolumePercent
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    },
                     icon = Icons.Outlined.VolumeUp,
                     onClick = { showVolumeWheel = true }
                 )

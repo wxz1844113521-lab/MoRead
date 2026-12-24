@@ -145,7 +145,14 @@ fun SegmentTuneSheet(
                 MoReadRow(
                     title = stringResource(R.string.theater_tune_speaker_label),
                     subtitle = speakerSub,
-                    trailingText = speakerLabel,
+                    trailing = {
+                        Text(
+                            text = speakerLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    },
                     icon = Icons.Outlined.RecordVoiceOver,
                     onClick = { if (!isWorking) showSpeakerWheel = true }
                 )
@@ -200,9 +207,10 @@ fun SegmentTuneSheet(
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier
+                                    .fillMaxWidth()
                                     .padding(vertical = 9.dp, horizontal = 4.dp)
-                                    .align(Alignment.CenterHorizontally)
                             )
                         }
                     }

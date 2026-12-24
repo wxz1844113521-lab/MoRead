@@ -95,7 +95,14 @@ fun VoicePoolFilterRow(
     MoReadSection {
         MoReadRow(
             title = stringResource(R.string.theater_voice_filter_label),
-            trailingText = currentLabel,
+            trailing = {
+                Text(
+                    text = currentLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            },
             icon = Icons.Outlined.Tune,
             onClick = { showWheel = true }
         )
@@ -188,7 +195,14 @@ fun VoiceEditorDialogWithPool(
                 MoReadSection {
                     MoReadRow(
                         title = stringResource(R.string.theater_voice_archetype_label),
-                        trailingText = archetypeLabel,
+                        trailing = {
+                            Text(
+                                text = archetypeLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        },
                         onClick = { showArchetypeWheel = true }
                     )
                 }
