@@ -252,20 +252,29 @@ internal fun ReaderIllustrationCompareOverlay(
                 )
             }
 
-            // 1px translucent hairline + centered double-arrow knob
+            // 1px translucent hairline (drawn in two segments so the center knob stays crisp) + centered double-arrow knob
             if (state.peekSide == null && canvasSize.width > 0) {
                 val dividerX = (canvasSize.width * effectiveSplit).roundToInt()
+                val knobPx = with(density) { 40.dp.roundToPx() }
+                val topLineBottom = (canvasSize.height / 2 - knobPx / 2).coerceAtLeast(0)
+                val bottomLineTop = (canvasSize.height / 2 + knobPx / 2).coerceAtMost(canvasSize.height)
                 Box(
                     Modifier
                         .offset { IntOffset(dividerX - 1, 0) }
                         .width(1.dp)
-                        .fillMaxHeight()
+                        .height(with(density) { topLineBottom.toDp() })
                         .background(Color.White.copy(alpha = 0.78f))
                 )
-                val knobPx = with(density) { 40.dp.roundToPx() }
+                Box(
+                    Modifier
+                        .offset { IntOffset(dividerX - 1, bottomLineTop) }
+                        .width(1.dp)
+                        .height(with(density) { (canvasSize.height - bottomLineTop).coerceAtLeast(0).toDp() })
+                        .background(Color.White.copy(alpha = 0.78f))
+                )
                 Surface(
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.62f),
+                    color = Color(0xE8141416),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.72f)),
                     modifier = Modifier
                         .offset { IntOffset(dividerX - knobPx / 2, canvasSize.height / 2 - knobPx / 2) }
@@ -378,9 +387,9 @@ internal fun ReaderIllustrationCompareOverlay(
                         shape = RoundedCornerShape(999.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (state.rightIsAlreadyCurrent) Color.White.copy(alpha = 0.22f)
-                            else MaterialTheme.colorScheme.primary,
+                            else Color(0xFFEDE7DC),
                             contentColor = if (state.rightIsAlreadyCurrent) Color.White.copy(alpha = 0.9f)
-                            else MaterialTheme.colorScheme.onPrimary
+                            else Color(0xFF1A1917)
                         ),
                         modifier = Modifier.weight(1f).testTag("reader-compare-adopt-btn")
                     ) {

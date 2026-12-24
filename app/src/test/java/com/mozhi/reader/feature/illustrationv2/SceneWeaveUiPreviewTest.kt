@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.ai.media.LookSpec
 import com.mozhi.reader.core.characteranalysis.CharacterRole
@@ -193,8 +195,30 @@ class SceneWeaveUiPreviewTest {
     @Test fun sceneWeave01CharacterListDark() = renderList(true, "01_character_list_dark")
     @Test fun sceneWeave02CharacterDetailLight() = renderDetail(false, "02_character_detail_light")
     @Test fun sceneWeave02CharacterDetailDark() = renderDetail(true, "02_character_detail_dark")
+    @Test fun sceneWeave02bCharacterDetailBottomLight() = renderDetailBottom(false, "02b_character_detail_bottom_light")
+    @Test fun sceneWeave02bCharacterDetailBottomDark() = renderDetailBottom(true, "02b_character_detail_bottom_dark")
     @Test fun sceneWeave03CurtainCompareLight() = renderCompare(false, "03_curtain_compare_light")
     @Test fun sceneWeave03CurtainCompareDark() = renderCompare(true, "03_curtain_compare_dark")
+
+    private fun renderDetailBottom(dark: Boolean, name: String) {
+        val ref1 = writeImage("refb-$name", Color.rgb(58, 72, 98), Color.rgb(185, 164, 148), Color.rgb(250, 228, 198))
+        val card = sampleCard(ref1)
+        val looks = listOf(
+            LookSpec("l1", "linwan", "林晚", 0, "月白色立领长衫，雨夜撑油纸伞", source = "manual"),
+            LookSpec("l2", "linwan", "林晚", 4, "素黑斗篷，长发束成高马尾", source = "manual")
+        )
+        val voices = listOf(TtsVoiceEntity(voiceId = "v-qingleng", providerHint = "minimax", displayName = "清冷御姐 · 岚", tags = "温柔, 叙事"))
+        themed(dark) {
+            UnifiedCharacterDetailContent(
+                card = card, looks = looks,
+                gallery = listOf(IllustrationEntity(id = 1L, bookId = 1L, chapterIndex = 0, charOffset = 0, sourceText = "", prompt = "", imagePath = ref1, createdByPersonaId = null, createdAt = 1L)),
+                chapterTitles = mapOf(0 to "初雪", 4 to "夜渡"),
+                aiVoices = voices, systemVoices = emptyList()
+            )
+        }
+        compose.onNodeWithTag("unified-detail-save").performScrollTo()
+        capture(name)
+    }
 
     companion object {
         private val OUT_DIR = File("build/outputs/ui-preview/sceneweave")
