@@ -1,6 +1,50 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-24 · SceneWeave 第二批：一图多格分镜 + 双闸门大视野中文草稿页 & 第一批 2 处视觉细修云端全绿，未发 APK）
+## 当前快照（2026-12-25 · 收官轮：紧凑角色名片 + 灵动听书 7 项修复 + SceneWeave 第三批全绿，未发 APK）
+
+- **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
+- **最新关键提交（`fork/main`）**：第二批交接基线 `0f9097c` → 收官轮主实现 `8e1c0a6` → `StageBacklogContent` 冗余导入修复 `56ba1b5` → 单测参数下标/mock/无障碍文案对齐 `69c8a3d`（`[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
+- **云端验证（`build_apk = false`，未发布或覆盖 `v1.39-preview` APK）**：
+  - 全量 UI 预览与硬编码棘轮：`run #51624675843`（`2026-12-24T16:27:08Z`，**全绿 `success`**；**10 套件，86/86 全过：0 失败 / 0 错误 / 0 跳过**）：含 `SceneWeaveUiPreviewTest`(8/8)、`SceneWeaveBatch2UiPreviewTest`(8/8)、`SceneWeaveBatch3UiPreviewTest`(10/10)、`HardcodedTextRatchetTest`(2/2) 及全部既有 `*Ui*PreviewTest`。
+  - 定向单测回归：`run #51627305632`（`2026-12-24T16:43:12Z`，**全绿 `success`**；**10 套件，49/49 全过：0 失败 / 0 错误 / 0 跳过**）：
+    - `MoonDockAuditFixesTest` (7/7)
+    - `SceneWeaveBatch3LogicTest` (4/4)
+    - `AudiobookCastingPersistenceTest` (6/6)
+    - `NovelVnScriptTest` (2/2)
+    - `VnStageUiTest` (5/5)
+    - `VnScreenPlaybackTest` (1/1)
+    - `ReaderSavedImageStateTest` (1/1)
+    - `ReaderSelectionMediaPauseStateTest` (1/1)
+    - `ReaderViewModelPersistenceTest` (20/20)
+    - `HardcodedTextRatchetTest` (2/2)
+- **已完成（一、角色名片紧凑化改版）**：
+  1. `UnifiedCharacterCardList.kt`：去掉厚白大圆角卡片壳，改为极细墨线分隔行 + 44dp 圆角方图 + 姓名/主角/锁/轻别名紧凑同行 + 单行摘要 + 34dp 克制试听圆钮，393×852 一屏自然展示 **6 位角色**。
+  2. `UnifiedCharacterDetailSheet.kt` & `UnifiedCharacterDetailComponents.kt`：去掉四大区块厚卡片壳改为轻薄纸墨分组 + 极细分隔线；**将底部「保存名片」移至顶栏右上角文字按钮「保存」**；3 张参考图槽位收小配单行提示；**姓名与性别（纸墨滚轮入口）同行排布**；压缩容貌/常服文本框初始高度，四大区块一屏尽收眼底。
+- **已完成（二、MoonDock 灵动听书 7 项缺陷修复）**：
+  1. `TheaterAmbientController.kt` + `ListenEngine.kt`：暂停/来电/失焦时传递 `paused = true`，`resolveAmbientTargetGain` 返回 `0f` 柔和淡出静音，恢复后平滑淡入（不再反向放大至 100%）。
+  2. `AudiobookScriptViewModel.kt`：`revoiceSegment()` 仅在云端新音频真正合成成功后才替换 `audioPath`，取消/失败严保旧音频（仅显式选「跳过不朗读」才清空）。
+  3. `VoicePoolTaxonomy.kt` + `VoicePoolAutoCaster.kt` + `AudiobookRoleExtractor.kt` + `AudiobookRepository.kt` + `TtsSettingsStore.kt`：增加 `ActiveAiProvider` 与 `filterVoicesForProvider`，按当前 `aiProvider.name` 过滤音色库（兼容 `providerHint.isBlank()` 历史条目）。
+  4. `TheaterAmbientController.kt`：分离 `playingCustomPath` 与设置路径，`LOCAL_CUSTOM` 下重新导入本地新音频立即平滑切歌。
+  5. `ReaderSelectionMediaViewModel.kt`：`speakResolvedWithPath()` 主动读取 `theaterSettingsStore.current().narrationStyle` 并同步 `ActiveNarrationStyle.current`。
+  6. `SegmentTuneSheet.kt` + `ReaderSelectionMediaViewModel.kt` + `ReaderTransientOverlays.kt`：增加 `allowSkipRole: Boolean = true`（阅读页/舞台传 `false` 隐藏无效「跳过」）；`TapSpeakState` 记住最近一次 `instruction` 并回填，且经 `TapSentenceScriptSync.kt` 同步写回匹配剧本句段。
+  7. `TtsVoiceLibraryScreen.kt` + `VoicePoolTaxonomy.kt`：新增 `formatVoiceDisplayTags`，将 `pool:male_youth` 等 11 类代号本地化为中文标签并隐藏未知 `pool:` 原始前缀。
+- **已完成（三、SceneWeave 第三批收尾）**：
+  1. **多版本配音候选（零 Room 变更）**：新增 `core/speech/SegmentVoiceTakeStore.kt`（`files/theater-takes/takes-v1.json`，最多保留 5 版成功音频，支持 `seedAndRecord` 保护既有旧音频）与 `feature/listen/SegmentTuneTakeBar.kt`；`SegmentTuneSheet` 在 ≥2 版时展示 `第 X / N 版` 左右切换、试听与采用，失败/取消绝不污染候选。
+  2. **全屏舞台零重复复用正文插图 + 极简无壳对话区**：新增 `core/novel/NovelVnIllustrationReuser.kt`，接入 `NovelStageRepository.observeVnChapterData` 与 `NovelVnViewModel`（零重复生图扣费，不覆盖专属 VN 背景）；精修 `VnDialogueBox.kt` 为无壳深墨渐隐幕 + 克制名牌（情绪/版本标注）+ 引号对白提亮 + 严格单行防折行操作行（5 柱声波朗读、调教、自动、隐框 + 上/下一拍），保留既有无障碍 `contentDescription`，舞台内点击「调教」直接唤起多版本 `SegmentTuneSheet`。
+  3. **回看抽屉融合「按图分幕 / 剧情回看」**：新增 `VnBacklogActs.kt` 与 `StageBacklogContent.kt`，在 `VnBacklogSheet` 与 `StageBacklogSheet` 顶部融合二段切换，零新增顶栏图标；点击任一分幕胶片卡直跳对应节拍。
+- **门禁与预览核对**：
+  - `py -3 scripts/check_governance.py` PASS（2062 源码文件，0 违规；所有改动存量文件均低于基线，零 Room 表变更）。
+  - `strings_sceneweave.xml` 中英双语 **194/194** 严格 1:1 对齐；改动 `feature/` 文件硬编码中文扫描 **0 命中**。
+  - 14 张新增/重拍亮/暗预览已下载至 `app/build/outputs/ui-preview/sceneweave-batch3-cloud/` 并逐张目视核对：零截断、零重叠。
+- **已知备注 / 下一步**：
+  - 本机 git 推送曾偶发 curl reset，`56ba1b5` 与 `69c8a3d` 经 GitHub REST API 直接提交至 `fork/main`；下次本机操作前建议先执行 `git fetch fork main && git reset --hard fork/main`（或确认后对齐）。
+  - 待主人审阅画廊后决定是否触发 `build_apk = true` 发布新预览 APK。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-24 · SceneWeave 第二批：一图多格分镜 + 双闸门大视野中文草稿页 & 第一批 2 处视觉细修云端全绿，未发 APK）
 
 - **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
 - **最新关键提交（`fork/main`）**：第一批基线 `b2e233d` → SceneWeave 第二批 + 第一批 2 处视觉细修 `6622c3c` → `SelectionDirectIllustrationEngine` 快照字段与具名参数编译修复 `d1c2da7` → 三格对话样本阈值补齐 `5e105ef`（`[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
