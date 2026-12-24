@@ -1,6 +1,44 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-23 · v1.39.12：ST 多图导演解除自然语言模型限制 + 6 项审查隐患集中修复云端全绿发包）
+## 当前快照（2026-12-24 · SceneWeave 第一批：统一角色名片 + 全屏拉帘对比 & 灵动听书联合云端全绿，未发 APK）
+
+- **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
+- **最新关键提交（`fork/main`）**：灵动听书基线入账 `a6c9832`（`[skip ci]`）→ SceneWeave 第一批（统一角色名片 + 容貌常服拆分 + 全屏拉帘对比）`0a669eb` → 听书 `MoReadRow` 编译修复 `a21fe23` → 拉帘对比亮色主按钮对比度与中线分段精修 `8826f7f`（`[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
+- **云端联合验证（未覆盖 `v1.39-preview` APK）**：
+  - 全量 UI 预览与硬编码棘轮：`run #51609270473`（`2026-12-24T14:55:24Z` → `15:03:15Z`，**全绿 `success`**，验证 `a21fe23` 联合编译、全部 `*Ui*PreviewTest` 与 `HardcodedTextRatchetTest`）。
+  - 本批定向单测与精修预览：`run #51610816157`（`2026-12-24T15:04:35Z` → `15:12:49Z`，**全绿 `success`**；**7 套件，40/40 项单测全过：0 失败 / 0 错误 / 0 跳过**）：
+    - `CharacterCardSplitAndMigrationTest` (6/6)
+    - `ReaderIllustrationCompareLogicTest` (5/5)
+    - `ReaderIllustrationViewerTest` (6/6)
+    - `CharacterSectionArchitectureTest` (5/5)
+    - `V1399NsfwCharacterAndPipelineTest` (8/8)
+    - `SceneWeaveUiPreviewTest` (8/8)
+    - `HardcodedTextRatchetTest` (2/2)
+  - **`build_apk = false`，未发布或覆盖 `v1.39-preview` APK**（现有线上预览包仍为 `v1.39.12` 的 `MoRead-v1.39-preview-performance.apk`）。
+- **已完成（灵动云端听书基线 `a6c9832` + 修复 `a21fe23`）**：
+  - 保护原工作区未提交成果完整入账，含自然/剧场双档演播导演、11 类音色池自动配角、单句原地调教抽屉、本地轻量氛围音轨；修复 `SegmentTuneSheet.kt`、`TheaterAmbientSheet.kt`、`TtsVoicePoolUi.kt` 的 `MoReadRow` `trailing` 槽位与按钮居中作用域编译错误。
+- **已完成（SceneWeave 第一批：2 大模块）**：
+  1. **统一角色名片（零 Room 表结构变更）**：
+     - 新增 `CharacterAppearanceSplitter.kt` 与 `CharacterCardStore.kt`（私有 JSON `files/nai-vision/character-cards-v1.json`），支持 `permanentAppearance`（恒定容貌）、`defaultOutfit`（默认常服）、`outfitCleared`（显式清空标记）、最多 3 张参考图与性别；无损兼容老书既有 `appearance`、参考图、造型时间线与绑定音色。
+     - `HostCharacterProfileGateway` 自动提取时拆分写入容貌与常服（保留用户 `outfitCleared`）；`CharacterSnapshot` 新增可选默认字段 `permanentAppearance` / `outfitSplitActive`；`HostSoftCharacterSupport`、`ChapterNsfwRoutingSupport` 与 `SelectionDirectIllustrationEngine` 在拆分模式或 NSFW 下直接跳过「默认常服」整栏、严格保留「恒定容貌 + 主参考图」，显式清空常服时普通生图同样不注入常服词条（未拆分老数据仍保留词边界清洗兜底）。
+     - 新增 `feature/characters/` 统一纸墨组件与 `UnifiedCharacterHubViewModel`（`UnifiedCharacterCardList`、`UnifiedCharacterDetailSheet`、`UnifiedCharacterDetailComponents`、`UnifiedCharacterVoicePicker`、`UnifiedCharacterModels`）；打通书籍详情「人物与音色」（`AudiobookRoleScreen`）、智绘中心角色分区（`IllustrationCenterCharacterSection`）及点句朗读浮条说话人跳转（`ReaderTransientOverlays` / `ReaderScreen`），保留 `MinimalCharacterCard.kt` 兼容既有测试；主阅读页零新增常驻按钮。
+  2. **全屏查看器「拉帘对比」**：
+     - 新增 `ReaderIllustrationCompareLogic.kt`、`ReaderIllustrationCompareOverlay.kt`、`ReaderIllustrationCompareChrome.kt`、`ReaderIllustrationViewerChrome.kt`，接入 `ReaderIllustrationViewer.kt` 与 `ReaderScreenIllustrationHost.kt`（同时将 `ReaderIllustrationViewer.kt` 瘦身至 425 行）。
+     - 仅当当前镜头有 **≥2 张版本**时，呼出顶栏右上角才显示「对比（N）」按钮；原地重绘完成回到查看器时浮出 4 秒自动淡出的「新绘已完成 · 点此拉帘对比」窄胶囊。
+     - 严格避让状态栏与导航栏；支持 1px 分段中线 + 居中双箭头圆钮拖拽揭帘（拖动时自动淡隐角标）、双指最高 3x 同步缩放与平移、短按单侧临时全览、底部三键决策条（2 版「左右互换」/ 3+ 版「选版本」、纸墨温润强调「采用新版」/ 柔和态「保留当前」、确认后「删掉新版」且仅剩 1 张自动退出对比）。
+- **门禁与预览核对**：
+  - `py -3 scripts/check_governance.py` PASS（2043 源码文件，0 违规；本批新增文件全部 <= 450~495 行，未触碰 Room 版本或表结构）。
+  - `strings_sceneweave.xml` 中英双语 **115/115** 严格 1:1 对齐；`hardcoded-han-baseline.txt` 已收紧（`AudiobookRoleScreen.kt` 清零，`BookDetailAssets.kt` 26 → 25）。
+  - 亮/暗双主题 8 张 SceneWeave 真渲染预览已下载至 `app/build/outputs/ui-preview/sceneweave-cloud/sceneweave/`（`index.html`）并逐张目视核对：零截断、零重叠，亮/暗对比度清晰（`03_curtain_compare_light/dark` 均已修复确认）。
+- **已知边界 / 下一步**：
+  - 预览图中的本地 `AsyncImage` 因 Robolectric 异步解码未在 200ms 截图帧内落盘显示（真机正常加载）；
+  - 待下一步确认是否继续推进 SceneWeave 后续批次或手动触发一次 `build_apk = true` 发布真机测试包。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-23 · v1.39.12：ST 多图导演解除自然语言模型限制 + 6 项审查隐患集中修复云端全绿发包）
 
 - **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 改名为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
 - **最新关键提交（`fork/main`）**：ST 自然语言解除限制 `4f5c537` → 6 项集中修复与回归单测 `545292c` → 可空类型与 `AtomicBoolean` 编译修复 `879a04f` → 停机文案外置双语与历史单测对齐 `df61cad` → `SelectionDirect` mock 补齐 `26c9794` / `f1e7b9a`（APK 对应，均带 `[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
