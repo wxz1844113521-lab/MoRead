@@ -223,3 +223,41 @@ internal fun ViewerPillAction(icon: ImageVector, label: String, enabled: Boolean
         Text(label, color = tint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
     }
 }
+
+/** Compact top-right compare pill shown only when the current shot has >= 2 versions. */
+@Composable
+internal fun ViewerCompareEntryButton(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Black.copy(alpha = 0.5f),
+        modifier = modifier.testTag("reader-viewer-compare-btn")
+    ) {
+        Text(
+            text = stringResource(R.string.sw_compare_entry, count),
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+    }
+}
+
+/** Ephemeral bottom capsule shown for 4 seconds after an in-place redraw finishes. */
+@Composable
+internal fun ViewerNewReadyComparePill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xFF1C1C1E).copy(alpha = 0.86f),
+        modifier = modifier.testTag("reader-viewer-new-ready-pill")
+    ) {
+        Text(
+            text = stringResource(R.string.sw_compare_new_ready_pill),
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        )
+    }
+}

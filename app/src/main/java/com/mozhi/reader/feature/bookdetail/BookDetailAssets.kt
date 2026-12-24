@@ -361,7 +361,11 @@ internal fun AudiobookEntryCard(
                     shape = MoReadTokens.CapsuleShape,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("角色与音色", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(
+                        androidx.compose.ui.res.stringResource(com.mozhi.reader.R.string.sw_book_detail_roles_button),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
                 }
                 if (readyChapters > 0) {
                     OutlinedButton(

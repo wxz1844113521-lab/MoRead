@@ -1,0 +1,330 @@
+package com.mozhi.reader.feature.characters
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.mozhi.reader.R
+import com.mozhi.reader.core.characteranalysis.CharacterRole
+import java.io.File
+
+/** Minimalist paper-ink header: title + count on left, "+ New" and "More" menu on right. */
+@Composable
+fun UnifiedCharacterHeader(
+    count: Int,
+    pendingAnalysisCount: Int,
+    lockableCount: Int,
+    outfitCount: Int,
+    busy: Boolean,
+    onAddNew: () -> Unit,
+    onExtractChapters: () -> Unit,
+    onAutoFillVoices: () -> Unit,
+    onImportPack: () -> Unit,
+    onExportPack: () -> Unit,
+    onOpenAnalysis: (() -> Unit)? = null,
+    onOpenStoryLook: (() -> Unit)? = null,
+    onLockAll: (() -> Unit)? = null,
+    onOpenOutfits: (() -> Unit)? = null,
+    onOpenEnginePolicy: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier.fillMaxWidth().testTag("unified-char-header"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.sw_char_page_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.sw_char_count, count),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+        Spacer(Modifier.weight(1f))
+        TextButton(
+            onClick = onAddNew,
+            enabled = !busy,
+            modifier = Modifier.testTag("unified-char-add-btn")
+        ) {
+            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(3.dp))
+            Text(stringResource(R.string.sw_char_action_new), style = MaterialTheme.typography.labelLarge)
+        }
+        Box {
+            IconButton(
+                onClick = { menuOpen = true },
+                modifier = Modifier.testTag("unified-char-more-btn")
+            ) {
+                Box {
+                    Icon(Icons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.sw_char_action_more))
+                    if (pendingAnalysisCount > 0) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .align(Alignment.TopEnd)
+                                .offset(x = 2.dp, y = (-2).dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.error)
+                        )
+                    }
+                }
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sw_char_menu_extract_chapters)) },
+                    enabled = !busy,
+                    onClick = { menuOpen = false; onExtractChapters() }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sw_char_menu_autofill_voices)) },
+                    enabled = !busy,
+                    onClick = { menuOpen = false; onAutoFillVoices() }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sw_char_menu_import_pack)) },
+                    enabled = !busy,
+                    onClick = { menuOpen = false; onImportPack() }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sw_char_menu_export_pack)) },
+                    enabled = !busy && count > 0,
+                    onClick = { menuOpen = false; onExportPack() }
+                )
+                if (onOpenAnalysis != null || onOpenStoryLook != null || onOpenOutfits != null || onLockAll != null || onOpenEnginePolicy != null) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                }
+                if (onOpenAnalysis != null && pendingAnalysisCount > 0) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.sw_char_menu_analysis_count, pendingAnalysisCount)) },
+                        onClick = { menuOpen = false; onOpenAnalysis() }
+                    )
+                }
+                if (onOpenStoryLook != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.sw_char_menu_story_look)) },
+                        onClick = { menuOpen = false; onOpenStoryLook() }
+                    )
+                }
+                if (onLockAll != null && lockableCount > 0) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.sw_char_menu_lock_all, lockableCount)) },
+                        enabled = !busy,
+                        onClick = { menuOpen = false; onLockAll() }
+                    )
+                }
+                if (onOpenOutfits != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.sw_char_menu_outfits, outfitCount)) },
+                        onClick = { menuOpen = false; onOpenOutfits() }
+                    )
+                }
+                if (onOpenEnginePolicy != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.sw_char_menu_engine_policy)) },
+                        onClick = { menuOpen = false; onOpenEnginePolicy() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Clean paper-ink character card:
+ * - Left: rounded square avatar (primary reference image, or paper-ink initial fallback)
+ * - Middle: 3 lines (Name + light aliases, permanent/outfit 2-line summary, voice + looks count)
+ * - Right: subtle in-place voice preview button
+ */
+@Composable
+fun UnifiedCharacterCardRow(
+    card: UnifiedCharacterCard,
+    onClick: () -> Unit,
+    onPreviewVoice: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val permanentPreview = card.permanentAppearance.ifBlank { card.legacyAppearance }.trim()
+    val outfitPreview = when {
+        card.outfitCleared -> stringResource(R.string.sw_char_outfit_cleared_badge)
+        card.defaultOutfit.isNotBlank() -> card.defaultOutfit.trim()
+        else -> ""
+    }
+    val summaryText = listOf(permanentPreview, outfitPreview)
+        .filter(String::isNotBlank)
+        .joinToString(" · ")
+        .ifBlank { stringResource(R.string.sw_char_no_appearance) }
+    val hasAppearance = permanentPreview.isNotBlank() || card.defaultOutfit.isNotBlank() || card.outfitCleared
+    val metaLine = buildList {
+        add(card.voiceLabel)
+        if (!card.isNarrator && card.looksCount > 0) {
+            add(stringResource(R.string.sw_char_looks_count, card.looksCount))
+        }
+    }.joinToString(" · ")
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)),
+        modifier = modifier.fillMaxWidth().testTag("unified-char-card-${card.characterKey}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            CharacterSquareAvatar(name = card.name, imagePath = card.primaryImagePath)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = card.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (card.aliases.isNotBlank()) {
+                        Text(
+                            text = card.aliases.replace(',', '、'),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                    if (card.narrativeRole == CharacterRole.PROTAGONIST) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sw_char_badge_protagonist),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    if (card.appearanceLocked) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = stringResource(R.string.sw_char_badge_locked),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.76f),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (hasAppearance) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = metaLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(
+                onClick = onPreviewVoice,
+                modifier = Modifier.size(38.dp).testTag("unified-char-preview-${card.characterKey}")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.VolumeUp,
+                    contentDescription = stringResource(R.string.sw_char_preview_voice),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CharacterSquareAvatar(name: String, imagePath: String?) {
+    val file = remember(imagePath) { imagePath?.takeIf(String::isNotBlank)?.let(::File) }
+    val hasValidFile = file != null && file.isFile
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+        modifier = Modifier.size(54.dp)
+    ) {
+        if (hasValidFile) {
+            AsyncImage(
+                model = file,
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = name.trim().firstOrNull()?.toString() ?: "?",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}

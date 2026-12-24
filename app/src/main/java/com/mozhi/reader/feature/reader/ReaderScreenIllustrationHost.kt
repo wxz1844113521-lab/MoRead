@@ -94,6 +94,9 @@ internal fun ReaderScreenIllustrationViewerHost(
             )
         )
     }
+    val adoptedVersionIds = remember(visibleIllustrations) {
+        visibleIllustrations.associate { it.id.toString() to it.id.toString() }
+    }
     ReaderIllustrationViewer(
         state = viewer,
         onDismiss = { onViewerChange(null) },
@@ -126,7 +129,32 @@ internal fun ReaderScreenIllustrationViewerHost(
             }
         },
         redrawingIds = redrawingKeys,
-        onCurrentSlotChanged = onCurrentSlotChanged
+        onCurrentSlotChanged = onCurrentSlotChanged,
+        newVersionReadyTick = inPlaceCompletedTick,
+        adoptedVersionIds = adoptedVersionIds,
+        onDeleteVersion = { imageId, versionId, path ->
+            scope.launch {
+                val (_, resolvedArt) = resolveViewerTargetArt(
+                    visibleIllustrations = visibleIllustrations,
+                    imageId = imageId,
+                    versionId = versionId,
+                    path = path,
+                    fallbackChapterIndex = currentChapterIndex,
+                    loadVersions = viewModel::readerArtVersions
+                )
+                val target = resolvedArt ?: return@launch
+                val groupId = imageId.toLongOrNull()
+                if (groupId != null && visibleIllustrations.any { it.id == target.id }) {
+                    val replacement = runCatching { viewModel.readerArtVersions(target) }
+                        .getOrDefault(emptyList())
+                        .firstOrNull { it.id != target.id }
+                    if (replacement != null) {
+                        viewModel.switchReaderArtVersionByIds(bookId, groupId, replacement.id)
+                    }
+                }
+                viewModel.removeReaderArt(target, delete = true)
+            }
+        }
     )
 }
 

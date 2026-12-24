@@ -88,7 +88,11 @@ internal fun ReaderIllustrationViewer(
     onSwitchVersion: (imageId: String, versionId: String) -> Unit = { _, _ -> },
     onLongPressImage: ((imageId: String, versionId: String, path: String) -> Unit)? = null,
     redrawingIds: Set<String> = emptySet(),
-    onCurrentSlotChanged: ((imageId: String, versionId: String) -> Unit)? = null
+    onCurrentSlotChanged: ((imageId: String, versionId: String) -> Unit)? = null,
+    newVersionReadyTick: Long = 0L,
+    onDeleteVersion: ((imageId: String, versionId: String, path: String) -> Unit)? = null,
+    adoptedVersionIds: Map<String, String> = emptyMap(),
+    initialCompareOpen: Boolean = false
 ) {
     val plan = resolveReaderIllustrationViewer(state)
     if (plan.paths.isEmpty()) return
@@ -115,7 +119,11 @@ internal fun ReaderIllustrationViewer(
             onSwitchVersion = onSwitchVersion,
             onLongPressImage = onLongPressImage,
             redrawingIds = redrawingIds,
-            onCurrentSlotChanged = onCurrentSlotChanged
+            onCurrentSlotChanged = onCurrentSlotChanged,
+            newVersionReadyTick = newVersionReadyTick,
+            onDeleteVersion = onDeleteVersion,
+            adoptedVersionIds = adoptedVersionIds,
+            initialCompareOpen = initialCompareOpen
         )
     }
 }
@@ -128,7 +136,11 @@ internal fun ReaderIllustrationViewerContent(
     initialChromeVisible: Boolean = true,
     onLongPressImage: ((imageId: String, versionId: String, path: String) -> Unit)? = null,
     redrawingIds: Set<String> = emptySet(),
-    onCurrentSlotChanged: ((imageId: String, versionId: String) -> Unit)? = null
+    onCurrentSlotChanged: ((imageId: String, versionId: String) -> Unit)? = null,
+    newVersionReadyTick: Long = 0L,
+    onDeleteVersion: ((imageId: String, versionId: String, path: String) -> Unit)? = null,
+    adoptedVersionIds: Map<String, String> = emptyMap(),
+    initialCompareOpen: Boolean = false
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -172,6 +184,46 @@ internal fun ReaderIllustrationViewerContent(
     val export = rememberImageExportController(File(path).absolutePath)
     val currentSlot = plan.slots.getOrNull(index)
     val currentRedrawing = isViewerSlotRedrawing(currentSlot, redrawingIds)
+    val compareVersions = remember(plan, currentSlot?.imageId, adoptedVersionIds) {
+        ReaderIllustrationCompareLogic.extractVersionsForSlot(
+            plan, currentSlot, currentSlot?.imageId?.let { adoptedVersionIds[it] }
+        )
+    }
+    var compareState by remember {
+        mutableStateOf(
+            if (initialCompareOpen) ReaderIllustrationCompareLogic.initialState(compareVersions) else null
+        )
+    }
+    var lastSeenReadyTick by remember { mutableStateOf(newVersionReadyTick) }
+    var newReadyPillVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(newVersionReadyTick, compareVersions.size) {
+        if (newVersionReadyTick > lastSeenReadyTick && compareVersions.size >= 2) {
+            lastSeenReadyTick = newVersionReadyTick
+            newReadyPillVisible = true
+            delay(4_000L)
+            newReadyPillVisible = false
+        }
+    }
+    compareState?.let { activeCompare ->
+        ReaderIllustrationCompareOverlay(
+            state = activeCompare,
+            onStateChange = { compareState = it },
+            onExit = { compareState = null },
+            onAdopt = { chosen ->
+                if (!chosen.isAdoptedCurrent) currentOnSwitchVersion(chosen.imageId, chosen.versionId)
+                compareState = null
+            },
+            onDeleteConfirmed = { target ->
+                val replacement = ReaderIllustrationCompareLogic.replacementBeforeDeletingCurrent(activeCompare, target)
+                onDeleteVersion?.invoke(target.imageId, target.versionId, target.path)
+                val next = ReaderIllustrationCompareLogic.afterDelete(activeCompare, target.versionId)
+                compareState = if (replacement != null && next != null) {
+                    ReaderIllustrationCompareLogic.markAdopted(next, replacement.versionId)
+                } else next
+            }
+        )
+        return
+    }
 
     Box(
         Modifier
@@ -317,64 +369,26 @@ internal fun ReaderIllustrationViewerContent(
             )
         }
 
-        // Top gradient translucent floating chrome
-        AnimatedVisibility(
+        ViewerTopChrome(
             visible = chromeVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.58f), Color.Transparent)))
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.42f),
-                    modifier = Modifier.align(Alignment.CenterStart).size(40.dp).testTag("reader-viewer-back")
-                ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.common_close), tint = Color.White, modifier = Modifier.size(20.dp))
-                    }
+            index = index,
+            totalCount = plan.paths.size,
+            compareCount = compareVersions.size,
+            zoomedIn = scale > 1.05f,
+            onDismiss = onDismiss,
+            onOpenCompare = {
+                newReadyPillVisible = false
+                compareState = ReaderIllustrationCompareLogic.initialState(compareVersions)
+            },
+            onToggleZoom = {
+                if (scale > 1.05f) {
+                    scale = 1f; offsetX = 0f; offsetY = 0f
+                } else {
+                    scale = 2.2f
                 }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color.Black.copy(alpha = 0.42f),
-                    modifier = Modifier.align(Alignment.Center).testTag("reader-viewer-counter")
-                ) {
-                    Text(
-                        text = "${index + 1} / ${plan.paths.size}",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.42f),
-                    modifier = Modifier.align(Alignment.CenterEnd).size(40.dp).testTag("reader-viewer-zoom")
-                ) {
-                    IconButton(onClick = {
-                        if (scale > 1.05f) {
-                            scale = 1f; offsetX = 0f; offsetY = 0f
-                        } else {
-                            scale = 2.2f
-                        }
-                    }) {
-                        Icon(
-                            if (scale > 1.05f) Icons.Outlined.ZoomOut else Icons.Outlined.ZoomIn,
-                            stringResource(R.string.v1394_viewer_zoom_reset),
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-        }
+            },
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         if (currentRedrawing) {
             ViewerRedrawBadge(
@@ -385,87 +399,27 @@ internal fun ReaderIllustrationViewerContent(
             )
         }
 
-        // Bottom gradient frosted floating action pill (+ optional version switcher above)
         AnimatedVisibility(
-            visible = chromeVisible,
+            visible = newReadyPillVisible && compareVersions.size >= 2,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = if (chromeVisible) 118.dp else 28.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f))))
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (currentSlot != null && currentSlot.versionCount >= 2) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color.Black.copy(alpha = 0.48f),
-                        modifier = Modifier.testTag("reader-illustration-viewer-version-bar")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ViewerMiniStep("‹", currentSlot.versionIndex > 0, "reader-illustration-viewer-version-prev") {
-                                goTo(index - 1)
-                            }
-                            Text(
-                                stringResource(R.string.reader_art_version_bar, currentSlot.versionIndex + 1, currentSlot.versionCount),
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 8.dp).testTag("reader-illustration-viewer-version-label")
-                            )
-                            ViewerMiniStep("›", currentSlot.versionIndex < currentSlot.versionCount - 1, "reader-illustration-viewer-version-next") {
-                                goTo(index + 1)
-                            }
-                        }
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color(0xFF1C1C1E).copy(alpha = 0.72f),
-                    modifier = Modifier.testTag("reader-viewer-action-pill")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (Build.VERSION.SDK_INT >= 29) {
-                            ViewerPillAction(
-                                icon = Icons.Outlined.PhotoLibrary,
-                                label = stringResource(R.string.v1394_viewer_save),
-                                enabled = export.enabled,
-                                onClick = export.saveGallery
-                            )
-                        } else {
-                            ViewerPillAction(
-                                icon = Icons.Outlined.SaveAlt,
-                                label = stringResource(R.string.v1394_viewer_save),
-                                enabled = export.enabled,
-                                onClick = export.saveDocument
-                            )
-                        }
-                        ViewerPillAction(
-                            icon = Icons.Outlined.FolderOpen,
-                            label = stringResource(R.string.v1394_viewer_export),
-                            enabled = export.enabled,
-                            onClick = export.saveDocument
-                        )
-                        ViewerPillAction(
-                            icon = Icons.Outlined.Share,
-                            label = stringResource(R.string.v1394_viewer_share),
-                            enabled = export.enabled,
-                            onClick = export.shareImage
-                        )
-                    }
-                }
-            }
+            ViewerNewReadyComparePill(onClick = {
+                newReadyPillVisible = false
+                compareState = ReaderIllustrationCompareLogic.initialState(compareVersions)
+            })
         }
+
+        ViewerBottomChrome(
+            visible = chromeVisible,
+            currentSlot = currentSlot,
+            export = export,
+            onStep = { delta -> goTo(index + delta) },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 }

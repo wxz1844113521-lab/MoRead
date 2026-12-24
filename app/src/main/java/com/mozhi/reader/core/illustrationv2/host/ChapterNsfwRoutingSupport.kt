@@ -82,31 +82,51 @@ internal object ChapterNsfwRoutingSupport {
 
     fun applyNsfwSnapshot(input: GenerationSessionInput, isNsfw: Boolean): GenerationSessionInput {
         if (!isNsfw) return input
+        val splitByKey = input.characterSnapshot.associateBy { it.key }
         val strippedCastRaw = input.characterSnapshot.mapNotNull { ch ->
-            val cleanedAppearance = NsfwPromptSanitizer.stripWardrobeTokens(
-                ch.appearance,
-                tags = !ch.appearance.containsHan()
-            ).trim()
-            if (cleanedAppearance.isBlank()) null else ch.copy(
-                appearance = cleanedAppearance,
-                wardrobe = ""
-            )
+            if (ch.outfitSplitActive) {
+                // Split mode: skip default outfit completely and keep permanent traits intact (no regex over-stripping).
+                val permanent = ch.permanentAppearance.trim()
+                if (permanent.isBlank()) null else ch.copy(
+                    appearance = permanent,
+                    wardrobe = ""
+                )
+            } else {
+                val cleanedAppearance = NsfwPromptSanitizer.stripWardrobeTokens(
+                    ch.appearance,
+                    tags = !ch.appearance.containsHan()
+                ).trim()
+                if (cleanedAppearance.isBlank()) null else ch.copy(
+                    appearance = cleanedAppearance,
+                    wardrobe = ""
+                )
+            }
         }
         val snapshotKeys = strippedCastRaw.mapTo(mutableSetOf()) { it.key }
         val strippedLooks = input.recipe.cast.mapNotNull { look ->
             if (input.characterSnapshot.isNotEmpty() && look.characterKey !in snapshotKeys) return@mapNotNull null
-            val cleanedNatural = NsfwPromptSanitizer.stripWardrobeTokens(
-                look.natural,
-                tags = !look.natural.containsHan()
-            ).trim()
-            val cleanedTags = NsfwPromptSanitizer.stripWardrobeTokens(
-                look.tags,
-                tags = true
-            ).trim()
-            if (cleanedNatural.isBlank() && cleanedTags.isBlank()) null else look.copy(
-                natural = cleanedNatural,
-                tags = cleanedTags
-            )
+            val snap = splitByKey[look.characterKey]
+            if (snap?.outfitSplitActive == true) {
+                val permanent = snap.permanentAppearance.trim()
+                val cleanedTags = NsfwPromptSanitizer.stripWardrobeTokens(look.tags, tags = true).trim()
+                if (permanent.isBlank() && cleanedTags.isBlank()) null else look.copy(
+                    natural = permanent,
+                    tags = cleanedTags
+                )
+            } else {
+                val cleanedNatural = NsfwPromptSanitizer.stripWardrobeTokens(
+                    look.natural,
+                    tags = !look.natural.containsHan()
+                ).trim()
+                val cleanedTags = NsfwPromptSanitizer.stripWardrobeTokens(
+                    look.tags,
+                    tags = true
+                ).trim()
+                if (cleanedNatural.isBlank() && cleanedTags.isBlank()) null else look.copy(
+                    natural = cleanedNatural,
+                    tags = cleanedTags
+                )
+            }
         }
         val keptLookKeys = strippedLooks.mapTo(mutableSetOf()) { it.characterKey }
         val strippedCast = if (input.recipe.cast.isNotEmpty()) {

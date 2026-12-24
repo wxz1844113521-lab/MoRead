@@ -5,6 +5,9 @@ import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.media.LookSpec
 import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
+import com.mozhi.reader.core.illustration.vision.CharacterAppearanceSplitter
+import com.mozhi.reader.core.illustration.vision.CharacterCardMeta
+import com.mozhi.reader.core.illustration.vision.CharacterCardStore
 import com.mozhi.reader.core.illustration.vision.StoryLookStore
 import com.mozhi.reader.core.illustration.vision.applyStoryLookPatch
 import com.mozhi.reader.core.illustration.vision.splitAliasTokens
@@ -20,6 +23,8 @@ import kotlinx.coroutines.launch
  * - when [includeSoftCharacters] is true, automatically extracted characters with a non-empty
  *   appearance are appended as soft references (not locked), with their latest [StoryLookPatch]
  *   delta applied on top of the base appearance.
+ * - when [characterCards] holds split permanent/outfit fields, NSFW and explicit outfit clear
+ *   skip the entire default outfit block while preserving permanent traits and primary reference.
  */
 internal fun buildHostCharacters(
     bookId: Long,
@@ -30,9 +35,15 @@ internal fun buildHostCharacters(
     includeSoftCharacters: Boolean,
     storyLooks: StoryLookStore,
     appearanceTagsByCharacter: Map<String, String> = emptyMap(),
-    isNsfw: Boolean = false
+    isNsfw: Boolean = false,
+    characterCards: CharacterCardStore? = null
 ): List<HostCharacter> {
     fun patchFor(key: String) = storyLooks.patch(bookId, key)
+    fun cardFor(key: String) = characterCards?.card(bookId, key)
+    fun mergeRefs(existingRefs: List<String>, card: CharacterCardMeta?): List<String> {
+        val fromCard = card?.sanitizedRefs.orEmpty()
+        return if (fromCard.isNotEmpty()) fromCard else existingRefs
+    }
     fun resolveEnglishTags(key: String, name: String, currentTags: String, natural: String): String {
         val candidate = currentTags.trim().takeIf { it.isNotBlank() && !it.containsHan() }
             ?: appearanceTagsByCharacter[key]?.trim()?.takeIf { it.isNotBlank() && !it.containsHan() }
@@ -42,29 +53,62 @@ internal fun buildHostCharacters(
         return candidate
     }
     val locked = entities.filter {
-        it.confirmed && it.appearanceLocked && it.appearance.isNotBlank() && scope.allowsPosition(it.sinceChapter, 0)
+        val card = cardFor(it.characterKey)
+        val hasText = it.appearance.isNotBlank() || card?.permanentAppearance?.isNotBlank() == true
+        it.confirmed && it.appearanceLocked && hasText && scope.allowsPosition(it.sinceChapter, 0)
     }.map { character ->
+        val card = cardFor(character.characterKey)
         val patch = patchFor(character.characterKey)
         val aliases = splitAliasTokens(character.aliases)
         val appearances = looks.filter {
-            it.characterKey == character.characterKey && it.natural.ifBlank { it.tags }.isNotBlank() &&
+            it.characterKey == character.characterKey &&
+                (it.natural.ifBlank { it.tags }.isNotBlank() || card?.permanentAppearance?.isNotBlank() == true) &&
                 scope.allowsPosition(it.sinceChapter, 0)
         }.effectiveLookForChapter(chapterIndex)?.let { look ->
-            val englishBase = resolveEnglishTags(character.characterKey, character.name, look.tags, look.natural)
-            val patched = if (patch == null) {
-                if (englishBase == look.tags) look else look.copy(tags = englishBase)
-            } else {
+            val resolved = CharacterAppearanceSplitter.resolvePromptAppearance(
+                look.natural.ifBlank { look.tags },
+                card,
+                isNsfw
+            )
+            val finalLook = if (resolved.splitActive) {
+                val baseNatural = resolved.text
+                val patchedNatural = if (patch == null) baseNatural else applyStoryLookPatch(
+                    baseNatural, patch, fixedOutfit = resolved.outfitCleared, isNsfw = isNsfw
+                )
+                val englishBase = resolveEnglishTags(character.characterKey, character.name, look.tags, resolved.text)
+                val patchedTags = when {
+                    englishBase.isBlank() -> ""
+                    isNsfw || resolved.outfitCleared ->
+                        NsfwPromptSanitizer.stripWardrobeTokens(
+                            if (patch == null) englishBase else applyStoryLookPatch(englishBase, patch, true, isNsfw),
+                            tags = true
+                        )
+                    patch == null -> englishBase
+                    else -> applyStoryLookPatch(englishBase, patch, false, false)
+                }
                 look.copy(
-                    natural = applyStoryLookPatch(look.natural.ifBlank { look.tags }, patch, false, isNsfw),
-                    tags = if (englishBase.isBlank()) look.tags else applyStoryLookPatch(englishBase, patch, false, isNsfw)
+                    natural = patchedNatural,
+                    tags = patchedTags,
+                    referenceIds = mergeRefs(look.referenceIds, card)
                 )
+            } else {
+                val englishBase = resolveEnglishTags(character.characterKey, character.name, look.tags, look.natural)
+                val patched = if (patch == null) {
+                    if (englishBase == look.tags) look else look.copy(tags = englishBase)
+                } else {
+                    look.copy(
+                        natural = applyStoryLookPatch(look.natural.ifBlank { look.tags }, patch, false, isNsfw),
+                        tags = if (englishBase.isBlank()) look.tags else applyStoryLookPatch(englishBase, patch, false, isNsfw)
+                    )
+                }
+                val cleaned = if (isNsfw) {
+                    patched.copy(
+                        natural = NsfwPromptSanitizer.stripWardrobeTokens(patched.natural, tags = !patched.natural.containsHan()),
+                        tags = NsfwPromptSanitizer.stripWardrobeTokens(patched.tags, tags = true)
+                    )
+                } else patched
+                cleaned.copy(referenceIds = mergeRefs(cleaned.referenceIds, card))
             }
-            val finalLook = if (isNsfw) {
-                patched.copy(
-                    natural = NsfwPromptSanitizer.stripWardrobeTokens(patched.natural, tags = !patched.natural.containsHan()),
-                    tags = NsfwPromptSanitizer.stripWardrobeTokens(patched.tags, tags = true)
-                )
-            } else patched
             if (finalLook.natural.isBlank() && finalLook.tags.isBlank()) emptyList() else listOf(finalLook)
         }.orEmpty()
         HostCharacter(character.characterKey, character.name, appearances, true, aliases)
@@ -73,23 +117,45 @@ internal fun buildHostCharacters(
     val lockedKeys = locked.mapTo(mutableSetOf()) { it.key }
     val soft = entities.asSequence()
         .filter {
-            it.confirmed && !it.appearanceLocked && it.appearance.isNotBlank() &&
+            val card = cardFor(it.characterKey)
+            val hasText = it.appearance.isNotBlank() || card?.permanentAppearance?.isNotBlank() == true
+            it.confirmed && !it.appearanceLocked && hasText &&
                 it.characterKey !in lockedKeys && scope.allowsPosition(it.sinceChapter, 0)
         }
         .mapNotNull { character ->
+            val card = cardFor(character.characterKey)
             val patch = patchFor(character.characterKey)
-            val rawAppearance = applyStoryLookPatch(character.appearance, patch, false, isNsfw)
-            val appearance = if (isNsfw) {
-                NsfwPromptSanitizer.stripWardrobeTokens(rawAppearance, tags = !rawAppearance.containsHan())
-            } else rawAppearance
-            val englishBase = resolveEnglishTags(character.characterKey, character.name, "", character.appearance)
-            val rawEnglishTags = when {
-                englishBase.isNotBlank() -> applyStoryLookPatch(englishBase, patch, false, isNsfw)
-                patch != null -> applyStoryLookPatch("", patch, false, isNsfw)
-                    .takeUnless { it.containsHan() }.orEmpty()
-                else -> ""
+            val resolved = CharacterAppearanceSplitter.resolvePromptAppearance(character.appearance, card, isNsfw)
+            val appearance: String
+            val englishTags: String
+            if (resolved.splitActive) {
+                appearance = if (patch == null) resolved.text else applyStoryLookPatch(
+                    resolved.text, patch, fixedOutfit = resolved.outfitCleared, isNsfw = isNsfw
+                )
+                val englishBase = resolveEnglishTags(character.characterKey, character.name, "", resolved.text)
+                val rawTags = when {
+                    englishBase.isNotBlank() -> applyStoryLookPatch(englishBase, patch, resolved.outfitCleared, isNsfw)
+                    patch != null -> applyStoryLookPatch("", patch, resolved.outfitCleared, isNsfw)
+                        .takeUnless { it.containsHan() }.orEmpty()
+                    else -> ""
+                }
+                englishTags = if (isNsfw || resolved.outfitCleared) {
+                    NsfwPromptSanitizer.stripWardrobeTokens(rawTags, tags = true)
+                } else rawTags
+            } else {
+                val rawAppearance = applyStoryLookPatch(character.appearance, patch, false, isNsfw)
+                appearance = if (isNsfw) {
+                    NsfwPromptSanitizer.stripWardrobeTokens(rawAppearance, tags = !rawAppearance.containsHan())
+                } else rawAppearance
+                val englishBase = resolveEnglishTags(character.characterKey, character.name, "", character.appearance)
+                val rawEnglishTags = when {
+                    englishBase.isNotBlank() -> applyStoryLookPatch(englishBase, patch, false, isNsfw)
+                    patch != null -> applyStoryLookPatch("", patch, false, isNsfw)
+                        .takeUnless { it.containsHan() }.orEmpty()
+                    else -> ""
+                }
+                englishTags = if (isNsfw) NsfwPromptSanitizer.stripWardrobeTokens(rawEnglishTags, tags = true) else rawEnglishTags
             }
-            val englishTags = if (isNsfw) NsfwPromptSanitizer.stripWardrobeTokens(rawEnglishTags, tags = true) else rawEnglishTags
             if (appearance.isBlank() && englishTags.isBlank()) return@mapNotNull null
             val look = LookSpec(
                 id = "soft-${character.characterKey}",
@@ -98,6 +164,7 @@ internal fun buildHostCharacters(
                 sinceChapter = character.sinceChapter,
                 natural = appearance,
                 tags = englishTags,
+                referenceIds = card?.sanitizedRefs.orEmpty(),
                 source = "manual"
             )
             HostCharacter(character.characterKey, character.name, listOf(look), false, splitAliasTokens(character.aliases))

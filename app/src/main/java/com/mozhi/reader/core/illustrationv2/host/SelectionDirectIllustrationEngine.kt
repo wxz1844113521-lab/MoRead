@@ -231,7 +231,11 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         val visibleLore = overriddenInput.lore.entries.filterNot { StylePresetStore.isStyleLoreEntry(it.id) }
         val hits = LoreMatcher.match(visibleLore, selectionText, window)
         val characterNotes = overriddenInput.characterSnapshot.map { ch ->
-            val desc = if (overrides.isNsfw) ch.appearance else listOf(ch.appearance, ch.wardrobe).filter(String::isNotBlank).joinToString(", ")
+            val desc = when {
+                overrides.isNsfw && ch.outfitSplitActive -> ch.permanentAppearance.ifBlank { ch.appearance }
+                overrides.isNsfw -> ch.appearance
+                else -> listOf(ch.appearance, ch.wardrobe).filter(String::isNotBlank).joinToString(", ")
+            }
             ch.name.ifBlank { ch.key } to desc
         }
         val messages = DirectorPromptBuilder.build(

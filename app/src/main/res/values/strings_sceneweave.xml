@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Unified Character Card -->
+    <string name="sw_book_detail_roles_button">人物与音色</string>
+    <string name="sw_char_page_title">本书角色</string>
+    <string name="sw_char_count">%1$d 位</string>
+    <string name="sw_char_action_new">新建</string>
+    <string name="sw_char_action_more">更多</string>
+    <string name="sw_char_menu_extract_chapters">从章节提取</string>
+    <string name="sw_char_menu_autofill_voices">按音色池一键补齐</string>
+    <string name="sw_char_menu_import_pack">导入角色包</string>
+    <string name="sw_char_menu_export_pack">导出角色包</string>
+    <string name="sw_char_menu_analysis_count">待审更新（%1$d）</string>
+    <string name="sw_char_menu_story_look">剧情外观追踪</string>
+    <string name="sw_char_menu_outfits">本书服装库（%1$d）</string>
+    <string name="sw_char_menu_lock_all">全部锁定外貌（%1$d）</string>
+    <string name="sw_char_menu_engine_policy">听书引擎策略</string>
+    <string name="sw_char_empty_title">还没有本书角色</string>
+    <string name="sw_char_empty_hint">点右上角「新建」或「更多 › 从章节提取」，画图与听书会自动共享同一份档案。</string>
+    <string name="sw_char_section_narrator">旁白</string>
+    <string name="sw_char_section_characters">角色名片</string>
+    <string name="sw_char_no_appearance">尚未填写容貌或常服</string>
+    <string name="sw_char_outfit_cleared_badge">已清空常服</string>
+    <string name="sw_char_voice_unbound">未绑定声线</string>
+    <string name="sw_char_voice_default">默认声线</string>
+    <string name="sw_char_looks_count">%1$d 套造型</string>
+    <string name="sw_char_preview_voice">试听声线</string>
+    <string name="sw_char_badge_protagonist">主角</string>
+    <string name="sw_char_badge_locked">已锁定</string>
+    <string name="sw_char_minor_fold">展开次要 / 待完善角色（%1$d）</string>
+    <string name="sw_char_next_script">确认角色，去排剧本</string>
+
+    <!-- Character Card Detail Sheet (4 Paper-Ink Cards) -->
+    <string name="sw_detail_title">角色名片</string>
+    <string name="sw_detail_new_title">新建角色名片</string>
+    <string name="sw_detail_card_identity">身份与参考图</string>
+    <string name="sw_detail_ref_primary">主图</string>
+    <string name="sw_detail_ref_add">添加参考图</string>
+    <string name="sw_detail_ref_hint">最多 3 张，第 1 张默认作为主参考图；长按已有图片可设为主图、查看或移除。</string>
+    <string name="sw_detail_ref_pick_title">选择参考图来源</string>
+    <string name="sw_detail_ref_from_gallery">从本书图库选择</string>
+    <string name="sw_detail_ref_from_album">从手机相册选择</string>
+    <string name="sw_detail_ref_gallery_empty">本书图库暂时还没有图片。</string>
+    <string name="sw_detail_ref_set_primary">设为主参考图</string>
+    <string name="sw_detail_ref_view_large">查看大图</string>
+    <string name="sw_detail_ref_remove">移除图片</string>
+    <string name="sw_detail_name_label">姓名</string>
+    <string name="sw_detail_aliases_label">别名（逗号分隔）</string>
+    <string name="sw_detail_gender_label">性别</string>
+    <string name="sw_detail_gender_unspecified">未指定</string>
+    <string name="sw_detail_gender_male">男</string>
+    <string name="sw_detail_gender_female">女</string>
+    <string name="sw_detail_lock_label">锁定角色外貌</string>
+    <string name="sw_detail_lock_hint">锁定后自动分析不会覆盖你的设定</string>
+
+    <string name="sw_detail_card_permanent">恒定容貌</string>
+    <string name="sw_detail_permanent_placeholder">发色、发型、瞳色、五官、体态、特殊印记…</string>
+    <string name="sw_detail_permanent_hint">普通配图、换装与亲密场景都会始终保留此栏</string>
+
+    <string name="sw_detail_card_outfit">默认常服</string>
+    <string name="sw_detail_outfit_placeholder">日常穿着、外套、发饰、随身手持物…</string>
+    <string name="sw_detail_outfit_clear">清空</string>
+    <string name="sw_detail_outfit_undo">撤销</string>
+    <string name="sw_detail_outfit_cleared_tip">已清空默认常服，普通生图也不会再注入固定服饰词条。</string>
+    <string name="sw_detail_timeline_entry">章节造型时间线 · 当前 %1$d 套</string>
+    <string name="sw_detail_timeline_add">新增造型</string>
+    <string name="sw_detail_timeline_empty">还没有按章节记录的特殊造型</string>
+
+    <string name="sw_detail_card_voice">专属声线</string>
+    <string name="sw_detail_voice_engine_ai">AI 音色</string>
+    <string name="sw_detail_voice_engine_system">本地音色</string>
+    <string name="sw_detail_voice_pick_title">选择专属声线</string>
+    <string name="sw_detail_voice_clear">清除绑定</string>
+    <string name="sw_detail_voice_search">搜索音色名或标签</string>
+    <string name="sw_detail_voice_empty">暂无可用音色</string>
+    <string name="sw_detail_voice_saved_hint">保存后将同步到本书听书、点句朗读与沉浸演出</string>
+
+    <string name="sw_detail_delete">删除角色</string>
+    <string name="sw_detail_save">保存名片</string>
+    <string name="sw_detail_delete_title">删除「%1$s」？</string>
+    <string name="sw_detail_delete_message">删除后将移除该角色名片与章节造型记录，已生成的正文插图不受影响。</string>
+    <string name="sw_pack_exported">已导出角色包（%1$d 位）</string>
+    <string name="sw_pack_export_failed">导出角色包失败：%1$s</string>
+    <string name="sw_pack_imported">已导入角色包（新增 %1$d / 更新 %2$d）</string>
+    <string name="sw_pack_import_failed">导入角色包失败：%1$s</string>
+    <string name="sw_import_dialog_title">导入角色包</string>
+    <string name="sw_import_dialog_hint">粘贴导出的角色包 JSON 内容，自动合并容貌、常服与声线设置。</string>
+    <string name="sw_export_dialog_title">导出角色包</string>
+    <string name="sw_export_copy_done">已复制到剪贴板</string>
+    <string name="sw_action_copy">复制</string>
+    <string name="sw_action_import">导入</string>
+    <string name="sw_action_cancel">取消</string>
+    <string name="sw_action_close">关闭</string>
+    <string name="sw_action_confirm_delete">删除</string>
+    <string name="sw_action_save">保存</string>
+    <string name="sw_detail_story_delta_reset">重置剧情变化</string>
+    <string name="sw_detail_speaker_open_card">打开 %1$s 角色名片</string>
+    <string name="sw_char_autofill_done">已按音色池补齐 %1$d 个角色</string>
+    <string name="sw_char_autofill_none">所有角色均已有绑定音色</string>
+    <string name="sw_char_autofill_empty">音色池暂无可用音色，请先在设置中同步或分类</string>
+    <string name="sw_char_voice_preview_need_voice">请先为角色选择 AI 音色</string>
+    <string name="sw_char_voice_preview_failed">试听失败：%1$s</string>
+    <string name="sw_char_extract_started">正在从章节提取角色…</string>
+    <string name="sw_char_extract_done">已完成角色提取并自动拆分容貌与常服</string>
+    <string name="sw_char_saved_notice">角色名片已保存并同步全书</string>
+
+    <!-- Fullscreen Viewer Curtain Compare -->
+    <string name="sw_compare_entry">对比（%1$d）</string>
+    <string name="sw_compare_new_ready_pill">新绘已完成 · 点此拉帘对比</string>
+    <string name="sw_compare_exit">退出对比</string>
+    <string name="sw_compare_badge_current">当前正文</string>
+    <string name="sw_compare_badge_version">第 %1$d 版</string>
+    <string name="sw_compare_badge_new_version">新绘 · 第 %1$d 版</string>
+    <string name="sw_compare_swap">左右互换</string>
+    <string name="sw_compare_pick_version">选版本</string>
+    <string name="sw_compare_adopt_new">采用新版</string>
+    <string name="sw_compare_keep_current">保留当前</string>
+    <string name="sw_compare_delete_new">删掉新版</string>
+    <string name="sw_compare_delete_title">删掉这一版图片？</string>
+    <string name="sw_compare_delete_message">将从本书删除右侧「%1$s」，操作不可撤销。</string>
+    <string name="sw_compare_picker_title">选择左右对照版本</string>
+    <string name="sw_compare_picker_left">左侧</string>
+    <string name="sw_compare_picker_right">右侧</string>
+    <string name="sw_compare_adopted_notice">已切换正文采用版本</string>
+    <string name="sw_compare_deleted_notice">已删除该版本</string>
+    <string name="sw_voice_preview_sample">山风掠过檐角，故事从这一刻开始。</string>
+</resources>

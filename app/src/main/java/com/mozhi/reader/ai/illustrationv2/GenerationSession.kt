@@ -42,7 +42,9 @@ data class CharacterSnapshot(
     val appearance: String,
     val wardrobe: String,
     val sourceChapterIndex: Int,
-    val sourceEndOffset: Int
+    val sourceEndOffset: Int,
+    val permanentAppearance: String = "",
+    val outfitSplitActive: Boolean = false
 )
 
 /** One lorebook entry that contributed to a frozen prompt (kept for the audit/preview UI). */

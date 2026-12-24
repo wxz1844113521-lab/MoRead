@@ -1,7 +1,7 @@
 # path<TAB>含汉字的字符串字面量数；由 HardcodedTextRatchetTest 生成，勿手改
 feature/bookdetail/AnnotationIndex.kt	21
 feature/bookdetail/BookDescriptionExtractor.kt	12
-feature/bookdetail/BookDetailAssets.kt	26
+feature/bookdetail/BookDetailAssets.kt	25
 feature/bookdetail/BookDetailContent.kt	30
 feature/bookdetail/BookDetailCover.kt	42
 feature/bookdetail/BookDetailMetadata.kt	20
@@ -56,7 +56,6 @@ feature/importer/TxtMetadataDetector.kt	18
 feature/listen/AudiobookPageShell.kt	1
 feature/listen/AudiobookProductionScreen.kt	30
 feature/listen/AudiobookProductionViewModel.kt	10
-feature/listen/AudiobookRoleScreen.kt	29
 feature/listen/AudiobookRoleViewModel.kt	34
 feature/listen/AudiobookScriptScreen.kt	28
 feature/listen/AudiobookScriptViewModel.kt	17

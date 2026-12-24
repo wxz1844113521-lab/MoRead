@@ -53,7 +53,8 @@ internal fun BoxScope.ReaderSelectionMediaStatus(
     onStop: () -> Unit,
     onCancel: () -> Unit,
     onChangeVoice: () -> Unit = {},
-    onTuneSentence: () -> Unit = {}
+    onTuneSentence: () -> Unit = {},
+    onOpenSpeakerCard: (String) -> Unit = {}
 ) {
     val status = state.status ?: return
     val tap = state.tapSpeak
@@ -105,7 +106,11 @@ internal fun BoxScope.ReaderSelectionMediaStatus(
                     Text(
                         "${tap.speakerLabel} · ${tap.voiceLabel.asString()}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = palette.muted
+                        color = palette.accent,
+                        modifier = Modifier.clickable {
+                            dimmed = false
+                            onOpenSpeakerCard(tap.speakerLabel)
+                        }
                     )
                 }
             }

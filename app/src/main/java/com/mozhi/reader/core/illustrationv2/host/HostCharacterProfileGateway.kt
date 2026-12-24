@@ -8,13 +8,15 @@ import com.mozhi.reader.core.characteranalysis.CharacterSuggestion
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
+import com.mozhi.reader.core.illustration.vision.CharacterCardStore
 import com.mozhi.reader.core.library.LibraryRepository
 import java.util.UUID
 
 /** Bridges automatic character analysis to the existing workbench profiles and chapter text. */
 class HostCharacterProfileGateway(
     private val library: LibraryRepository,
-    private val database: MoReadDatabase
+    private val database: MoReadDatabase,
+    private val characterCards: CharacterCardStore? = null
 ) : CharacterProfileGateway {
     override suspend fun profiles(bookId: Long): List<CharacterProfile> =
         database.novelWorkbenchDao().characters(bookId).map {
@@ -27,6 +29,7 @@ class HostCharacterProfileGateway(
     }
 
     override suspend fun accept(bookId: Long, suggestion: CharacterSuggestion) {
+        var acceptedAppearanceKey: String? = null
         database.withTransaction {
             val all = database.novelWorkbenchDao().characters(bookId)
             val existing = suggestion.characterKey?.let { key -> all.firstOrNull { it.characterKey == key } }
@@ -52,6 +55,13 @@ class HostCharacterProfileGateway(
                 else -> existing.copy(description = suggestion.newValue, updatedAt = now)
             }
             database.novelWorkbenchDao().saveCharacter(updated)
+            if (suggestion.field == SuggestionFields.APPEARANCE) {
+                acceptedAppearanceKey = updated.characterKey
+            }
+        }
+        val key = acceptedAppearanceKey
+        if (key != null && characterCards != null && suggestion.newValue.isNotBlank()) {
+            characterCards.applyExtractedAppearance(bookId, key, suggestion.newValue)
         }
     }
 }

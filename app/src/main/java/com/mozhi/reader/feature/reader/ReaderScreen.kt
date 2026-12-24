@@ -1316,6 +1316,9 @@ fun ReaderScreen(
                 coroutineScope.launch {
                     tapTuneRoles = selectionMediaViewModel.loadBookRoles(bookId)
                 }
+            },
+            onOpenSpeakerCard = { speaker ->
+                onOpenAudiobookRoles(bookId, speaker)
             }
         )
         ReaderTapSentenceOverlays(

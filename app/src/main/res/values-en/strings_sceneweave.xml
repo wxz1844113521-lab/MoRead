@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Unified Character Card -->
+    <string name="sw_book_detail_roles_button">Characters &amp; Voices</string>
+    <string name="sw_char_page_title">Book Characters</string>
+    <string name="sw_char_count">%1$d total</string>
+    <string name="sw_char_action_new">New</string>
+    <string name="sw_char_action_more">More</string>
+    <string name="sw_char_menu_extract_chapters">Extract from chapters</string>
+    <string name="sw_char_menu_autofill_voices">Auto-fill from voice pool</string>
+    <string name="sw_char_menu_import_pack">Import character pack</string>
+    <string name="sw_char_menu_export_pack">Export character pack</string>
+    <string name="sw_char_menu_analysis_count">Pending updates (%1$d)</string>
+    <string name="sw_char_menu_story_look">Story look tracking</string>
+    <string name="sw_char_menu_outfits">Book outfit library (%1$d)</string>
+    <string name="sw_char_menu_lock_all">Lock all appearances (%1$d)</string>
+    <string name="sw_char_menu_engine_policy">TTS engine policy</string>
+    <string name="sw_char_empty_title">No characters yet</string>
+    <string name="sw_char_empty_hint">Tap New or More › Extract from chapters. Illustrations and audiobooks share the same character cards.</string>
+    <string name="sw_char_section_narrator">Narrator</string>
+    <string name="sw_char_section_characters">Character Cards</string>
+    <string name="sw_char_no_appearance">No appearance or default outfit yet</string>
+    <string name="sw_char_outfit_cleared_badge">Outfit cleared</string>
+    <string name="sw_char_voice_unbound">No voice bound</string>
+    <string name="sw_char_voice_default">Default voice</string>
+    <string name="sw_char_looks_count">%1$d looks</string>
+    <string name="sw_char_preview_voice">Preview voice</string>
+    <string name="sw_char_badge_protagonist">Lead</string>
+    <string name="sw_char_badge_locked">Locked</string>
+    <string name="sw_char_minor_fold">Show minor / incomplete (%1$d)</string>
+    <string name="sw_char_next_script">Confirm cast &amp; script</string>
+
+    <!-- Character Card Detail Sheet (4 Paper-Ink Cards) -->
+    <string name="sw_detail_title">Character Card</string>
+    <string name="sw_detail_new_title">New Character Card</string>
+    <string name="sw_detail_card_identity">Identity &amp; References</string>
+    <string name="sw_detail_ref_primary">Primary</string>
+    <string name="sw_detail_ref_add">Add ref</string>
+    <string name="sw_detail_ref_hint">Up to 3 images. Slot 1 is the primary reference. Long-press to promote, preview, or remove.</string>
+    <string name="sw_detail_ref_pick_title">Choose reference source</string>
+    <string name="sw_detail_ref_from_gallery">From book gallery</string>
+    <string name="sw_detail_ref_from_album">From photo library</string>
+    <string name="sw_detail_ref_gallery_empty">No images in this book gallery yet.</string>
+    <string name="sw_detail_ref_set_primary">Set as primary</string>
+    <string name="sw_detail_ref_view_large">View full image</string>
+    <string name="sw_detail_ref_remove">Remove image</string>
+    <string name="sw_detail_name_label">Name</string>
+    <string name="sw_detail_aliases_label">Aliases (comma-separated)</string>
+    <string name="sw_detail_gender_label">Gender</string>
+    <string name="sw_detail_gender_unspecified">Unspecified</string>
+    <string name="sw_detail_gender_male">Male</string>
+    <string name="sw_detail_gender_female">Female</string>
+    <string name="sw_detail_lock_label">Lock appearance</string>
+    <string name="sw_detail_lock_hint">Auto-analysis will not overwrite your edits when locked</string>
+
+    <string name="sw_detail_card_permanent">Permanent Traits</string>
+    <string name="sw_detail_permanent_placeholder">Hair color &amp; style, eyes, facial features, build, marks…</string>
+    <string name="sw_detail_permanent_hint">Always kept across normal illustrations, outfit swaps, and intimate scenes</string>
+
+    <string name="sw_detail_card_outfit">Default Outfit</string>
+    <string name="sw_detail_outfit_placeholder">Everyday clothes, coat, hair accessories, handheld items…</string>
+    <string name="sw_detail_outfit_clear">Clear</string>
+    <string name="sw_detail_outfit_undo">Undo</string>
+    <string name="sw_detail_outfit_cleared_tip">Default outfit cleared. Normal generation will not inject fixed clothing tags.</string>
+    <string name="sw_detail_timeline_entry">Chapter look timeline · %1$d sets</string>
+    <string name="sw_detail_timeline_add">Add look</string>
+    <string name="sw_detail_timeline_empty">No chapter-specific looks recorded yet</string>
+
+    <string name="sw_detail_card_voice">Voice</string>
+    <string name="sw_detail_voice_engine_ai">AI voice</string>
+    <string name="sw_detail_voice_engine_system">Local voice</string>
+    <string name="sw_detail_voice_pick_title">Choose Voice</string>
+    <string name="sw_detail_voice_clear">Unbind</string>
+    <string name="sw_detail_voice_search">Search voice name or tags</string>
+    <string name="sw_detail_voice_empty">No voices available</string>
+    <string name="sw_detail_voice_saved_hint">Syncs across audiobook, tap-to-speak, and stage performance</string>
+
+    <string name="sw_detail_delete">Delete</string>
+    <string name="sw_detail_save">Save Card</string>
+    <string name="sw_detail_delete_title">Delete "%1$s"?</string>
+    <string name="sw_detail_delete_message">Removes this card and its look timeline. Adopted illustrations remain intact.</string>
+    <string name="sw_pack_exported">Exported %1$d character cards</string>
+    <string name="sw_pack_export_failed">Export failed: %1$s</string>
+    <string name="sw_pack_imported">Imported pack (%1$d added / %2$d updated)</string>
+    <string name="sw_pack_import_failed">Import failed: %1$s</string>
+    <string name="sw_import_dialog_title">Import Character Pack</string>
+    <string name="sw_import_dialog_hint">Paste exported character pack JSON to merge traits, outfits, and voices.</string>
+    <string name="sw_export_dialog_title">Export Character Pack</string>
+    <string name="sw_export_copy_done">Copied to clipboard</string>
+    <string name="sw_action_copy">Copy</string>
+    <string name="sw_action_import">Import</string>
+    <string name="sw_action_cancel">Cancel</string>
+    <string name="sw_action_close">Close</string>
+    <string name="sw_action_confirm_delete">Delete</string>
+    <string name="sw_action_save">Save</string>
+    <string name="sw_detail_story_delta_reset">Reset story delta</string>
+    <string name="sw_detail_speaker_open_card">Open %1$s character card</string>
+    <string name="sw_char_autofill_done">Assigned voices to %1$d characters</string>
+    <string name="sw_char_autofill_none">All characters already have voices</string>
+    <string name="sw_char_autofill_empty">Voice pool is empty. Sync or categorize voices in Settings first.</string>
+    <string name="sw_char_voice_preview_need_voice">Please select an AI voice first</string>
+    <string name="sw_char_voice_preview_failed">Preview failed: %1$s</string>
+    <string name="sw_char_extract_started">Extracting characters from chapters…</string>
+    <string name="sw_char_extract_done">Extraction finished with traits and outfits split</string>
+    <string name="sw_char_saved_notice">Character card saved and synced</string>
+
+    <!-- Fullscreen Viewer Curtain Compare -->
+    <string name="sw_compare_entry">Compare (%1$d)</string>
+    <string name="sw_compare_new_ready_pill">New image ready · Tap to compare</string>
+    <string name="sw_compare_exit">Exit compare</string>
+    <string name="sw_compare_badge_current">Current</string>
+    <string name="sw_compare_badge_version">v%1$d</string>
+    <string name="sw_compare_badge_new_version">New · v%1$d</string>
+    <string name="sw_compare_swap">Swap sides</string>
+    <string name="sw_compare_pick_version">Pick version</string>
+    <string name="sw_compare_adopt_new">Use new</string>
+    <string name="sw_compare_keep_current">Keep current</string>
+    <string name="sw_compare_delete_new">Delete new</string>
+    <string name="sw_compare_delete_title">Delete this version?</string>
+    <string name="sw_compare_delete_message">Deletes "%1$s" from this book. This cannot be undone.</string>
+    <string name="sw_compare_picker_title">Choose left &amp; right versions</string>
+    <string name="sw_compare_picker_left">Left</string>
+    <string name="sw_compare_picker_right">Right</string>
+    <string name="sw_compare_adopted_notice">Switched active version</string>
+    <string name="sw_compare_deleted_notice">Deleted version</string>
+    <string name="sw_voice_preview_sample">Mountain wind brushes the eaves, and the story begins here.</string>
+</resources>

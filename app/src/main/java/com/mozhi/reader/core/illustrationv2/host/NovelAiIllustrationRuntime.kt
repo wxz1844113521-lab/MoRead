@@ -57,6 +57,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
         File(context.filesDir, "nai-vision/prompt-weights-v1.json"))
     val stylePresets = StylePresetStore(File(context.filesDir, "nai-vision/style-presets-v1.json"))
     val storyLooks = StoryLookStore(File(context.filesDir, "nai-vision/story-look-v1.json"))
+    val characterCards = CharacterCardStore(File(context.filesDir, "nai-vision/character-cards-v1.json"))
     val storyLookUpdater = StoryLookAutoUpdater(
         storyLooks, File(context.filesDir, "nai-vision/story-look-cursor-v1.json"), clients)
     val chapterLedgers = ChapterLedgerStore(File(context.filesDir, "nai-vision/chapter-ledger-v1.json"))
@@ -66,7 +67,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
     val gateway = NovelAiSessionGateway(clients, media, illustrations, VisualDirectorPlanner(clients, promptResolver))
     val analysisStore = com.mozhi.reader.core.characteranalysis.CharacterAnalysisStore(
         File(context.filesDir, "nai-analysis/character-analysis-v1.json"))
-    val characterProfiles = com.mozhi.reader.core.illustrationv2.host.HostCharacterProfileGateway(library, database)
+    val characterProfiles = com.mozhi.reader.core.illustrationv2.host.HostCharacterProfileGateway(library, database, characterCards)
     val characterAnalysis = com.mozhi.reader.core.characteranalysis.CharacterAutoAnalysisCoordinator(
         analysisStore,
         com.mozhi.reader.ai.characteranalysis.NovelAiCharacterAnalyzer(clients),
@@ -103,7 +104,8 @@ class NovelAiIllustrationRuntime @Inject constructor(
         val looks = consistency.looks(bookId).filter { lookWithinScope(it, scope) }
         val appearanceTags = runCatching { analysisStore.load().appearanceTagsFor(bookId) }.getOrDefault(emptyMap())
         val characters = buildHostCharacters(bookId, chapterIndex, database.novelWorkbenchDao().characters(bookId),
-            looks, scope, includeSoftCharacters, storyLooks, appearanceTags, isNsfw = isNsfw)
+            looks, scope, includeSoftCharacters, storyLooks, appearanceTags, isNsfw = isNsfw,
+            characterCards = characterCards)
         val outfits = database.studioLibraryDao().observeMaterials(bookId).first().filter {
             it.enabled && it.kind == MaterialParts.KIND_OUTFIT
         }.map { outfit -> HostOutfit(outfit.id, outfit.name, listOf(outfit.description, outfit.positive,
@@ -172,8 +174,13 @@ class NovelAiIllustrationRuntime @Inject constructor(
                     require(library.getChapter(bookId, sourceChapter) != null) { "角色来源章节不存在。" }
                     authorized[sourceChapter] = sourceEnd
                 }
-                CharacterSnapshot(character.key, character.name, look.natural.ifBlank { look.tags },
-                    outfit?.detail.orEmpty(), sourceChapter, sourceEnd)
+                val card = characterCards.card(bookId, character.key)
+                val splitActive = CharacterAppearanceSplitter.isSplitActive(card)
+                CharacterSnapshot(
+                    character.key, character.name, look.natural.ifBlank { look.tags },
+                    outfit?.detail.orEmpty(), sourceChapter, sourceEnd,
+                    if (splitActive) card?.permanentAppearance.orEmpty().trim() else "", splitActive
+                )
             }
             val style = consistency.style(bookId).copy(planningInstruction = "", conversionInstruction = "",
                 legacySystemInstruction = "")
