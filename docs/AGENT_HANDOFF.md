@@ -1,10 +1,10 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-25 · 收官轮：紧凑角色名片 + 灵动听书 7 项修复 + SceneWeave 第三批全绿，未发 APK）
+## 当前快照（2026-12-25 · 收官轮：紧凑角色名片 + 灵动听书 7 项修复 + SceneWeave 第三批全绿已发包）
 
 - **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
-- **最新关键提交（`fork/main`）**：第二批交接基线 `0f9097c` → 收官轮主实现 `8e1c0a6` → `StageBacklogContent` 冗余导入修复 `56ba1b5` → 单测参数下标/mock/无障碍文案对齐 `69c8a3d`（`[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
-- **云端验证（`build_apk = false`，未发布或覆盖 `v1.39-preview` APK）**：
+- **最新关键提交（`fork/main`）**：第二批交接基线 `0f9097c` → 收官轮主实现 `8e1c0a6` → `StageBacklogContent` 冗余导入修复 `56ba1b5` → 单测参数下标/mock/无障碍文案对齐 `69c8a3d`（`[skip ci]`）→ 首版交接同步 `e8c1a62`（`[skip ci]`，对应最新 APK）→ 本次发包账本同步（`[skip ci]`）。
+- **云端验证与 APK 发布（全部全绿 `success`）**：
   - 全量 UI 预览与硬编码棘轮：`run #51624675843`（`2026-12-24T16:27:08Z`，**全绿 `success`**；**10 套件，86/86 全过：0 失败 / 0 错误 / 0 跳过**）：含 `SceneWeaveUiPreviewTest`(8/8)、`SceneWeaveBatch2UiPreviewTest`(8/8)、`SceneWeaveBatch3UiPreviewTest`(10/10)、`HardcodedTextRatchetTest`(2/2) 及全部既有 `*Ui*PreviewTest`。
   - 定向单测回归：`run #51627305632`（`2026-12-24T16:43:12Z`，**全绿 `success`**；**10 套件，49/49 全过：0 失败 / 0 错误 / 0 跳过**）：
     - `MoonDockAuditFixesTest` (7/7)
@@ -17,6 +17,8 @@
     - `ReaderSelectionMediaPauseStateTest` (1/1)
     - `ReaderViewModelPersistenceTest` (20/20)
     - `HardcodedTextRatchetTest` (2/2)
+  - Performance APK 云端打包与发布：`run #51629050474`（`2026-12-24T16:54:05Z` → `17:06:20Z`，**全绿 `success`**；构建自 `e8c1a62023a52a2ed53ab147e27e717e1e75173c`，`filtered-tests` + `*HardcodedTextRatchetTest` + `build_apk = true`）。
+  - **最新预览包（`v1.39-preview`）**：`MoRead-v1.39-preview-performance.apk`（**28.64 MB / 30,026,743 字节**，更新于 `2026-12-24T17:06:16Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
 - **已完成（一、角色名片紧凑化改版）**：
   1. `UnifiedCharacterCardList.kt`：去掉厚白大圆角卡片壳，改为极细墨线分隔行 + 44dp 圆角方图 + 姓名/主角/锁/轻别名紧凑同行 + 单行摘要 + 34dp 克制试听圆钮，393×852 一屏自然展示 **6 位角色**。
   2. `UnifiedCharacterDetailSheet.kt` & `UnifiedCharacterDetailComponents.kt`：去掉四大区块厚卡片壳改为轻薄纸墨分组 + 极细分隔线；**将底部「保存名片」移至顶栏右上角文字按钮「保存」**；3 张参考图槽位收小配单行提示；**姓名与性别（纸墨滚轮入口）同行排布**；压缩容貌/常服文本框初始高度，四大区块一屏尽收眼底。
@@ -37,8 +39,8 @@
   - `strings_sceneweave.xml` 中英双语 **194/194** 严格 1:1 对齐；改动 `feature/` 文件硬编码中文扫描 **0 命中**。
   - 14 张新增/重拍亮/暗预览已下载至 `app/build/outputs/ui-preview/sceneweave-batch3-cloud/` 并逐张目视核对：零截断、零重叠。
 - **已知备注 / 下一步**：
-  - 本机 git 推送曾偶发 curl reset，`56ba1b5` 与 `69c8a3d` 经 GitHub REST API 直接提交至 `fork/main`；下次本机操作前建议先执行 `git fetch fork main && git reset --hard fork/main`（或确认后对齐）。
-  - 待主人审阅画廊后决定是否触发 `build_apk = true` 发布新预览 APK。
+  - 本机 git 推送曾偶发 curl reset，`56ba1b5`、`69c8a3d`、`e8c1a62` 与本次快照经 GitHub REST API 直接提交至 `fork/main`；下次本机操作前建议先执行 `git fetch fork main && git reset --hard fork/main`。
+  - 最新预览包已发布至 `v1.39-preview`，可直接下载覆盖安装并在真机复测：紧凑角色名片、灵动听书 7 项修复、多版本配音候选切换、全屏舞台复用正文插图与按图分幕回看。
 
 ---
 
