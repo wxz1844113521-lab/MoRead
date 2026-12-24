@@ -745,14 +745,20 @@ private fun VoiceCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (voice.tags.isNotBlank()) {
-                    Text(
-                        voice.tagsList().joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
+                    val archLabels = VoiceArchetype.entries.associateWith { voiceArchetypeLabel(it) }
+                    val displayTags = com.mozhi.reader.core.speech.formatVoiceDisplayTags(voice.tags) { arch ->
+                        archLabels[arch].orEmpty()
+                    }
+                    if (displayTags.isNotEmpty()) {
+                        Text(
+                            displayTags.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
                 }
             }
             Box {

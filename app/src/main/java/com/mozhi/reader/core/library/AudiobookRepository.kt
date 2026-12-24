@@ -168,7 +168,11 @@ class AudiobookRepository @Inject constructor(
      * 按名字与别称命中已有角色就跳过（不覆盖用户挑好的音色），没有的才补一条。
      * 没有长相描述的角色不建档（画不出立绘，配音也认不出人）。
      */
-    suspend fun mergeMissingRoles(bookId: Long, candidates: List<NovelCastMark>): List<Long> {
+    suspend fun mergeMissingRoles(
+        bookId: Long,
+        candidates: List<NovelCastMark>,
+        activeProviderName: String? = null
+    ): List<Long> {
         if (candidates.isEmpty()) return emptyList()
         return database.withTransaction {
             val existing = dao.getRoles(bookId).toMutableList()
@@ -177,6 +181,7 @@ class AudiobookRepository @Inject constructor(
             val canonicalCandidates = NovelCastMarks.canonical(
                 NovelMarkResult(emptyMap(), emptyList(), candidates, null)
             )
+            val resolvedProvider = activeProviderName ?: com.mozhi.reader.core.speech.ActiveAiProvider.current
             for (person in canonicalCandidates) {
                 if (person.looks.isBlank()) continue
                 val candidateNames = (listOf(person.name) + person.aliases.split(',', '，', ';', '；'))
@@ -186,7 +191,10 @@ class AudiobookRepository @Inject constructor(
                         candidateNames.any { TapVoiceRoleNames.matches(role.name, role.aliases, it) }
                 }
                 if (matched) continue
-                val voicePool = ttsVoiceDao.getVoices()
+                val voicePool = com.mozhi.reader.core.speech.filterVoicesForProvider(
+                    ttsVoiceDao.getVoices(),
+                    resolvedProvider
+                )
                 val usedVoiceIds = existing.mapNotNull { it.voiceId.takeIf(String::isNotBlank) }.toSet()
                 val explicitVoiceId = person.pick.substringAfter(':', "")
                 val provider = person.pick.substringBefore(':', "")

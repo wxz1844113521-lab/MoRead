@@ -185,7 +185,10 @@ fun AudiobookScriptScreen(
                     onRole = { viewModel.setRole(segment, it) },
                     onEmotion = { viewModel.setEmotion(segment, it) },
                     onPreview = { viewModel.preview(segment) },
-                    onTune = { tuningSegment = segment }
+                    onTune = {
+                        viewModel.loadTakesForSegment(segment)
+                        tuningSegment = segment
+                    }
                 )
             }
 
@@ -246,7 +249,12 @@ fun AudiobookScriptScreen(
             onRevoice = { roleId, instruction ->
                 viewModel.revoiceSegment(segment, roleId, instruction)
             },
-            onCancelRevoice = viewModel::cancelTune
+            onCancelRevoice = viewModel::cancelTune,
+            allowSkipRole = true,
+            takes = state.tuneTakes,
+            adoptedTakeIndex = state.tuneAdoptedTakeIndex,
+            onPreviewTake = viewModel::previewTake,
+            onAdoptTake = { idx, take -> viewModel.adoptTake(segment, idx, take) }
         )
     }
 }

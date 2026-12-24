@@ -39,7 +39,8 @@ internal fun VnReadingStage(
     artNotice: String?, onExit: () -> Unit, onPrevious: () -> Unit, onAdvance: () -> Unit,
     onCatalog: () -> Unit, onBacklog: () -> Unit, onSettings: () -> Unit,
     onFullscreen: () -> Unit, onHideDialogue: () -> Unit, onToggleAuto: () -> Unit,
-    onSpeak: () -> Unit, onRetry: () -> Unit, onCg: (String) -> Unit
+    onSpeak: () -> Unit, onRetry: () -> Unit, onCg: (String) -> Unit,
+    isSpeaking: Boolean = false, versionLabel: String? = null, onTune: (() -> Unit)? = null
 ) {
     val beat = state.currentBeat
     BoxWithConstraints(Modifier.fillMaxSize().testTag("vn-stage").stageGestures(
@@ -130,7 +131,8 @@ internal fun VnReadingStage(
                     state.beats.size, state.hasNextChapter, state.hasPrevChapter, autoPlay,
                     onToggleAuto, onSpeak, onPrevious, onAdvance, onHideDialogue,
                     settings.novelTextSize, (panelHeight - 108.dp).coerceIn(44.dp, 220.dp),
-                    Modifier.align(dialogueAlignment).fillMaxWidth(dialogueWidthFraction).widthIn(max = dialogueMaxWidth))
+                    Modifier.align(dialogueAlignment).fillMaxWidth(dialogueWidthFraction).widthIn(max = dialogueMaxWidth),
+                    isSpeaking = isSpeaking, versionLabel = versionLabel, onTune = onTune)
             }
         }
     }

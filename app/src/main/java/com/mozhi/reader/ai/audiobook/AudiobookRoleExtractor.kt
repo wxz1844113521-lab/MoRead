@@ -60,12 +60,16 @@ class AudiobookRoleExtractor @Inject constructor(
             else listOf(title to body.take(MAX_SAMPLE_CHARS_PER_CHAPTER))
         }
         val settings = settingsStore.current()
+        com.mozhi.reader.core.speech.ActiveAiProvider.current = settings.aiProvider.name
         val useSystem = settings.engineMode == TtsEngineMode.SYSTEM
         val voices = if (useSystem) {
             systemTtsSpeaker.voices(settings.systemEnginePackage).map {
                 TtsVoiceEntity(voiceId = it.id, displayName = it.name, tags = it.description, providerHint = "SYSTEM")
             }
-        } else voiceRepository.getVoices()
+        } else com.mozhi.reader.core.speech.filterVoicesForProvider(
+            voiceRepository.getVoices(),
+            settings.aiProvider.name
+        )
         val local = localRoles(bookId, samples.map(Pair<String, String>::second), voices)
         if (!useAi || samples.isEmpty()) return AudiobookRoleExtractionResult(local.map { if (useSystem) it.copy(engine = AudiobookEngine.SYSTEM.name) else it }, false)
 
@@ -82,10 +86,14 @@ class AudiobookRoleExtractor @Inject constructor(
     /** Explicit recasting uses current engine candidates without changing role IDs or dialogue attribution. */
     suspend fun assignVoices(roles: List<AudiobookRoleEntity>): List<AudiobookRoleEntity> {
         val settings = settingsStore.current()
+        com.mozhi.reader.core.speech.ActiveAiProvider.current = settings.aiProvider.name
         val system = settings.engineMode == TtsEngineMode.SYSTEM
         val voices = if (system) systemTtsSpeaker.voices(settings.systemEnginePackage).map {
             TtsVoiceEntity(voiceId = it.id, displayName = it.name, tags = it.description, providerHint = "SYSTEM")
-        } else voiceRepository.getVoices()
+        } else com.mozhi.reader.core.speech.filterVoicesForProvider(
+            voiceRepository.getVoices(),
+            settings.aiProvider.name
+        )
         require(voices.isNotEmpty()) { "当前引擎没有可用音色，请先刷新本地音色或配置云端音色库" }
         val candidates = voices.joinToString("\n") { it.voiceId+"｜"+it.displayName+"｜"+it.gender+"｜"+it.tags }
         val characters = roles.joinToString("\n") { it.name+"｜"+it.gender+"｜"+it.extraJson }

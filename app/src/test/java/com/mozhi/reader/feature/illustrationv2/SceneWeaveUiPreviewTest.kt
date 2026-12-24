@@ -126,26 +126,62 @@ class SceneWeaveUiPreviewTest {
     private fun renderList(dark: Boolean, name: String) {
         val avatar = writeImage("avatar-$name", Color.rgb(72, 86, 112), Color.rgb(198, 182, 166), Color.rgb(245, 224, 192))
         val lead = sampleCard(avatar)
-        val support = lead.copy(
-            characterKey = "shenyan", name = "沈砚", aliases = "砚兄", gender = "MALE",
-            permanentAppearance = "乌黑短发，灰蓝眼眸，眉骨微锋利",
-            defaultOutfit = "", outfitCleared = true,
-            referenceIds = emptyList(), primaryImagePath = null,
-            looksCount = 1, voiceLabel = "沉稳青年 · 墨",
-            narrativeRole = null, appearanceLocked = false
+        val cast = listOf(
+            lead,
+            lead.copy(
+                characterKey = "shenyan", name = "沈砚", aliases = "砚兄", gender = "MALE",
+                permanentAppearance = "乌黑短发，灰蓝眼眸，眉骨微锋利",
+                defaultOutfit = "", outfitCleared = true,
+                referenceIds = emptyList(), primaryImagePath = null,
+                looksCount = 1, voiceLabel = "沉稳青年 · 墨",
+                narrativeRole = null, appearanceLocked = false
+            ),
+            lead.copy(
+                characterKey = "suqingtang", name = "苏清棠", aliases = "棠儿, 掌柜娘子", gender = "FEMALE",
+                permanentAppearance = "栗色盘发，丹凤眼，神情温婉干练",
+                defaultOutfit = "藕荷色褙子，青玉簪", outfitCleared = false,
+                referenceIds = emptyList(), primaryImagePath = null,
+                looksCount = 2, voiceLabel = "温柔知性 · 栀",
+                narrativeRole = null, appearanceLocked = true
+            ),
+            lead.copy(
+                characterKey = "lumingyuan", name = "陆明远", aliases = "陆大人", gender = "MALE",
+                permanentAppearance = "鬓角微霜，目光沉静，左眉有细疤",
+                defaultOutfit = "玄青官袍，犀角玉带", outfitCleared = false,
+                referenceIds = emptyList(), primaryImagePath = null,
+                looksCount = 1, voiceLabel = "浑厚中年 · 岳",
+                narrativeRole = null, appearanceLocked = false
+            ),
+            lead.copy(
+                characterKey = "zhouyi", name = "周姨", aliases = "乳母", gender = "FEMALE",
+                permanentAppearance = "银灰发髻，笑纹柔和，嗓音亲切",
+                defaultOutfit = "暗花布袄，素色围裙", outfitCleared = false,
+                referenceIds = emptyList(), primaryImagePath = null,
+                looksCount = 0, voiceLabel = "慈祥长者 · 慈",
+                narrativeRole = null, appearanceLocked = false
+            ),
+            lead.copy(
+                characterKey = "aqing", name = "阿青", aliases = "小书童", gender = "MALE",
+                permanentAppearance = "圆脸短发，眸色清亮，笑时露小虎牙",
+                defaultOutfit = "灰蓝短褐，布鞋", outfitCleared = false,
+                referenceIds = emptyList(), primaryImagePath = null,
+                looksCount = 1, voiceLabel = "朝气少年 · 溪",
+                narrativeRole = null, appearanceLocked = false
+            )
         )
         themed(dark) {
             Column(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 UnifiedCharacterHeader(
-                    count = 2, pendingAnalysisCount = 1, lockableCount = 1, outfitCount = 2, busy = false,
+                    count = cast.size, pendingAnalysisCount = 1, lockableCount = 2, outfitCount = 4, busy = false,
                     onAddNew = {}, onExtractChapters = {}, onAutoFillVoices = {},
                     onImportPack = {}, onExportPack = {}
                 )
-                UnifiedCharacterCardRow(lead, onClick = {}, onPreviewVoice = {})
-                UnifiedCharacterCardRow(support, onClick = {}, onPreviewVoice = {})
+                cast.forEach { card ->
+                    UnifiedCharacterCardRow(card, onClick = {}, onPreviewVoice = {})
+                }
             }
         }
         capture(name)

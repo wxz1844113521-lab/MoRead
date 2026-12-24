@@ -2,6 +2,7 @@ package com.mozhi.reader.feature.characters
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -178,10 +179,10 @@ fun UnifiedCharacterHeader(
 }
 
 /**
- * Clean paper-ink character card:
- * - Left: rounded square avatar (primary reference image, or paper-ink initial fallback)
- * - Middle: 3 lines (Name + light aliases, permanent/outfit 2-line summary, voice + looks count)
- * - Right: subtle in-place voice preview button
+ * Compact paper-ink character row separated by a hairline ink rule (no heavy card shell):
+ * - Left: compact 44dp rounded square avatar
+ * - Middle: tight 2~3 lines (Name + light aliases + badge/lock, 1-line summary, voice + looks)
+ * - Right: restrained in-place voice preview icon button
  */
 @Composable
 fun UnifiedCharacterCardRow(
@@ -209,55 +210,52 @@ fun UnifiedCharacterCardRow(
     }.joinToString(" · ")
 
     val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val secondaryInk = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.92f else 0.84f)
-    val aliasInk = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.88f else 0.78f)
-    val placeholderInk = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.74f else 0.66f)
-    val lockTint = MaterialTheme.colorScheme.primary.copy(alpha = if (isLightSurface) 0.92f else 0.84f)
-    val previewIconTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.90f else 0.82f)
+    val secondaryInk = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.90f else 0.82f)
+    val aliasInk = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.72f else 0.66f)
+    val placeholderInk = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.68f else 0.60f)
+    val lockTint = MaterialTheme.colorScheme.primary.copy(alpha = if (isLightSurface) 0.88f else 0.82f)
+    val previewIconTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isLightSurface) 0.86f else 0.78f)
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLightSurface) 0.42f else 0.30f)
     val formattedAliases = remember(card.aliases) {
         card.aliases.split(',', '，', '、').map(String::trim).filter(String::isNotEmpty).joinToString("、")
     }
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLightSurface) 0.44f else 0.34f)),
-        modifier = modifier.fillMaxWidth().testTag("unified-char-card-${card.characterKey}")
-    ) {
+    Column(modifier = modifier.fillMaxWidth().testTag("unified-char-card-${card.characterKey}")) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             CharacterSquareAvatar(name = card.name, imagePath = card.primaryImagePath)
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = card.name,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (card.narrativeRole == CharacterRole.PROTAGONIST) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isLightSurface) 0.94f else 0.85f)
+                            shape = RoundedCornerShape(5.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isLightSurface) 0.90f else 0.82f)
                         ) {
                             Text(
                                 text = stringResource(R.string.sw_char_badge_protagonist),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
@@ -266,46 +264,53 @@ fun UnifiedCharacterCardRow(
                             imageVector = Icons.Outlined.Lock,
                             contentDescription = stringResource(R.string.sw_char_badge_locked),
                             tint = lockTint,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    if (formattedAliases.isNotEmpty()) {
+                        Text(
+                            text = formattedAliases,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = aliasInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                 }
-                if (formattedAliases.isNotEmpty()) {
-                    Text(
-                        text = formattedAliases,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = aliasInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = metaLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isLightSurface) 0.90f else 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = summaryText,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (hasAppearance) secondaryInk else placeholderInk,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = metaLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isLightSurface) 0.92f else 0.84f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(
+            Surface(
                 onClick = onPreviewVoice,
-                modifier = Modifier.size(38.dp).testTag("unified-char-preview-${card.characterKey}")
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(0.5.dp, dividerColor),
+                modifier = Modifier.size(34.dp).testTag("unified-char-preview-${card.characterKey}")
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.VolumeUp,
-                    contentDescription = stringResource(R.string.sw_char_preview_voice),
-                    tint = previewIconTint,
-                    modifier = Modifier.size(19.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.VolumeUp,
+                        contentDescription = stringResource(R.string.sw_char_preview_voice),
+                        tint = previewIconTint,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
             }
         }
+        HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
     }
 }
 
@@ -314,10 +319,10 @@ private fun CharacterSquareAvatar(name: String, imagePath: String?) {
     val file = remember(imagePath) { imagePath?.takeIf(String::isNotBlank)?.let(::File) }
     val hasValidFile = file != null && file.isFile
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
-        modifier = Modifier.size(54.dp)
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)),
+        modifier = Modifier.size(44.dp)
     ) {
         if (hasValidFile) {
             AsyncImage(
@@ -330,7 +335,7 @@ private fun CharacterSquareAvatar(name: String, imagePath: String?) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     text = name.trim().firstOrNull()?.toString() ?: "?",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

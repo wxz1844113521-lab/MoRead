@@ -36,7 +36,9 @@ class ReaderSelectionMediaPauseStateTest {
                 listenEngine = mockk<ListenEngine>(relaxed = true),
                 audiobookRepository = mockk<AudiobookRepository>(relaxed = true),
                 ttsVoiceRepository = mockk<TtsVoiceRepository>(relaxed = true),
-                library = mockk<LibraryRepository>(relaxed = true)
+                library = mockk<LibraryRepository>(relaxed = true),
+                theaterSettingsStore = mockk(relaxed = true),
+                takeStore = mockk(relaxed = true)
             )
 
             model.stopAudio()

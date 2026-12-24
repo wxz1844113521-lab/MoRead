@@ -15,7 +15,11 @@ import com.mozhi.reader.core.database.entity.TtsVoiceEntity
 import com.mozhi.reader.core.library.AudiobookEngine
 import com.mozhi.reader.core.library.AudiobookRepository
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.core.speech.ActiveNarrationStyle
+import com.mozhi.reader.core.speech.SegmentVoiceTake
+import com.mozhi.reader.core.speech.SegmentVoiceTakeStore
 import com.mozhi.reader.core.speech.SentenceSegmenter
+import com.mozhi.reader.core.speech.TheaterSettingsStore
 import com.mozhi.reader.core.speech.TapSentenceSession
 import com.mozhi.reader.core.speech.TapSentenceResolver
 import com.mozhi.reader.core.speech.SystemTtsVoiceInfo
@@ -81,7 +85,12 @@ data class TapSpeakState(
     val engine: AudiobookEngine,
     val voiceId: String,
     /** 命中本书有声书角色时才可写回，否则只影响本次朗读。 */
-    val roleId: Long? = null
+    val roleId: Long? = null,
+    /** 最近一次点句调教输入的表演提示，再次打开调教抽屉时回填。 */
+    val instruction: String = "",
+    /** 当前点句最近成功合成的多版本配音候选（最多 5 版）。 */
+    val takes: List<SegmentVoiceTake> = emptyList(),
+    val adoptedTakeIndex: Int = -1
 )
 
 /** 换音色面板的候选：系统音色与云端音色分开列，避免 id 空间混用。 */
@@ -103,7 +112,9 @@ class ReaderSelectionMediaViewModel @Inject constructor(
     private val listenEngine: com.mozhi.reader.ai.listen.ListenEngine,
     private val audiobookRepository: AudiobookRepository,
     private val ttsVoiceRepository: TtsVoiceRepository,
-    private val library: LibraryRepository
+    private val library: LibraryRepository,
+    private val theaterSettingsStore: TheaterSettingsStore,
+    private val takeStore: SegmentVoiceTakeStore
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SelectionMediaUiState())
     val uiState = mutableState.asStateFlow()
@@ -351,6 +362,10 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         val settings = ttsSettingsStore.current()
         val roles = runCatching { audiobookRepository.getRoles(bookId) }.getOrDefault(emptyList())
         val picked = TapSentenceVoiceResolver.resolve(speaker, roles, settings, characterKey)
+        val takeKey = SegmentVoiceTakeStore.tapKey(bookId, chapterIndex, text)
+        val savedTakes = runCatching { takeStore.getTakes(takeKey) }.getOrDefault(emptyList())
+        val savedIdx = if (savedTakes.isEmpty()) -1 else runCatching { takeStore.getSelectedIndex(takeKey) }.getOrDefault(savedTakes.lastIndex)
+        val savedInstruction = savedTakes.getOrNull(savedIdx)?.instruction.orEmpty()
         val state = TapSpeakState(
             bookId = bookId,
             chapterIndex = chapterIndex,
@@ -360,7 +375,10 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             voiceLabel = voiceLabel(picked.voiceId, picked.engine),
             engine = picked.engine,
             voiceId = picked.voiceId,
-            roleId = picked.roleId
+            roleId = picked.roleId,
+            instruction = savedInstruction,
+            takes = savedTakes,
+            adoptedTakeIndex = savedIdx
         )
         lastTapSentence = state
         mutableState.value = mutableState.value.copy(tapSpeak = state)
@@ -371,7 +389,8 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             speed = null,
             volume = null,
             pitch = null,
-            engine = picked.engine
+            engine = picked.engine,
+            instruction = savedInstruction.takeIf(String::isNotBlank)
         )
     }
 
@@ -414,12 +433,13 @@ class ReaderSelectionMediaViewModel @Inject constructor(
     suspend fun loadBookRoles(bookId: Long): List<com.mozhi.reader.core.database.entity.AudiobookRoleEntity> =
         runCatching { audiobookRepository.getRoles(bookId) }.getOrDefault(emptyList())
 
-    /** 原地调教当前点句：按新说话人与自由自然语言表演提示重新合成并立即试听，支持随时取消。 */
+    /** 原地调教当前点句：记住表演提示、同步写回匹配剧本句段，并在合成成功后追加配音候选版。 */
     fun revoiceTapSentence(roleId: Long?, instruction: String) {
         val state = lastTapSentence ?: return
         operationJob?.cancel()
         stopAudio()
         val cleanInstruction = instruction.trim().takeIf(String::isNotEmpty)
+        val takeKey = SegmentVoiceTakeStore.tapKey(state.bookId, state.chapterIndex, state.text)
         operationJob = viewModelScope.launch {
             val roles = loadBookRoles(state.bookId)
             val role = roles.firstOrNull { it.id == roleId }
@@ -431,14 +451,16 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             val updated = state.copy(
                 speaker = nextSpeaker,
                 speakerLabel = nextSpeaker,
-                roleId = role?.id,
+                roleId = role?.id ?: state.roleId,
                 engine = nextEngine,
                 voiceId = nextVoiceId,
-                voiceLabel = voiceLabel(nextVoiceId, nextEngine)
+                voiceLabel = voiceLabel(nextVoiceId, nextEngine),
+                instruction = cleanInstruction.orEmpty()
             )
             lastTapSentence = updated
             mutableState.value = mutableState.value.copy(tapSpeak = updated)
-            speakResolved(
+            syncTapTuneToScriptSegment(audiobookRepository, library, state.bookId, state.chapterIndex, state.text, updated.roleId, cleanInstruction, null)
+            val synthesizedPath = speakResolvedWithPath(
                 bookId = updated.bookId,
                 text = updated.text,
                 voiceId = nextVoiceId.takeIf(String::isNotBlank),
@@ -448,6 +470,69 @@ class ReaderSelectionMediaViewModel @Inject constructor(
                 engine = nextEngine,
                 instruction = cleanInstruction
             )
+            if (synthesizedPath != null) {
+                val newTake = SegmentVoiceTake(
+                    id = "tap_${System.currentTimeMillis()}",
+                    audioPath = synthesizedPath,
+                    speakerName = updated.speakerLabel,
+                    roleId = updated.roleId,
+                    instruction = cleanInstruction.orEmpty()
+                )
+                val updatedTakes = runCatching { takeStore.recordTake(takeKey, newTake, selectNew = true) }
+                    .getOrDefault(updated.takes)
+                val synced = updated.copy(takes = updatedTakes, adoptedTakeIndex = updatedTakes.lastIndex)
+                lastTapSentence = synced
+                mutableState.value = mutableState.value.copy(tapSpeak = synced)
+                syncTapTuneToScriptSegment(audiobookRepository, library, state.bookId, state.chapterIndex, state.text, updated.roleId, cleanInstruction, synthesizedPath)
+            }
+        }
+    }
+
+    /** 预先装载某一拍/点句的角色与多版本候选，供舞台「调教」抽屉直接打开而不先触发合成。 */
+    suspend fun prepareTapLine(bookId: Long, chapterIndex: Int, text: String, speaker: String?, characterKey: String? = null): TapSpeakState {
+        val spoken = text.trim().take(MAX_TTS_CHARS)
+        val settings = ttsSettingsStore.current()
+        val roles = runCatching { audiobookRepository.getRoles(bookId) }.getOrDefault(emptyList())
+        val picked = TapSentenceVoiceResolver.resolve(speaker, roles, settings, characterKey)
+        val takeKey = SegmentVoiceTakeStore.tapKey(bookId, chapterIndex, spoken)
+        val takes = runCatching { takeStore.getTakes(takeKey) }.getOrDefault(emptyList())
+        val idx = if (takes.isEmpty()) -1 else runCatching { takeStore.getSelectedIndex(takeKey) }.getOrDefault(takes.lastIndex)
+        val state = TapSpeakState(bookId, chapterIndex, spoken, speaker, picked.speakerName, voiceLabel(picked.voiceId, picked.engine),
+            picked.engine, picked.voiceId, picked.roleId, takes.getOrNull(idx)?.instruction.orEmpty(), takes, idx)
+        lastTapSentence = state
+        mutableState.value = mutableState.value.copy(tapSpeak = state)
+        return state
+    }
+
+    /** 刷新当前点句/舞台句的配音候选列表（不触发合成）。 */
+    suspend fun refreshTapTakes(): TapSpeakState? {
+        val state = lastTapSentence ?: return null
+        val key = SegmentVoiceTakeStore.tapKey(state.bookId, state.chapterIndex, state.text)
+        val takes = runCatching { takeStore.getTakes(key) }.getOrDefault(emptyList())
+        val idx = if (takes.isEmpty()) -1 else runCatching { takeStore.getSelectedIndex(key) }.getOrDefault(takes.lastIndex)
+        val refreshed = state.copy(takes = takes, adoptedTakeIndex = idx)
+        lastTapSentence = refreshed
+        mutableState.value = mutableState.value.copy(tapSpeak = refreshed)
+        return refreshed
+    }
+
+    /** 切换并采用当前点句的某一历史配音版本（零云端费用）。 */
+    fun adoptTapTake(index: Int, take: SegmentVoiceTake) {
+        val state = lastTapSentence ?: return
+        val key = SegmentVoiceTakeStore.tapKey(state.bookId, state.chapterIndex, state.text)
+        viewModelScope.launch {
+            val chosen = runCatching { takeStore.selectTake(key, index) }.getOrNull() ?: return@launch
+            val updated = state.copy(
+                speaker = chosen.speakerName,
+                speakerLabel = chosen.speakerName,
+                roleId = chosen.roleId ?: state.roleId,
+                instruction = chosen.instruction,
+                adoptedTakeIndex = index
+            )
+            lastTapSentence = updated
+            mutableState.value = mutableState.value.copy(tapSpeak = updated)
+            syncTapTuneToScriptSegment(audiobookRepository, library, state.bookId, state.chapterIndex, state.text, updated.roleId, chosen.instruction.ifBlank { null }, chosen.audioPath)
+            playCachedSpeech(chosen.audioPath)
         }
     }
 
@@ -471,7 +556,19 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         pitch: Int?,
         engine: AudiobookEngine?,
         instruction: String? = null
-    ): Boolean {
+    ): Boolean = speakResolvedWithPath(bookId, text, voiceId, speed, volume, pitch, engine, instruction) != null ||
+        mutableState.value.isPlaying
+
+    private suspend fun speakResolvedWithPath(
+        bookId: Long,
+        text: String,
+        voiceId: String?,
+        speed: Float?,
+        volume: Float?,
+        pitch: Int?,
+        engine: AudiobookEngine?,
+        instruction: String? = null
+    ): String? {
         val settings = ttsSettingsStore.current()
         // 角色可能按 AI 建过音色，但本机没配云端时仍要能用系统 TTS 读出来。
         val useSystem = when (engine) {
@@ -505,13 +602,16 @@ class ReaderSelectionMediaViewModel @Inject constructor(
                     SelectionMediaEvent.Message(UiText.of(R.string.reader_speak_system_start_failed))
                 )
             }
-            return ok
+            return null
         }
         mutableState.value = mutableState.value.copy(
             status = UiText.of(R.string.reader_speak_status_synthesizing),
             isWorking = true
         )
         try {
+            // Cold-start tap-to-speak must read persisted Natural/Theater style before encoding.
+            val narrationStyle = theaterSettingsStore.current().narrationStyle
+                .also { ActiveNarrationStyle.current = it }
             val speech = mediaService.synthesizeSpeech(
                 bookId = bookId,
                 text = text,
@@ -519,7 +619,10 @@ class ReaderSelectionMediaViewModel @Inject constructor(
                 speed = speed ?: settings.aiSpeed.takeIf { it != 1f },
                 volume = volume ?: settings.aiVolume.takeIf { it != 1f },
                 pitch = pitch ?: settings.aiPitch.takeIf { it != 0 },
-                instruction = com.mozhi.reader.ai.audiobook.PerformanceDirector.encodeWithStyle(instruction)
+                instruction = com.mozhi.reader.ai.audiobook.PerformanceDirector.encodeWithStyle(
+                    instruction,
+                    narrationStyle
+                )
             )
             mutableState.value = mutableState.value.copy(
                 status = UiText.of(R.string.reader_speak_status_loading),
@@ -534,8 +637,9 @@ class ReaderSelectionMediaViewModel @Inject constructor(
                 )
                 eventChannel.send(SelectionMediaEvent.Message(
                     UiText.of(R.string.reader_speak_audio_unplayable)))
+                return null
             }
-            return played
+            return speech.path
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             mutableState.value = mutableState.value.copy(
@@ -545,7 +649,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             )
             eventChannel.send(SelectionMediaEvent.Message(
                 error.userMessage(R.string.reader_speak_synthesis_failed)))
-            return false
+            return null
         }
     }
 

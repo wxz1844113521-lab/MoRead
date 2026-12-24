@@ -360,7 +360,7 @@ class ReaderViewModelPersistenceTest {
                 every { isSpeaking } returns MutableStateFlow(false)
             }
             val mediaViewModel = ReaderSelectionMediaViewModel(
-                media, mockk(), speaker, mockk(), mockk(), mockk(), mockk()
+                media, mockk(), speaker, mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), mockk(relaxed = true)
             )
             try {
                 mediaViewModel.generateImage(

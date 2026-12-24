@@ -13,10 +13,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
 import com.mozhi.reader.core.novel.NovelVnPlayback
+import com.mozhi.reader.feature.listen.SegmentTuneSheet
 import com.mozhi.reader.feature.reader.ReaderLocateRequest
 import com.mozhi.reader.feature.reader.ReaderSelectionMediaViewModel
 import com.mozhi.reader.ui.components.MoReadBottomSheet
+import com.mozhi.reader.ui.components.asString
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,6 +57,8 @@ fun NovelVnScreen(
     val stageSettings by viewModel.stageSettings.collectAsStateWithLifecycle()
     val stageStatus by viewModel.stageStatus.collectAsStateWithLifecycle()
     val billingSummary by viewModel.artBillingSummary.collectAsStateWithLifecycle()
+    val selectionMediaState by selectionMediaViewModel.uiState.collectAsStateWithLifecycle()
+    val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showCatalog by remember { mutableStateOf(false) }
@@ -61,9 +66,10 @@ fun NovelVnScreen(
     var showSettings by remember { mutableStateOf(false) }
     var zoomImagePath by remember { mutableStateOf<String?>(null) }
     var autoPlay by remember(viewModel.bookId) { mutableStateOf(false) }
+    var tuneRoles by remember { mutableStateOf<List<com.mozhi.reader.core.database.entity.AudiobookRoleEntity>?>(null) }
 
     val modalBlocked = !playbackActive || state.loading || state.failed || state.needsStartChoice ||
-        showBacklog || showCatalog || showSettings || zoomImagePath != null
+        showBacklog || showCatalog || showSettings || zoomImagePath != null || tuneRoles != null
     val chrome = rememberVnChromeState(stageSettings.novelFullscreen, modalBlocked)
     VnSystemBars(stageSettings.novelFullscreen)
     val motion = stageSettings.novelMotion && systemAllowsVnMotion() && playbackActive
@@ -128,6 +134,11 @@ fun NovelVnScreen(
         failedCount > 0 -> stringResource(R.string.vn_art_failed, failedCount)
         else -> null
     }
+    val activeTap = selectionMediaState.tapSpeak?.takeIf {
+        it.bookId == viewModel.bookId && it.chapterIndex == state.chapterIndex && beat != null && it.text == beat.text.trim()
+    }
+    val beatVersionLabel = activeTap?.takeIf { it.takes.size >= 2 && it.adoptedTakeIndex >= 0 }
+        ?.let { stringResource(R.string.sw3_stage_version_tag, it.adoptedTakeIndex + 1) }
     Scaffold(containerColor = Color(0xFF0E161B), contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) }) { _ ->
         VnReadingStage(state, stageSettings, chrome, visibleText, textRevealed, autoPlay, motion, artNotice,
@@ -145,7 +156,19 @@ fun NovelVnScreen(
                     selectionMediaViewModel.speakSentence(viewModel.bookId, state.chapterIndex, text, speaker)
                 }
             },
-            onRetry = { viewModel.openChapter(state.chapterIndex, 0) }, onCg = { zoomImagePath = it })
+            onRetry = { viewModel.openChapter(state.chapterIndex, 0) },
+            onCg = { zoomImagePath = it },
+            isSpeaking = selectionMediaState.isPlaying || selectionMediaState.isWorking,
+            versionLabel = beatVersionLabel,
+            onTune = {
+                autoPlay = false
+                viewModel.currentSpeakable()?.let { (text, speaker) ->
+                    coroutineScope.launch {
+                        selectionMediaViewModel.prepareTapLine(viewModel.bookId, state.chapterIndex, text, speaker)
+                        tuneRoles = selectionMediaViewModel.loadBookRoles(viewModel.bookId)
+                    }
+                }
+            })
     }
 
     if (showCatalog) VnCatalogSheet(state, { showCatalog = false; chrome.revealTools() }) {
@@ -153,6 +176,28 @@ fun NovelVnScreen(
     }
     if (showBacklog) VnBacklogSheet(state, { showBacklog = false; chrome.revealTools() }) {
         showBacklog = false; chrome.revealTools(); viewModel.jumpToBeat(it)
+    }
+    tuneRoles?.let { roles ->
+        val tap = selectionMediaState.tapSpeak
+        val lineText = tap?.text ?: beat?.text.orEmpty()
+        SegmentTuneSheet(
+            originalText = lineText,
+            roles = roles,
+            initialRoleId = tap?.roleId,
+            initialInstruction = tap?.instruction.orEmpty(),
+            isWorking = selectionMediaState.isWorking,
+            progressLabel = selectionMediaState.status?.asString(),
+            onDismiss = { tuneRoles = null; chrome.revealTools() },
+            onRevoice = { roleId, instruction ->
+                selectionMediaViewModel.revoiceTapSentence(roleId, instruction)
+            },
+            onCancelRevoice = selectionMediaViewModel::cancelOperation,
+            allowSkipRole = false,
+            takes = tap?.takes.orEmpty(),
+            adoptedTakeIndex = tap?.adoptedTakeIndex ?: -1,
+            onPreviewTake = { take -> selectionMediaViewModel.playCachedSpeech(take.audioPath) },
+            onAdoptTake = { idx, take -> selectionMediaViewModel.adoptTapTake(idx, take) }
+        )
     }
 
     if (showSettings) {

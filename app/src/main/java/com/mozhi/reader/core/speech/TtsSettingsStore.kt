@@ -194,9 +194,9 @@ class TtsSettingsStore @Inject constructor(
         aiSpeed = prefs[KEY_AI_SPEED] ?: 1f,
         aiVolume = prefs[KEY_AI_VOLUME] ?: 1f,
         aiPitch = prefs[KEY_AI_PITCH] ?: 0,
-        aiProvider = prefs[KEY_AI_PROVIDER]
+        aiProvider = (prefs[KEY_AI_PROVIDER]
             ?.let { raw -> TtsApiProvider.entries.firstOrNull { it.name == raw } }
-            ?: TtsApiProvider.MINIMAX_CN,
+            ?: TtsApiProvider.MINIMAX_CN).also { ActiveAiProvider.current = it.name },
         aiBaseUrl = prefs[KEY_AI_BASE_URL].orEmpty(),
         aiGroupId = prefs[KEY_AI_GROUP_ID].orEmpty(),
         aiModel = prefs[KEY_AI_MODEL].orEmpty(),

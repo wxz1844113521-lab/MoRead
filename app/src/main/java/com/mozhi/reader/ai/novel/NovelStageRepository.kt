@@ -132,7 +132,8 @@ data class NovelVnChapterData(
     val presentation: NovelStagePresentation,
     val backgroundPaths: Map<String, String>,
     val spritePaths: Map<String, String>,
-    val cgPath: String?
+    val cgPath: String?,
+    val reusedIllustrations: List<com.mozhi.reader.core.novel.ChapterIllustrationAnchor> = emptyList()
 )
 
 /** 给阅读器设置页看的当前章状态；[working] 来自调度队列与实时出图状态，不触发请求。 */
@@ -666,14 +667,9 @@ class NovelStageRepository @Inject constructor(
             cgIllustrationId = cgId,
             artworks = artworks
         )
-        NovelVnChapterData(
-            chapterIndex = chapterIndex,
-            chapterTitle = chapter.title,
-            presentation = presentation,
-            backgroundPaths = backgroundPaths,
-            spritePaths = spritePaths,
-            cgPath = cgPath
-        )
+        val reusedIllustrations = com.mozhi.reader.core.novel.NovelVnIllustrationReuser
+            .anchorsFromEntities(images, bookId, chapterIndex)
+        NovelVnChapterData(chapterIndex, chapter.title, presentation, backgroundPaths, spritePaths, cgPath, reusedIllustrations)
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     /** 整理结果变化时通知舞台重编译；只发数据库行，不读正文、不发起请求。 */

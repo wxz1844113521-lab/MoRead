@@ -36,7 +36,7 @@
     <string name="sw_detail_card_identity">Identity &amp; References</string>
     <string name="sw_detail_ref_primary">Primary</string>
     <string name="sw_detail_ref_add">Add ref</string>
-    <string name="sw_detail_ref_hint">Up to 3 images. Slot 1 is the primary reference. Long-press to promote, preview, or remove.</string>
+    <string name="sw_detail_ref_hint">Up to 3 · Slot 1 primary, long-press to manage</string>
     <string name="sw_detail_ref_pick_title">Choose reference source</string>
     <string name="sw_detail_ref_from_gallery">From book gallery</string>
     <string name="sw_detail_ref_from_album">From photo library</string>
@@ -187,4 +187,29 @@
     <string name="sw2_draft_tweak_hint_lighting">Deepen contrast with strong rim lighting and atmospheric rays</string>
     <string name="sw2_draft_tweak_hint_rain">Add rain reflections, damp hair, and cool-warm night depth</string>
     <string name="sw2_draft_tweak_hint_soft">Soften lighting transitions with gentle gaze and warm mood</string>
+
+    <!-- SceneWeave Batch 3: Multi-take voice versions, stage dialogue & illustration acts -->
+    <string name="sw3_take_counter">Take %1$d / %2$d</string>
+    <string name="sw3_take_current_badge">Active</string>
+    <string name="sw3_take_prev">Previous take</string>
+    <string name="sw3_take_next">Next take</string>
+    <string name="sw3_take_preview">Preview</string>
+    <string name="sw3_take_adopt">Use take</string>
+    <string name="sw3_take_adopted">Switched to voice take %1$d</string>
+    <string name="sw3_take_no_direction">Default delivery</string>
+    <string name="sw3_stage_tune">Tune</string>
+    <string name="sw3_stage_auto">Auto</string>
+    <string name="sw3_stage_auto_on">Stop</string>
+    <string name="sw3_stage_hide">Hide</string>
+    <string name="sw3_stage_prev">Prev</string>
+    <string name="sw3_stage_next">Next</string>
+    <string name="sw3_stage_speak">Speak</string>
+    <string name="sw3_stage_version_tag">v%1$d</string>
+    <string name="sw3_backlog_tab_acts">By Scene</string>
+    <string name="sw3_backlog_tab_log">Script Log</string>
+    <string name="sw3_backlog_act_title">Act %1$d · Beat %2$d</string>
+    <string name="sw3_backlog_acts_empty">No reusable chapter illustrations yet. Illustrations generated in the reader will appear here as scene acts.</string>
+    <string name="sw3_backlog_acts_hint">Reusing adopted chapter illustrations. Tap any act to jump straight to that beat.</string>
+    <string name="sw3_tune_speaker_unassigned">Unassigned</string>
+    <string name="sw3_tune_speaker_unassigned_desc">Choose who speaks this line</string>
 </resources>

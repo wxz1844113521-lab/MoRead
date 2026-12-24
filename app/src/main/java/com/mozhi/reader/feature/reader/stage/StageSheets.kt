@@ -213,109 +213,16 @@ internal fun StageBacklogSheet(
     onJump: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val rows = remember(chapter.script, upTo) {
-        chapter.beats.withIndex().filter { (i, beat) ->
-            i <= upTo && beat.kind != BeatKind.BREAK && beat.kind != BeatKind.IMAGE && beat.kind != BeatKind.TITLE && beat.text.isNotBlank()
-        }
-    }
-    val names = remember(chapter.script) { chapter.script.names.toSet() }
-    val list = rememberLazyListState()
-    LaunchedEffect(rows) {
-        val target = rows.indexOfFirst { it.index >= current }.takeIf { it >= 0 } ?: rows.lastIndex
-        if (target > 2) list.scrollToItem(target - 2)
-    }
     MoReadBottomSheet(onDismissRequest = onDismiss, containerColor = palette.slip, contentColor = palette.ink) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.7f)) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.xs),
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Text(
-                    stringResource(R.string.stage_backlog_title),
-                    color = palette.ink,
-                    fontFamily = fonts.brush ?: fonts.body,
-                    fontSize = if (fonts.brush != null) 24.sp else 18.sp,
-                    fontWeight = if (fonts.brush != null) FontWeight.Normal else FontWeight.SemiBold
-                )
-                Text(
-                    stringResource(R.string.stage_backlog_hint),
-                    color = palette.inkSoft,
-                    fontFamily = fonts.body,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.08.em,
-                    modifier = Modifier.padding(start = MoReadSpacing.m, bottom = 3.dp)
-                )
-            }
-            Text(
-                chapter.script.title,
-                color = palette.inkFaint,
-                fontFamily = fonts.body,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.16.em,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = MoReadSpacing.xl).padding(bottom = MoReadSpacing.s)
-            )
-            LazyColumn(state = list, modifier = Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = MoReadSpacing.m, vertical = MoReadSpacing.s)) {
-                items(rows, key = { it.index }) { (i, beat) ->
-                    val speaker = beat.speaker
-                    val who = speaker?.label ?: beat.item?.sender ?: beat.item?.author
-                    val whoColor = when {
-                        speaker?.unknown == true -> palette.inkSoft
-                        speaker?.isProtagonist == true -> palette.accent
-                        who != null -> palette.roleColor(who)
-                        else -> palette.inkSoft
-                    }
-                    val soft = beat.kind == BeatKind.THOUGHT || beat.kind == BeatKind.NOTE
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (i == current) palette.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable { onJump(i) }
-                            .padding(horizontal = MoReadSpacing.m, vertical = MoReadSpacing.s + 1.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Box(
-                            Modifier
-                                .padding(top = 3.dp)
-                                .size(width = 2.dp, height = 16.dp)
-                                .background(if (i == current) palette.accent else androidx.compose.ui.graphics.Color.Transparent)
-                        )
-                        androidx.compose.foundation.layout.Spacer(Modifier.size(MoReadSpacing.s))
-                        Column(Modifier.weight(1f)) {
-                            if (!who.isNullOrBlank()) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 3.dp)) {
-                                    if (speaker != null) {
-                                        StageSeal(
-                                            text = if (speaker.unknown) "?" else sealText(speaker.label, speaker.label in names),
-                                            color = whoColor,
-                                            paper = palette.slip,
-                                            fonts = fonts,
-                                            size = 15.dp,
-                                            stamp = false,
-                                            key = speaker.label,
-                                            outline = speaker.unknown
-                                        )
-                                        androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
-                                    }
-                                    Text(who, color = whoColor, fontFamily = fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, letterSpacing = 0.1.em)
-                                }
-                            }
-                            Text(
-                                beat.text,
-                                color = if (soft) palette.inkSoft else palette.ink,
-                                fontFamily = fonts.body,
-                                fontSize = 14.sp,
-                                lineHeight = 1.7.em,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        StageBacklogContent(
+            chapter = chapter,
+            upTo = upTo,
+            current = current,
+            palette = palette,
+            fonts = fonts,
+            initialTab = 0,
+            onJump = onJump
+        )
     }
 }
 

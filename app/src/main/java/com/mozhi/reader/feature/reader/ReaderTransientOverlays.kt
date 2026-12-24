@@ -151,14 +151,19 @@ internal fun ReaderTapSentenceOverlays(
                 originalText = tap.text,
                 roles = roles,
                 initialRoleId = tap.roleId,
-                initialInstruction = "",
+                initialInstruction = tap.instruction,
                 isWorking = selectionMediaState.isWorking,
                 progressLabel = selectionMediaState.status?.asString(),
                 onDismiss = onClearTuneRoles,
                 onRevoice = { roleId, instruction ->
                     selectionMediaViewModel.revoiceTapSentence(roleId, instruction)
                 },
-                onCancelRevoice = selectionMediaViewModel::cancelOperation
+                onCancelRevoice = selectionMediaViewModel::cancelOperation,
+                allowSkipRole = false,
+                takes = tap.takes,
+                adoptedTakeIndex = tap.adoptedTakeIndex,
+                onPreviewTake = { take -> selectionMediaViewModel.playCachedSpeech(take.audioPath) },
+                onAdoptTake = { idx, take -> selectionMediaViewModel.adoptTapTake(idx, take) }
             )
         }
     }

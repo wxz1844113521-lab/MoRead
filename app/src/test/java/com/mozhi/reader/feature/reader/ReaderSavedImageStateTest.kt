@@ -45,7 +45,8 @@ class ReaderSavedImageStateTest {
             val speaker = mockk<SystemTtsSpeaker>(relaxed = true)
             every { speaker.isSpeaking } returns MutableStateFlow(false)
             val model = ReaderSelectionMediaViewModel(media, mockk(relaxed = true), speaker,
-                mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
+                mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+                mockk(relaxed = true), mockk(relaxed = true))
             models.put("saved-image", model)
             val first = image("first.png")
             val second = image("second.png")

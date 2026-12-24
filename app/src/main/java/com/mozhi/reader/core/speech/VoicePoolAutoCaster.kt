@@ -15,15 +15,18 @@ data class VoicePoolFillResult(
 /**
  * Shared zero-config auto-casting helper invoked both by the book role page's
  * one-tap fill button and automatically when new characters appear.
+ * Always filters the voice pool by the active AI provider (preserving blank legacy hints).
  */
 @Singleton
 class VoicePoolAutoCaster @Inject constructor(
     private val voiceRepository: TtsVoiceRepository,
-    private val audiobookRepository: AudiobookRepository
+    private val audiobookRepository: AudiobookRepository,
+    private val ttsSettingsStore: TtsSettingsStore
 ) {
-    /** Assigns unused voices from the 11-class pool to any unassigned character roles. */
+    /** Assigns unused voices from the current provider's 11-class pool to unassigned roles. */
     suspend fun fillMissingForBook(bookId: Long): VoicePoolFillResult {
-        val pool = voiceRepository.getVoices()
+        val providerName = ttsSettingsStore.current().aiProvider.name.also { ActiveAiProvider.current = it }
+        val pool = filterVoicesForProvider(voiceRepository.getVoices(), providerName)
         if (pool.isEmpty()) return VoicePoolFillResult(filledCount = 0, poolEmpty = true)
         val roles = audiobookRepository.getRoles(bookId)
         val updates = VoicePoolAllocator.fillMissing(roles, pool, skipNarrator = true)
@@ -42,7 +45,8 @@ class VoicePoolAutoCaster @Inject constructor(
     ): String {
         if (role.kind == AudiobookRoleKind.NARRATOR.name) return role.voiceId
         if (role.voiceId.isNotBlank()) return role.voiceId
-        val pool = voiceRepository.getVoices()
+        val providerName = ttsSettingsStore.current().aiProvider.name.also { ActiveAiProvider.current = it }
+        val pool = filterVoicesForProvider(voiceRepository.getVoices(), providerName)
         if (pool.isEmpty()) return ""
         val used = audiobookRepository.getRoles(bookId)
             .mapNotNull { it.voiceId.takeIf(String::isNotBlank) }

@@ -105,6 +105,47 @@ enum class VoiceArchetype(val tagKey: String, val gender: String, val ageBand: I
     }
 }
 
+/** In-memory snapshot of the currently selected AI TTS provider name for non-DI callers. */
+object ActiveAiProvider {
+    @Volatile
+    var current: String? = null
+}
+
+/**
+ * Filters a voice pool to the active AI TTS provider so provider A's voiceId is never assigned
+ * to provider B's engine. Legacy entries with blank [TtsVoiceEntity.providerHint] stay eligible.
+ */
+fun filterVoicesForProvider(
+    pool: List<TtsVoiceEntity>,
+    providerName: String?
+): List<TtsVoiceEntity> {
+    val active = providerName?.trim().orEmpty()
+    if (active.isEmpty()) return pool
+    return pool.filter { voice ->
+        voice.providerHint.isBlank() || voice.providerHint.equals(active, ignoreCase = true)
+    }
+}
+
+/**
+ * Translates internal `pool:*` taxonomy keys into localized human labels and hides raw unknown
+ * `pool:` prefixes from voice library cards while keeping user custom tags intact.
+ */
+fun formatVoiceDisplayTags(
+    rawTags: String,
+    archetypeLabel: (VoiceArchetype) -> String
+): List<String> = rawTags.split(',', '，')
+    .map(String::trim)
+    .filter(String::isNotBlank)
+    .mapNotNull { token ->
+        val arch = VoiceArchetype.fromTagKey(token)
+        when {
+            arch != null -> archetypeLabel(arch)
+            token.startsWith("pool:", ignoreCase = true) -> null
+            else -> token
+        }
+    }
+    .distinct()
+
 /**
  * Zero-config casting allocator that assigns voices from the 11-class pool while avoiding
  * collisions among primary characters in the same book and smoothly falling back when short.

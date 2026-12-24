@@ -5,6 +5,8 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.mozhi.reader.ai.audiobook.PerformanceDirector
 import com.mozhi.reader.core.speech.ActiveNarrationStyle
+import com.mozhi.reader.core.speech.SegmentVoiceTake
+import com.mozhi.reader.core.speech.SegmentVoiceTakeStore
 import com.mozhi.reader.core.speech.TheaterSettingsStore
 import kotlinx.coroutines.Job
 import com.mozhi.reader.ui.bookIdOrNull
@@ -49,7 +51,9 @@ data class AudiobookScriptUiState(
     val message: String? = null,
     val previewPath: String? = null,
     val tuneWorking: Boolean = false,
-    val tuneProgressLabel: String? = null
+    val tuneProgressLabel: String? = null,
+    val tuneTakes: List<SegmentVoiceTake> = emptyList(),
+    val tuneAdoptedTakeIndex: Int = -1
 )
 
 sealed interface AudiobookScriptEvent {
@@ -66,7 +70,8 @@ class AudiobookScriptViewModel @Inject constructor(
     private val systemTtsSpeaker: SystemTtsSpeaker,
     private val ttsSettingsStore: TtsSettingsStore,
     private val theaterSettingsStore: TheaterSettingsStore,
-    private val mediaService: AiMediaGenerationService
+    private val mediaService: AiMediaGenerationService,
+    private val takeStore: SegmentVoiceTakeStore
 ) : ViewModel() {
     val bookId = savedStateHandle.bookIdOrNull() ?: 0L
     val chapterIndex = savedStateHandle.get<String>("chapter")?.toIntOrNull() ?: 0
@@ -76,6 +81,8 @@ class AudiobookScriptViewModel @Inject constructor(
     private val previewPath = MutableStateFlow<String?>(null)
     private val tuneWorking = MutableStateFlow(false)
     private val tuneProgressLabel = MutableStateFlow<String?>(null)
+    private val tuneTakes = MutableStateFlow<List<SegmentVoiceTake>>(emptyList())
+    private val tuneAdoptedTakeIndex = MutableStateFlow(-1)
     private var tuneJob: Job? = null
     private val eventsChannel = Channel<AudiobookScriptEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
@@ -100,11 +107,16 @@ class AudiobookScriptViewModel @Inject constructor(
 
     val uiState = combine(
         content,
-        combine(body, tuneWorking, tuneProgressLabel) { chapterBody, tBusy, tLabel ->
-            Triple(chapterBody, tBusy, tLabel)
-        },
+        combine(
+            combine(body, tuneWorking, tuneProgressLabel) { chapterBody, tBusy, tLabel ->
+                Triple(chapterBody, tBusy, tLabel)
+            },
+            combine(tuneTakes, tuneAdoptedTakeIndex) { takes, idx -> takes to idx }
+        ) { base, takesPair -> base to takesPair },
         combine(working, message, previewPath) { busy, notice, preview -> Triple(busy, notice, preview) }
-    ) { content, tuneState, transient ->
+    ) { content, tuneBundle, transient ->
+        val tuneState = tuneBundle.first
+        val (takes, adoptedIdx) = tuneBundle.second
         val chapterBody = tuneState.first
         val roleMap = content.roles.associateBy(AudiobookRoleEntity::id)
         val counts = content.segments.map { segment ->
@@ -125,7 +137,9 @@ class AudiobookScriptViewModel @Inject constructor(
             message = transient.second,
             previewPath = transient.third,
             tuneWorking = tuneState.second,
-            tuneProgressLabel = tuneState.third
+            tuneProgressLabel = tuneState.third,
+            tuneTakes = takes,
+            tuneAdoptedTakeIndex = adoptedIdx
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AudiobookScriptUiState())
 
@@ -194,23 +208,61 @@ class AudiobookScriptViewModel @Inject constructor(
         }
     }
 
-    /** In-place single-line re-voice & preview with clean cancellation support. */
+    /** Loads persisted voice take history for a segment when opening the tune sheet. */
+    fun loadTakesForSegment(segment: AudiobookSegmentEntity) {
+        viewModelScope.launch {
+            val key = SegmentVoiceTakeStore.scriptKey(bookId, chapterIndex, segment.id)
+            val existing = takeStore.getTakes(key)
+            val selected = takeStore.getSelectedIndex(key)
+            tuneTakes.value = existing
+            tuneAdoptedTakeIndex.value = selected
+        }
+    }
+
+    fun previewTake(take: SegmentVoiceTake) {
+        if (take.audioPath.isNotBlank()) previewPath.value = take.audioPath
+    }
+
+    fun adoptTake(segment: AudiobookSegmentEntity, index: Int, take: SegmentVoiceTake) {
+        viewModelScope.launch {
+            val key = SegmentVoiceTakeStore.scriptKey(bookId, chapterIndex, segment.id)
+            val chosen = takeStore.selectTake(key, index) ?: return@launch
+            tuneAdoptedTakeIndex.value = index
+            audiobookRepository.updateProducedSegment(
+                segment.copy(
+                    roleId = chosen.roleId ?: segment.roleId,
+                    instruction = chosen.instruction.ifBlank { null },
+                    audioPath = chosen.audioPath
+                )
+            )
+            previewPath.value = chosen.audioPath
+            message.value = context.getString(R.string.sw3_take_adopted, index + 1)
+        }
+    }
+
+    /**
+     * In-place single-line re-voice & preview with strict preservation of previous paid audio:
+     * never clears existing `audioPath`/`audioMillis` before new cloud synthesis succeeds on disk.
+     */
     fun revoiceSegment(segment: AudiobookSegmentEntity, roleId: Long?, rawInstruction: String) {
         cancelTune()
         val cleanInstruction = rawInstruction.trim().takeIf(String::isNotEmpty)
+        val takeKey = SegmentVoiceTakeStore.scriptKey(bookId, chapterIndex, segment.id)
         tuneJob = viewModelScope.launch {
             tuneWorking.value = true
             tuneProgressLabel.value = context.getString(R.string.theater_tune_progress_saving)
             try {
-                val updatedMeta = segment.copy(
-                    roleId = roleId,
-                    instruction = cleanInstruction,
-                    audioPath = null,
-                    audioMillis = 0
-                )
-                audiobookRepository.updateSegment(updatedMeta)
                 val role = uiState.value.roles.firstOrNull { it.id == roleId }
                 if (role == null) {
+                    // Explicit "skip line" clears audio and persists skipped role.
+                    audiobookRepository.updateSegment(
+                        segment.copy(
+                            roleId = null,
+                            instruction = cleanInstruction,
+                            audioPath = null,
+                            audioMillis = 0
+                        )
+                    )
                     message.value = context.getString(R.string.theater_tune_skipped_notice)
                     return@launch
                 }
@@ -223,6 +275,9 @@ class AudiobookScriptViewModel @Inject constructor(
                 val style = theaterSettingsStore.current().narrationStyle
                 ActiveNarrationStyle.current = style
                 if (role.engine == AudiobookEngine.SYSTEM.name) {
+                    audiobookRepository.updateSegment(
+                        segment.copy(roleId = roleId, instruction = cleanInstruction)
+                    )
                     tuneProgressLabel.value = context.getString(R.string.theater_tune_progress_system)
                     systemTtsSpeaker.speak(text, ttsSettingsStore.current().withSystemVoiceId(role.voiceId))
                 } else {
@@ -234,7 +289,34 @@ class AudiobookScriptViewModel @Inject constructor(
                         emotion = segment.emotion,
                         instruction = PerformanceDirector.encodeWithStyle(cleanInstruction, style)
                     )
-                    audiobookRepository.updateProducedSegment(updatedMeta.copy(audioPath = speech.path))
+                    val oldPath = segment.audioPath?.takeIf(String::isNotBlank)
+                    val oldRoleName = uiState.value.roles.firstOrNull { it.id == segment.roleId }?.name.orEmpty()
+                    val previousTake = oldPath?.let { path ->
+                        SegmentVoiceTake(
+                            id = "legacy_${path.hashCode()}",
+                            audioPath = path,
+                            speakerName = oldRoleName.ifBlank { role.name },
+                            roleId = segment.roleId,
+                            instruction = segment.instruction.orEmpty()
+                        )
+                    }
+                    val newTake = SegmentVoiceTake(
+                        id = "take_${System.currentTimeMillis()}",
+                        audioPath = speech.path,
+                        speakerName = role.name,
+                        roleId = role.id,
+                        instruction = cleanInstruction.orEmpty()
+                    )
+                    val updatedTakes = takeStore.seedAndRecord(takeKey, previousTake, newTake)
+                    tuneTakes.value = updatedTakes
+                    tuneAdoptedTakeIndex.value = updatedTakes.lastIndex
+                    audiobookRepository.updateProducedSegment(
+                        segment.copy(
+                            roleId = roleId,
+                            instruction = cleanInstruction,
+                            audioPath = speech.path
+                        )
+                    )
                     tuneProgressLabel.value = context.getString(R.string.theater_tune_progress_playing)
                     previewPath.value = speech.path
                 }

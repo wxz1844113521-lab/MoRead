@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -24,9 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.VolumeUp
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,7 +61,6 @@ import com.mozhi.reader.core.speech.SystemTtsVoiceInfo
 import com.mozhi.reader.ui.components.MoReadBottomSheet
 import com.mozhi.reader.ui.components.MoReadWheelOption
 import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
-import com.mozhi.reader.ui.components.MoReadWheelSettingRow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,7 +94,7 @@ fun UnifiedCharacterDetailSheet(
     }
 }
 
-/** Four-card paper-ink character detail view (reusable inside bottom sheet and UI preview tests). */
+/** Compact paper-ink 4-section character detail view with top-right text Save action. */
 @Composable
 fun UnifiedCharacterDetailContent(
     card: UnifiedCharacterCard?,
@@ -162,29 +163,65 @@ fun UnifiedCharacterDetailContent(
         if (card == null) emptyList() else lookTimeline(looks, card.characterKey)
     }
 
+    val submitSave = {
+        onSave(
+            UnifiedCharacterDraft(
+                characterKey = card?.characterKey,
+                name = name.trim(),
+                aliases = aliases.trim(),
+                gender = gender,
+                permanentAppearance = permanent.trim(),
+                defaultOutfit = if (outfitCleared) "" else outfit.trim(),
+                outfitCleared = outfitCleared,
+                appearanceLocked = locked,
+                referenceIds = refIds,
+                voiceEngine = voiceEngine,
+                voiceId = voiceId,
+                audiobookRoleId = card?.audiobookRoleId
+            )
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 8.dp)
-            .testTag("unified-char-detail-sheet"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag("unified-char-detail-sheet")
     ) {
-        // Header
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // Compact top bar: Close | Title | Text "Save" button (frees bottom viewing space)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Outlined.Close, stringResource(R.string.sw_action_close), modifier = Modifier.size(20.dp))
+            }
             Text(
                 text = stringResource(if (isNew) R.string.sw_detail_new_title else R.string.sw_detail_title),
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            IconButton(onClick = onDismiss, enabled = !busy) {
-                Icon(Icons.Outlined.Close, stringResource(R.string.sw_action_close))
+            TextButton(
+                enabled = !busy && name.isNotBlank(),
+                onClick = submitSave,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("unified-detail-save")
+            ) {
+                Text(
+                    stringResource(R.string.sw_action_save),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        // Card 1: Identity & References (max 3 slots)
+        // Section 1: Identity & References (compact 3 slots + Name/Gender same row)
         PaperInkCard(title = stringResource(R.string.sw_detail_card_identity)) {
             ReferenceSlotRow(
                 refIds = refIds,
@@ -201,121 +238,139 @@ fun UnifiedCharacterDetailContent(
             Text(
                 stringResource(R.string.sw_detail_ref_hint),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                enabled = !busy,
-                singleLine = true,
-                label = { Text(stringResource(R.string.sw_detail_name_label)) },
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().testTag("unified-detail-name")
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    enabled = !busy,
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.sw_detail_name_label)) },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1.35f).testTag("unified-detail-name")
+                )
+                Surface(
+                    onClick = { genderWheelOpen = true },
+                    enabled = !busy,
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier.weight(0.95f).padding(top = 6.dp).heightIn(min = 52.dp).testTag("unified-detail-gender-row")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.sw_detail_gender_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                            Text(
+                                genderLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            Icons.Outlined.UnfoldMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
             OutlinedTextField(
                 value = aliases,
                 onValueChange = { aliases = it },
                 enabled = !busy,
                 singleLine = true,
                 label = { Text(stringResource(R.string.sw_detail_aliases_label)) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().testTag("unified-detail-aliases")
-            )
-            MoReadWheelSettingRow(
-                title = stringResource(R.string.sw_detail_gender_label),
-                valueText = genderLabel,
-                onClick = { genderWheelOpen = true },
-                enabled = !busy,
-                modifier = Modifier.testTag("unified-detail-gender-row")
             )
             if (card?.isNarrator != true) {
                 Row(
-                    Modifier.fillMaxWidth().clickable(enabled = !busy) { locked = !locked }.padding(vertical = 2.dp),
+                    Modifier.fillMaxWidth().clickable(enabled = !busy) { locked = !locked }.padding(vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.sw_detail_lock_label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text(stringResource(R.string.sw_detail_lock_hint), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.sw_detail_lock_label), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.sw_detail_lock_hint), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Switch(checked = locked, onCheckedChange = { locked = it }, enabled = !busy)
                 }
             }
         }
 
-        // Card 2: Permanent Appearance
+        // Section 2: Permanent Appearance (compact initial height)
         PaperInkCard(title = stringResource(R.string.sw_detail_card_permanent)) {
             OutlinedTextField(
                 value = permanent,
                 onValueChange = { permanent = it },
                 enabled = !busy,
-                minLines = 3,
-                maxLines = 6,
+                minLines = 2,
+                maxLines = 4,
                 placeholder = { Text(stringResource(R.string.sw_detail_permanent_placeholder)) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().testTag("unified-detail-permanent")
             )
             Text(
                 stringResource(R.string.sw_detail_permanent_hint),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        // Card 3: Default Outfit (+ Clear/Undo + Collapsed Look Timeline)
+        // Section 3: Default Outfit (+ Clear/Undo + Collapsed Look Timeline)
         PaperInkCard(
             title = stringResource(R.string.sw_detail_card_outfit),
             trailing = {
                 if (outfitCleared && outfitBackup != null) {
                     TextButton(
                         enabled = !busy,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        onClick = {
-                            outfit = outfitBackup.orEmpty()
-                            outfitCleared = false
-                        },
-                        modifier = Modifier.testTag("unified-detail-outfit-undo")
-                    ) {
-                        Text(stringResource(R.string.sw_detail_outfit_undo), style = MaterialTheme.typography.labelMedium)
-                    }
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(28.dp).testTag("unified-detail-outfit-undo"),
+                        onClick = { outfit = outfitBackup.orEmpty(); outfitCleared = false }
+                    ) { Text(stringResource(R.string.sw_detail_outfit_undo), style = MaterialTheme.typography.labelMedium) }
                 } else {
                     TextButton(
                         enabled = !busy && (outfit.isNotBlank() || !outfitCleared),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        onClick = {
-                            outfitBackup = outfit
-                            outfit = ""
-                            outfitCleared = true
-                        },
-                        modifier = Modifier.testTag("unified-detail-outfit-clear")
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(28.dp).testTag("unified-detail-outfit-clear"),
+                        onClick = { outfitBackup = outfit; outfit = ""; outfitCleared = true }
                     ) {
-                        Text(
-                            stringResource(R.string.sw_detail_outfit_clear),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text(stringResource(R.string.sw_detail_outfit_clear), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         ) {
             OutlinedTextField(
                 value = outfit,
-                onValueChange = {
-                    outfit = it
-                    if (it.isNotBlank()) outfitCleared = false
-                },
+                onValueChange = { outfit = it; if (it.isNotBlank()) outfitCleared = false },
                 enabled = !busy,
-                minLines = 2,
-                maxLines = 5,
+                minLines = 1,
+                maxLines = 3,
                 placeholder = { Text(stringResource(R.string.sw_detail_outfit_placeholder)) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().testTag("unified-detail-outfit")
             )
             if (outfitCleared) {
-                Text(
-                    stringResource(R.string.sw_detail_outfit_cleared_tip),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(stringResource(R.string.sw_detail_outfit_cleared_tip), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (storyLook != null && onResetStoryLook != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -323,51 +378,41 @@ fun UnifiedCharacterDetailContent(
                         storyLook.note.ifBlank { storyLook.add.joinToString("、") { it.zh.ifBlank { it.en } } },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = onResetStoryLook, enabled = !busy) {
+                    TextButton(onClick = onResetStoryLook, enabled = !busy, modifier = Modifier.height(28.dp)) {
                         Text(stringResource(R.string.sw_detail_story_delta_reset), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
             CollapsibleLookTimelineSection(
-                timeline = timeline,
-                chapterTitles = chapterTitles,
-                expanded = timelineExpanded,
-                busy = busy,
-                canAddLook = card != null,
+                timeline = timeline, chapterTitles = chapterTitles, expanded = timelineExpanded,
+                busy = busy, canAddLook = card != null,
                 onToggle = { timelineExpanded = !timelineExpanded },
-                onAddLook = onAddLook,
-                onDeleteLook = onDeleteLook
+                onAddLook = onAddLook, onDeleteLook = onDeleteLook
             )
         }
 
-        // Card 4: Exclusive Voice (single-row paper-ink entry + inline preview)
-        PaperInkCard(title = stringResource(R.string.sw_detail_card_voice)) {
+        // Section 4: Exclusive Voice (compact single-row entry + inline preview)
+        PaperInkCard(title = stringResource(R.string.sw_detail_card_voice), showDivider = false) {
             Surface(
                 onClick = { voicePickerOpen = true },
                 enabled = !busy,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
                 modifier = Modifier.fillMaxWidth().testTag("unified-detail-voice-row")
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        voiceDisplayName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        voiceDisplayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = { onPreviewVoice(voiceEngine, voiceId) }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Outlined.VolumeUp, stringResource(R.string.sw_char_preview_voice), Modifier.size(19.dp))
+                    IconButton(onClick = { onPreviewVoice(voiceEngine, voiceId) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.VolumeUp, stringResource(R.string.sw_char_preview_voice), Modifier.size(18.dp))
                     }
                     Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
@@ -375,50 +420,18 @@ fun UnifiedCharacterDetailContent(
         }
 
         error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
         }
-
-        // Footer actions
-        Row(
-            Modifier.fillMaxWidth().padding(top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (!isNew && onDelete != null && card?.isNarrator != true) {
-                TextButton(onClick = onDelete, enabled = !busy) {
-                    Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+        if (!isNew && onDelete != null && card?.isNarrator != true) {
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.Start) {
+                TextButton(onClick = onDelete, enabled = !busy, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                    Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.sw_detail_delete), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.sw_detail_delete), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Button(
-                enabled = !busy && name.isNotBlank(),
-                onClick = {
-                    onSave(
-                        UnifiedCharacterDraft(
-                            characterKey = card?.characterKey,
-                            name = name.trim(),
-                            aliases = aliases.trim(),
-                            gender = gender,
-                            permanentAppearance = permanent.trim(),
-                            defaultOutfit = if (outfitCleared) "" else outfit.trim(),
-                            outfitCleared = outfitCleared,
-                            appearanceLocked = locked,
-                            referenceIds = refIds,
-                            voiceEngine = voiceEngine,
-                            voiceId = voiceId,
-                            audiobookRoleId = card?.audiobookRoleId
-                        )
-                    )
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.heightIn(min = 44.dp).testTag("unified-detail-save")
-            ) {
-                Text(stringResource(R.string.sw_detail_save), fontWeight = FontWeight.SemiBold)
-            }
         }
-        Spacer(Modifier.heightIn(min = 8.dp))
+        Spacer(Modifier.height(6.dp))
     }
 
     if (genderWheelOpen) {
@@ -431,23 +444,14 @@ fun UnifiedCharacterDetailContent(
             ),
             selectedValue = genderCodeToInt(gender),
             onDismiss = { genderWheelOpen = false },
-            onConfirm = { value ->
-                gender = genderIntToCode(value)
-                genderWheelOpen = false
-            }
+            onConfirm = { value -> gender = genderIntToCode(value); genderWheelOpen = false }
         )
     }
     if (voicePickerOpen) {
         UnifiedVoicePickerSheet(
-            currentEngine = voiceEngine,
-            currentVoiceId = voiceId,
-            aiVoices = aiVoices,
-            systemVoices = systemVoices,
-            onPreview = onPreviewVoice,
-            onSelect = { engine, id ->
-                voiceEngine = engine
-                voiceId = id
-            },
+            currentEngine = voiceEngine, currentVoiceId = voiceId,
+            aiVoices = aiVoices, systemVoices = systemVoices, onPreview = onPreviewVoice,
+            onSelect = { engine, id -> voiceEngine = engine; voiceId = id },
             onDismiss = { voicePickerOpen = false }
         )
     }
@@ -463,15 +467,10 @@ fun UnifiedCharacterDetailContent(
     }
     if (refGalleryOpen) {
         ReferenceGalleryPickerDialog(
-            gallery = gallery,
-            selectedTokens = refIds,
-            onPick = { token ->
-                refIds = (refIds + token).distinct().take(CharacterCardMeta.MAX_REFERENCE_IMAGES)
-            },
+            gallery = gallery, selectedTokens = refIds,
+            onPick = { token -> refIds = (refIds + token).distinct().take(CharacterCardMeta.MAX_REFERENCE_IMAGES) },
             onDismiss = { refGalleryOpen = false }
         )
     }
-    previewRefPath?.let { path ->
-        ReferenceFullPreviewDialog(path) { previewRefPath = null }
-    }
+    previewRefPath?.let { path -> ReferenceFullPreviewDialog(path) { previewRefPath = null } }
 }

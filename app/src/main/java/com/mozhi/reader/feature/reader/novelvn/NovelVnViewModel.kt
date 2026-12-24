@@ -24,7 +24,9 @@ import com.mozhi.reader.core.retrieval.ReadingScope
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.novel.NovelChapterText
 import com.mozhi.reader.core.novel.NovelVnBeat
+import com.mozhi.reader.core.novel.NovelVnIllustrationReuser
 import com.mozhi.reader.core.novel.NovelVnScript
+import com.mozhi.reader.core.novel.VnIllustrationAct
 import com.mozhi.reader.core.speech.SentenceSegmenter
 import com.mozhi.reader.core.text.ChineseTextConverter
 import com.mozhi.reader.feature.reader.ReaderLocateRequest
@@ -67,7 +69,8 @@ data class NovelVnUiState(
     val readOnlyPreview: Boolean = false,
     val needsStartChoice: Boolean = false,
     val missingSavedChapter: Boolean = false,
-    val positionEstimated: Boolean = false
+    val positionEstimated: Boolean = false,
+    val illustrationActs: List<VnIllustrationAct> = emptyList()
 ) {
     val currentBeat: NovelVnBeat? get() = beats.getOrNull(currentBeatIndex)
     val atChapterEnd: Boolean get() = beats.isNotEmpty() && currentBeatIndex >= beats.lastIndex
@@ -229,40 +232,27 @@ class NovelVnViewModel @Inject constructor(
             novelStageRepository.observeVnChapterData(bookId, chapterIndex)
                 .distinctUntilChanged()
                 .collect { vnData ->
-                    val rawBeats = withContext(Dispatchers.Default) {
-                        NovelVnScript.compile(
-                            chapterIndex = chapterIndex,
-                            chapterTitle = chapter.title,
-                            body = rawBody,
-                            presentation = vnData?.presentation,
-                            backgroundPaths = vnData?.backgroundPaths.orEmpty(),
-                            spritePaths = vnData?.spritePaths.orEmpty(),
-                            cgPath = vnData?.cgPath
+                    val compiledBeats = withContext(Dispatchers.Default) {
+                        val base = NovelVnScript.compile(
+                            chapterIndex = chapterIndex, chapterTitle = chapter.title, body = rawBody,
+                            presentation = vnData?.presentation, backgroundPaths = vnData?.backgroundPaths.orEmpty(),
+                            spritePaths = vnData?.spritePaths.orEmpty(), cgPath = vnData?.cgPath
                         )
+                        val reused = vnData?.reusedIllustrations.orEmpty()
+                        NovelVnIllustrationReuser.applyToBeats(base, reused) to NovelVnIllustrationReuser.buildActs(base, reused)
                     }
-                    val displayBeats = if (conversionMode == ChineseConversionMode.OFF) {
-                        rawBeats
-                    } else withContext(Dispatchers.Default) {
-                        rawBeats.map { beat ->
-                            val converted = convertDisplay(beat.text)
-                            beat.copy(text = if (converted.isBlank()) beat.text else converted)
-                        }
+                    val rawBeats = compiledBeats.first
+                    val acts = compiledBeats.second
+                    val displayBeats = if (conversionMode == ChineseConversionMode.OFF) rawBeats else withContext(Dispatchers.Default) {
+                        rawBeats.map { b -> b.copy(text = convertDisplay(b.text).ifBlank { b.text }) }
                     }
                     mutableState.update { state ->
-                        val prevOffset = if (state.chapterIndex == chapterIndex && state.beats.isNotEmpty()) {
-                            state.currentBeat?.charStart ?: restoreOffset
-                        } else {
-                            restoreOffset
-                        }
+                        val prevOffset = if (state.chapterIndex == chapterIndex && state.beats.isNotEmpty()) state.currentBeat?.charStart ?: restoreOffset else restoreOffset
                         val nextIdx = NovelVnScript.beatIndexForOffset(displayBeats, prevOffset)
                         state.copy(
-                            loading = false,
-                            failed = displayBeats.isEmpty(),
-                            chapterIndex = chapterIndex,
-                            chapterTitle = chapter.title,
-                            beats = displayBeats,
-                            currentBeatIndex = nextIdx,
-                            hasStageMarks = vnData != null
+                            loading = false, failed = displayBeats.isEmpty(), chapterIndex = chapterIndex,
+                            chapterTitle = chapter.title, beats = displayBeats, currentBeatIndex = nextIdx,
+                            hasStageMarks = vnData != null, illustrationActs = acts
                         )
                     }
                     flushProgress()

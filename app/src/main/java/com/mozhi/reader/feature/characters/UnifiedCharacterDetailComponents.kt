@@ -71,24 +71,32 @@ internal fun genderIntToCode(value: Int): String = when (value) {
 @Composable
 internal fun PaperInkCard(
     title: String,
+    showDivider: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
+                    modifier = Modifier.weight(1f)
+                )
                 trailing?.invoke()
             }
             content()
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+            )
         }
     }
 }
@@ -104,13 +112,13 @@ internal fun ReferenceSlotRow(
     onView: (String) -> Unit,
     onRemove: (Int) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (slotIndex in 0 until CharacterCardMeta.MAX_REFERENCE_IMAGES) {
             val token = refIds.getOrNull(slotIndex)
             val resolvedPath = token?.let { resolveReferenceImagePath(it, gallery) }
             val file = resolvedPath?.let(::File)?.takeIf(File::isFile)
             var slotMenu by remember(slotIndex, token) { mutableStateOf(false) }
-            Box(Modifier.weight(1f).aspectRatio(0.86f)) {
+            Box(Modifier.weight(1f).aspectRatio(1.18f)) {
                 if (token != null && file != null) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -174,9 +182,9 @@ internal fun ReferenceSlotRow(
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(Icons.Outlined.AddPhotoAlternate, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.size(4.dp))
-                            Text(stringResource(R.string.sw_detail_ref_add), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Outlined.AddPhotoAlternate, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.size(2.dp))
+                            Text(stringResource(R.string.sw_detail_ref_add), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
                     }
                 }
@@ -235,15 +243,15 @@ internal fun CollapsibleLookTimelineSection(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .clickable { onToggle() }
-            .padding(vertical = 6.dp)
+            .padding(vertical = 4.dp)
             .testTag("unified-detail-timeline-toggle"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = stringResource(R.string.sw_detail_timeline_entry, timeline.size),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )

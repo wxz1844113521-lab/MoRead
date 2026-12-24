@@ -232,14 +232,14 @@ class ListenEngine @Inject constructor(
         if (sessionJob == null) return
         paused.value = true
         utteranceJob?.cancel()
-        ambientController.updatePlaybackContext(active = true, speaking = false)
+        ambientController.updatePlaybackContext(active = true, speaking = false, paused = true)
         mutableState.value = mutableState.value?.copy(isPlaying = false)
     }
 
     fun resume() {
         if (sessionJob == null) return
         resumeAfterTransientFocusLoss = false
-        ambientController.updatePlaybackContext(active = true, speaking = true)
+        ambientController.updatePlaybackContext(active = true, speaking = true, paused = false)
         mutableState.value = mutableState.value?.copy(isPlaying = true, status = null)
         paused.value = false
     }
@@ -381,7 +381,7 @@ class ListenEngine @Inject constructor(
             settings = ttsSettingsStore.current()
             ActiveNarrationStyle.current = theaterSettingsStore.current().narrationStyle
             ambientController.onChapterEntered(chapter.title, body)
-            ambientController.updatePlaybackContext(active = true, speaking = !paused.value)
+            ambientController.updatePlaybackContext(active = true, speaking = !paused.value, paused = paused.value)
             configureAudioFocus(settings.allowAudioMixing)
             val rules = readerSettingsRepository.settings.first().textReplacementRules
             val playbackPlan = buildChapterPlaybackPlan(
@@ -924,7 +924,7 @@ class ListenEngine @Inject constructor(
         }
         noisyReceiver = null
         silenceTrack.stop()
-        ambientController.updatePlaybackContext(active = false, speaking = false)
+        ambientController.updatePlaybackContext(active = false, speaking = false, paused = false)
         abandonAudioFocus()
         currentSpans = emptyList()
         currentBodyLength = 0

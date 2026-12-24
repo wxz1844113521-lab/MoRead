@@ -46,10 +46,12 @@ class TheaterAmbientController @Inject constructor(
     @Volatile private var currentSettings = TheaterSettings()
     @Volatile private var chapterSuggestedScene: TheaterAmbientScene? = null
     @Volatile private var speechSpeaking = false
+    @Volatile private var playbackPaused = false
     @Volatile private var listeningActive = false
     @Volatile private var targetGain = 0f
     @Volatile private var renderedScene = TheaterAmbientScene.OFF
-    @Volatile private var customPath = ""
+    /** Tracks the audio path actually loaded in [customPlayer], never overwritten by settings flow. */
+    @Volatile private var playingCustomPath = ""
 
     private val running = AtomicBoolean(false)
     private var synthThread: Thread? = null
@@ -62,16 +64,16 @@ class TheaterAmbientController @Inject constructor(
         appScope.launch {
             settingsStore.settings.collect { next ->
                 currentSettings = next
-                customPath = next.ambientCustomAudioPath
                 recomputeOutput()
             }
         }
     }
 
-    /** Called by [ListenEngine] when listen session starts, pauses, speaks, or stops. */
-    fun updatePlaybackContext(active: Boolean, speaking: Boolean) {
+    /** Called by [ListenEngine] when listen session starts, pauses, loses focus, speaks, or stops. */
+    fun updatePlaybackContext(active: Boolean, speaking: Boolean, paused: Boolean = false) {
         listeningActive = active
-        speechSpeaking = speaking
+        playbackPaused = paused
+        speechSpeaking = speaking && !paused
         if (!active) {
             chapterSuggestedScene = null
         }
@@ -110,7 +112,7 @@ class TheaterAmbientController @Inject constructor(
 
     private fun resolveEffectiveScene(): TheaterAmbientScene {
         val settings = currentSettings
-        if (!listeningActive || settings.ambientScene == TheaterAmbientScene.OFF) {
+        if (!listeningActive || playbackPaused || settings.ambientScene == TheaterAmbientScene.OFF) {
             return TheaterAmbientScene.OFF
         }
         if (settings.ambientScene == TheaterAmbientScene.LOCAL_CUSTOM) {
@@ -128,10 +130,13 @@ class TheaterAmbientController @Inject constructor(
     private fun recomputeOutput() {
         val effective = resolveEffectiveScene()
         mutableActiveScene.value = effective
-        val baseVol = currentSettings.ambientVolumeFraction
-        // Duck smoothly while voice is speaking so the bed never competes with dialogue.
-        val duckFactor = if (speechSpeaking) SPEECH_DUCK_FACTOR else 1f
-        targetGain = if (effective == TheaterAmbientScene.OFF) 0f else (baseVol * duckFactor).coerceIn(0f, 1f)
+        targetGain = resolveAmbientTargetGain(
+            active = listeningActive,
+            paused = playbackPaused,
+            speaking = speechSpeaking,
+            baseVolume = currentSettings.ambientVolumeFraction,
+            sceneOff = effective == TheaterAmbientScene.OFF
+        )
 
         if (effective == TheaterAmbientScene.OFF) {
             if (renderedScene == TheaterAmbientScene.LOCAL_CUSTOM) {
@@ -241,12 +246,12 @@ class TheaterAmbientController @Inject constructor(
     private fun startOrUpdateCustomPlayer(path: String, volume: Float) {
         if (path.isBlank() || !File(path).isFile) return
         val existing = customPlayer
-        if (existing != null && customPath == path) {
+        if (existing != null && !shouldSwitchCustomAudioTrack(hasPlayer = true, playingPath = playingCustomPath, requestedPath = path)) {
             fadeCustomTo(existing, volume, stopAfter = false)
             return
         }
         stopCustomPlayer(immediate = true)
-        customPath = path
+        playingCustomPath = path
         val player = runCatching {
             MediaPlayer().apply {
                 setAudioAttributes(
@@ -302,6 +307,7 @@ class TheaterAmbientController @Inject constructor(
             release()
         }
         customPlayer = null
+        playingCustomPath = ""
         currentCustomVolume = 0f
     }
 
@@ -324,3 +330,23 @@ class TheaterAmbientController @Inject constructor(
         val SUPPORTED_EXTS = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac")
     }
 }
+
+/** Pure policy: paused/inactive sessions must mute ambience rather than boosting it to 100%. */
+internal fun resolveAmbientTargetGain(
+    active: Boolean,
+    paused: Boolean,
+    speaking: Boolean,
+    baseVolume: Float,
+    sceneOff: Boolean
+): Float {
+    if (!active || paused || sceneOff) return 0f
+    val duckFactor = if (speaking) 0.28f else 1f
+    return (baseVolume * duckFactor).coerceIn(0f, 1f)
+}
+
+/** Pure policy: re-importing a local audio track under LOCAL_CUSTOM must switch playback. */
+internal fun shouldSwitchCustomAudioTrack(
+    hasPlayer: Boolean,
+    playingPath: String,
+    requestedPath: String
+): Boolean = !hasPlayer || playingPath != requestedPath

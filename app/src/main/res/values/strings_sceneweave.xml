@@ -36,7 +36,7 @@
     <string name="sw_detail_card_identity">身份与参考图</string>
     <string name="sw_detail_ref_primary">主图</string>
     <string name="sw_detail_ref_add">添加参考图</string>
-    <string name="sw_detail_ref_hint">最多 3 张，第 1 张默认作为主参考图；长按已有图片可设为主图、查看或移除。</string>
+    <string name="sw_detail_ref_hint">最多 3 张 · 第 1 张为主图，长按管理</string>
     <string name="sw_detail_ref_pick_title">选择参考图来源</string>
     <string name="sw_detail_ref_from_gallery">从本书图库选择</string>
     <string name="sw_detail_ref_from_album">从手机相册选择</string>
@@ -187,4 +187,29 @@
     <string name="sw2_draft_tweak_hint_lighting">强化明暗对比、侧逆光与空气丁达尔光影</string>
     <string name="sw2_draft_tweak_hint_rain">加入微雨湿润反光、潮湿发丝与冷暖夜景层次</string>
     <string name="sw2_draft_tweak_hint_soft">柔化光线与色彩过渡，眼神和氛围更细腻温柔</string>
+
+    <!-- SceneWeave Batch 3: Multi-take voice versions, stage dialogue & illustration acts -->
+    <string name="sw3_take_counter">第 %1$d / %2$d 版</string>
+    <string name="sw3_take_current_badge">当前采用</string>
+    <string name="sw3_take_prev">上一版</string>
+    <string name="sw3_take_next">下一版</string>
+    <string name="sw3_take_preview">试听</string>
+    <string name="sw3_take_adopt">采用此版</string>
+    <string name="sw3_take_adopted">已切换采用第 %1$d 版配音</string>
+    <string name="sw3_take_no_direction">默认语气</string>
+    <string name="sw3_stage_tune">调教</string>
+    <string name="sw3_stage_auto">自动</string>
+    <string name="sw3_stage_auto_on">停止</string>
+    <string name="sw3_stage_hide">隐框</string>
+    <string name="sw3_stage_prev">上一拍</string>
+    <string name="sw3_stage_next">下一拍</string>
+    <string name="sw3_stage_speak">朗读</string>
+    <string name="sw3_stage_version_tag">第%1$d版</string>
+    <string name="sw3_backlog_tab_acts">按图分幕</string>
+    <string name="sw3_backlog_tab_log">剧情回看</string>
+    <string name="sw3_backlog_act_title">第 %1$d 幕 · 第 %2$d 拍</string>
+    <string name="sw3_backlog_acts_empty">本章还没有可复用的正文插图；在阅读页配图后，这里会自动按图分幕。</string>
+    <string name="sw3_backlog_acts_hint">复用本章已采用正文插图，点击任一分幕直跳对应节拍</string>
+    <string name="sw3_tune_speaker_unassigned">未指定</string>
+    <string name="sw3_tune_speaker_unassigned_desc">请选择本句说话人</string>
 </resources>
