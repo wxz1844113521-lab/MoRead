@@ -74,6 +74,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.mozhi.reader.R
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -182,17 +184,22 @@ fun ListenPlayerScreen(
     onOpenVoiceLibrary: () -> Unit,
     onOpenRoleAssignments: (Long) -> Unit,
     viewModel: ListenPlayerViewModel = hiltViewModel(),
-    tuningViewModel: TtsTuningViewModel = hiltViewModel()
+    tuningViewModel: TtsTuningViewModel = hiltViewModel(),
+    theaterViewModel: TheaterControlViewModel = hiltViewModel()
 ) {
     val listenState by viewModel.listenState.collectAsStateWithLifecycle()
     val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
     val book by viewModel.book.collectAsStateWithLifecycle()
     val chapters by viewModel.chapters.collectAsStateWithLifecycle()
     val tuningState by tuningViewModel.uiState.collectAsStateWithLifecycle()
+    val theaterSettings by theaterViewModel.settings.collectAsStateWithLifecycle()
+    val activeAmbientScene by theaterViewModel.activeAmbientScene.collectAsStateWithLifecycle()
+    val ambientStatus by theaterViewModel.ambientStatus.collectAsStateWithLifecycle()
     val current = listenState?.takeIf { it.bookId == bookId }
     var showTimer by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
+    var showAmbient by remember { mutableStateOf(false) }
     var sliderValue by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     LaunchedEffect(current?.chapterProgress, dragging) {
@@ -410,7 +417,17 @@ fun ListenPlayerScreen(
                     onNextChapter = viewModel::nextChapter
                 )
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(14.dp))
+
+                // ── 演播风格双态切换（自然 / 剧场）+ 本地氛围音轨单行入口
+                TheaterListenBottomRows(
+                    settings = theaterSettings,
+                    activeAmbientScene = activeAmbientScene,
+                    onStyleChange = theaterViewModel::setNarrationStyle,
+                    onOpenAmbient = { showAmbient = true }
+                )
+
+                Spacer(Modifier.height(12.dp))
 
                 // ── 快捷胶囊排：倍速 / 定时 / 音色 / 调节
                 Row(
@@ -480,227 +497,23 @@ fun ListenPlayerScreen(
             )
         }
     }
-}
-
-@Composable
-private fun ListenChapterSheet(
-    chapters: List<ChapterEntity>,
-    currentChapterIndex: Int?,
-    onChapterClick: (Int) -> Unit
-) {
-    val rows = remember(chapters) {
-        groupListenChapters(chapters).flatMapIndexed { groupIndex, group ->
-            listOf(ListenChapterRow.Volume(groupIndex, group.title, group.headerChapterIndex)) +
-                group.chapters.map(ListenChapterRow::Chapter)
-        }
-    }
-    val listState = rememberLazyListState()
-    LaunchedEffect(rows, currentChapterIndex) {
-        val currentRow = rows.indexOfFirst { row ->
-            when (row) {
-                is ListenChapterRow.Volume -> row.headerChapterIndex == currentChapterIndex
-                is ListenChapterRow.Chapter -> row.item.chapter.chapterIndex == currentChapterIndex
-            }
-        }
-        if (currentRow >= 0) listState.scrollToItem(currentRow)
-    }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 18.dp,
-            end = 18.dp,
-            bottom = 24.dp
-        )
-    ) {
-        items(rows, key = { row -> row.key }) { row ->
-            when (row) {
-                is ListenChapterRow.Volume -> Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (row.headerChapterIndex == currentChapterIndex) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainer
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)
-                ) {
-                    Text(
-                        text = row.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
-                }
-                is ListenChapterRow.Chapter -> Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier
-                            .size(2.dp, 34.dp)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), CircleShape)
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Surface(
-                        onClick = { onChapterClick(row.item.chapter.chapterIndex) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (row.item.chapter.chapterIndex == currentChapterIndex) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = row.item.displayTitle.ifBlank { "第 ${row.item.chapter.chapterIndex + 1} 章" },
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (row.item.chapter.chapterIndex == currentChapterIndex) {
-                                FontWeight.SemiBold
-                            } else {
-                                FontWeight.Normal
-                            },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private sealed interface ListenChapterRow {
-    val key: String
-
-    data class Volume(
-        val index: Int,
-        val title: String,
-        val headerChapterIndex: Int?
-    ) : ListenChapterRow {
-        override val key: String = "volume:$index:$title"
-    }
-
-    data class Chapter(val item: ListenChapterItem) : ListenChapterRow {
-        override val key: String = "chapter:${item.chapter.id}:${item.chapter.chapterIndex}"
-    }
-}
-
-@Composable
-private fun ListenSpeedSheet(
-    settings: com.mozhi.reader.core.speech.TtsSettings,
-    onEngineChange: (TtsEngineMode) -> Unit,
-    onSystemRateChange: (Float) -> Unit,
-    onAiSpeedChange: (Float) -> Unit,
-    onOpenVoiceLibrary: () -> Unit
-) {
-    val speed = if (settings.engineMode == TtsEngineMode.SYSTEM) settings.systemRate else settings.aiSpeed
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 22.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                "朗读速度",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                "普通听书默认是稳定旁白；多角色成品会使用分角色音色、情绪和表演指令，表现力更强。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(TtsEngineMode.SYSTEM to "系统旁白", TtsEngineMode.AI to "AI 对白")
-                .forEach { (mode, label) ->
-                    Surface(
-                        onClick = { onEngineChange(mode) },
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (settings.engineMode == mode) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 13.dp)) {
-                            Text(label, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                if (mode == TtsEngineMode.SYSTEM) "本机实时朗读" else "云端音色朗读",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-        }
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${if (settings.engineMode == TtsEngineMode.SYSTEM) "旁白" else "对白"}倍速")
-                    Text(
-                        "%.1f×".format(speed),
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Slider(
-                    value = speed.coerceIn(0.5f, 2f),
-                    onValueChange = {
-                        if (settings.engineMode == TtsEngineMode.SYSTEM) onSystemRateChange(it)
-                        else onAiSpeedChange(it)
-                    },
-                    valueRange = 0.5f..2f,
-                    steps = 14
+    if (showAmbient) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        TheaterAmbientSheet(
+            settings = theaterSettings,
+            statusMessage = ambientStatus,
+            onDismiss = { showAmbient = false },
+            onSelectScene = theaterViewModel::setAmbientScene,
+            onSelectVolumePercent = theaterViewModel::setAmbientVolumePercent,
+            onToggleAutoSwitch = theaterViewModel::setAmbientAutoSwitch,
+            onImportLocalAudio = { uri ->
+                theaterViewModel.importLocalAmbient(
+                    uri = uri,
+                    successFormat = { name -> context.getString(R.string.theater_ambient_import_local_done, name) },
+                    failureFormat = { err -> context.getString(R.string.theater_ambient_import_local_failed, err) }
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0.8f, 1f, 1.25f, 1.5f).forEach { preset ->
-                        Surface(
-                            onClick = {
-                                if (settings.engineMode == TtsEngineMode.SYSTEM) onSystemRateChange(preset)
-                                else onAiSpeedChange(preset)
-                            },
-                            shape = CircleShape,
-                            color = if (kotlin.math.abs(speed - preset) < 0.03f) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                "${preset}×",
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(vertical = 9.dp)
-                            )
-                        }
-                    }
-                }
             }
-        }
-        if (settings.engineMode == TtsEngineMode.AI) {
-            androidx.compose.material3.OutlinedButton(
-                onClick = onOpenVoiceLibrary,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null)
-                Text("管理 AI 音色", modifier = Modifier.padding(start = 8.dp))
-            }
-        }
-        Spacer(Modifier.height(8.dp))
+        )
     }
 }
 

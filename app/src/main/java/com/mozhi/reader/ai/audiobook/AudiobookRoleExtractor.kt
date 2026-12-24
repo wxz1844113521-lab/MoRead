@@ -167,17 +167,20 @@ class AudiobookRoleExtractor @Inject constructor(
                 .filter { it.kind == AudiobookSegmentKind.DIALOGUE && it.confidence >= 0.85f && it.roleName !in INVALID_ROLE_NAMES }
                 .forEach { segment -> counts[segment.roleName] = (counts[segment.roleName] ?: 0) + 1 }
         }
+        val usedVoiceIds = mutableSetOf<String>()
         val roles = counts.entries
             .filter { (name, count) -> count >= MIN_LOCAL_ROLE_OCCURRENCES && isPlausibleRuleSpeaker(name) }
             .sortedByDescending(Map.Entry<String, Int>::value)
             .take(MAX_LOCAL_ROLES)
             .mapIndexed { index, (name, count) ->
+                val chosen = pickVoice(voices, "UNSPECIFIED", index, name = name, usedVoiceIds = usedVoiceIds)?.voiceId.orEmpty()
+                if (chosen.isNotBlank()) usedVoiceIds += chosen
                 AudiobookRoleEntity(
                     bookId = bookId,
                     name = name,
                     kind = AudiobookRoleKind.CHARACTER.name,
                     engine = if (voices.firstOrNull()?.providerHint == "SYSTEM") AudiobookEngine.SYSTEM.name else AudiobookEngine.AI.name,
-                    voiceId = pickVoice(voices, "UNSPECIFIED", index)?.voiceId.orEmpty(),
+                    voiceId = chosen,
                     extraJson = buildJsonObject { put("frequency", count) }.toString(),
                     color = roleColor(index + 1),
                     sortOrder = index + 1,
@@ -199,6 +202,7 @@ class AudiobookRoleExtractor @Inject constructor(
         val assignments = VoiceAssignmentParser.parse(payload, allowedVoices)
         val items = root["roles"] as? JsonArray ?: return emptyList()
         val seen = mutableSetOf<String>()
+        val usedVoiceIds = assignments.values.filter(String::isNotBlank).toMutableSet()
         val roles = items.mapIndexedNotNull { index, element ->
             val item = element as? JsonObject ?: return@mapIndexedNotNull null
             val name = item.string("name")?.take(MAX_ROLE_NAME_CHARS) ?: return@mapIndexedNotNull null
@@ -213,7 +217,8 @@ class AudiobookRoleExtractor @Inject constructor(
             val identity = item.string("identity", "description").orEmpty()
             val frequency = (item["frequency"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
             val assigned = assignments[name]
-                ?: pickVoice(voices, gender, index)?.voiceId.orEmpty()
+                ?: pickVoice(voices, gender, index, name = name, identity = identity, usedVoiceIds = usedVoiceIds)?.voiceId.orEmpty()
+            if (assigned.isNotBlank()) usedVoiceIds += assigned
             AudiobookRoleEntity(
                 bookId = bookId,
                 name = name,
@@ -248,11 +253,21 @@ class AudiobookRoleExtractor @Inject constructor(
     private fun pickVoice(
         voices: List<TtsVoiceEntity>,
         gender: String,
-        offset: Int
+        offset: Int,
+        name: String = "",
+        identity: String = "",
+        usedVoiceIds: Set<String> = emptySet()
     ): TtsVoiceEntity? {
-        val matching = voices.filter { it.gender.equals(gender, ignoreCase = true) }
-            .ifEmpty { voices }
-        return matching.getOrNull(offset % matching.size.coerceAtLeast(1))
+        if (voices.isEmpty()) return null
+        val probe = AudiobookRoleEntity(
+            bookId = 0L,
+            name = name,
+            kind = AudiobookRoleKind.CHARACTER.name,
+            gender = gender,
+            extraJson = identity
+        )
+        return com.mozhi.reader.core.speech.VoicePoolAllocator.allocate(probe, voices, usedVoiceIds)
+            ?: voices.getOrNull(offset % voices.size.coerceAtLeast(1))
     }
 
     private fun JsonObject.string(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->

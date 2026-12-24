@@ -1,6 +1,9 @@
 package com.mozhi.reader.feature.listen
 
+import com.mozhi.reader.R
 import com.mozhi.reader.ui.bookIdOrNull
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,6 +24,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import com.mozhi.reader.core.speech.SystemTtsSpeaker
 import com.mozhi.reader.core.speech.SystemTtsVoiceInfo
 import com.mozhi.reader.core.speech.TtsSettingsStore
+import com.mozhi.reader.core.speech.VoicePoolAutoCaster
 import com.mozhi.reader.core.speech.withSystemVoiceId
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
@@ -43,6 +47,7 @@ data class AudiobookRoleUiState(
 
 @HiltViewModel
 class AudiobookRoleViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle,
     libraryRepository: LibraryRepository,
     private val audiobookRepository: AudiobookRepository,
@@ -51,6 +56,7 @@ class AudiobookRoleViewModel @Inject constructor(
     private val mediaService: AiMediaGenerationService,
     private val systemTtsSpeaker: SystemTtsSpeaker,
     private val settingsStore: TtsSettingsStore,
+    private val voicePoolAutoCaster: VoicePoolAutoCaster,
     voiceRepository: TtsVoiceRepository
 ) : ViewModel() {
     val bookId = savedStateHandle.bookIdOrNull() ?: 0L
@@ -116,6 +122,26 @@ class AudiobookRoleViewModel @Inject constructor(
                         "已同步人物资料的 $synced 个角色；下一步可单独分配音色"
                 }
             }.onFailure { message.value = it.message ?: "角色识别失败" }
+            working.value = false
+        }
+    }
+
+    fun autoFillFromVoicePool() {
+        if (working.value) return
+        viewModelScope.launch {
+            working.value = true
+            runCatching { voicePoolAutoCaster.fillMissingForBook(bookId) }
+                .onSuccess { result ->
+                    message.value = when {
+                        result.poolEmpty -> context.getString(R.string.theater_role_auto_fill_empty_pool)
+                        result.filledCount == 0 -> context.getString(R.string.theater_role_auto_fill_none)
+                        else -> context.getString(R.string.theater_role_auto_fill_done, result.filledCount)
+                    }
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    message.value = it.message ?: context.getString(R.string.theater_role_auto_fill_empty_pool)
+                }
             working.value = false
         }
     }

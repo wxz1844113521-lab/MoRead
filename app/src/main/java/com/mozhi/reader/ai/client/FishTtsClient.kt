@@ -1,5 +1,6 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.ai.audiobook.PerformanceDirector
 import com.mozhi.reader.core.database.entity.AiModelEntity
 import com.mozhi.reader.core.database.entity.AiProviderEntity
 import kotlinx.serialization.json.*
@@ -58,18 +59,14 @@ internal class FishTtsClient(
     }
 
     private fun styledText(text: String, emotion: String?, instruction: String?): String {
-        val tags = buildList {
-            emotion?.trim()?.takeIf(String::isNotBlank)?.let { add(EMOTIONS[it] ?: it) }
-            instruction?.trim()?.takeIf(String::isNotBlank)?.let(::add)
-        }.distinct()
-        if (tags.isEmpty()) return text
+        val cleanText = PerformanceDirector.sanitizeSpokenText(text)
         val legacy = model.modelName.equals("s1", true) || model.modelName.startsWith("speech-", true)
-        // S1 understands only its fixed emotion vocabulary; do not read free-form direction aloud.
-        val supported = if (legacy) tags.filter { it in EMOTIONS.values } else tags
-        return supported.joinToString("") { tag ->
+        val tags = PerformanceDirector.toFishTags(emotion, instruction, legacy, EMOTIONS)
+        if (tags.isEmpty()) return cleanText
+        return tags.joinToString("") { tag ->
             val clean = tag.replace(Regex("[\\[\\]()]"), " ").trim()
             if (legacy) "($clean)" else "[$clean]"
-        } + text
+        } + cleanText
     }
 
     private companion object {

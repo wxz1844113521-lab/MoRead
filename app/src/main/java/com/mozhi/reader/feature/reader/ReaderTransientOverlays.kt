@@ -52,7 +52,8 @@ internal fun BoxScope.ReaderSelectionMediaStatus(
     bottomPadding: androidx.compose.ui.unit.Dp,
     onStop: () -> Unit,
     onCancel: () -> Unit,
-    onChangeVoice: () -> Unit = {}
+    onChangeVoice: () -> Unit = {},
+    onTuneSentence: () -> Unit = {}
 ) {
     val status = state.status ?: return
     val tap = state.tapSpeak
@@ -109,6 +110,10 @@ internal fun BoxScope.ReaderSelectionMediaStatus(
                 }
             }
             if (tap != null) {
+                TextButton(onClick = { dimmed = false; onTuneSentence() }) {
+                    Text(androidx.compose.ui.res.stringResource(com.mozhi.reader.R.string.theater_tune_action),
+                        color = palette.accent)
+                }
                 TextButton(onClick = { dimmed = false; onChangeVoice() }) {
                     Text(androidx.compose.ui.res.stringResource(com.mozhi.reader.R.string.reader_speak_change_voice),
                         color = palette.accent)
@@ -119,6 +124,68 @@ internal fun BoxScope.ReaderSelectionMediaStatus(
                     if (state.isPlaying) com.mozhi.reader.R.string.reader_speak_stop
                     else com.mozhi.reader.R.string.reader_speak_cancel), color = palette.accent)
             }
+        }
+    }
+}
+
+@Composable
+internal fun ReaderTapSentenceOverlays(
+    selectionMediaState: SelectionMediaUiState,
+    selectionMediaViewModel: ReaderSelectionMediaViewModel,
+    tapVoiceCatalog: TapVoiceCatalog?,
+    onClearVoiceCatalog: () -> Unit,
+    tapTuneRoles: List<com.mozhi.reader.core.database.entity.AudiobookRoleEntity>?,
+    onClearTuneRoles: () -> Unit
+) {
+    tapTuneRoles?.let { roles ->
+        val tap = selectionMediaState.tapSpeak
+        if (tap == null) {
+            onClearTuneRoles()
+        } else {
+            com.mozhi.reader.feature.listen.SegmentTuneSheet(
+                originalText = tap.text,
+                roles = roles,
+                initialRoleId = tap.roleId,
+                initialInstruction = "",
+                isWorking = selectionMediaState.isWorking,
+                progressLabel = selectionMediaState.status?.asString(),
+                onDismiss = onClearTuneRoles,
+                onRevoice = { roleId, instruction ->
+                    selectionMediaViewModel.revoiceTapSentence(roleId, instruction)
+                },
+                onCancelRevoice = selectionMediaViewModel::cancelOperation
+            )
+        }
+    }
+    tapVoiceCatalog?.let { catalog ->
+        val tap = selectionMediaState.tapSpeak
+        if (tap == null) {
+            onClearVoiceCatalog()
+        } else {
+            val choices = if (tap.engine == com.mozhi.reader.core.library.AudiobookEngine.SYSTEM) {
+                listOf(
+                    com.mozhi.reader.ui.components.VoiceChoice(
+                        "",
+                        stringResource(R.string.reader_speak_follow_default_voice)
+                    )
+                ) + catalog.system.map {
+                    com.mozhi.reader.ui.components.VoiceChoice(it.id, it.name, it.description)
+                }
+            } else {
+                catalog.ai.map {
+                    com.mozhi.reader.ui.components.VoiceChoice(it.voiceId, it.displayName, it.tags)
+                }.distinctBy { it.id }
+            }
+            com.mozhi.reader.ui.components.VoiceChoiceDialog(
+                title = stringResource(R.string.reader_speak_change_voice_title, tap.speakerLabel),
+                choices = choices,
+                selectedId = tap.voiceId,
+                onSelect = { id ->
+                    onClearVoiceCatalog()
+                    selectionMediaViewModel.changeTapVoice(id, tap.engine)
+                },
+                onDismiss = onClearVoiceCatalog
+            )
         }
     }
 }

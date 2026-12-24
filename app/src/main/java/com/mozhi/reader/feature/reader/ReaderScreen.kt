@@ -160,6 +160,7 @@ fun ReaderScreen(
     var spreadActive by remember { mutableStateOf(false) }
     var tapVoiceCatalog by remember { mutableStateOf<TapVoiceCatalog?>(null) }
     var tapVoiceLoading by remember { mutableStateOf(false) }
+    var tapTuneRoles by remember { mutableStateOf<List<com.mozhi.reader.core.database.entity.AudiobookRoleEntity>?>(null) }
     val systemDark = com.mozhi.reader.ui.theme.isDarkTheme()
     val context = LocalContext.current
     val inlineArtController = inlineArtViewModel.controller
@@ -1310,31 +1311,21 @@ fun ReaderScreen(
                         tapVoiceLoading = false
                     }
                 }
+            },
+            onTuneSentence = {
+                coroutineScope.launch {
+                    tapTuneRoles = selectionMediaViewModel.loadBookRoles(bookId)
+                }
             }
         )
-        tapVoiceCatalog?.let { catalog ->
-            val tap = selectionMediaState.tapSpeak
-            if (tap == null) {
-                tapVoiceCatalog = null
-            } else {
-                val choices = if (tap.engine == com.mozhi.reader.core.library.AudiobookEngine.SYSTEM) {
-                    listOf(VoiceChoice("", stringResource(R.string.reader_speak_follow_default_voice))) +
-                        catalog.system.map { VoiceChoice(it.id, it.name, it.description) }
-                } else {
-                    catalog.ai.map { VoiceChoice(it.voiceId, it.displayName, it.tags) }.distinctBy { it.id }
-                }
-                VoiceChoiceDialog(
-                    title = stringResource(R.string.reader_speak_change_voice_title, tap.speakerLabel),
-                    choices = choices,
-                    selectedId = tap.voiceId,
-                    onSelect = { id ->
-                        tapVoiceCatalog = null
-                        selectionMediaViewModel.changeTapVoice(id, tap.engine)
-                    },
-                    onDismiss = { tapVoiceCatalog = null }
-                )
-            }
-        }
+        ReaderTapSentenceOverlays(
+            selectionMediaState = selectionMediaState,
+            selectionMediaViewModel = selectionMediaViewModel,
+            tapVoiceCatalog = tapVoiceCatalog,
+            onClearVoiceCatalog = { tapVoiceCatalog = null },
+            tapTuneRoles = tapTuneRoles,
+            onClearTuneRoles = { tapTuneRoles = null }
+        )
         val activeInkFloater = screenState.inkFloater
         ReaderAnnotationInkOverlay(
             annotation = activeInkFloater?.let { floater ->

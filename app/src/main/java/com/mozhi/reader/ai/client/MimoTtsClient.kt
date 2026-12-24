@@ -35,12 +35,11 @@ internal class MimoTtsClient(
         // Reading must preserve the book's text, even if an override requests rewriting.
         audio.remove("optimize_text_preview")
         val style = buildList {
-            instruction?.trim()?.takeIf(String::isNotEmpty)?.let(::add)
-            emotion?.trim()?.takeIf(String::isNotEmpty)?.let { add("请用${it}的语气朗读。") }
+            add(com.mozhi.reader.ai.audiobook.PerformanceDirector.toStylePrompt(emotion, instruction, english = false))
             speed?.takeIf { it != 1f }?.let { add("语速为正常语速的 ${it.coerceIn(0.5f, 2f)} 倍。") }
             volume?.takeIf { it != 1f }?.let { add(if (it < 1f) "声音轻一些。" else "声音响亮一些。") }
             pitch?.takeIf { it != 0 }?.let { add(if (it < 0) "音调低一些。" else "音调高一些。") }
-        }.joinToString("\n")
+        }.filter(String::isNotBlank).joinToString("\n")
         val messages = buildJsonArray {
             if (style.isNotBlank()) add(buildJsonObject { put("role", "user"); put("content", style) })
             add(buildJsonObject { put("role", "assistant"); put("content", text) })

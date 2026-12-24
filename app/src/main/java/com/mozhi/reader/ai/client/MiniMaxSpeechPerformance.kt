@@ -1,5 +1,6 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.ai.audiobook.PerformanceDirector
 import java.util.Locale
 
 internal data class MiniMaxSpeechPerformance(
@@ -28,6 +29,7 @@ internal data class MiniMaxSpeechPerformance(
 
 internal object MiniMaxSpeechPerformanceMapper {
     fun map(emotion: String?, instruction: String?): MiniMaxSpeechPerformance {
+        val style = PerformanceDirector.decodeStyle(instruction)
         var speed = 1f
         var volume = 1f
         var pitch = 0
@@ -41,34 +43,47 @@ internal object MiniMaxSpeechPerformanceMapper {
             "惊讶" -> { speed *= 1.08f; volume *= 1.05f; pitch += 2 }
         }
 
-        val cue = instruction.orEmpty()
-        if (cue.containsAny("轻声", "低声", "耳语")) {
+        val cue = PerformanceDirector.stripStylePrefix(instruction)
+        if (cue.containsAny("轻声", "低声", "耳语", "呢喃", "柔和", "气声")) {
             speed *= 0.94f
             volume *= 0.82f
             pitch -= 1
         }
-        if (cue.containsAny("高声", "大喊", "喊叫", "怒吼")) {
+        if (cue.containsAny("激动", "高声", "大喊", "喊叫", "怒吼", "高涨", "有力")) {
+            speed *= 1.05f
             volume *= 1.16f
             pitch += 1
         }
-        if (cue.containsAny("急促", "快速", "语速加快")) speed *= 1.12f
-        if (cue.containsAny("缓慢", "迟疑", "犹豫", "哽咽")) speed *= 0.90f
+        if (cue.containsAny("急促", "快速", "语速加快", "紧张")) speed *= 1.12f
+        if (cue.containsAny("缓慢", "慢顿", "放慢", "迟疑", "犹豫", "哽咽")) speed *= 0.89f
+        if (cue.containsAny("平静", "克制", "冷静", "淡然")) {
+            speed = 1f + (speed - 1f) * 0.4f
+            volume = 1f + (volume - 1f) * 0.4f
+        }
         if (cue.containsAny("颤抖", "发颤")) {
             speed *= 0.94f
             volume *= 0.94f
             pitch += 1
         }
-        val pause = when {
-            cue.containsAny("长停", "长时间停顿", "沉默片刻") -> 0.55f
-            cue.containsAny("句末短停", "稍停", "短停", "停顿") -> 0.28f
+        val rawPause = when {
+            cue.containsAny("长停", "长时间停顿", "沉默片刻", "良久") -> 0.55f
+            cue.containsAny("句末短停", "稍停", "短停", "停顿", "半拍", "留白", "慢顿") -> 0.28f
             else -> null
         }
 
+        val scaledSpeed = PerformanceDirector.scaleMiniMaxDelta(speed, style)
+        val scaledVolume = PerformanceDirector.scaleMiniMaxDelta(volume, style)
+        val scaledPitch = if (style == com.mozhi.reader.core.speech.NarrationStyle.THEATER) {
+            (pitch * 1.4f).toInt()
+        } else {
+            pitch
+        }
+
         return MiniMaxSpeechPerformance(
-            speedMultiplier = speed.coerceIn(0.78f, 1.22f),
-            volumeMultiplier = volume.coerceIn(0.72f, 1.28f),
-            pitchOffset = pitch.coerceIn(-3, 3),
-            pauseSeconds = pause
+            speedMultiplier = scaledSpeed.coerceIn(0.75f, 1.25f),
+            volumeMultiplier = scaledVolume.coerceIn(0.70f, 1.32f),
+            pitchOffset = scaledPitch.coerceIn(-4, 4),
+            pauseSeconds = PerformanceDirector.scaleMiniMaxPause(rawPause, style)
         )
     }
 }

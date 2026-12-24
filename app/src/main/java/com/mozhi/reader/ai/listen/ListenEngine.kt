@@ -27,6 +27,9 @@ import com.mozhi.reader.core.library.AudiobookRepository
 import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.library.ReaderTextAnchorCodec
 import com.mozhi.reader.core.library.ReaderTextAnchors
+import com.mozhi.reader.core.speech.ActiveNarrationStyle
+import com.mozhi.reader.core.speech.TheaterSettingsStore
+import com.mozhi.reader.ai.audiobook.PerformanceDirector
 import com.mozhi.reader.core.speech.SentenceSegmenter
 import com.mozhi.reader.core.speech.SentenceSpan
 import com.mozhi.reader.core.speech.SleepTimerPlan
@@ -113,7 +116,9 @@ class ListenEngine @Inject constructor(
     private val ttsSettingsStore: TtsSettingsStore,
     private val systemTtsSpeaker: SystemTtsSpeaker,
     private val mediaService: AiMediaGenerationService,
-    private val audiobookRepository: AudiobookRepository
+    private val audiobookRepository: AudiobookRepository,
+    private val theaterSettingsStore: TheaterSettingsStore,
+    private val ambientController: TheaterAmbientController
 ) {
     private data class Utterance(
         val start: Int,
@@ -227,12 +232,14 @@ class ListenEngine @Inject constructor(
         if (sessionJob == null) return
         paused.value = true
         utteranceJob?.cancel()
+        ambientController.updatePlaybackContext(active = true, speaking = false)
         mutableState.value = mutableState.value?.copy(isPlaying = false)
     }
 
     fun resume() {
         if (sessionJob == null) return
         resumeAfterTransientFocusLoss = false
+        ambientController.updatePlaybackContext(active = true, speaking = true)
         mutableState.value = mutableState.value?.copy(isPlaying = true, status = null)
         paused.value = false
     }
@@ -370,8 +377,11 @@ class ListenEngine @Inject constructor(
             if (chapterIndex >= chapters.size) break
             val chapter = chapters[chapterIndex]
             val body = libraryRepository.readChapterText(bookId, chapter)
-            // 每章开头重读一次设置：切引擎/换音色在下一章生效。
+            // 每章开头重读一次设置：切引擎/换音色/切换演播风格在下一章/新合成句生效。
             settings = ttsSettingsStore.current()
+            ActiveNarrationStyle.current = theaterSettingsStore.current().narrationStyle
+            ambientController.onChapterEntered(chapter.title, body)
+            ambientController.updatePlaybackContext(active = true, speaking = !paused.value)
             configureAudioFocus(settings.allowAudioMixing)
             val rules = readerSettingsRepository.settings.first().textReplacementRules
             val playbackPlan = buildChapterPlaybackPlan(
@@ -771,7 +781,10 @@ class ListenEngine @Inject constructor(
                     volume = settings.aiVolume.takeIf { it != 1f },
                     pitch = settings.aiPitch.takeIf { it != 0 },
                     emotion = utterance.emotion,
-                    instruction = utterance.instruction
+                    instruction = PerformanceDirector.encodeWithStyle(
+                        utterance.instruction,
+                        theaterSettingsStore.current().narrationStyle.also { ActiveNarrationStyle.current = it }
+                    )
                 )
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
@@ -809,10 +822,7 @@ class ListenEngine @Inject constructor(
         val mediaPlayer = MediaPlayer()
         player = mediaPlayer
         mediaPlayer.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         )
         mediaPlayer.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
         mediaPlayer.setOnPreparedListener { it.start() }
@@ -824,9 +834,7 @@ class ListenEngine @Inject constructor(
         mediaPlayer.setOnErrorListener { failed, _, _ ->
             failed.release()
             if (player === failed) player = null
-            if (continuation.isActive) {
-                continuation.resumeWithException(IllegalStateException("无法播放合成语音"))
-            }
+            if (continuation.isActive) continuation.resumeWithException(IllegalStateException("无法播放合成语音"))
             true
         }
         continuation.invokeOnCancellation {
@@ -843,45 +851,23 @@ class ListenEngine @Inject constructor(
         }
     }
 
-    // ---- 音频焦点 / 熄屏保活 ----
-
     private fun configureAudioFocus(allowMixing: Boolean) {
-        if (allowMixing) {
-            abandonAudioFocus()
-        } else if (focusRequest == null) {
-            requestAudioFocus()
-        }
+        if (allowMixing) abandonAudioFocus() else if (focusRequest == null) requestAudioFocus()
     }
 
     private fun requestAudioFocus() {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
+        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener { change ->
-                when (
-                    decideListenAudioFocusAction(
-                        change = change,
-                        isPlaying = mutableState.value?.isPlaying == true && !paused.value,
-                        resumePending = resumeAfterTransientFocusLoss
-                    )
-                ) {
+                when (decideListenAudioFocusAction(change, mutableState.value?.isPlaying == true && !paused.value, resumeAfterTransientFocusLoss)) {
                     ListenAudioFocusAction.PAUSE -> pause()
-                    ListenAudioFocusAction.PAUSE_AND_RESUME -> {
-                        resumeAfterTransientFocusLoss = true
-                        pausePlayback()
-                    }
+                    ListenAudioFocusAction.PAUSE_AND_RESUME -> { resumeAfterTransientFocusLoss = true; pausePlayback() }
                     ListenAudioFocusAction.RESUME -> resume()
                     ListenAudioFocusAction.NONE -> Unit
                 }
-            }
-            .build()
+            }.build()
         focusRequest = request
-        // 焦点被拒极罕见；即便被拒也继续播放，交给系统混音。
         audioManager.requestAudioFocus(request)
     }
 
@@ -938,6 +924,7 @@ class ListenEngine @Inject constructor(
         }
         noisyReceiver = null
         silenceTrack.stop()
+        ambientController.updatePlaybackContext(active = false, speaking = false)
         abandonAudioFocus()
         currentSpans = emptyList()
         currentBodyLength = 0

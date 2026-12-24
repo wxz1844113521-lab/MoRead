@@ -186,9 +186,11 @@ class AudiobookRepository @Inject constructor(
                         candidateNames.any { TapVoiceRoleNames.matches(role.name, role.aliases, it) }
                 }
                 if (matched) continue
-                val voiceId = person.pick.substringAfter(':', "")
+                val voicePool = ttsVoiceDao.getVoices()
+                val usedVoiceIds = existing.mapNotNull { it.voiceId.takeIf(String::isNotBlank) }.toSet()
+                val explicitVoiceId = person.pick.substringAfter(':', "")
                 val provider = person.pick.substringBefore(':', "")
-                val entity = AudiobookRoleEntity(
+                val draftRole = AudiobookRoleEntity(
                     bookId = bookId,
                     name = person.name,
                     aliases = person.aliases,
@@ -198,12 +200,20 @@ class AudiobookRepository @Inject constructor(
                         "boy" -> "MALE"
                         else -> "UNSPECIFIED"
                     },
+                    extraJson = person.looks,
                     engine = if (provider == AudiobookEngine.SYSTEM.name) AudiobookEngine.SYSTEM.name else AudiobookEngine.AI.name,
-                    voiceId = voiceId,
+                    voiceId = explicitVoiceId,
                     color = "#5C6BC0",
                     sortOrder = order++,
                     source = "AI"
                 )
+                val autoVoiceId = if (explicitVoiceId.isBlank() && draftRole.engine == AudiobookEngine.AI.name) {
+                    com.mozhi.reader.core.speech.VoicePoolAllocator.allocate(draftRole, voicePool, usedVoiceIds)
+                        ?.voiceId.orEmpty()
+                } else {
+                    explicitVoiceId
+                }
+                val entity = draftRole.copy(voiceId = autoVoiceId, extraJson = "")
                 val id = dao.upsertRoles(listOf(entity)).single()
                 existing += entity.copy(id = id)
                 added += id

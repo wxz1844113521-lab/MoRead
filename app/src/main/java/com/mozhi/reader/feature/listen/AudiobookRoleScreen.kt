@@ -48,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.mozhi.reader.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -181,7 +183,23 @@ fun AudiobookRoleScreen(
                 }
             } else {
                 item {
-                    Button(onClick = { confirmCasting = true }, enabled = !state.isWorking, modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { viewModel.autoFillFromVoicePool() },
+                        enabled = !state.isWorking,
+                        shape = MoReadTokens.CapsuleShape,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        AudiobookSmallIcon(Icons.Outlined.AutoAwesome, null)
+                        Spacer(Modifier.size(6.dp))
+                        Text(stringResource(R.string.theater_role_auto_fill_button))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { confirmCasting = true },
+                        enabled = !state.isWorking,
+                        shape = MoReadTokens.CapsuleShape,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text("AI 自动分配音色")
                     }
                 }
@@ -355,158 +373,4 @@ private fun RoleCard(
             }
         }
     }
-}
-
-@Composable
-private fun RoleEditDialog(
-    role: AudiobookRoleEntity,
-    voices: List<TtsVoiceEntity>,
-    systemVoices: List<SystemTtsVoiceInfo>,
-    isWorking: Boolean,
-    statusMessage: String?,
-    voiceSuggestion: AudiobookRoleEntity?,
-    onRefresh: () -> Unit,
-    onAssignVoice: (AudiobookRoleEntity) -> Unit,
-    onSuggestionConsumed: () -> Unit,
-    onDismiss: () -> Unit,
-    onSave: (AudiobookRoleEntity) -> Unit
-) {
-    var name by remember(role.id) { mutableStateOf(role.name) }
-    var aliases by remember(role.id) { mutableStateOf(role.aliases) }
-    var gender by remember(role.id) { mutableStateOf(role.gender) }
-    var engine by remember(role.id) { mutableStateOf(role.engine) }
-    var voiceId by remember(role.id) { mutableStateOf(role.voiceId) }
-    var voiceMenu by remember { mutableStateOf(false) }
-    LaunchedEffect(voiceSuggestion?.id, voiceSuggestion?.engine, voiceSuggestion?.voiceId) {
-        val suggestion = voiceSuggestion ?: return@LaunchedEffect
-        if (suggestion.id == role.id) {
-            engine = suggestion.engine
-            voiceId = suggestion.voiceId
-            onSuggestionConsumed()
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("编辑角色", style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    name,
-                    { name = it },
-                    label = { Text("角色名") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    aliases,
-                    { aliases = it },
-                    label = { Text("别名") },
-                    supportingText = { Text("用逗号分隔，识别对白时一并匹配") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                AudiobookHint("性别")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("MALE" to "男", "FEMALE" to "女", "UNSPECIFIED" to "未指定")
-                        .forEach { (value, label) ->
-                            FilterChip(
-                                selected = gender == value,
-                                onClick = { gender = value },
-                                label = { Text(label, style = MaterialTheme.typography.labelMedium) }
-                            )
-                        }
-                }
-                AudiobookHint("朗读引擎")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = engine == AudiobookEngine.SYSTEM.name,
-                        onClick = { if (engine != AudiobookEngine.SYSTEM.name) voiceId = ""; engine = AudiobookEngine.SYSTEM.name },
-                        label = { Text("系统 TTS", style = MaterialTheme.typography.labelMedium) }
-                    )
-                    FilterChip(
-                        selected = engine == AudiobookEngine.AI.name,
-                        onClick = { if (engine != AudiobookEngine.AI.name) voiceId = ""; engine = AudiobookEngine.AI.name },
-                        label = { Text("AI TTS", style = MaterialTheme.typography.labelMedium) }
-                    )
-                }
-                MoReadRow(
-                    title = "角色音色",
-                    subtitle = if (engine == AudiobookEngine.SYSTEM.name)
-                        systemVoices.firstOrNull { it.id == voiceId }?.name ?: SystemTtsVoiceInfo.decode(voiceId)?.second ?: "跟随本地默认音色"
-                    else voices.firstOrNull { it.voiceId == voiceId }?.displayName ?: voiceId.ifBlank { "默认音色" },
-                    onClick = { voiceMenu = true }
-                )
-                OutlinedButton(
-                    onClick = {
-                        onAssignVoice(
-                            role.copy(
-                                name = name.trim().ifBlank { role.name },
-                                aliases = aliases.trim(),
-                                gender = gender,
-                                engine = engine,
-                                voiceId = voiceId
-                            )
-                        )
-                    },
-                    enabled = !isWorking,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MoReadTokens.CapsuleShape
-                ) {
-                    AudiobookSmallIcon(Icons.Outlined.AutoAwesome, null)
-                    Spacer(Modifier.size(6.dp))
-                    Text(if (isWorking) "AI 正在挑选…" else "让 AI 帮我选音色")
-                }
-                if (!statusMessage.isNullOrBlank()) {
-                    Text(
-                        statusMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                if (engine == AudiobookEngine.SYSTEM.name) Button(onClick = onRefresh) { Text("刷新本地音色") }
-                if (voiceMenu) VoiceChoiceDialog(
-                    title = "选择角色音色",
-                    choices = listOf(VoiceChoice("", "默认音色")) + if (engine == AudiobookEngine.SYSTEM.name)
-                        systemVoices.map { VoiceChoice(it.id, it.name, it.description) }
-                    else voices.map { VoiceChoice(it.voiceId, it.displayName, it.tags) }.distinctBy { it.id },
-                    selectedId = voiceId,
-                    onSelect = { voiceId = it; voiceMenu = false },
-                    onDismiss = { voiceMenu = false }
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onSave(
-                    role.copy(
-                        name = name.trim().ifBlank { role.name },
-                        aliases = aliases.trim(),
-                        gender = gender,
-                        engine = engine,
-                        voiceId = voiceId
-                    )
-                )
-            }) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
-}
-
-@Composable
-internal fun PlayGeneratedPreview(path: String?, onConsumed: () -> Unit) {
-    val context = LocalContext.current
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
-    LaunchedEffect(path) {
-        if (!path.isNullOrBlank() && File(path).isFile) {
-            player?.release()
-            player = MediaPlayer.create(context, Uri.fromFile(File(path)))?.apply {
-                setOnCompletionListener { completed ->
-                    completed.release()
-                    if (player === completed) player = null
-                }
-                start()
-            }
-            onConsumed()
-        }
-    }
-    DisposableEffect(Unit) { onDispose { player?.release() } }
 }

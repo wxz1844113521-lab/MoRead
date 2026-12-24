@@ -43,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
+import com.mozhi.reader.R
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,6 +64,7 @@ fun AudiobookScriptScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var applyNext by remember { mutableStateOf(false) }
+    var tuningSegment by remember { mutableStateOf<AudiobookSegmentEntity?>(null) }
     PlayGeneratedPreview(state.previewPath, viewModel::consumePreview)
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -168,6 +171,8 @@ fun AudiobookScriptScreen(
                         "本章朗读分镜",
                         "${state.segments.size} 段 · 角色 $roleCount · 旁白 ${state.segments.size - roleCount}"
                     )
+                    Spacer(Modifier.height(2.dp))
+                    AudiobookHint(stringResource(R.string.theater_tune_tap_hint))
                 }
             }
 
@@ -179,7 +184,8 @@ fun AudiobookScriptScreen(
                     roles = state.roles,
                     onRole = { viewModel.setRole(segment, it) },
                     onEmotion = { viewModel.setEmotion(segment, it) },
-                    onPreview = { viewModel.preview(segment) }
+                    onPreview = { viewModel.preview(segment) },
+                    onTune = { tuningSegment = segment }
                 )
             }
 
@@ -226,6 +232,23 @@ fun AudiobookScriptScreen(
             }
         }
     }
+
+    tuningSegment?.let { segment ->
+        val lineText = state.body.safeSubstring(segment.startCharOffset, segment.endCharOffset)
+        SegmentTuneSheet(
+            originalText = lineText,
+            roles = state.roles,
+            initialRoleId = segment.roleId,
+            initialInstruction = segment.instruction.orEmpty(),
+            isWorking = state.tuneWorking,
+            progressLabel = state.tuneProgressLabel,
+            onDismiss = { tuningSegment = null },
+            onRevoice = { roleId, instruction ->
+                viewModel.revoiceSegment(segment, roleId, instruction)
+            },
+            onCancelRevoice = viewModel::cancelTune
+        )
+    }
 }
 
 @Composable
@@ -236,7 +259,8 @@ private fun SegmentCard(
     roles: List<AudiobookRoleEntity>,
     onRole: (Long?) -> Unit,
     onEmotion: (String) -> Unit,
-    onPreview: () -> Unit
+    onPreview: () -> Unit,
+    onTune: () -> Unit
 ) {
     val role = roles.firstOrNull { it.id == segment.roleId }
     val ai = role?.engine == AudiobookEngine.AI.name
@@ -352,8 +376,22 @@ private fun SegmentCard(
                 MaterialTheme.colorScheme.onSurface
             },
             maxLines = 6,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onTune)
         )
+        if (!segment.instruction.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = segment.instruction.orEmpty(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable(onClick = onTune)
+            )
+        }
     }
 }
 

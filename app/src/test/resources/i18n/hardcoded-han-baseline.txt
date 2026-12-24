@@ -56,12 +56,12 @@ feature/importer/TxtMetadataDetector.kt	18
 feature/listen/AudiobookPageShell.kt	1
 feature/listen/AudiobookProductionScreen.kt	30
 feature/listen/AudiobookProductionViewModel.kt	10
-feature/listen/AudiobookRoleScreen.kt	49
+feature/listen/AudiobookRoleScreen.kt	29
 feature/listen/AudiobookRoleViewModel.kt	34
 feature/listen/AudiobookScriptScreen.kt	28
 feature/listen/AudiobookScriptViewModel.kt	17
 feature/listen/ListenChapterGrouping.kt	3
-feature/listen/ListenPlayerScreen.kt	34
+feature/listen/ListenPlayerScreen.kt	22
 feature/reader/AiRichText.kt	1
 feature/reader/AnnotationDiscussionSheet.kt	23
 feature/reader/AutoReadSession.kt	7
@@ -183,7 +183,7 @@ feature/settings/SpeechCacheViewModel.kt	4
 feature/settings/StorageDistributionChart.kt	11
 feature/settings/TtsSettingsScreen.kt	56
 feature/settings/TtsSettingsViewModel.kt	12
-feature/settings/TtsVoiceLibraryScreen.kt	61
+feature/settings/TtsVoiceLibraryScreen.kt	41
 feature/settings/UserMaskSettingsScreen.kt	22
 feature/settings/VoiceDesignScreen.kt	53
 feature/settings/VoiceDesignViewModel.kt	16

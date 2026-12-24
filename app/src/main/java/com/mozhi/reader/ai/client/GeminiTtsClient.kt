@@ -92,12 +92,11 @@ class GeminiTtsClient(
     ): SynthesizedSpeech {
         require(text.isNotBlank()) { "朗读文本不能为空" }
         val style = buildList {
-            instruction?.trim()?.takeIf(String::isNotBlank)?.let(::add)
-            emotion?.trim()?.takeIf { it.isNotBlank() && it != "auto" }?.let { add("Emotion: $it") }
+            add(com.mozhi.reader.ai.audiobook.PerformanceDirector.toStylePrompt(emotion, instruction, english = true))
             speed?.takeIf { it != 1f }?.let { add("Speak at ${it.coerceIn(0.5f, 2f)} times normal speed") }
             volume?.takeIf { it != 1f }?.let { add(if (it < 1f) "Speak softly" else "Speak with a louder delivery") }
             pitch?.takeIf { it != 0 }?.let { add(if (it < 0) "Use a lower vocal pitch" else "Use a higher vocal pitch") }
-        }.joinToString("; ")
+        }.filter(String::isNotBlank).joinToString("; ")
         val body = buildJsonObject {
             put("model", model.modelName.removePrefix("models/"))
             // Stateless synthesis: do not persist book excerpts as server-side interactions.

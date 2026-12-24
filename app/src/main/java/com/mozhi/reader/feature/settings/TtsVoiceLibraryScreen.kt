@@ -80,6 +80,7 @@ import com.mozhi.reader.core.speech.VoiceDesignPreviewStore
 import com.mozhi.reader.core.database.entity.TtsVoiceEntity
 import com.mozhi.reader.core.speech.TtsSettingsStore
 import com.mozhi.reader.core.speech.TtsVoiceRepository
+import com.mozhi.reader.core.speech.VoiceArchetype
 import com.mozhi.reader.ui.components.FrostedSurface
 import com.mozhi.reader.ui.components.MoReadBackdrop
 import com.mozhi.reader.ui.components.MoReadMenuDivider
@@ -156,10 +157,12 @@ class TtsVoiceLibraryViewModel @Inject constructor(
         settingsStore.settings
     ) { voices, filter, settings ->
         val normalized = filter.search.trim()
+        val filterArchetype = filter.selectedTag?.let(VoiceArchetype::fromTagKey)
         val filtered = voices.filter { voice ->
             (!filter.pinnedOnly || voice.pinned) &&
                 (filter.genderFilter == null || voice.gender == filter.genderFilter) &&
                 (filter.selectedTag == null ||
+                    (filterArchetype != null && VoiceArchetype.infer(voice) == filterArchetype) ||
                     voice.tagsList().any { it.equals(filter.selectedTag, true) }) &&
                 (normalized.isBlank() || listOf(voice.displayName, voice.voiceId, voice.tags)
                     .any { it.contains(normalized, true) })
@@ -490,59 +493,16 @@ fun TtsVoiceLibraryScreen(
                         )
                     }
                     item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item {
-                                FilterChip(
-                                    selected = state.pinnedOnly,
-                                    onClick = { viewModel.setPinnedOnly(!state.pinnedOnly) },
-                                    label = { Text("常用", style = MaterialTheme.typography.labelMedium) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Outlined.PushPin,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                )
+                        VoicePoolFilterRow(
+                            pinnedOnly = state.pinnedOnly,
+                            genderFilter = state.genderFilter,
+                            selectedTag = state.selectedTag,
+                            onApplyFilter = { pinned, gender, tag ->
+                                viewModel.setPinnedOnly(pinned)
+                                viewModel.setGenderFilter(gender)
+                                viewModel.setTag(tag)
                             }
-                            item {
-                                FilterChip(
-                                    selected = state.genderFilter == "MALE",
-                                    onClick = {
-                                        viewModel.setGenderFilter(
-                                            "MALE".takeUnless { state.genderFilter == "MALE" }
-                                        )
-                                    },
-                                    label = { Text("男声", style = MaterialTheme.typography.labelMedium) }
-                                )
-                            }
-                            item {
-                                FilterChip(
-                                    selected = state.genderFilter == "FEMALE",
-                                    onClick = {
-                                        viewModel.setGenderFilter(
-                                            "FEMALE".takeUnless { state.genderFilter == "FEMALE" }
-                                        )
-                                    },
-                                    label = { Text("女声", style = MaterialTheme.typography.labelMedium) }
-                                )
-                            }
-                            items(state.allTags) { tag ->
-                                FilterChip(
-                                    selected = state.selectedTag == tag,
-                                    onClick = {
-                                        viewModel.setTag(tag.takeUnless { state.selectedTag == tag })
-                                    },
-                                    label = {
-                                        Text(
-                                            tag,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1
-                                        )
-                                    }
-                                )
-                            }
-                        }
+                        )
                     }
 
                     if (state.voices.isEmpty()) {
@@ -597,7 +557,7 @@ fun TtsVoiceLibraryScreen(
         viewModel.revealCreatedVoice(designModel.state.value.name)
     })
     editor?.let { voice ->
-        VoiceEditorDialog(voice, { editor = null }) {
+        VoiceEditorDialogWithPool(voice, { editor = null }) {
             viewModel.save(it)
             editor = null
         }
@@ -841,91 +801,6 @@ private fun GenderBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, c
         contentDescription = null,
         tint = color,
         modifier = Modifier.padding(start = 6.dp).size(14.dp)
-    )
-}
-
-@Composable
-private fun VoiceEditorDialog(
-    initial: TtsVoiceEntity,
-    onDismiss: () -> Unit,
-    onSave: (TtsVoiceEntity) -> Unit
-) {
-    var voice by remember(initial) { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                if (initial.id == 0L) "新增音色" else "编辑音色",
-                style = MaterialTheme.typography.titleMedium
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    voice.displayName,
-                    { voice = voice.copy(displayName = it) },
-                    label = { Text("显示名称") },
-                    supportingText = { Text("给自己看的名字，如「沉稳男声」") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    voice.voiceId,
-                    { voice = voice.copy(voiceId = it) },
-                    label = { Text("音色 ID") },
-                    supportingText = { Text("服务商给的值，如 male-qn-jingying / alloy") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    voice.tags,
-                    { voice = voice.copy(tags = it) },
-                    label = { Text("标签") },
-                    supportingText = { Text("逗号分隔，用来在库里筛选，如「旁白, 低沉」") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    "音色性别",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    listOf("UNSPECIFIED" to "不限", "MALE" to "男声", "FEMALE" to "女声")
-                        .forEachIndexed { index, (value, label) ->
-                            SegmentedButton(
-                                selected = voice.gender == value,
-                                onClick = { voice = voice.copy(gender = value) },
-                                shape = SegmentedButtonDefaults.itemShape(index = index, count = 3)
-                            ) {
-                                Text(label, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                }
-                OutlinedTextField(
-                    voice.providerHint,
-                    { voice = voice.copy(providerHint = it) },
-                    label = { Text("供应商提示（可选）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    voice.extraJson,
-                    { voice = voice.copy(extraJson = it) },
-                    label = { Text("参数覆盖 JSON（可选）") },
-                    supportingText = { Text("一般留空；填了会附加到这枚音色的请求里") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSave(voice) },
-                enabled = voice.voiceId.isNotBlank() && voice.displayName.isNotBlank()
-            ) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
 }
 

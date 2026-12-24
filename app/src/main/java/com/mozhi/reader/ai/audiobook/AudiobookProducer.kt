@@ -39,7 +39,8 @@ class AudiobookProducer @Inject constructor(
     private val audiobookRepository: AudiobookRepository,
     private val readerSettingsRepository: ReaderSettingsRepository,
     private val ttsSettingsStore: TtsSettingsStore,
-    private val mediaService: AiMediaGenerationService
+    private val mediaService: AiMediaGenerationService,
+    private val theaterSettingsStore: com.mozhi.reader.core.speech.TheaterSettingsStore
 ) {
     suspend fun produce(
         bookId: Long,
@@ -50,6 +51,8 @@ class AudiobookProducer @Inject constructor(
         val roles = audiobookRepository.getRoles(bookId).associateBy(AudiobookRoleEntity::id)
         val rules = readerSettingsRepository.settings.first().textReplacementRules
         val settings = ttsSettingsStore.current()
+        val narrationStyle = theaterSettingsStore.current().narrationStyle
+        com.mozhi.reader.core.speech.ActiveNarrationStyle.current = narrationStyle
         val selected = chapterIndices.distinct().sorted().mapNotNull(chapterMap::get)
         val totalAiSegments = selected.sumOf { chapter ->
             audiobookRepository.getSegments(bookId, chapter.chapterIndex)
@@ -196,7 +199,7 @@ class AudiobookProducer @Inject constructor(
                     volume = volume.takeIf { it != 1f },
                     pitch = pitch.takeIf { it != 0 },
                     emotion = segment.emotion,
-                    instruction = segment.instruction
+                    instruction = PerformanceDirector.encodeWithStyle(segment.instruction)
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled

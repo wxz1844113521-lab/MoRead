@@ -410,6 +410,47 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         }
     }
 
+    /** 加载本书有声书角色列表，供点句三段式调教抽屉的说话人滚轮使用。 */
+    suspend fun loadBookRoles(bookId: Long): List<com.mozhi.reader.core.database.entity.AudiobookRoleEntity> =
+        runCatching { audiobookRepository.getRoles(bookId) }.getOrDefault(emptyList())
+
+    /** 原地调教当前点句：按新说话人与自由自然语言表演提示重新合成并立即试听，支持随时取消。 */
+    fun revoiceTapSentence(roleId: Long?, instruction: String) {
+        val state = lastTapSentence ?: return
+        operationJob?.cancel()
+        stopAudio()
+        val cleanInstruction = instruction.trim().takeIf(String::isNotEmpty)
+        operationJob = viewModelScope.launch {
+            val roles = loadBookRoles(state.bookId)
+            val role = roles.firstOrNull { it.id == roleId }
+            val nextEngine = role?.let {
+                if (it.engine == AudiobookEngine.SYSTEM.name) AudiobookEngine.SYSTEM else AudiobookEngine.AI
+            } ?: state.engine
+            val nextVoiceId = role?.voiceId ?: state.voiceId
+            val nextSpeaker = role?.name ?: state.speakerLabel
+            val updated = state.copy(
+                speaker = nextSpeaker,
+                speakerLabel = nextSpeaker,
+                roleId = role?.id,
+                engine = nextEngine,
+                voiceId = nextVoiceId,
+                voiceLabel = voiceLabel(nextVoiceId, nextEngine)
+            )
+            lastTapSentence = updated
+            mutableState.value = mutableState.value.copy(tapSpeak = updated)
+            speakResolved(
+                bookId = updated.bookId,
+                text = updated.text,
+                voiceId = nextVoiceId.takeIf(String::isNotBlank),
+                speed = null,
+                volume = null,
+                pitch = null,
+                engine = nextEngine,
+                instruction = cleanInstruction
+            )
+        }
+    }
+
     /** 打开换音色面板前按当前引擎拉取候选；系统音色要现场查询引擎，可能稍慢。 */
     suspend fun loadTapVoiceCatalog(): TapVoiceCatalog {
         val settings = ttsSettingsStore.current()
@@ -428,7 +469,8 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         speed: Float?,
         volume: Float?,
         pitch: Int?,
-        engine: AudiobookEngine?
+        engine: AudiobookEngine?,
+        instruction: String? = null
     ): Boolean {
         val settings = ttsSettingsStore.current()
         // 角色可能按 AI 建过音色，但本机没配云端时仍要能用系统 TTS 读出来。
@@ -476,7 +518,8 @@ class ReaderSelectionMediaViewModel @Inject constructor(
                 voiceId = voiceId ?: settings.aiVoiceId.takeIf(String::isNotBlank),
                 speed = speed ?: settings.aiSpeed.takeIf { it != 1f },
                 volume = volume ?: settings.aiVolume.takeIf { it != 1f },
-                pitch = pitch ?: settings.aiPitch.takeIf { it != 0 }
+                pitch = pitch ?: settings.aiPitch.takeIf { it != 0 },
+                instruction = com.mozhi.reader.ai.audiobook.PerformanceDirector.encodeWithStyle(instruction)
             )
             mutableState.value = mutableState.value.copy(
                 status = UiText.of(R.string.reader_speak_status_loading),

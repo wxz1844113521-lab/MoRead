@@ -1,5 +1,12 @@
 package com.mozhi.reader.feature.listen
 
+import com.mozhi.reader.R
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.mozhi.reader.ai.audiobook.PerformanceDirector
+import com.mozhi.reader.core.speech.ActiveNarrationStyle
+import com.mozhi.reader.core.speech.TheaterSettingsStore
+import kotlinx.coroutines.Job
 import com.mozhi.reader.ui.bookIdOrNull
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -40,7 +47,9 @@ data class AudiobookScriptUiState(
     val estimate: AudiobookCostEstimate = AudiobookCostEstimate(0, 0, 0, 0, 0.0),
     val isWorking: Boolean = false,
     val message: String? = null,
-    val previewPath: String? = null
+    val previewPath: String? = null,
+    val tuneWorking: Boolean = false,
+    val tuneProgressLabel: String? = null
 )
 
 sealed interface AudiobookScriptEvent {
@@ -49,12 +58,14 @@ sealed interface AudiobookScriptEvent {
 
 @HiltViewModel
 class AudiobookScriptViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle,
     private val libraryRepository: LibraryRepository,
     private val audiobookRepository: AudiobookRepository,
     private val scriptAgent: AudiobookScriptAgent,
     private val systemTtsSpeaker: SystemTtsSpeaker,
     private val ttsSettingsStore: TtsSettingsStore,
+    private val theaterSettingsStore: TheaterSettingsStore,
     private val mediaService: AiMediaGenerationService
 ) : ViewModel() {
     val bookId = savedStateHandle.bookIdOrNull() ?: 0L
@@ -63,6 +74,9 @@ class AudiobookScriptViewModel @Inject constructor(
     private val working = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
     private val previewPath = MutableStateFlow<String?>(null)
+    private val tuneWorking = MutableStateFlow(false)
+    private val tuneProgressLabel = MutableStateFlow<String?>(null)
+    private var tuneJob: Job? = null
     private val eventsChannel = Channel<AudiobookScriptEvent>(Channel.BUFFERED)
     val events = eventsChannel.receiveAsFlow()
 
@@ -86,9 +100,12 @@ class AudiobookScriptViewModel @Inject constructor(
 
     val uiState = combine(
         content,
-        body,
+        combine(body, tuneWorking, tuneProgressLabel) { chapterBody, tBusy, tLabel ->
+            Triple(chapterBody, tBusy, tLabel)
+        },
         combine(working, message, previewPath) { busy, notice, preview -> Triple(busy, notice, preview) }
-    ) { content, chapterBody, transient ->
+    ) { content, tuneState, transient ->
+        val chapterBody = tuneState.first
         val roleMap = content.roles.associateBy(AudiobookRoleEntity::id)
         val counts = content.segments.map { segment ->
             (segment.endCharOffset - segment.startCharOffset).coerceAtLeast(0)
@@ -106,7 +123,9 @@ class AudiobookScriptViewModel @Inject constructor(
             estimate = AudiobookCostEstimator.estimate(counts, engines, DEFAULT_PRICE_PER_10K),
             isWorking = transient.first,
             message = transient.second,
-            previewPath = transient.third
+            previewPath = transient.third,
+            tuneWorking = tuneState.second,
+            tuneProgressLabel = tuneState.third
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AudiobookScriptUiState())
 
@@ -155,6 +174,8 @@ class AudiobookScriptViewModel @Inject constructor(
         viewModelScope.launch {
             working.value = true
             runCatching {
+                val style = theaterSettingsStore.current().narrationStyle
+                ActiveNarrationStyle.current = style
                 if (role.engine == AudiobookEngine.SYSTEM.name) {
                     check(systemTtsSpeaker.speak(text, ttsSettingsStore.current().withSystemVoiceId(role.voiceId))) {
                         "本地音色不可用，请重新选择音色"
@@ -165,12 +186,80 @@ class AudiobookScriptViewModel @Inject constructor(
                     text = text,
                     voiceId = role.voiceId.takeIf(String::isNotBlank),
                     emotion = segment.emotion,
-                    instruction = segment.instruction
+                    instruction = PerformanceDirector.encodeWithStyle(segment.instruction, style)
                 ).path
             }.onSuccess { previewPath.value = it }
                 .onFailure { if (it is CancellationException) throw it; message.value = it.message ?: "试听生成失败" }
             working.value = false
         }
+    }
+
+    /** In-place single-line re-voice & preview with clean cancellation support. */
+    fun revoiceSegment(segment: AudiobookSegmentEntity, roleId: Long?, rawInstruction: String) {
+        cancelTune()
+        val cleanInstruction = rawInstruction.trim().takeIf(String::isNotEmpty)
+        tuneJob = viewModelScope.launch {
+            tuneWorking.value = true
+            tuneProgressLabel.value = context.getString(R.string.theater_tune_progress_saving)
+            try {
+                val updatedMeta = segment.copy(
+                    roleId = roleId,
+                    instruction = cleanInstruction,
+                    audioPath = null,
+                    audioMillis = 0
+                )
+                audiobookRepository.updateSegment(updatedMeta)
+                val role = uiState.value.roles.firstOrNull { it.id == roleId }
+                if (role == null) {
+                    message.value = context.getString(R.string.theater_tune_skipped_notice)
+                    return@launch
+                }
+                val currentBody = uiState.value.body
+                val text = currentBody.substring(
+                    segment.startCharOffset.coerceIn(0, currentBody.length),
+                    segment.endCharOffset.coerceIn(0, currentBody.length)
+                ).trim()
+                if (text.isEmpty()) return@launch
+                val style = theaterSettingsStore.current().narrationStyle
+                ActiveNarrationStyle.current = style
+                if (role.engine == AudiobookEngine.SYSTEM.name) {
+                    tuneProgressLabel.value = context.getString(R.string.theater_tune_progress_system)
+                    systemTtsSpeaker.speak(text, ttsSettingsStore.current().withSystemVoiceId(role.voiceId))
+                } else {
+                    tuneProgressLabel.value = context.getString(R.string.theater_tune_progress_synthesizing)
+                    val speech = mediaService.synthesizeSpeech(
+                        bookId = bookId,
+                        text = text,
+                        voiceId = role.voiceId.takeIf(String::isNotBlank),
+                        emotion = segment.emotion,
+                        instruction = PerformanceDirector.encodeWithStyle(cleanInstruction, style)
+                    )
+                    audiobookRepository.updateProducedSegment(updatedMeta.copy(audioPath = speech.path))
+                    tuneProgressLabel.value = context.getString(R.string.theater_tune_progress_playing)
+                    previewPath.value = speech.path
+                }
+            } catch (cancelled: CancellationException) {
+                message.value = context.getString(R.string.theater_tune_cancelled)
+                throw cancelled
+            } catch (error: Throwable) {
+                message.value = context.getString(
+                    R.string.theater_tune_failed,
+                    error.message ?: error.javaClass.simpleName
+                )
+            } finally {
+                tuneWorking.value = false
+                tuneProgressLabel.value = null
+            }
+        }
+    }
+
+    fun cancelTune() {
+        val active = tuneJob
+        tuneJob = null
+        active?.cancel()
+        systemTtsSpeaker.stop()
+        tuneWorking.value = false
+        tuneProgressLabel.value = null
     }
 
     fun confirm(applyToNextChapters: Boolean) {
