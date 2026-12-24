@@ -238,12 +238,14 @@ internal fun VnDialogueBox(
                 VnFlatActionItem(
                     icon = if (autoPlay) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                     label = stringResource(if (autoPlay) R.string.sw3_stage_auto_on else R.string.sw3_stage_auto),
+                    contentDescription = stringResource(if (autoPlay) R.string.vn_pause_auto else R.string.vn_start_auto),
                     tint = if (autoPlay) VnSage else Color.White.copy(alpha = 0.72f),
                     onClick = onToggleAutoPlay
                 )
                 VnFlatActionItem(
                     icon = Icons.Outlined.VisibilityOff,
                     label = stringResource(R.string.sw3_stage_hide),
+                    contentDescription = stringResource(R.string.vn_hide_dialogue),
                     tint = Color.White.copy(alpha = 0.70f),
                     onClick = onHideDialogue,
                     modifier = Modifier.testTag("vn-hide-dialogue")
@@ -251,7 +253,7 @@ internal fun VnDialogueBox(
                 Spacer(Modifier.weight(1f))
                 VnCompactChevron(
                     icon = Icons.Outlined.ChevronLeft,
-                    contentDescription = stringResource(R.string.sw3_stage_prev),
+                    contentDescription = stringResource(R.string.vn_previous_line),
                     enabled = currentIndex > 0 || hasPrevChapter,
                     tint = Color.White.copy(alpha = if (currentIndex > 0 || hasPrevChapter) 0.78f else 0.24f),
                     onClick = onPrev
@@ -261,7 +263,7 @@ internal fun VnDialogueBox(
                     contentDescription = stringResource(
                         if (!textRevealed) R.string.vn_reveal_all
                         else if (currentIndex >= total - 1 && hasNextChapter) R.string.vn_next_chapter
-                        else R.string.sw3_stage_next
+                        else R.string.vn_next_line
                     ),
                     enabled = !textRevealed || currentIndex < total - 1 || hasNextChapter,
                     tint = VnSage,
@@ -325,7 +327,8 @@ private fun VnFlatActionItem(
     label: String,
     tint: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentDescription: String = label
 ) {
     Row(
         modifier = modifier
@@ -335,7 +338,7 @@ private fun VnFlatActionItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(15.dp))
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(15.dp))
         Text(text = label, color = tint, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
     }
 }

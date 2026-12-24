@@ -96,7 +96,7 @@ class MoonDockAuditFixesTest {
             coEvery {
                 media.synthesizeSpeech(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
             } answers {
-                capturedInstruction = arg(6)
+                capturedInstruction = arg(8)
                 throw IllegalStateException("stop-after-capture")
             }
             val speaker = mockk<SystemTtsSpeaker>(relaxed = true)

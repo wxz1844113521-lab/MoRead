@@ -42,6 +42,7 @@ class VnScreenPlaybackTest {
         val host = Host()
         val model = mockk<NovelVnViewModel>(relaxed = true)
         val media = mockk<ReaderSelectionMediaViewModel>(relaxed = true)
+        every { media.uiState } returns MutableStateFlow(com.mozhi.reader.feature.reader.SelectionMediaUiState())
         val chapter = ChapterEntity(bookId = 1, chapterIndex = 0, title = "Chapter", href = "", charCount = 30)
         val state = MutableStateFlow(NovelVnUiState(loading = false, chapters = listOf(chapter), chapterTitle = chapter.title,
             hasStageMarks = true, beats = (0..5).map { NovelVnBeat(it, 1, it * 5, it * 5 + 4, "line", null, "", "", "") }))
