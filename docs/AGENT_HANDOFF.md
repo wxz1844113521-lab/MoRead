@@ -1,6 +1,43 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-24 · SceneWeave 第一批：统一角色名片 + 全屏拉帘对比 & 灵动听书联合云端全绿，未发 APK）
+## 当前快照（2026-12-24 · SceneWeave 第二批：一图多格分镜 + 双闸门大视野中文草稿页 & 第一批 2 处视觉细修云端全绿，未发 APK）
+
+- **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
+- **最新关键提交（`fork/main`）**：第一批基线 `b2e233d` → SceneWeave 第二批 + 第一批 2 处视觉细修 `6622c3c` → `SelectionDirectIllustrationEngine` 快照字段与具名参数编译修复 `d1c2da7` → 三格对话样本阈值补齐 `5e105ef`（`[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
+- **云端验证（`build_apk = false`，未发布或覆盖 `v1.39-preview` APK）**：
+  - 全量 UI 预览与硬编码棘轮：`run #51614816227`（`2026-12-24T15:28:01Z` → `15:34:47Z`，**全绿 `success`**；**9 套件，76/76 全过：0 失败 / 0 错误 / 0 跳过**）：含 `SceneWeaveUiPreviewTest`(8/8)、`SceneWeaveBatch2UiPreviewTest`(8/8)、`HardcodedTextRatchetTest`(2/2) 及全部既有 `*Ui*PreviewTest` 全过。
+  - 核心单测回归：`run #51617545714`（`2026-12-24T15:44:13Z` → `15:52:47Z`，**全绿 `success`**；**9 套件，42/42 全过：0 失败 / 0 错误 / 0 跳过**）：
+    - `ComicPanelModeAndPromptTest` (6/6)
+    - `SelectionDirectGateAndDraftTest` (4/4)
+    - `ReaderArtInlineEditTest` (8/8)
+    - `SelectionDirectAndSimpleModeTest` (2/2)
+    - `ChapterNsfwAndHighFidelityPipelineTest` (3/3)
+    - `CharacterCardSplitAndMigrationTest` (6/6)
+    - `ReaderIllustrationCompareLogicTest` (5/5)
+    - `ReaderIllustrationViewerTest` (6/6)
+    - `HardcodedTextRatchetTest` (2/2)
+- **已完成（第一批 2 处视觉细修）**：
+  1. **统一角色名片列表页（`UnifiedCharacterCardList.kt`）**：多别名拆至独立轻副行，标题行仅保留「姓名 + 主角徽标 + 锁图标」，避免拥挤；宣纸亮色主题下适度加深别名、副文字、空态提示与锁定/试听图标对比度。
+  2. **全屏拉帘对比视图（`ReaderIllustrationCompareOverlay.kt`）**：测量底部三键决策条高度，竖向分割中线在决策条上方干净收口不穿透；提亮暗色模式下右侧「删掉新版」图标与文字至暖珊瑚 `#FFB4AB`。
+- **已完成（SceneWeave 第二批：2 大模块）**：
+  1. **NovelAI V5 原生「一图多格」漫画分镜模式**：
+     - 新增纯 Kotlin 模块 `ai/media/ComicPanelMode.kt` 与 `SelectionDirectComicSupport.kt`：默认严格 `SINGLE`（单张插画）与 `AutoComicStrategy.OFF`（关闭），不影响日常边读边画速度与表现。
+     - 新增 `ComicPanelWheelPicker.kt`（单行纸墨入口「画面形式」→ 唤起 `MoReadWheelPickerSheet` 竖向滚轮切换单张/二格/三格/四格，无胶囊墙）与 `ReaderComicStrategyRow.kt`（自动配图策略单行滚轮：`关闭` / `精彩冲突/对话` / `积极使用`），零 Room 表结构变更（持久化至 `IllustrationExecutionSettingsStore` DataStore 与 `ImageRecipe.comicPanelCount` 默认 1）。
+     - 接入选段直出卡、草稿确认页右上角芯片、单镜原地微调/重绘抽屉（`ReaderArtInlineEditSheet` / `ReaderInlineArtController` / `ReaderInlineArtPrompts`）及自动配图规划（`NovelAiIllustrationAutomationProcessor`）；完整复用第一批容貌/常服拆分与 NSFW 路由（亲密场景照常跳过常服、绝不回落审查模型）；`EmbeddedArtLayout` / `ReaderArtPlaceholderFeed` 适配多格漫画高度上限与最小长宽比。
+  2. **选段直出「直接出图 / 先看草稿」双闸门 + 大视野中文草稿确认页**：
+     - 新增 `ReaderSelectionDirectGateBar.kt`、`SelectionDirectDraftConfirmSheet.kt`、`SelectionDirectDraftConfirmParts.kt`；在选段直出卡提供克制双态切换 `直接出图`（默认）/ `先看草稿`，主阅读页零新增常驻按钮，写词/出图中均支持一键干净取消（取消 coroutine `Job` 并复位忙碌态）。
+     - 大视野中文草稿确认页将 >60% 主视野留给大字号（`16~17.sp`）、宽行距（`25~28.sp`）中文画面描述编辑区；原文选段与英文提示词默认折叠为极简单行栏；右上角芯片可实时滚轮切换单张/二格/三格/四格；多格模式默认采用「顶部分格标签 + 单格大视野编辑区」，支持右上角「总览」切换纵向通读全部格；底部含快捷微调词、`重写草稿`、`确认出图`。
+- **门禁与预览核对**：
+  - `py -3 scripts/check_governance.py` PASS（2053 源码文件，0 违规；所有新增/修改文件均 < 500 行，零 Room 表变更）。
+  - `strings_sceneweave.xml` 中英双语 **171/171** 严格 1:1 对齐；新增 `feature/` 与 `ui/` 文件零硬编码中文。
+  - 全部 12 张相关亮/暗真渲染预览已下载至 `app/build/outputs/ui-preview/sceneweave-batch2-cloud/` 并逐张目视核对：零截断、零重叠，对比度清晰。
+- **下一步**：待主人确认是否继续推进后续批次，或在需要真机体验时手动触发 `build_apk = true` 发布新预览包。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-24 · SceneWeave 第一批：统一角色名片 + 全屏拉帘对比 & 灵动听书联合云端全绿，未发 APK）
 
 - **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
 - **最新关键提交（`fork/main`）**：灵动听书基线入账 `a6c9832`（`[skip ci]`）→ SceneWeave 第一批（统一角色名片 + 容貌常服拆分 + 全屏拉帘对比）`0a669eb` → 听书 `MoReadRow` 编译修复 `a21fe23` → 拉帘对比亮色主按钮对比度与中线分段精修 `8826f7f`（`[skip ci]`）→ 本次交接账本同步（`[skip ci]`）。
