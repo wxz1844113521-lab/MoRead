@@ -18,6 +18,7 @@ import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +46,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
     private val confirmPreferences = GenerateConfirmPreferences(hostContext)
     internal var planningGate: com.mozhi.reader.ai.client.BackgroundLlmGate =
         com.mozhi.reader.ai.client.BackgroundLlmGate.shared
+    internal var secondaryRefreshJob: Job? = null
 
     init {
         mutable.value = mutable.value.copy(skipGenerateConfirm = confirmPreferences.skipGenerateConfirm)
@@ -63,11 +65,8 @@ class NovelAiIllustrationViewModel @Inject constructor(
         val drafts = runCatching { codec.decodeFromString<List<SelectedPassage>>(saved.get<String>("nai-drafts").orEmpty()) }.getOrDefault(emptyList())
         unmergedDrafts = emptyList()
         mutable.value = mutable.value.copy(drafts = drafts, instruction = saved["nai-instruction"] ?: "")
-        execute {
-            val warnings = runtime.service.recover()
-            mutable.value = mutable.value.copy(warnings = warnings)
-            refresh()
-        }
+        execute { refresh() }
+        scheduleRecoveryIfNeeded()
         refreshSuggestions()
         checkAutoAnalysis()
     }
@@ -140,28 +139,25 @@ class NovelAiIllustrationViewModel @Inject constructor(
     }
 
     internal suspend fun refresh() {
-        val chapter = runtime.context(bookId, chapterIndex)
-        val all = runtime.sessions.store.load()
-        val sessions = all.sessions.filter { it.input.bookId == bookId && it.input.chapterIndex == chapterIndex }
+        val targetBook = bookId
+        val targetChapter = chapterIndex
+        val primary = loadPrimaryChapterAndSessions(runtime, targetBook, targetChapter)
+        val chapter = primary.chapter
+        val all = primary.load
+        val sessions = all.sessions.filter { it.input.bookId == targetBook && it.input.chapterIndex == targetChapter }
             .sortedByDescending { it.updatedAt }
         val session = sessions.firstOrNull { it.id == saved.get<String>("nai-session") } ?: sessions.firstOrNull()
         if (session != null && mutable.value.session?.id != session.id) restoreSelection(session)
         val activeScheme = runCatching { runtime.activeNovelAiSchemeId(chapter.schemes) }.getOrNull()
             ?.takeIf { id -> chapter.schemes.any { it.id == id } }
-        val sessionScheme = session?.input?.schemeId
-            ?.takeIf { id -> chapter.schemes.any { it.id == id } }
-        val currentScheme = mutable.value.schemeId
-            .takeIf { id -> chapter.schemes.any { it.id == id } }
+        val sessionScheme = session?.input?.schemeId?.takeIf { id -> chapter.schemes.any { it.id == id } }
+        val currentScheme = mutable.value.schemeId.takeIf { id -> chapter.schemes.any { it.id == id } }
         val scheme = sessionScheme ?: activeScheme ?: currentScheme ?: chapter.schemes.firstOrNull()?.id.orEmpty()
         mutable.value = mutable.value.copy(chapter = chapter, sessions = sessions, session = session,
             schemeId = scheme, warnings = (mutable.value.warnings + all.warnings).distinct())
-        pendingHintDraft?.let { hint -> resolveFallbackDraftFromChapter(chapterIndex, chapter.body, hint)?.takeIf { mutable.value.drafts.isEmpty() }?.let { draft ->
+        pendingHintDraft?.let { hint -> resolveFallbackDraftFromChapter(targetChapter, chapter.body, hint)?.takeIf { mutable.value.drafts.isEmpty() }?.let { draft ->
             saved["nai-drafts"] = codec.encodeToString(listOf(draft)); mutable.value = mutable.value.copy(drafts = listOf(draft)) }; pendingHintDraft = null }
-        val live = session?.let { runCatching { runtime.currentInput(it) }.onFailure { error ->
-            mutable.value = mutable.value.copy(error = error.message ?: error.javaClass.simpleName)
-        }.getOrNull() }
-        mutable.value = mutable.value.copy(liveInput = live)
-        refreshLore()
+        scheduleSecondaryRefresh(targetBook, targetChapter, session)
     }
 
     suspend fun refreshLore() = withContext(Dispatchers.IO) {
@@ -174,7 +170,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
             stFile?.presets.orEmpty(), stFile?.activePresetId))
     }
 
-    fun loreAction(action: suspend () -> Unit) = execute { withContext(Dispatchers.IO) { action() }; refresh() }
+    fun loreAction(action: suspend () -> Unit) = execute { withContext(Dispatchers.IO) { action() }; refreshLore(); refresh() }
     fun saveLore(entry: LoreEntry) = loreAction { runtime.lore.upsert(entry) }
     fun importLore(entries: List<LoreEntry>) = loreAction { runtime.lore.importEntries(entries) }
     fun deleteLore(id: String) = loreAction { runtime.lore.delete(id) }

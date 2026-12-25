@@ -121,10 +121,14 @@ class IllustrationCenterViewModel @Inject constructor(
             }
             val resolved = (if (chapter >= 0) chapter else book.maxReachedChapterIndex).coerceAtLeast(0)
             val chapterEntity = library.getChapter(bookId, resolved)
-            val chapterTitles = runCatching { library.getChapters(bookId) }.getOrDefault(emptyList())
-                .associate { it.chapterIndex to it.title }
             mutable.value = IllustrationCenterState(ready = true, bookId = bookId, chapterIndex = resolved,
-                bookTitle = book.title, chapterTitle = chapterEntity?.title.orEmpty(), chapterTitles = chapterTitles)
+                bookTitle = book.title, chapterTitle = chapterEntity?.title.orEmpty())
+            launch {
+                val titles = withContext(Dispatchers.IO) {
+                    runCatching { library.getChapters(bookId) }.getOrDefault(emptyList()).associate { it.chapterIndex to it.title }
+                }
+                if (mutable.value.bookId == bookId) mutable.value = mutable.value.copy(chapterTitles = titles)
+            }
             if (observedBook != bookId) {
                 observedBook = bookId
                 launch {

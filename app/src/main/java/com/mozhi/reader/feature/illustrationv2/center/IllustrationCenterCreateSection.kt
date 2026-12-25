@@ -109,7 +109,7 @@ internal fun IllustrationCenterCreateSection(
     var passagePickerOpen by remember { mutableStateOf(false) }
     var clearConfirmOpen by remember { mutableStateOf(false) }
     var activeStylePreset by remember(center.bookId) { mutableStateOf<StylePreset?>(null) }
-    LaunchedEffect(center.bookId, state.chapter) {
+    LaunchedEffect(center.bookId) {
         activeStylePreset = withContext(Dispatchers.IO) {
             runCatching {
                 StylePresetStore(File(context.filesDir, "nai-vision/style-presets-v1.json"))
