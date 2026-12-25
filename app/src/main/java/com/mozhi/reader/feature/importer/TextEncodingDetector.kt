@@ -13,6 +13,7 @@ class TextEncodingDetector @Inject constructor() {
     /** Validate/decode in bounded chunks. An invalid encoding retries from disk, not from an in-memory copy. */
     fun decodeToFile(source: File, target: File, checkActive: () -> Unit = {},
         onProgress: (Long, Long) -> Unit = { _, _ -> }): String {
+        var bomDetected = false
         val detected = source.inputStream().use { input ->
             val bytes = ByteArray(64 * 1024)
             val detector = UniversalDetector(null)
@@ -23,7 +24,10 @@ class TextEncodingDetector @Inject constructor() {
                 if (read < 0) break
                 if (first) {
                     first = false
-                    detectBom(bytes.copyOf(minOf(read, 3)))?.let { return@use it }
+                    detectBom(bytes.copyOf(minOf(read, 3)))?.let {
+                        bomDetected = true
+                        return@use it
+                    }
                 }
                 detector.handleData(bytes, 0, read)
             }
@@ -31,7 +35,7 @@ class TextEncodingDetector @Inject constructor() {
             detector.detectedCharset
         }
         val primary = runCatching { Charset.forName(detected ?: "UTF-8") }.getOrDefault(Charsets.UTF_8)
-        val candidates = listOf(primary) + fallbackCharsets(primary)
+        val candidates = candidateCharsets(primary, hasBom = bomDetected)
         for (charset in candidates) {
             try {
                 transcode(source, target, charset, strict = true, checkActive, onProgress)
@@ -84,7 +88,7 @@ class TextEncodingDetector @Inject constructor() {
         val charset = runCatching { Charset.forName(detected ?: "UTF-8") }
             .getOrElse { Charsets.UTF_8 }
 
-        val decoded = (listOf(charset) + fallbackCharsets(charset))
+        val decoded = candidateCharsets(charset, hasBom = bomCharset != null)
             .firstNotNullOfOrNull { candidate ->
                 decodeStrict(bytes, candidate)?.let { candidate to it }
             }
@@ -125,8 +129,26 @@ class TextEncodingDetector @Inject constructor() {
         null
     }
 
+    private fun candidateCharsets(primary: Charset, hasBom: Boolean): List<Charset> {
+        val defaults = fallbackCharsets(primary)
+        if (!hasBom && primary.name().uppercase() in AMBIGUOUS_SINGLE_BYTE_CHARSETS) {
+            val preferred = listOf("UTF-8", "GB18030")
+                .mapNotNull { runCatching { Charset.forName(it) }.getOrNull() }
+            return (preferred + primary + defaults).distinct()
+        }
+        return (listOf(primary) + defaults).distinct()
+    }
+
     private fun fallbackCharsets(primary: Charset): List<Charset> =
         listOf("UTF-8", "GB18030", "Big5", "UTF-16LE", "UTF-16BE")
             .mapNotNull { runCatching { Charset.forName(it) }.getOrNull() }
             .filterNot { it == primary }
+
+    private companion object {
+        // juniversalchardet 常把短篇/混排 GBK/GB18030 中文误判为单字节编码；单字节严格解码几乎不会报错，需先试 UTF-8/GB18030。
+        val AMBIGUOUS_SINGLE_BYTE_CHARSETS = setOf(
+            "WINDOWS-1252", "ISO-8859-1", "WINDOWS-1251", "MACCYRILLIC",
+            "KOI8-R", "IBM855", "IBM866", "ISO-8859-2", "ISO-8859-5", "ISO-8859-7"
+        )
+    }
 }

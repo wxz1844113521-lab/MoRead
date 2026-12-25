@@ -33,7 +33,7 @@ class EpubTextExtractor @Inject constructor() {
 
     fun extractWithImages(bytes: ByteArray, baseUri: String = ""): ExtractedEpubText {
         val document = Jsoup.parse(bytes.inputStream(), null, baseUri)
-        document.select(DROPPED_SELECTOR).remove()
+        removeHiddenNodes(document)
         val body = document.body()
         val blocks = ArrayList<Block>()
         val current = StringBuilder()
@@ -99,28 +99,30 @@ class EpubTextExtractor @Inject constructor() {
         value = value.substringBefore('#').substringBefore('?').replace('\\', '/')
         if (value.isEmpty()) return null
 
-        val combined = if (value.startsWith('/')) {
-            value.removePrefix("/")
+        val decoded = runCatching {
+            URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8.name())
+        }.getOrDefault(value)
+        if (decoded.any { it == '\u0000' || it.code < 0x20 }) return null
+
+        val combined = if (decoded.startsWith('/')) {
+            decoded.removePrefix("/")
         } else {
             val base = baseUri.substringBefore('#').substringBefore('?').replace('\\', '/')
-            val directory = base.substringBeforeLast('/', "")
-            if (directory.isEmpty()) value else "$directory/$value"
+            val decodedBase = runCatching {
+                URLDecoder.decode(base.replace("+", "%2B"), StandardCharsets.UTF_8.name())
+            }.getOrDefault(base)
+            val directory = decodedBase.substringBeforeLast('/', "")
+            if (directory.isEmpty()) decoded else "$directory/$decoded"
         }
         val normalized = ArrayDeque<String>()
         combined.split('/').forEach { segment ->
             when (segment) {
                 "", "." -> Unit
-                ".." -> if (normalized.isNotEmpty()) normalized.removeLast()
+                ".." -> if (normalized.isEmpty()) return null else normalized.removeLast()
                 else -> normalized.addLast(segment)
             }
         }
-        if (normalized.isEmpty()) return null
-        return runCatching {
-            URLDecoder.decode(
-                normalized.joinToString("/").replace("+", "%2B"),
-                StandardCharsets.UTF_8.name()
-            )
-        }.getOrElse { normalized.joinToString("/") }
+        return normalized.joinToString("/").takeIf(String::isNotEmpty)
     }
 
     private fun Element.isTextBlock(): Boolean = normalName() in BLOCK_TAGS ||
@@ -151,11 +153,22 @@ class EpubTextExtractor @Inject constructor() {
     companion object {
         const val INLINE_IMAGE_CHAR: Char = '\uFFFC'
         const val IMAGE_PLACEHOLDER = "［图片］"
-        private const val DROPPED_SELECTOR = "script, style, title, rt, rp, [style*=display:none]"
+        private const val DROPPED_SELECTOR = "script, style, title, rt, rp"
+        private val HIDDEN_DISPLAY_STYLE = Regex("""(?i)(?:^|;)\s*display\s*:\s*none\b""")
         private val IMAGE_TAGS = setOf("img", "image", "object")
         private val BLOCK_TAGS = setOf(
             "p", "div", "section", "article", "blockquote", "li", "tr", "td", "th",
             "h1", "h2", "h3", "h4", "h5", "h6", "pre", "figcaption", "dd", "dt"
         )
+
+        /** 移除脚本、样式、注音以及任意空白/大小写写法的 `display: none` 隐藏节点，避免正文偏移错位。 */
+        internal fun removeHiddenNodes(document: org.jsoup.nodes.Document) {
+            document.select(DROPPED_SELECTOR).remove()
+            document.select("[style]").forEach { node ->
+                if (node.parentNode() != null && HIDDEN_DISPLAY_STYLE.containsMatchIn(node.attr("style"))) {
+                    node.remove()
+                }
+            }
+        }
     }
 }

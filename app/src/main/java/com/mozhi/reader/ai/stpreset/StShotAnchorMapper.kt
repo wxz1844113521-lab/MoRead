@@ -328,7 +328,8 @@ object StShotAnchorMapper {
                 break
             }
         }
-        val end = if (boundary >= 0 && boundary + 1 >= contentLimit / 2) boundary + 1 else contentLimit
+        var end = if (boundary >= 0 && boundary + 1 >= contentLimit / 2) boundary + 1 else contentLimit
+        if (end > 0 && end < text.length && text[end - 1].isHighSurrogate()) end--
         return text.substring(0, end).trimEnd() + "…"
     }
 

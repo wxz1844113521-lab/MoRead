@@ -18,6 +18,7 @@ object StImageReplyParser {
 
     private val OPTIONS = setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
     private val COMPLETE_IMAGES_BLOCK = Regex("""<images\b[^>]*>([\s\S]*?)</images\s*>""", RegexOption.IGNORE_CASE)
+    private val TAG_THINK_BLOCK = Regex("""<Tag_think\b[^>]*>[\s\S]*?</Tag_think\s*>""", RegexOption.IGNORE_CASE)
 
     /** True when the reply contains a closed `<images>...</images>` block (used to detect truncated streams). */
     fun isCompleteImagesReply(raw: String): Boolean =
@@ -97,9 +98,10 @@ object StImageReplyParser {
 
     /** 提取回复中可选的 `<ledger>...</ledger>`；未闭合或缺失时返回空串，不影响 `<images>` 解析。 */
     fun extractLedger(raw: String): String {
-        val open = Regex("<ledger\\b[^>]*>", OPTIONS).find(raw) ?: return ""
-        val close = Regex("</ledger\\s*>", OPTIONS).find(raw, open.range.last + 1) ?: return ""
-        return raw.substring(open.range.last + 1, close.range.first).trim()
+        val cleaned = com.mozhi.reader.ai.client.ThinkingBlockStripper.strip(raw)
+        val open = Regex("<ledger\\b[^>]*>", OPTIONS).find(cleaned) ?: return ""
+        val close = Regex("</ledger\\s*>", OPTIONS).find(cleaned, open.range.last + 1) ?: return ""
+        return cleaned.substring(open.range.last + 1, close.range.first).trim()
     }
 
     private fun parseImage(order: Int, body: String, warnings: MutableList<String>): StParsedImage {
@@ -108,7 +110,11 @@ object StImageReplyParser {
             throw IllegalArgumentException("第 $n 张图字段超长，请精简预设或降低单次图数")
         }
 
-        val regexMatches = Regex("<regex\\b[^>]*>(.*?)</regex\\s*>", OPTIONS).findAll(body).toList()
+        val tagThink = extractOptional(body, "Tag_think", n, warnings)
+        // 先提取 <Tag_think>，再剥离其块体，防止思考文本里提及的 <regex>/<prompts>/<size> 劫持真实字段。
+        val effectiveBody = TAG_THINK_BLOCK.replace(body, "")
+
+        val regexMatches = Regex("<regex\\b[^>]*>(.*?)</regex\\s*>", OPTIONS).findAll(effectiveBody).toList()
         if (regexMatches.isEmpty()) {
             throw IllegalArgumentException("第 $n 张图缺少必填的 <regex> 标签")
         }
@@ -128,12 +134,11 @@ object StImageReplyParser {
         }
         checkFieldLength(n, "<regex>", regex)
 
-        val titleStyled = extractOptional(body, "title_styled", n, warnings)
-        val tagThink = extractOptional(body, "Tag_think", n, warnings)
-        val size = extractOptional(body, "size", n, warnings)
+        val titleStyled = extractOptional(effectiveBody, "title_styled", n, warnings)
+        val size = extractOptional(effectiveBody, "size", n, warnings)
 
-        val promptsInner = extractTag(body, "prompts")
-        val promptsScope = promptsInner ?: body
+        val promptsInner = extractTag(effectiveBody, "prompts")
+        val promptsScope = promptsInner ?: effectiveBody
         var barePromptsScene = ""
         if (promptsInner != null) {
             val hasScene = extractTag(promptsInner, "scene_composition") != null

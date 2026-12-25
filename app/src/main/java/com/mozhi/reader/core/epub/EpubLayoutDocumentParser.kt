@@ -93,7 +93,7 @@ class EpubLayoutDocumentParser @Inject constructor() {
         document.select("ruby").forEach { ruby ->
             rubyText[ruby] = ruby.select("rt").text().collapseSpaces()
         }
-        document.select(DROPPED_SELECTOR).remove()
+        EpubTextExtractor.removeHiddenNodes(document)
 
         val body = document.body()
         val output = StringBuilder(bytes.size.coerceAtMost(64 * 1024))
