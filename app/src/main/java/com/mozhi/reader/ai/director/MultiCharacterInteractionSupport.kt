@@ -51,7 +51,7 @@ object MultiCharacterInteractionSupport {
     private val OTHER_COUNT_TAG_REGEX = Regex("""^(?:\d+\s*others?|multiple[ _]others)$""", RegexOption.IGNORE_CASE)
     private val NATURAL_COUNT_TOKEN_REGEX = Regex("""\b(\d+)\s*(girls?|boys?)\b""", RegexOption.IGNORE_CASE)
     private val NATURAL_COUNT_PHRASE_REGEX = Regex(
-        """\b\d+\s*(?:girls?|boys?)(?:\s*(?:,|and|&|\+)\s*\d+\s*(?:girls?|boys?))*\b""",
+        """\b\d+\s*(?:girls?|boys?)(?:\s*(?:,|and|&|\+)\s*\d+\s*(?:girls?|boys?))+\b""",
         RegexOption.IGNORE_CASE
     )
     private val WEIGHT_WRAPPER_REGEX = Regex("""^\s*(?:\d+(?:\.\d+)?\s*::\s*)?(.*?)(?:\s*::)?\s*$""")

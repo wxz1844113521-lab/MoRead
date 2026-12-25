@@ -355,7 +355,6 @@ object ReaderInlineArtPrompts {
             prompt = positive.ifBlank { art.prompt }
         )
         val mergedNegative = if (isNsfw) NsfwPromptSanitizer.sanitizeNegativePrompt(rawMergedNegative) else rawMergedNegative
-        val keepFrozenSlots = shouldKeepFrozenCharacterSlots(base, positive, preserveStyleAndRefs = true)
         val keptRefs = base.references.filter { it.kind == ReferenceKind.CHARACTER }
         val keptRefVersions = base.referenceVersions.filterKeys { key -> keptRefs.any { it.assetId == key } }
         return base.copy(
@@ -383,9 +382,9 @@ object ReaderInlineArtPrompts {
             editStrength = null,
             taskInstruction = "",
             useAdvancedRules = false,
-            frozenCharacterPrompts = if (keepFrozenSlots) base.frozenCharacterPrompts else emptyList(),
-            characterCenters = if (keepFrozenSlots) base.characterCenters else emptyList(),
-            characterNegativePrompts = if (keepFrozenSlots) base.characterNegativePrompts else emptyList(),
+            frozenCharacterPrompts = base.frozenCharacterPrompts,
+            characterCenters = base.characterCenters,
+            characterNegativePrompts = base.characterNegativePrompts,
             savedAudit = null,
             editSourceVersion = null,
             planStatus = ImagePlanStatus.READY,

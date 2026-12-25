@@ -311,12 +311,85 @@ class V143PromptFidelityHostTest {
         assertTrue(conflictCount.characterCenters.isEmpty())
         assertTrue(conflictCount.characterNegativePrompts.isEmpty())
 
-        // Style preset swap keeps slots when headcount agrees and drops them on conflict.
+        // Style preset swap always preserves base character slots, centers, and negative prompts.
         val preset = com.mozhi.reader.core.illustration.vision.StylePreset(id = "oil", name = "油画", styleTags = "oil painting")
         val settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full")
         val styleKept = ReaderInlineArtPrompts.buildStylePresetSwapRecipe(art, preset, "oil painting, 1girl, 2boys", null, settings)
         assertEquals(3, styleKept.frozenCharacterPrompts.size)
-        val styleDropped = ReaderInlineArtPrompts.buildStylePresetSwapRecipe(art, preset, "oil painting, no humans, empty room", null, settings)
-        assertTrue(styleDropped.frozenCharacterPrompts.isEmpty())
+        val stylePreserved = ReaderInlineArtPrompts.buildStylePresetSwapRecipe(art, preset, "oil painting, no humans, empty room", null, settings)
+        assertEquals(threeSlotRecipe.frozenCharacterPrompts, stylePreserved.frozenCharacterPrompts)
+        assertEquals(threeSlotRecipe.characterCenters, stylePreserved.characterCenters)
+        assertEquals(threeSlotRecipe.characterNegativePrompts, stylePreserved.characterNegativePrompts)
+    }
+
+    // 5. V143 review boundary regressions
+
+    @Test
+    fun sceneryShotWithShotKeysReturnsEmptyProfilesAndAddsNoCountTags() {
+        val profiles = buildStreamingMultiCharacterProfiles(
+            slotCount = 0,
+            shotKeys = listOf("k_girl", "k_boy"),
+            cast = listOf(LookSpec("l1", "k_girl", "林晚"), LookSpec("l2", "k_boy", "顾青")),
+            snapshots = listOf(
+                CharacterSnapshot("k_girl", "林晚", "银发少女", "", 0, 10),
+                CharacterSnapshot("k_boy", "顾青", "黑发少年", "", 0, 10)
+            ),
+            cardMetaByKey = mapOf(
+                "k_girl" to CharacterCardMeta("k_girl", gender = CharacterCardMeta.GENDER_FEMALE),
+                "k_boy" to CharacterCardMeta("k_boy", gender = CharacterCardMeta.GENDER_MALE)
+            )
+        )
+        assertTrue(profiles.isEmpty())
+
+        val refined = MultiCharacterInteractionSupport.refineShot(
+            positive = "snowy mountain, dusk, quiet valley",
+            characters = emptyList(),
+            centers = emptyList(),
+            profiles = profiles,
+            perCharacterPrompt = true,
+            useTags = true
+        )
+        assertEquals("snowy mountain, dusk, quiet valley", refined.positive)
+        assertFalse(refined.countTagsNormalized)
+        assertFalse(Regex("""\b\d+\s*(?:girls?|boys?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(refined.positive))
+    }
+
+    @Test
+    fun duplicateSingularCountTagAddsMissingBoyInsteadOfSkippingAsNaturalPhrase() {
+        val cleaned = MultiCharacterInteractionSupport.stripContradictoryCountTags(
+            prompt = "1girl, 1girl, night alley",
+            actualCharacterCount = 2,
+            genders = listOf("girl", "boy"),
+            useTags = true
+        )
+        assertEquals("1boy, 1girl, night alley", cleaned)
+        assertEquals(1, Regex("""\b1boy\b""", RegexOption.IGNORE_CASE).findAll(cleaned).count())
+        assertEquals(1, Regex("""\b1girl\b""", RegexOption.IGNORE_CASE).findAll(cleaned).count())
+    }
+
+    @Test
+    fun stylePresetSwapPreservesFrozenSlotsWhenRewrittenPositiveOmitsCountTags() {
+        val twoSlotRecipe = ImageRecipe(
+            style = StyleSpec(presetId = "ink", tags = "ink wash", negative = "lowres"),
+            frozenCharacterPrompts = listOf("girl, silver hair", "boy, black hair"),
+            characterCenters = listOf(listOf(SlotCenter(0.3f, 0.5f)), listOf(SlotCenter(0.7f, 0.5f))),
+            characterNegativePrompts = listOf("black hair", "silver hair")
+        )
+        val art = IllustrationEntity(
+            id = 43L,
+            bookId = 7L,
+            chapterIndex = 1,
+            sourceText = "夜巷双人重逢",
+            prompt = "1girl, 1boy, night alley",
+            imagePath = "old_pair.png",
+            recipeJson = ImageRecipeCodec.json.encodeToString(ImageRecipe.serializer(), twoSlotRecipe),
+            createdAt = 2L
+        )
+        val preset = com.mozhi.reader.core.illustration.vision.StylePreset(id = "watercolor", name = "水彩", styleTags = "watercolor")
+        val settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full")
+        val swapped = ReaderInlineArtPrompts.buildStylePresetSwapRecipe(art, preset, "watercolor, soft lighting, night alley", null, settings)
+        assertEquals(twoSlotRecipe.frozenCharacterPrompts, swapped.frozenCharacterPrompts)
+        assertEquals(twoSlotRecipe.characterCenters, swapped.characterCenters)
+        assertEquals(twoSlotRecipe.characterNegativePrompts, swapped.characterNegativePrompts)
     }
 }

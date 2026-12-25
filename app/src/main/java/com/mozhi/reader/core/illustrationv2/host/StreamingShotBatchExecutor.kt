@@ -80,7 +80,7 @@ internal suspend fun processSingleStreamingShot(
             val selectionKeys = runCatching { frozen.recipe.hostSelections().map { it.characterKey } }
                 .getOrDefault(emptyList())
             val multiProfiles = buildStreamingMultiCharacterProfiles(
-                slotCount = maxOf(repaired.characters.size, shotImageKeys.size, shot.characterKeys.size),
+                slotCount = repaired.characters.size,
                 shotKeys = shotImageKeys.ifEmpty { shot.characterKeys },
                 cast = frozen.recipe.cast,
                 snapshots = session.input.characterSnapshot,
