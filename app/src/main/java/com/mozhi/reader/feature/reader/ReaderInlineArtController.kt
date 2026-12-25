@@ -189,6 +189,7 @@ class ReaderInlineArtController @Inject constructor(
                 return
             }
             jobs[id] = scope.launch {
+                val currentJob = coroutineContext[Job]
                 _inPlaceRedrawingIds.update { it + id }
                 try {
                     block()
@@ -203,8 +204,12 @@ class ReaderInlineArtController @Inject constructor(
                         else UiText.of(R.string.reader_art_inline_failed)
                     )
                 } finally {
-                    _inPlaceRedrawingIds.update { it - id }
-                    synchronized(jobs) { jobs.remove(id) }
+                    synchronized(jobs) {
+                        if (jobs[id] === currentJob) {
+                            jobs.remove(id)
+                            _inPlaceRedrawingIds.update { it - id }
+                        }
+                    }
                 }
             }
         }
@@ -255,7 +260,7 @@ class ReaderInlineArtController @Inject constructor(
         val settings = settingsStore.current()
         val rewritten = revisePromptForTweak(art, userInstruction, panelMode, settings)
         val preserveStyle = !ReaderInlineArtPrompts.isStyleChangeInstruction(userInstruction)
-        val negative = resolveNegativePrompt(art, extraNegative = "", promptForNsfw = art.prompt.trim(), settings = settings)
+        val negative = resolveNegativePrompt(art, extraNegative = "", promptForNsfw = rewritten, settings = settings)
         generateAndReplace(bookId, art, rewritten, negative, panelMode, preserveStyle)
     }
 
@@ -324,7 +329,7 @@ class ReaderInlineArtController @Inject constructor(
         val settings = settingsStore.current()
         val lockedInstruction = ReaderInlineArtPrompts.buildLockedPartialTweakInstruction(kind, label, instruction)
         val rewritten = revisePromptForTweak(art, lockedInstruction, panelMode, settings)
-        val negative = resolveNegativePrompt(art, extraNegative = "", promptForNsfw = art.prompt.trim(), settings = settings)
+        val negative = resolveNegativePrompt(art, extraNegative = "", promptForNsfw = rewritten, settings = settings)
         generateAndReplace(bookId, art, rewritten, negative, panelMode, preserveStyleAndRefs = true)
     }
 
@@ -386,11 +391,14 @@ class ReaderInlineArtController @Inject constructor(
             novelAiV5 = ComicPanelPromptSupport.isNovelAiV5(settings)
         )
 
-    private fun activeBookStylePreset(bookId: Long): StylePreset? = runCatching {
-        val dir = context.filesDir ?: return null
-        val file = File(dir, "nai-vision/style-presets-v1.json")
-        if (!file.isFile) null else StylePresetStore(file).activeStyleForBook(bookId)
-    }.getOrNull()
+    private suspend fun activeBookStylePreset(bookId: Long): StylePreset? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val dir = context.filesDir ?: return@runCatching null
+                val file = File(dir, "nai-vision/style-presets-v1.json")
+                if (!file.isFile) null else StylePresetStore(file).activeStyleForBook(bookId)
+            }.getOrNull()
+        }
 
     private suspend fun generateAndReplace(
         bookId: Long,

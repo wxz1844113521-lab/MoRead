@@ -99,19 +99,26 @@ internal object NovelAiPayloadSupport {
         val firstPoints = clamped.mapIndexed { idx, list ->
             list.firstOrNull() ?: NovelAiPromptGuard.clampCenter(defaults.getOrElse(idx) { SlotCenter(0.5f, 0.5f) })
         }
-        val hasDuplicate = count >= 2 && firstPoints.indices.any { i ->
-            (i + 1 until firstPoints.size).any { j ->
-                kotlin.math.abs(firstPoints[i].x - firstPoints[j].x) < 0.01f &&
-                    kotlin.math.abs(firstPoints[i].y - firstPoints[j].y) < 0.01f
+        val collidingIndices = mutableSetOf<Int>()
+        if (count >= 2) {
+            for (i in firstPoints.indices) {
+                for (j in i + 1 until firstPoints.size) {
+                    if (kotlin.math.abs(firstPoints[i].x - firstPoints[j].x) < 0.01f &&
+                        kotlin.math.abs(firstPoints[i].y - firstPoints[j].y) < 0.01f
+                    ) {
+                        collidingIndices += i
+                        collidingIndices += j
+                    }
+                }
             }
         }
-        return if (!anyMissing && !hasDuplicate) {
+        return if (!anyMissing && collidingIndices.isEmpty()) {
             clamped
         } else {
             (0 until count).map { idx ->
                 val baseDefault = NovelAiPromptGuard.clampCenter(defaults.getOrElse(idx) { SlotCenter(0.5f, 0.5f) })
                 val existing = clamped[idx]
-                if (!hasDuplicate && existing.isNotEmpty()) {
+                if (existing.isNotEmpty() && idx !in collidingIndices) {
                     existing
                 } else {
                     val keptY = existing.firstOrNull()?.y ?: baseDefault.y

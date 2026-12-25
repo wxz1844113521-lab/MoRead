@@ -87,30 +87,35 @@ internal fun NovelAiIllustrationViewModel.scheduleRecoveryIfNeeded() {
     if (!SessionRecoveryOnceGuard.claim(key)) return
     val expectedBook = bookId
     val expectedChapter = chapterIndex
+    val preSessionId = mutable.value.session?.id
+    val preSessionUpdatedAt = mutable.value.session?.updatedAt
     viewModelScope.launch {
         val result = runCatching { runtime.service.recover() }
         result.onSuccess { warnings ->
             val loaded = runCatching { runtime.sessions.store.load() }.getOrNull()
             if (bookId == expectedBook && chapterIndex == expectedChapter) {
+                val current = mutable.value
+                val stateEvolved = current.session?.id != preSessionId ||
+                    current.session?.updatedAt != preSessionUpdatedAt
                 val filtered = loaded?.sessions
                     ?.filter { it.input.bookId == expectedBook && it.input.chapterIndex == expectedChapter }
                     ?.sortedByDescending { it.updatedAt }
-                val mergedWarnings = (mutable.value.warnings + warnings + loaded?.warnings.orEmpty()).distinct()
-                if (filtered != null) {
-                    val activeId = mutable.value.session?.id ?: saved.get<String>("nai-session")
+                val mergedWarnings = (current.warnings + warnings + loaded?.warnings.orEmpty()).distinct()
+                if (filtered != null && !stateEvolved) {
+                    val activeId = current.session?.id ?: saved.get<String>("nai-session")
                     val active = filtered.firstOrNull { it.id == activeId } ?: filtered.firstOrNull()
-                    if (active?.id != mutable.value.session?.id ||
-                        filtered != mutable.value.sessions ||
-                        mergedWarnings != mutable.value.warnings
+                    if (active?.id != current.session?.id ||
+                        filtered != current.sessions ||
+                        mergedWarnings != current.warnings
                     ) {
-                        mutable.value = mutable.value.copy(
+                        mutable.value = current.copy(
                             sessions = filtered,
                             session = active,
                             warnings = mergedWarnings
                         )
                     }
-                } else if (mergedWarnings != mutable.value.warnings) {
-                    mutable.value = mutable.value.copy(warnings = mergedWarnings)
+                } else if (mergedWarnings != current.warnings) {
+                    mutable.value = current.copy(warnings = mergedWarnings)
                 }
             }
         }.onFailure {

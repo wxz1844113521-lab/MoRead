@@ -65,6 +65,7 @@ class ImageKeyPoolCoordinator(
     }
 
     private val stateGuard = Mutex()
+    private val slotLock = Any()
     private val slots = ConcurrentHashMap<String, SlotState>()
     private val cursors = ConcurrentHashMap<String, AtomicInteger>()
     private val permitGuard = Mutex()
@@ -184,33 +185,35 @@ class ImageKeyPoolCoordinator(
     ): List<KeyHealthSnapshot> {
         val normalizedBase = normalizeBaseUrl(baseUrl)
         val now = clock()
-        return keys.map { it.trim() }.filter(String::isNotEmpty).distinct().map { key ->
-            val keyHash = ImageApiKeyPoolStore.keySlotHash(key)
-            val slot = slots[slotIdentity(provider, normalizedBase, keyHash)]
-            if (slot != null && slot.tripped && slot.tripUntilMs <= now) {
-                slot.tripped = false
-                slot.tripCode = null
-                slot.tripUntilMs = 0L
-            }
-            when {
-                slot == null -> KeyHealthSnapshot(keyHash, ImageApiKeyPoolStore.maskApiKey(key), KeyHealthState.READY)
-                slot.tripped -> KeyHealthSnapshot(
-                    keyHash = keyHash,
-                    maskedKey = ImageApiKeyPoolStore.maskApiKey(key),
-                    state = KeyHealthState.TRIPPED,
-                    remainingCooldownSeconds = ((slot.tripUntilMs - now + 999L) / 1_000L).toInt().coerceAtLeast(1),
-                    tripCode = slot.tripCode
-                )
-                slot.cooldownUntilMs > now -> {
-                    val remaining = ((slot.cooldownUntilMs - now + 999L) / 1_000L).toInt().coerceAtLeast(1)
-                    KeyHealthSnapshot(
+        return synchronized(slotLock) {
+            keys.map { it.trim() }.filter(String::isNotEmpty).distinct().map { key ->
+                val keyHash = ImageApiKeyPoolStore.keySlotHash(key)
+                val slot = slots[slotIdentity(provider, normalizedBase, keyHash)]
+                if (slot != null && slot.tripped && slot.tripUntilMs <= now) {
+                    slot.tripped = false
+                    slot.tripCode = null
+                    slot.tripUntilMs = 0L
+                }
+                when {
+                    slot == null -> KeyHealthSnapshot(keyHash, ImageApiKeyPoolStore.maskApiKey(key), KeyHealthState.READY)
+                    slot.tripped -> KeyHealthSnapshot(
                         keyHash = keyHash,
                         maskedKey = ImageApiKeyPoolStore.maskApiKey(key),
-                        state = KeyHealthState.COOLDOWN,
-                        remainingCooldownSeconds = remaining
+                        state = KeyHealthState.TRIPPED,
+                        remainingCooldownSeconds = ((slot.tripUntilMs - now + 999L) / 1_000L).toInt().coerceAtLeast(1),
+                        tripCode = slot.tripCode
                     )
+                    slot.cooldownUntilMs > now -> {
+                        val remaining = ((slot.cooldownUntilMs - now + 999L) / 1_000L).toInt().coerceAtLeast(1)
+                        KeyHealthSnapshot(
+                            keyHash = keyHash,
+                            maskedKey = ImageApiKeyPoolStore.maskApiKey(key),
+                            state = KeyHealthState.COOLDOWN,
+                            remainingCooldownSeconds = remaining
+                        )
+                    }
+                    else -> KeyHealthSnapshot(keyHash, ImageApiKeyPoolStore.maskApiKey(key), KeyHealthState.READY)
                 }
-                else -> KeyHealthSnapshot(keyHash, ImageApiKeyPoolStore.maskApiKey(key), KeyHealthState.READY)
             }
         }
     }
@@ -235,41 +238,43 @@ class ImageKeyPoolCoordinator(
         startIdx: Int,
         triedIndices: Set<Int>
     ): CandidateSelection? = stateGuard.withLock {
-        val now = clock()
-        var bestCooling: CandidateSelection? = null
-        var oldestTripped: CandidateSelection? = null
-        var oldestTrippedAt = Long.MAX_VALUE
-        for (offset in cleanKeys.indices) {
-            val idx = (startIdx + offset) % cleanKeys.size
-            if (idx in triedIndices) continue
-            val key = cleanKeys[idx]
-            val slot = slots[slotIdentity(provider, normalizedBase, ImageApiKeyPoolStore.keySlotHash(key))]
-            if (slot != null && slot.tripped) {
-                if (slot.tripUntilMs <= now) {
-                    slot.tripped = false
-                    slot.tripCode = null
-                    slot.tripUntilMs = 0L
-                } else {
-                    if (slot.trippedAtMs < oldestTrippedAt) {
-                        oldestTrippedAt = slot.trippedAtMs
-                        oldestTripped = CandidateSelection(idx, key, 0L, isFallbackProbe = true)
+        synchronized(slotLock) {
+            val now = clock()
+            var bestCooling: CandidateSelection? = null
+            var oldestTripped: CandidateSelection? = null
+            var oldestTrippedAt = Long.MAX_VALUE
+            for (offset in cleanKeys.indices) {
+                val idx = (startIdx + offset) % cleanKeys.size
+                if (idx in triedIndices) continue
+                val key = cleanKeys[idx]
+                val slot = slots[slotIdentity(provider, normalizedBase, ImageApiKeyPoolStore.keySlotHash(key))]
+                if (slot != null && slot.tripped) {
+                    if (slot.tripUntilMs <= now) {
+                        slot.tripped = false
+                        slot.tripCode = null
+                        slot.tripUntilMs = 0L
+                    } else {
+                        if (slot.trippedAtMs < oldestTrippedAt) {
+                            oldestTrippedAt = slot.trippedAtMs
+                            oldestTripped = CandidateSelection(idx, key, 0L, isFallbackProbe = true)
+                        }
+                        continue
                     }
-                    continue
+                }
+                val cooldownUntil = slot?.cooldownUntilMs ?: 0L
+                if (cooldownUntil <= now) {
+                    return@withLock CandidateSelection(idx, key, 0L, isFallbackProbe = false)
+                }
+                val waitMs = cooldownUntil - now
+                if (bestCooling == null || waitMs < bestCooling.waitMs) {
+                    bestCooling = CandidateSelection(idx, key, waitMs, isFallbackProbe = true)
                 }
             }
-            val cooldownUntil = slot?.cooldownUntilMs ?: 0L
-            if (cooldownUntil <= now) {
-                return@withLock CandidateSelection(idx, key, 0L, isFallbackProbe = false)
-            }
-            val waitMs = cooldownUntil - now
-            if (bestCooling == null || waitMs < bestCooling.waitMs) {
-                bestCooling = CandidateSelection(idx, key, waitMs, isFallbackProbe = true)
-            }
+            bestCooling ?: oldestTripped
         }
-        bestCooling ?: oldestTripped
     }
 
-    private fun isUnavailableNow(slotKey: String): Boolean {
+    private fun isUnavailableNow(slotKey: String): Boolean = synchronized(slotLock) {
         val slot = slots[slotKey] ?: return false
         val now = clock()
         if (slot.tripped) {
@@ -281,12 +286,12 @@ class ImageKeyPoolCoordinator(
                 return true
             }
         }
-        return slot.cooldownUntilMs > now
+        slot.cooldownUntilMs > now
     }
 
-    private fun unavailableError(slotKey: String): Throwable? {
+    private fun unavailableError(slotKey: String): Throwable? = synchronized(slotLock) {
         val slot = slots[slotKey] ?: return null
-        return if (slot.tripped) {
+        if (slot.tripped) {
             AiClientException.InvalidKey(slot.tripCode ?: 401)
         } else {
             val rem = ((slot.cooldownUntilMs - clock() + 999L) / 1_000L).coerceAtLeast(1L)
@@ -294,36 +299,32 @@ class ImageKeyPoolCoordinator(
         }
     }
 
-    private fun remainingNovelAiPacingMs(slotKey: String): Long {
+    private fun remainingNovelAiPacingMs(slotKey: String): Long = synchronized(slotLock) {
         val lastFinished = slots[slotKey]?.lastFinishedAtMs ?: return 0L
         if (lastFinished <= 0L) return 0L
         val targetGap = jitterMillis().coerceAtLeast(0L)
         val elapsed = (clock() - lastFinished).coerceAtLeast(0L)
-        return (targetGap - elapsed).coerceAtLeast(0L)
+        (targetGap - elapsed).coerceAtLeast(0L)
     }
 
-    private fun markFinished(slotKey: String) {
+    private fun markFinished(slotKey: String) = synchronized(slotLock) {
         slots.getOrPut(slotKey) { SlotState() }.lastFinishedAtMs = clock()
     }
 
-    private fun markHealthy(slotKey: String) {
+    private fun markHealthy(slotKey: String) = synchronized(slotLock) {
         slots.getOrPut(slotKey) { SlotState() }.apply {
-            lastFinishedAtMs = clock()
-            tripped = false
-            tripCode = null
-            trippedAtMs = 0L
-            tripUntilMs = 0L
-            cooldownUntilMs = 0L
+            lastFinishedAtMs = clock(); tripped = false; tripCode = null
+            trippedAtMs = 0L; tripUntilMs = 0L; cooldownUntilMs = 0L
         }
     }
 
-    private fun markCooldown(slotKey: String, durationMs: Long) {
+    private fun markCooldown(slotKey: String, durationMs: Long) = synchronized(slotLock) {
         val state = slots.getOrPut(slotKey) { SlotState() }
         val until = clock() + durationMs.coerceAtLeast(0L)
         if (until > state.cooldownUntilMs) state.cooldownUntilMs = until
     }
 
-    private fun markTripped(slotKey: String, code: Int?) {
+    private fun markTripped(slotKey: String, code: Int?) = synchronized(slotLock) {
         val now = clock()
         slots.getOrPut(slotKey) { SlotState() }.apply {
             tripped = true

@@ -138,8 +138,7 @@ internal object ImageClientSupport {
         val clean = text.trim()
         if (clean.length <= maxChars) return clean
         val safeMax = maxChars.coerceAtLeast(1)
-        val rawCut = clean.lastIndexOf(',', safeMax).takeIf { it > safeMax / 2 }
-            ?: findSafeNonSplittingCut(clean, safeMax)
+        val rawCut = findSafeNonSplittingCut(clean, safeMax)
         var truncated = clean.substring(0, rawCut).trim().trimEnd(',').trim()
         // If we had to fall back inside a single unclosed bracket/weight block without a comma,
         // close or drop the incomplete delimiter so syntax never breaks mid-token.
@@ -157,11 +156,9 @@ internal object ImageClientSupport {
     }
 
     private fun findSafeNonSplittingCut(text: String, maxChars: Int): Int {
-        // Prefer the last comma before maxChars (even if <= maxChars/2) so tags stay intact.
-        val lastComma = text.lastIndexOf(',', maxChars)
-        if (lastComma > 0) return lastComma
-        // Avoid slicing inside `1.2::tag::`, `[artist]`, `{tag}`, or `(tag)`.
+        // Avoid slicing inside `1.2::tag::`, `[artist]`, `{tag}`, or `(tag)`, preferring top-level commas.
         var i = 0
+        var lastSafeComma = 0
         var lastSafeOutside = 0
         var weighted = false
         var paren = 0
@@ -189,12 +186,16 @@ internal object ImageClientSupport {
                 '{' -> brace++
                 '}' -> if (brace > 0) brace--
             }
-            if (!weighted && paren == 0 && bracket == 0 && brace == 0 && text[i].isWhitespace()) {
-                lastSafeOutside = i
+            if (!weighted && paren == 0 && bracket == 0 && brace == 0) {
+                if (text[i] == ',') lastSafeComma = i
+                else if (text[i].isWhitespace()) lastSafeOutside = i
             }
             i++
         }
+        if (lastSafeComma > 0) return lastSafeComma
         if (lastSafeOutside > 0) return lastSafeOutside
+        val fallbackComma = text.lastIndexOf(',', maxChars)
+        if (fallbackComma > 0) return fallbackComma
         // Single unbroken tag longer than maxChars: fall back to safe char cut not splitting `::`.
         var cut = maxChars.coerceAtMost(text.length)
         if (cut in 1 until text.length && text[cut - 1] == ':' && text[cut] == ':') cut--

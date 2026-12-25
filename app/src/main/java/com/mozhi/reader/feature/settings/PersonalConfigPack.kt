@@ -123,13 +123,16 @@ object PersonalConfigPackCodec {
         RegexOption.IGNORE_CASE
     )
     private val secretQueryParamNames = setOf(
-        "api_key", "apikey", "api-key", "key", "token", "access_token", "auth_token",
+        "api_key", "apikey", "api-key", "x-api-key", "x_api_key", "key", "token",
+        "access_token", "access-token", "auth_token", "auth-token", "client_secret",
         "auth", "secret", "password", "passwd", "pwd"
     )
     private val benignTokenFieldNames = setOf(
         "maxtokens", "max_tokens", "prompttokens", "prompt_tokens",
         "completiontokens", "completion_tokens", "totaltokens", "total_tokens",
-        "tokenbudget", "token_budget", "tokenlimit", "token_limit", "tokenizer"
+        "tokenbudget", "token_budget", "tokenlimit", "token_limit", "tokenizer",
+        "stop_token", "eos_token", "bos_token", "pad_token", "unk_token",
+        "mask_token", "cls_token", "sep_token"
     )
 
     fun defaultFileName(includeSecrets: Boolean, nowMillis: Long = System.currentTimeMillis()): String {
@@ -147,15 +150,16 @@ object PersonalConfigPackCodec {
         return lower.endsWith("token") && lower != "tokenbudget"
     }
 
-    /** Removes sensitive query parameters (e.g. `?api_key=...&token=...`) from base URLs. */
+    /** Removes embedded userinfo (`user:pass@`) and sensitive query parameters from base URLs. */
     fun scrubUrlSecrets(rawUrl: String): String {
-        if (rawUrl.isBlank() || !rawUrl.contains('?')) return rawUrl
+        if (rawUrl.isBlank()) return rawUrl
         val hashIndex = rawUrl.indexOf('#')
         val withoutFragment = if (hashIndex >= 0) rawUrl.substring(0, hashIndex) else rawUrl
         val fragment = if (hashIndex >= 0) rawUrl.substring(hashIndex) else ""
         val qIndex = withoutFragment.indexOf('?')
-        if (qIndex < 0) return rawUrl
-        val base = withoutFragment.substring(0, qIndex)
+        val rawBase = if (qIndex >= 0) withoutFragment.substring(0, qIndex) else withoutFragment
+        val base = rawBase.replace(Regex("""^(https?://)[^/@\s]+@""", RegexOption.IGNORE_CASE), "$1")
+        if (qIndex < 0) return "$base$fragment"
         val query = withoutFragment.substring(qIndex + 1)
         val kept = query.split('&').filter { part ->
             if (part.isEmpty()) return@filter false

@@ -15,17 +15,31 @@ import kotlinx.coroutines.CancellationException
  * never silently drops character DNA for English-only image models.
  */
 internal object BuiltinCharacterDnaSupport {
-    private val englishTagCache = ConcurrentHashMap<String, String>()
+    private const val MAX_CACHE_ENTRIES = 256
+    private const val FAILURE_COOLDOWN_MS = 60_000L
+    private val cacheLock = Any()
+    private val englishTagCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > MAX_CACHE_ENTRIES
+    }
+    private val failureCooldownUntilMs = LinkedHashMap<String, Long>(32, 0.75f, true)
 
     internal fun cacheKey(bookId: Long, characterKey: String, rawAppearance: String): String =
-        "$bookId:$characterKey:${rawAppearance.trim().hashCode()}"
+        "$bookId:$characterKey:${rawAppearance.trim()}"
 
     internal fun seedCacheForTest(bookId: Long, characterKey: String, rawAppearance: String, englishTags: String) {
-        englishTagCache[cacheKey(bookId, characterKey, rawAppearance)] = englishTags
+        synchronized(cacheLock) {
+            val key = cacheKey(bookId, characterKey, rawAppearance)
+            englishTagCache[key] = englishTags
+            failureCooldownUntilMs.remove(key)
+        }
     }
 
     internal fun clearCacheForTest() {
-        englishTagCache.clear()
+        synchronized(cacheLock) {
+            englishTagCache.clear()
+            failureCooldownUntilMs.clear()
+        }
     }
 
     suspend fun resolveEnglishAppearanceTags(
@@ -41,12 +55,24 @@ internal object BuiltinCharacterDnaSupport {
         if (!natural.containsHan()) return natural
 
         val key = cacheKey(bookId, characterKey, natural)
-        englishTagCache[key]?.let { return it }
+        val now = System.currentTimeMillis()
+        synchronized(cacheLock) {
+            englishTagCache[key]?.let { return it }
+            val cooldownUntil = failureCooldownUntilMs[key]
+            if (cooldownUntil != null && cooldownUntil > now) return natural
+        }
 
         val translated = translateToEnglishTags(runtime, natural)
-        if (translated.isNotBlank()) {
-            englishTagCache[key] = translated
-            return translated
+        synchronized(cacheLock) {
+            if (translated.isNotBlank()) {
+                englishTagCache[key] = translated
+                failureCooldownUntilMs.remove(key)
+                return translated
+            }
+            if (failureCooldownUntilMs.size >= MAX_CACHE_ENTRIES) {
+                failureCooldownUntilMs.entries.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+            }
+            failureCooldownUntilMs[key] = System.currentTimeMillis() + FAILURE_COOLDOWN_MS
         }
         return natural
     }

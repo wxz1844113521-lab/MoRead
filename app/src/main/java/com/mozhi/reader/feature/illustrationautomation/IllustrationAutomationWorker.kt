@@ -165,8 +165,9 @@ class IllustrationAutomationWorker(
     ) : IllustrationAutomationProgress {
         private var latest = originalTask
         private var currentPolicy = initialPolicy
-        private var activeRequests = 0
-        private val activeRequestCounts = mutableMapOf<String, Int>()
+        @Volatile private var activeRequests = 0
+        private val activeRequestLock = Any()
+        private val activeRequestCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
         private var authorizedAdoptionPrepared = false
 
         override suspend fun beforeTextAnalysis(sessionId: String) {
@@ -208,7 +209,7 @@ class IllustrationAutomationWorker(
             try {
                 repository.recordImageUsage(latest.bookId, todayKey, keys, System.currentTimeMillis())
             } catch (error: Throwable) {
-                activeRequests = (activeRequests - 1).coerceAtLeast(0)
+                synchronized(activeRequestLock) { activeRequests = (activeRequests - 1).coerceAtLeast(0) }
                 throw error
             }
             activeRequestCounts[requestKey] = count
@@ -251,7 +252,7 @@ class IllustrationAutomationWorker(
             if (requestKey.isNotBlank()) {
                 val count = activeRequestCounts.remove(requestKey) ?: 1
                 IllustrationLiveProgressStore.imageRequestFinished(latest.bookId, latest.chapterIndex, count, requestKey = requestKey)
-                activeRequests = (activeRequests - 1).coerceAtLeast(0)
+                synchronized(activeRequestLock) { activeRequests = (activeRequests - 1).coerceAtLeast(0) }
             }
         }
 

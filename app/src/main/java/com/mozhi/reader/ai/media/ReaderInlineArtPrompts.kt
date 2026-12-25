@@ -127,7 +127,7 @@ object ReaderInlineArtPrompts {
     /** Extracts explicit `artist:...` / weighted artist tags from a historical prompt as a style safeguard. */
     internal fun extractArtistStylePrefix(prompt: String): String {
         if (prompt.isBlank()) return ""
-        return prompt.split(',', '，', '\n')
+        return splitTopLevelPromptTokens(prompt)
             .map(String::trim)
             .filter { token ->
                 val lower = token.lowercase()
@@ -136,6 +136,32 @@ object ReaderInlineArtPrompts {
             }
             .distinct()
             .joinToString(", ")
+    }
+
+    /** Splits prompt tokens by commas/newlines without slicing inside `::...::` weight blocks. */
+    private fun splitTopLevelPromptTokens(prompt: String): List<String> {
+        val tokens = mutableListOf<String>()
+        val current = StringBuilder()
+        var inWeightBlock = false
+        var i = 0
+        while (i < prompt.length) {
+            if (prompt.startsWith("::", i)) {
+                inWeightBlock = !inWeightBlock
+                current.append("::")
+                i += 2
+                continue
+            }
+            val ch = prompt[i]
+            if (!inWeightBlock && (ch == ',' || ch == '，' || ch == '\n')) {
+                tokens += current.toString()
+                current.clear()
+            } else {
+                current.append(ch)
+            }
+            i++
+        }
+        if (current.isNotEmpty()) tokens += current.toString()
+        return tokens
     }
 
     /**
@@ -194,9 +220,9 @@ object ReaderInlineArtPrompts {
             editStrength = null,
             taskInstruction = "",
             useAdvancedRules = false,
-            frozenCharacterPrompts = base.frozenCharacterPrompts,
-            characterCenters = base.characterCenters,
-            characterNegativePrompts = base.characterNegativePrompts,
+            frozenCharacterPrompts = if (preserveStyleAndRefs) base.frozenCharacterPrompts else emptyList(),
+            characterCenters = if (preserveStyleAndRefs) base.characterCenters else emptyList(),
+            characterNegativePrompts = if (preserveStyleAndRefs) base.characterNegativePrompts else emptyList(),
             savedAudit = null,
             editSourceVersion = null,
             planStatus = ImagePlanStatus.READY,

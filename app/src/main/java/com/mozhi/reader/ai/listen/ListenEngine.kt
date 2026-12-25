@@ -794,18 +794,20 @@ class ListenEngine @Inject constructor(
     }
 
     private suspend fun playUtteranceAudio(bookId: Long, utterance: Utterance, settings: TtsSettings) {
-        val ready = utterance.audioPath?.takeIf(TtsPlaybackGuard::isPlayableAudioFile)
-        if (ready != null) {
+        utterance.audioPath?.takeIf(TtsPlaybackGuard::isPlayableAudioFile)?.let { ready ->
             try { playFile(ready); return } catch (c: CancellationException) { throw c } catch (_: Throwable) {}
         }
         val speech = synthesizeWithRetry(bookId, utterance, settings)
-        val valid = TtsPlaybackGuard.isPlayableAudioFile(speech.path)
-        if (!valid) { runCatching { File(speech.path).delete() }; playFile(synthesizeWithRetry(bookId, utterance, settings).path); return }
+        if (!TtsPlaybackGuard.isPlayableAudioFile(speech.path)) { resynthesizeAndPlay(bookId, utterance, settings, speech.path); return }
         try { playFile(speech.path) } catch (c: CancellationException) { throw c } catch (err: Throwable) {
-            if (!speech.cacheHit) throw err
-            runCatching { File(speech.path).delete() }
-            playFile(synthesizeWithRetry(bookId, utterance, settings).path)
+            if (!speech.cacheHit) throw err; resynthesizeAndPlay(bookId, utterance, settings, speech.path)
         }
+    }
+    private suspend fun resynthesizeAndPlay(bookId: Long, utterance: Utterance, settings: TtsSettings, badPath: String) {
+        runCatching { File(badPath).delete() }
+        val retry = synthesizeWithRetry(bookId, utterance, settings)
+        if (!TtsPlaybackGuard.isPlayableAudioFile(retry.path)) { runCatching { File(retry.path).delete() }; throw com.mozhi.reader.ai.client.AiClientException.Empty() }
+        playFile(retry.path)
     }
 
     private suspend fun fadeOutAndStop() {
@@ -920,7 +922,6 @@ class ListenEngine @Inject constructor(
 
     private fun cleanupPlayback() {
         resumeAfterTransientFocusLoss = false
-        progressPersistJob?.cancel(); progressPersistJob = null
         prefetchJob?.cancel()
         prefetchJob = null
         utteranceJob?.cancel()

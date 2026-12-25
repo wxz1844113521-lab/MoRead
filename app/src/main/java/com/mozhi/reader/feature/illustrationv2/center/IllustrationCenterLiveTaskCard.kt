@@ -53,19 +53,21 @@ internal fun CreateTabLiveTaskBanner(
     modifier: Modifier = Modifier
 ) {
     if (task == null && liveProgress == null) return
+    val completed = maxOf(liveProgress?.completedImages ?: 0, task?.generatedImages ?: 0)
+    val total = maxOf(liveProgress?.totalImages ?: 0, task?.expectedImages ?: 0)
+    val isDrawingStage = (liveProgress?.stage == ChapterLiveStage.DRAWING ||
+        liveProgress?.stage == ChapterLiveStage.ADOPTING ||
+        task?.status == IllustrationAutomationTask.Status.GENERATING) && total > 0
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(liveProgress != null) {
-        if (liveProgress == null) return@LaunchedEffect
+    LaunchedEffect(liveProgress != null && !isDrawingStage) {
+        if (liveProgress == null || isDrawingStage) return@LaunchedEffect
         while (true) {
             nowMs = System.currentTimeMillis()
             delay(1_000L)
         }
     }
-    val completed = maxOf(liveProgress?.completedImages ?: 0, task?.generatedImages ?: 0)
-    val total = maxOf(liveProgress?.totalImages ?: 0, task?.expectedImages ?: 0)
     val title = when {
-        (liveProgress?.stage == ChapterLiveStage.DRAWING || liveProgress?.stage == ChapterLiveStage.ADOPTING ||
-            task?.status == IllustrationAutomationTask.Status.GENERATING) && total > 0 ->
+        isDrawingStage ->
             stringResource(R.string.v141_create_live_drawing, completed, total)
         liveProgress != null ->
             stringResource(R.string.v141_create_live_planning_elapsed, liveProgress.elapsedSeconds(nowMs))

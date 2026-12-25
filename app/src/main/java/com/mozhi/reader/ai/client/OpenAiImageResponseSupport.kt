@@ -35,7 +35,7 @@ internal object OpenAiImageResponseSupport {
             }
         }
         if (images.isNotEmpty()) return images
-        extractErrorMessage(body)?.takeIf { data == null }?.let { message ->
+        extractErrorMessage(body)?.let { message ->
             throw AiClientException.Malformed(message)
         }
         throw AiClientException.Empty()
