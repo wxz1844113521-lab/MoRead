@@ -342,17 +342,30 @@ internal object StChatu8Compat {
     }
 
     /** 把 `$角色名$` / `$服装名$` 替换为外貌/服装标签；未命中的 `$...$` 占位词整体剥除。 */
+    /**
+     * 展开 st-chatu8 的 JSON 角色调用宏：`${"name":"...", "angle":..., "upperBody":..., "lowerBody":...}$`。
+     * 必须先于普通 `$角色名$` 展开执行；未命中 name 与未知键安全剥除，绝不留引号/花括号/`$` 残渣。
+     */
+    fun expandJsonRoleCalls(
+        text: String,
+        characters: Map<String, String>,
+        outfits: Map<String, String>,
+        warnings: MutableList<String>? = null
+    ): String = StJsonRoleCallExpander.expand(text, characters, outfits, warnings)
+
     fun expandDollarPlaceholders(
         text: String,
         characters: Map<String, String>,
-        outfits: Map<String, String>
+        outfits: Map<String, String>,
+        warnings: MutableList<String>? = null
     ): String {
-        if (!text.contains('$')) return text
+        val afterJson = expandJsonRoleCalls(text, characters, outfits, warnings)
+        if (!afterJson.contains('$')) return afterJson
         fun lookup(key: String): String? =
             characters[key] ?: outfits[key]
                 ?: characters.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
                 ?: outfits.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
-        val replaced = dollarPlaceholderRegex.replace(text) { match ->
+        val replaced = dollarPlaceholderRegex.replace(afterJson) { match ->
             lookup(match.groupValues[1].trim()).orEmpty()
         }
         var cleaned = replaced

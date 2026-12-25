@@ -205,13 +205,27 @@ class NovelAiImageClientTest {
             assertEquals(1, payload.int("n"))
             assertEquals("b64_json", payload.string("response_format"))
             assertEquals(
-                setOf("model", "prompt", "size", "n", "response_format"),
+                setOf(
+                    "model", "prompt", "size", "n", "response_format",
+                    "negative_prompt", "steps", "scale", "sampler", "seed", "n_samples",
+                    "v4_prompt", "v4_negative_prompt"
+                ),
                 payload.keys
             )
             assertFalse(payload.containsKey("input"))
             assertFalse(payload.containsKey("parameters"))
-            assertFalse(payload.containsKey("negative_prompt"))
-            assertFalse(payload.containsKey("seed"))
+            assertFalse(payload.containsKey("characterPrompts"))
+            val sentNegative = payload.string("negative_prompt")
+            assertTrue(sentNegative.contains("low_quality"))
+            assertTrue(sentNegative.contains("text"))
+            assertEquals(28, payload.int("steps"))
+            assertEquals(5.0, payload.getValue("scale").jsonPrimitive.content.toDouble(), 0.001)
+            assertEquals("k_euler_ancestral", payload.string("sampler"))
+            assertEquals(12L, payload.getValue("seed").jsonPrimitive.content.toLong())
+            assertEquals(1, payload.int("n_samples"))
+            val v4Caption = payload.obj("v4_prompt").obj("caption")
+            assertEquals("starry_sky, town", v4Caption.string("base_caption"))
+            assertTrue(v4Caption.getValue("char_captions").jsonArray.isEmpty())
         }
     }
 

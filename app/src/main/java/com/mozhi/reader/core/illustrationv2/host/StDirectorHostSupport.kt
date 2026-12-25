@@ -465,6 +465,7 @@ internal object StDirectorHostSupport {
                 }
             }
         }
+        val macroWarnings = mutableListOf<String>()
         return snapshot.copy(
             images = snapshot.images.map { image ->
                 val searchBlob = buildString {
@@ -480,17 +481,19 @@ internal object StDirectorHostSupport {
                 val resolved = image.characters.isEmpty() || matchedKeys.isNotEmpty()
                 image.copy(
                     sceneComposition = StChatu8Compat.expandDollarPlaceholders(
-                        image.sceneComposition, characterMap, outfitMap
+                        image.sceneComposition, characterMap, outfitMap, macroWarnings
                     ),
                     characters = image.characters.map { character ->
                         character.copy(prompt = StChatu8Compat.expandDollarPlaceholders(
-                            character.prompt, characterMap, outfitMap
+                            character.prompt, characterMap, outfitMap, macroWarnings
                         ))
                     },
                     characterKeys = if (matchedKeys.isNotEmpty()) matchedKeys else image.characterKeys,
                     characterKeysResolved = image.characterKeysResolved || resolved
                 )
             }
-        )
+        ).let { expanded ->
+            expanded.copy(warnings = (snapshot.warnings + macroWarnings).distinct())
+        }
     }
 }

@@ -65,7 +65,7 @@
     <string name="style_preset_summary_cfg">CFG %1$s</string>
     <string name="style_preset_builtin_notice">内置模板不可删除，可复制为自定义后改写。</string>
     <string name="style_preset_builtin_ink_xianxia_name">修仙水墨国风</string>
-    <string name="style_preset_builtin_anime_impasto_name">日系动漫厚涂</string>
+    <string name="style_preset_builtin_anime_impasto_name">Novel Ai</string>
     <string name="style_preset_builtin_cinematic_realism_name">电影感写实光影</string>
     <string name="style_preset_builtin_cyber_neon_name">赛博霓虹插画</string>
 </resources>

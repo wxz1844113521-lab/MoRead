@@ -193,7 +193,8 @@ internal object ImageClientSupport {
      * 保留仍可用的英文 tags 与 NovelAI `weight::...::` 权重语法，避免整次生图被一条中文备注打断。
      */
     fun sanitizeEnglishTags(prompt: String, fieldLabel: String = "提示词"): String {
-        val clean = splitWeightAwareTags(prompt)
+        val withoutMacroShells = StJsonRoleCallExpander.stripMacroResidueForSanitize(prompt)
+        val clean = splitWeightAwareTags(withoutMacroShells)
             .mapNotNull(::sanitizeWeightAwareSegment)
             .distinct()
             .joinToString(", ")

@@ -136,7 +136,8 @@ class StPresetWireIntegrationTest {
         relay: Boolean,
         adopt: Boolean = false,
         verifyAnalyzed: (List<FrozenPrompt>) -> Unit = {},
-        verifyRequest: (Request, JsonObject, Int, List<FrozenPrompt>) -> Unit
+        verifyRequest: (Request, JsonObject, Int, List<FrozenPrompt>) -> Unit,
+        verifySavedAudit: (List<ImageRecipe>) -> Unit = {}
     ): List<FrozenPrompt> = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val databaseName = "st-wire-${System.nanoTime()}.db"
@@ -256,6 +257,15 @@ class StPresetWireIntegrationTest {
                 assertEquals("st-scheme", frozen.recipe.generationChannelPresetId)
                 assertEquals(input.configFingerprint, frozen.recipe.generationChannelConfigHash)
             }
+            val savedRecipes = sessions.get(session.id).shots.flatMap { shot ->
+                shot.activeVersion().candidateAssets().map { asset ->
+                    val sidecar = File("${asset.path}.recipe.json")
+                    assertTrue("应生成配方侧车 ${sidecar.name}", sidecar.isFile)
+                    ImageRecipeCodec.decode(sidecar.readText(Charsets.UTF_8))
+                        ?: error("无法解析侧车配方 ${sidecar.name}")
+                }
+            }
+            verifySavedAudit(savedRecipes)
             frozenList
         } finally {
             database.close()
@@ -354,8 +364,15 @@ class StPresetWireIntegrationTest {
                 assertTrue(prompt.contains("white dress"))
                 assertTrue(prompt.contains("castle"))
                 assertFalse(prompt.contains("$"))
-                assertFalse(payload.containsKey("v4_prompt"))
                 assertFalse(payload.containsKey("characterPrompts"))
+                assertFalse(payload.containsKey("negativePrompt"))
+                listOf("negative_prompt", "steps", "scale", "sampler", "seed", "v4_prompt", "v4_negative_prompt").forEach { key ->
+                    assertTrue("relay 请求体应附带 $key", payload.containsKey(key))
+                }
+                val v4Prompt = payload.getValue("v4_prompt").jsonObject
+                val caption = v4Prompt.getValue("caption").jsonObject
+                assertEquals(prompt, caption.getValue("base_caption").jsonPrimitive.content)
+                assertEquals(0, caption.getValue("char_captions").jsonArray.size)
             }
         )
         assertEquals(1, prompts.size)
@@ -391,5 +408,77 @@ class StPresetWireIntegrationTest {
             }
         )
         assertEquals(1, prompts.size)
+    }
+
+    @Test
+    fun nativeAndRelaySavedAuditRecordWireFieldsAndCharacterTrack() {
+        val snap = snapshotWith(listOf(StDirectorImage(0, "雨停了", size = "832x1216",
+            sceneComposition = "2girls, outdoors, night",
+            characters = listOf(
+                StDirectorCharacter(1, "1.2::silver hair::, blue eyes", centers = "0.3, 0.4", uc = "hat"),
+                StDirectorCharacter(2, "1.1::black hair::, red coat", centers = "0.7, 0.4", uc = "glasses")
+            ))))
+        runScenario(officialConfig("nai-diffusion-4-5-full"), snap, relay = false,
+            verifyRequest = { _, _, _, _ -> },
+            verifySavedAudit = { saved ->
+                assertTrue(saved.isNotEmpty())
+                saved.forEach { r ->
+                    val audit = r.savedAudit ?: error("savedAudit 必须落盘")
+                    listOf("parameters.steps", "parameters.scale", "parameters.sampler", "parameters.seed",
+                        "parameters.negative_prompt", "parameters.v4_prompt.caption.base_caption",
+                        "parameters.v4_negative_prompt.caption.base_caption").forEach { key ->
+                        assertTrue("原生 wireFields 缺少 $key", audit.wireFields.containsKey(key))
+                    }
+                    assertTrue(audit.wireFields.keys.any { it.startsWith("parameters.v4_prompt.caption.char_captions[") })
+                    assertEquals(true, audit.preparation?.characterTrackSupported)
+                    assertEquals(2, audit.characterPrompts.size)
+                }
+            })
+        runScenario(relayConfig(), snap, relay = true,
+            verifyAnalyzed = { list ->
+                assertTrue(list.single().warnings.any { it.contains("characterTrackSupported=false") })
+                assertTrue(list.single().recipe.evidence.any { it.source == "characterTrackSupported" && it.value == "false" })
+            },
+            verifyRequest = { _, _, _, _ -> },
+            verifySavedAudit = { saved ->
+                assertTrue(saved.isNotEmpty())
+                saved.forEach { r ->
+                    val audit = r.savedAudit ?: error("relay savedAudit 必须落盘")
+                    listOf("negative_prompt", "steps", "scale", "sampler", "seed", "prompt").forEach { key ->
+                        assertTrue("relay wireFields 缺少 $key", audit.wireFields.containsKey(key))
+                    }
+                    assertTrue(audit.wireFields.getValue("prompt").none { it == '"' || it == '{' || it == '}' || it == '$' })
+                    assertEquals(false, audit.preparation?.characterTrackSupported)
+                    assertTrue(audit.characterPrompts.isEmpty())
+                }
+            })
+    }
+
+    @Test
+    fun stJsonRoleMacroIsExpandedBeforeWireWithZeroResidue() {
+        val snap = StDirectorSnapshot(
+            presetId = "st-json", presetName = "JSON 宏测试", warnings = listOf("上游解析 warning 透传"),
+            images = listOf(StDirectorImage(0, "雨停了", size = "832x1216",
+                sceneComposition = """1girl, ${'$'}{"angle":"high angle","upperBody":"sapphire coat","extra":"secretjunk"}$""",
+                characters = listOf(StDirectorCharacter(1, """${'$'}{"name":"沈砚","lower_body":"black skirt"}$, long hair"""))))
+        )
+        runScenario(officialConfig("nai-diffusion-4-5-full"), snap, relay = false,
+            verifyAnalyzed = { list ->
+                assertTrue(list.single().warnings.contains("上游解析 warning 透传"))
+            },
+            verifyRequest = { _, payload, _, _ ->
+                val base = payload["input"]!!.jsonPrimitive.content
+                val caption = payload.getValue("parameters").jsonObject.getValue("v4_prompt").jsonObject
+                    .getValue("caption").jsonObject
+                val charText = caption.getValue("char_captions").jsonArray.joinToString(",") { it.jsonObject.getValue("char_caption").jsonPrimitive.content }
+                listOf(base, charText).forEach { text ->
+                    assertTrue(text.none { it == '"' || it == '{' || it == '}' || it == '$' })
+                    assertFalse(text.contains("secretjunk"))
+                    assertFalse(text.contains("angle:"))
+                    assertFalse(text.contains("extra"))
+                }
+                assertTrue(base.contains("high angle") && base.contains("sapphire coat"))
+                assertTrue(charText.contains("black skirt") && charText.contains("long hair"))
+            })
     }
 }

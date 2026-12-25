@@ -295,16 +295,16 @@ object BuiltinStudioPresets {
             styles = listOf(
                 tags(
                     "NovelAI 柔和日系平涂",
-                    "1.3::artist:hoshi_(snacherubi)::, 0.9::artist:chen_bin::, 0.7::artist:amashiro_natsuki::, 0.8::sonao::, 0.8::sparrowl::, 1::parsley::, 1::lunch_(shin_new)::, 0.9::artist:rurudo::, year 2025, year 2024, anime coloring, 2::Masterpiece, best illustration, hyper detail, 8k render, no text, low saturation, soft colors, warm gentle palette, best quality, amazing quality, highres, absurdres::, -3::simple illustration::",
-                    "lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page"
+                    "1.3::artist:hoshi_(snacherubi)::, 0.9::artist:chen_bin::, 0.7::artist:amashiro_natsuki::, 0.8::sonao::, 0.8::sparrowl::, 1::parsley::, 1::lunch_(shin_new)::, 0.9::artist:rurudo::, year 2025, year 2024, anime coloring, 1.3::Masterpiece, best illustration, hyper detail, 8k render, low saturation, soft colors, warm gentle palette, best quality, amazing quality, highres, absurdres::, -0.8::simple illustration::",
+                    "lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page, text"
                 ),
                 tags(
                     "NovelAI 清透日系插画",
-                    "0.9::artist:gomennasai::, 1.1::artist:mannack::, 1.6::artist:higashiyama shou::, 1.2::artist:horideiyasumi::, 1.3::artist:hiro (dismaless)::, 0.9::artist:healthyman::, year 2025, 1::extremely detailed 8k wallpaper::, 1.1::ultra detailed::, best quality, amazing quality, high resolution, masterpiece, incredibly absurdres, intricate details, highres, 1.2::ambient occlusion::, ray tracing reflections, 1::skin detail::, 1.1::volumetric lighting::, micro details, realistic shading, complex lighting, intricate linework, realistic textures, smooth skin details, natural shadows, subtle bloom, soft shading, crisp outlines, vibrant colors, rich saturation, color harmony, balanced contrast, very aesthetic"
+                    "0.9::artist:gomennasai::, 1.1::artist:mannack::, 1.4::artist:higashiyama shou::, 1.2::artist:horideiyasumi::, 1.3::artist:hiro (dismaless)::, 0.9::artist:healthyman::, year 2025, 1::extremely detailed 8k wallpaper::, 1.1::ultra detailed::, best quality, amazing quality, high resolution, masterpiece, incredibly absurdres, intricate details, highres, 1.2::ambient occlusion::, ray tracing reflections, 1::skin detail::, 1.1::volumetric lighting::, micro details, realistic shading, complex lighting, intricate linework, realistic textures, smooth skin details, natural shadows, subtle bloom, soft shading, crisp outlines, vibrant colors, rich saturation, color harmony, balanced contrast, very aesthetic"
                 ),
                 tags(
                     "NovelAI 冷色调写实厚涂",
-                    "1.25::konya_karasue::, 0.85::wlop, zombie_ke, ciloranko::, 0.7::junpaku_karen, achiki::, 0.65::dizi930::, year 2025, 3::hyperrealistic::, film_grain, -0.6::warm color::, 2::realistic::, amazing quality, very aesthetic, absurdres, masterpiece, amazing, best quality",
+                    "1.25::konya_karasue::, 0.85::wlop, zombie_ke, ciloranko::, 0.7::junpaku_karen, achiki::, 0.65::dizi930::, year 2025, 1.3::hyperrealistic::, film_grain, -0.6::warm color::, 1.2::realistic::, amazing quality, very aesthetic, absurdres, masterpiece, amazing, best quality",
                     "lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page, censored, bad anatomy, bad hands, extra digits, watermark, unfinished, signature"
                 )
             )

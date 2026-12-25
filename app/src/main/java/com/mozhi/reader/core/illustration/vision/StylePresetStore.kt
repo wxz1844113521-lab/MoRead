@@ -258,6 +258,7 @@ class StylePresetStore(private val file: File) {
         val templateIds = templates.mapTo(mutableSetOf()) { it.id }
         val cleaned = raw?.presets.orEmpty()
             .map(::sanitize)
+            .map(::migrateLegacyNovelAiProsePreset)
             .filter { it.id.isNotEmpty() }
             .distinctBy { it.id }
         val presets: List<StylePreset> = when {
@@ -280,6 +281,42 @@ class StylePresetStore(private val file: File) {
         }.toMap()
         return StylePresetFile(SCHEMA_VERSION, global, overrides, presets, seededBuiltIns = true)
     }
+
+    /**
+     * Migrates only presets still carrying the legacy 537-char prose default prefix
+     * (`Modern high-budget Japanese light-novel…`). Custom user tags, names, clean custom negatives,
+     * bound sizes and notes are never overwritten; safe to run repeatedly (idempotent).
+     */
+    internal fun migrateLegacyNovelAiProsePreset(preset: StylePreset): StylePreset {
+        if (!preset.artistTags.trimStart().startsWith(LEGACY_NOVEL_AI_PROSE_PREFIX)) return preset
+        val defaults = BUILT_IN_PRESETS.first { it.id == NOVEL_AI_PRESET_ID }
+        val nextArtist = defaults.artistTags
+        val nextStyle = preset.styleTags.ifBlank { defaults.styleTags }
+        val nextNegative = if (preset.negativeTags.isBlank() || hasNoPrefixNegativeTags(preset.negativeTags)) {
+            defaults.negativeTags
+        } else {
+            preset.negativeTags
+        }
+        val nextName = if (preset.name.isBlank() || preset.name.trim() in LEGACY_NOVEL_AI_DEFAULT_NAMES) {
+            defaults.name
+        } else {
+            preset.name
+        }
+        val migrated = preset.copy(
+            name = nextName,
+            artistTags = nextArtist,
+            styleTags = nextStyle,
+            negativeTags = nextNegative,
+            boundModel = preset.boundModel ?: "nai-diffusion-4-5-full",
+            boundSteps = preset.boundSteps ?: 28,
+            boundScale = preset.boundScale ?: 5.0f,
+            boundSampler = preset.boundSampler ?: "k_euler_ancestral"
+        )
+        return sanitize(migrated)
+    }
+
+    private fun hasNoPrefixNegativeTags(text: String): Boolean =
+        text.split(',', '，', '\n', '\r').any { it.trim().lowercase().startsWith("no ") }
 
     private fun sanitize(preset: StylePreset): StylePreset = preset.copy(
         id = preset.id.trim(),
@@ -308,6 +345,9 @@ class StylePresetStore(private val file: File) {
         const val SCHEMA_VERSION = 2
         const val LORE_ID_PREFIX = "style-preset-"
         private const val BUILT_IN_STAMP = 1_700_000_000_000L
+        private const val NOVEL_AI_PRESET_ID = "builtin-anime-impasto"
+        private const val LEGACY_NOVEL_AI_PROSE_PREFIX = "Modern high-budget Japanese light-novel"
+        private val LEGACY_NOVEL_AI_DEFAULT_NAMES = setOf("日系动漫厚涂", "Anime Impasto", "Novel Ai")
 
         fun loreEntryId(styleId: String): String = "$LORE_ID_PREFIX$styleId"
 
@@ -331,10 +371,19 @@ class StylePresetStore(private val file: File) {
             ),
             StylePreset(
                 id = "builtin-anime-impasto",
-                name = "日系动漫厚涂",
-                artistTags = "anime style, japanese anime, thick paint, impasto illustration, painterly cel, detailed character art",
-                styleTags = "vibrant colors, detailed shading, expressive brush strokes, soft glow, detailed eyes, clean lineart, dramatic lighting, rich texture",
-                negativeTags = "realistic, photo, 3d render, text, watermark, lowres, blurry, bad anatomy, extra fingers",
+                name = "Novel Ai",
+                artistTags = "1.2::artist_collaboration::, 1.4::artist:herohero_(higashi_no_dou)::, " +
+                    "1.1::artist:ginhaha::, 1.1::artist:atdan::, 0.9::artist:mignon::, " +
+                    "0.9::artist:piromizu::, 0.8::artist:xipa::, year_2024, year_2025",
+                styleTags = "clean lineart, delicate shading, soft cel shading, anime coloring, cinematic lighting, " +
+                    "detailed eyes, masterpiece, best quality, amazing quality, very aesthetic, absurdres",
+                negativeTags = "lowres, bad anatomy, bad hands, extra digits, missing fingers, fused fingers, " +
+                    "deformed, text, watermark, signature, username, logo, jpeg artifacts, chromatic aberration, " +
+                    "blurry, worst quality, bad quality, multiple views, chibi, 3d, photorealistic",
+                boundModel = "nai-diffusion-4-5-full",
+                boundSteps = 28,
+                boundScale = 5.0f,
+                boundSampler = "k_euler_ancestral",
                 boundSize = "832x1216",
                 builtIn = true,
                 updatedAt = BUILT_IN_STAMP + 2

@@ -81,7 +81,9 @@ data class FrozenPrompt(
     val targetModelType: DirectorModelType = DirectorModelType.TAG,
     val loreHits: List<FrozenLoreHit> = emptyList(),
     val qualityPrefix: String = "",
-    val characterNegativePrompts: List<String> = emptyList()
+    val characterNegativePrompts: List<String> = emptyList(),
+    /** Non-fatal ST/freeze audit warnings (macro misses, flattened character track, etc.). */
+    val warnings: List<String> = emptyList()
 )
 
 @Serializable

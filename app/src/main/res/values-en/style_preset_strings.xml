@@ -65,7 +65,7 @@
     <string name="style_preset_summary_cfg">CFG %1$s</string>
     <string name="style_preset_builtin_notice">Built-in templates cannot be deleted; duplicate one to customize it.</string>
     <string name="style_preset_builtin_ink_xianxia_name">Ink-Wash Xianxia</string>
-    <string name="style_preset_builtin_anime_impasto_name">Anime Impasto</string>
+    <string name="style_preset_builtin_anime_impasto_name">Novel Ai</string>
     <string name="style_preset_builtin_cinematic_realism_name">Cinematic Realism</string>
     <string name="style_preset_builtin_cyber_neon_name">Cyber Neon Illustration</string>
 </resources>

@@ -70,18 +70,39 @@ class NovelAiImageClient(
         val v45 = model.startsWith("nai-diffusion-4-5")
         val v4 = model.startsWith("nai-diffusion-4")
         val v5 = isV5
-        val promptBudget = if (v5) NOVELAI_V5_PROMPT_PREFLIGHT_CHARS else NOVELAI_PROMPT_PREFLIGHT_CHARS
-        // 中转不保证支持 Vibe / 角色参考，官方端点才声明参考图能力。
-        return ImageCapabilities(maxReferences = if (isOfficial && (v4 || v5)) 3 else 0,
-            maxCharacterReferences = if (isOfficial && (v45 || v5)) 1 else 0,
-            maxCharacters = if (!isOfficial) Int.MAX_VALUE else if (v5) 22 else if (v4) 6 else Int.MAX_VALUE,
-            perCharacterPrompt = isOfficial && (v4 || v5), seed = true, vibe = isOfficial && (v4 || v5),
+        // 通道能力如实声明：原生支持结构化角色分栏/坐标/种子/Vibe；中转只承诺平铺 prompt 透传，
+        // 其他参数在请求体中尽力而为附带并以 savedAudit.wireFields 为准。预算由 token 感知预检接管。
+        if (!isOfficial) {
+            return ImageCapabilities(
+                maxReferences = 0,
+                maxCharacterReferences = 0,
+                maxCharacters = 1,
+                perCharacterPrompt = false,
+                seed = false,
+                vibe = false,
+                exclusiveCharacterAndStyle = true,
+                characterReferenceCost = 5,
+                tags = true,
+                multilingual = false,
+                imageToImage = false,
+                supportsRedrawStrength = false,
+                maxPromptChars = null,
+                maxNegativePromptChars = null,
+                maxCharacterPromptChars = null,
+                promptCharLimitsAreEstimates = false,
+                modelFamily = if (v4 || v5) ModelFamily.NOVELAI_V4 else ModelFamily.NOVELAI_LEGACY
+            )
+        }
+        return ImageCapabilities(maxReferences = if (v4 || v5) 3 else 0,
+            maxCharacterReferences = if (v45 || v5) 1 else 0,
+            maxCharacters = if (v5) 22 else if (v4) 6 else Int.MAX_VALUE,
+            perCharacterPrompt = v4 || v5, seed = true, vibe = v4 || v5,
             exclusiveCharacterAndStyle = true, characterReferenceCost = 5, tags = true, multilingual = v5,
-            imageToImage = isOfficial, supportsRedrawStrength = isOfficial,
-            maxPromptChars = promptBudget,
-            maxNegativePromptChars = promptBudget,
-            maxCharacterPromptChars = promptBudget,
-            promptCharLimitsAreEstimates = true,
+            imageToImage = true, supportsRedrawStrength = true,
+            maxPromptChars = null,
+            maxNegativePromptChars = null,
+            maxCharacterPromptChars = null,
+            promptCharLimitsAreEstimates = false,
             modelFamily = if (v4 || v5) ModelFamily.NOVELAI_V4 else ModelFamily.NOVELAI_LEGACY)
     }
 
@@ -189,22 +210,51 @@ class NovelAiImageClient(
     private suspend fun generateViaRelay(input: ImageRequest, size: String): GeneratedImage {
         val (width, height) = parseNovelAiSize(size, maxPixelArea)
         val rawPrompt = mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, input.prompt))
-        val prompt = (if (capabilities.multilingual) rawPrompt else ImageClientSupport.sanitizeEnglishTags(rawPrompt))
+        val preparedPrompt = (if (capabilities.multilingual) rawPrompt else ImageClientSupport.sanitizeEnglishTags(rawPrompt))
             .let(NovelAiPromptGuard::fixNumericWeightSpacing)
-        requirePromptBudget("主提示词", prompt)
-        val request = relayRequest("NovelAI relay",
-            linkedMapOf<String, JsonElement>(
-                "model" to JsonPrimitive(model),
-                "prompt" to JsonPrimitive(prompt),
-                "size" to JsonPrimitive("${width}x$height"),
-                // 该中转只接受 n=1，逐张循环由 generateImages(request) 负责。
-                "n" to JsonPrimitive(1),
-                "response_format" to JsonPrimitive("b64_json")
+        val preparedNegative = NovelAiTokenBudget.enforceBudget(
+            NovelAiRelayPayload.resolveNegative(
+                input.negative, negativePrompt, exactPrompts,
+                modelFamilyIsV4 = capabilities.modelFamily == ModelFamily.NOVELAI_V4
             )
+                .let(NovelAiPromptGuard::fixNumericWeightSpacing),
+            NovelAiTokenBudget.NEGATIVE_TOKEN_BUDGET,
+            "负面提示词"
         )
-        // 已关闭中转失败后的静默 simplifyEnglishTags 删词重试：失败时直接抛错并保留原始提示词，
-        // 避免悄悄丢掉原文动作、服装与细节。
-        return requestRelayImage(request) { _, _ -> MAX_IMAGE_ATTEMPTS }
+        var baseBudget = NovelAiTokenBudget.BASE_TOKEN_BUDGET
+        var currentPrompt = NovelAiTokenBudget.enforceBudget(preparedPrompt, baseBudget, "主提示词")
+        for (tokenAttempt in 0 until 2) {
+            val fields = NovelAiRelayPayload.build(
+                model = model,
+                prompt = currentPrompt,
+                negative = preparedNegative,
+                size = "${width}x$height",
+                generation = input.generation,
+                freeTierOnly = freeTierOnly,
+                seed = input.seed
+            )
+            val request = relayRequest("NovelAI relay", fields)
+            try {
+                return requestRelayImage(request) { _, _ -> MAX_IMAGE_ATTEMPTS }
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                if (tokenAttempt == 0 && NovelAiRelayPayload.isRetryableTokenLimitError(error)) {
+                    val reportedLimit = NovelAiRelayPayload.tokenLimitErrorFrom(error)?.limitTokens ?: 512
+                    baseBudget = NovelAiTokenBudget.tighterRetryBudget(reportedLimit, NovelAiTokenBudget.estimateTokens(currentPrompt))
+                    currentPrompt = NovelAiTokenBudget.enforceBudget(preparedPrompt, baseBudget, "主提示词")
+                    continue
+                }
+                if (tokenAttempt == 1 && NovelAiRelayPayload.isRetryableTokenLimitError(error)) {
+                    throw AiClientException.Http(
+                        400,
+                        "中转提示词超出服务端 token 上限（已按约 $baseBudget token 预算自动精简并重试一次仍被拒绝）。" +
+                            "请在「设置 → 生图 API」减少固定正面词/画风 tag，或精简提示词后重试。原始错误：${(error as AiClientException.Http).detail.orEmpty()}"
+                    )
+                }
+                throw error
+            }
+        }
+        throw AiClientException.Empty()
     }
 
     private suspend fun relayRequest(label: String, fields: LinkedHashMap<String, JsonElement>): Request {
@@ -339,115 +389,59 @@ class NovelAiImageClient(
             "负面提示词"
         )
         val isV4 = capabilities.perCharacterPrompt
-        require(request.characterPrompts.size <= capabilities.maxCharacters) { "当前 NovelAI 模型的出场人物数量已达上限" }
-        requirePromptBudget("主提示词", effectivePrompt)
-        requirePromptBudget("负面提示词", negative)
+        if (isV4) {
+            require(request.characterPrompts.size <= capabilities.maxCharacters) { "当前 NovelAI 模型的出场人物数量已达上限" }
+        }
+        val budgetedPrompt = NovelAiTokenBudget.enforceBudget(
+            effectivePrompt, NovelAiTokenBudget.BASE_TOKEN_BUDGET, "主提示词"
+        )
+        val budgetedNegative = NovelAiTokenBudget.enforceBudget(
+            negative, NovelAiTokenBudget.NEGATIVE_TOKEN_BUDGET, "负面提示词"
+        )
         val preparedCharacters = request.characterPrompts.mapIndexed { index, character ->
-            NovelAiPromptGuard.cleanCharacterCaption(prepare(character, "人物提示词")).also {
-                requirePromptBudget("人物 ${index + 1} 提示词", it)
-            }
+            val cleaned = NovelAiPromptGuard.cleanCharacterCaption(prepare(character, "人物提示词"))
+            NovelAiTokenBudget.enforceBudget(
+                cleaned, NovelAiTokenBudget.CHARACTER_TOKEN_BUDGET, "人物 ${index + 1} 提示词", isCharacter = true
+            )
         }
         val preparedCharacterNegatives = if (isV4 && preparedCharacters.isNotEmpty() &&
             request.characterNegativePrompts.any { it.isNotBlank() }
         ) {
             preparedCharacters.indices.map { index ->
                 val rawUc = request.characterNegativePrompts.getOrElse(index) { "" }
-                if (rawUc.isBlank()) "" else NovelAiPromptGuard.cleanCharacterCaption(prepare(rawUc, "人物负面提示词")).also {
-                    requirePromptBudget("人物 ${index + 1} 负面提示词", it)
+                if (rawUc.isBlank()) "" else {
+                    val cleanedUc = NovelAiPromptGuard.cleanCharacterCaption(prepare(rawUc, "人物负面提示词"))
+                    NovelAiTokenBudget.enforceBudget(
+                        cleanedUc, NovelAiTokenBudget.CHARACTER_TOKEN_BUDGET, "人物 ${index + 1} 负面提示词", isCharacter = true
+                    )
                 }
             }
         } else {
             emptyList()
         }
-        val requestedSteps = request.generation?.steps ?: steps
-        val effectiveSteps = if (freeTierOnly) requestedSteps.coerceIn(1, NovelAiPromptGuard.FREE_TIER_MAX_STEPS)
-            else requestedSteps.coerceIn(1, 50)
-        val effectiveSampler = (request.generation?.sampler ?: sampler).trim().ifBlank { DEFAULT_SAMPLER }
-        val parameters = linkedMapOf<String, JsonElement>(
-            "width" to JsonPrimitive(width),
-            "height" to JsonPrimitive(height),
-            "scale" to JsonPrimitive((request.generation?.scale ?: scale).coerceIn(0f, 10f)),
-            "sampler" to JsonPrimitive(effectiveSampler),
-            "steps" to JsonPrimitive(effectiveSteps),
-            "n_samples" to JsonPrimitive(1),
-            "ucPreset" to JsonPrimitive(3),
-            "qualityToggle" to JsonPrimitive(false),
-            "dynamic_thresholding" to JsonPrimitive(false),
-            "legacy_uc" to JsonPrimitive(false),
-            "cfg_rescale" to JsonPrimitive(0),
-            "negative_prompt" to JsonPrimitive(negative)
+        val parameters = NovelAiNativePayload.parameters(
+            request = request,
+            width = width,
+            height = height,
+            budgetedPrompt = budgetedPrompt,
+            budgetedNegative = budgetedNegative,
+            preparedCharacters = preparedCharacters,
+            preparedCharacterNegatives = preparedCharacterNegatives,
+            defaultSteps = steps,
+            defaultScale = scale,
+            defaultSampler = sampler,
+            isV4 = isV4,
+            isV5 = isV5,
+            capabilities = capabilities,
+            freeTierOnly = freeTierOnly,
+            isMultilingual = multilingual
         )
-        if (effectiveSampler != "ddim_v3") {
-            parameters["noise_schedule"] = JsonPrimitive("karras")
-        }
-        request.seed?.let { parameters["seed"] = JsonPrimitive(it and 0xffffffffL) }
-        request.mask?.let { mask ->
-            require(request.imageToImage) { "局部重绘需要一张原图" }
-            require(mask.isNotEmpty()) { "局部重绘蒙版不能为空" }
-            validateInfillMask(
-                mask = mask,
-                targetWidth = width,
-                targetHeight = height,
-                reference = request.references.singleOrNull()?.bytes
-            )
-        }
-        if (request.imageToImage) {
-            require(request.references.size == 1) { "图生图需要一张原图" }
-            parameters["image"] = JsonPrimitive(Base64.getEncoder().encodeToString(request.references.single().bytes))
-            parameters["strength"] = JsonPrimitive(request.redrawStrength.coerceIn(0f, 1f))
-            parameters["noise"] = JsonPrimitive(0f)
-            parameters["extra_noise_seed"] = JsonPrimitive(request.seed?.and(0xffffffffL) ?: Random.nextLong(0x100000000L))
-            // NovelAI infill: a mask where white pixels are repainted and black pixels stay untouched.
-            request.mask?.let { mask -> parameters["mask"] = JsonPrimitive(Base64.getEncoder().encodeToString(mask)) }
-        }
-        val referenceInputs = request.references.takeUnless { request.imageToImage }.orEmpty()
-        val characterRefs = referenceInputs.filter { it.spec.kind == ReferenceKind.CHARACTER }
-        val styleRefs = referenceInputs.filter { it.spec.kind == ReferenceKind.STYLE }
-        require(characterRefs.size <= capabilities.maxCharacterReferences)
-        require(characterRefs.isEmpty() || styleRefs.isEmpty()) { "角色参考不能与 Vibe 同时使用" }
-        if (characterRefs.isNotEmpty()) {
-            parameters.putAll(novelAiCharacterReferenceParameters(characterRefs, isV5))
-        }
-        if (styleRefs.isNotEmpty()) {
-            require(capabilities.vibe && styleRefs.all { it.encodedVibe })
-            parameters["reference_image_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(Base64.getEncoder().encodeToString(it.bytes)) })
-            parameters["reference_information_extracted_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(1f) })
-            parameters["reference_strength_multiple"] = JsonArray(styleRefs.map { JsonPrimitive(it.spec.strength.coerceIn(0f, 1f)) })
-        }
-        parameters.putAll(
-            NovelAiPayloadSupport.vibeTransferFields(
-                request.vibeTransfers, capabilities, freeTierOnly,
-                hasCharRefs = characterRefs.isNotEmpty(), hasStyleRefs = styleRefs.isNotEmpty()
-            )
-        )
-        if (isV4) {
-            parameters.putAll(
-                NovelAiPayloadSupport.structuredPromptFields(
-                    effectivePrompt, negative, preparedCharacters, request.characterCenters,
-                    paramsVersion = if (multilingual) 4 else 3,
-                    tagHintQt = if (multilingual) 1 else null,
-                    characterNegativePrompts = preparedCharacterNegatives
-                )
-            )
-        }
-        val isV4OrV5 = model.startsWith("nai-diffusion-4") || isV5
-        if ((isV4 || isV4OrV5) && effectiveSampler == DEFAULT_SAMPLER) {
-            parameters["prefer_brownian"] = JsonPrimitive(true)
-            parameters["deliberate_euler_ancestral_bug"] = JsonPrimitive(false)
-        }
         return JsonObject(mapOf(
-            "input" to JsonPrimitive(effectivePrompt),
+            "input" to JsonPrimitive(budgetedPrompt),
             "model" to JsonPrimitive(model),
             "action" to JsonPrimitive(if (request.mask != null) "infill" else if (request.imageToImage) "img2img" else "generate"),
             "parameters" to JsonObject(parameters)
         ))
-    }
-
-    private fun requirePromptBudget(label: String, value: String) {
-        val maxChars = capabilities.maxPromptChars ?: NOVELAI_PROMPT_PREFLIGHT_CHARS
-        require(value.length <= maxChars) {
-            "$label ${value.length} 字符，超过 NovelAI 单字段约 $maxChars 字符的预检预算。提示词未被裁短，也未发送请求；请手动压缩后重试。该预算是 token 限制的保守字符估算，不等同于服务端精确上限。"
-        }
     }
 
     /** Official /ai/encode-vibe returns binary. Caller caches by image hash + model + extraction. */

@@ -127,8 +127,9 @@ internal fun imageHttpError(code: Int, detail: String?): AiClientException {
         "面积上限" in raw ->
             "图片尺寸超过服务端面积上限（约 1536x2048），请改用 832x1216、1024x1024 等常用尺寸"
         "token 超限" in raw || "token limit" in lower || "too long" in lower ||
-            "maximum context" in lower || "超出长度" in raw || "超过最大" in raw ->
-            "提示词过长，超过该服务的单侧 token 上限；请精简提示词或减少固定正面词"
+            "maximum context" in lower || "超出长度" in raw || "超过最大" in raw ||
+            NovelAiTokenBudget.isTokenLimitDetail(raw) ->
+            "提示词过长，超过该服务的单侧 token 上限（如 512 token）；已尝试按 token 预算精简，若仍失败请减少固定正面词或画风 tag"
         "prompt 必填" in raw || "prompt is required" in lower || "missing prompt" in lower ->
             "该中转没有收到提示词，可能不支持当前请求格式；请把服务商切换为「OpenAI 兼容 · 生图端点」后重试"
         code in TRANSIENT_IMAGE_CODES ->

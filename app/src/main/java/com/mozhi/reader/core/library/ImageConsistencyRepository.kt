@@ -382,7 +382,7 @@ class ImageConsistencyRepository @Inject constructor(
             "场景整理失败，已阻止生图请求。请检查提示词模型配置后重新整理场景。"
         }
         val caps = client.capabilities
-        require(recipe.cast.size <= caps.maxCharacters) { "当前模型支持的出场人物数量不足，请减少出场人物" }
+        require(recipe.cast.isEmpty() || (caps.maxCharacters > 0 && (recipe.cast.size <= caps.maxCharacters || !caps.perCharacterPrompt))) { "当前模型支持的出场人物数量不足，请减少出场人物" }
         val assembled = RecipeAssembler.assemble(recipe, caps)
         var prompt = assembled.prompt
         var characterPrompts = assembled.characterPrompts
@@ -460,7 +460,9 @@ class ImageConsistencyRepository @Inject constructor(
                 limitsAreEstimates = caps.promptCharLimitsAreEstimates,
                 macroResolved = macroResolved,
                 translatedToEnglish = converted,
-                characterTrackSupported = caps.perCharacterPrompt || characterPrompts.isEmpty(),
+                characterTrackSupported = caps.perCharacterPrompt || (
+                    recipe.frozenCharacterPrompts.isNullOrEmpty() && recipe.characterPrompts.isEmpty() && recipe.cast.isEmpty()
+                ),
                 referenceCount = refs.size
             ))
     }

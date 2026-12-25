@@ -35,7 +35,16 @@ object StPresetFrozenPrompt {
     ): FrozenPrompt {
         val snapshot = input.stDirector ?: error("这不是 ST 多图导演会话。")
         val preset = input.director
-        val image = stImageForShot(input, shot)
+        val rawImage = stImageForShot(input, shot)
+        // 冻结兜底：即使未经宿主 expandDollarMarkers，也不把未展开的 JSON/$ 宏残渣带进冻结提示词。
+        val image = rawImage.copy(
+            sceneComposition = StChatu8Compat.expandDollarPlaceholders(
+                rawImage.sceneComposition, emptyMap(), emptyMap()
+            ),
+            characters = rawImage.characters.map {
+                it.copy(prompt = StChatu8Compat.expandDollarPlaceholders(it.prompt, emptyMap(), emptyMap()))
+            }
+        )
         val scene = normalizeStPromptText(image.sceneComposition, capabilities.multilingual, tags = capabilities.tags)
         val sortedCharacters = image.characters.sortedBy { it.index }
         var characters = sortedCharacters
@@ -118,6 +127,14 @@ object StPresetFrozenPrompt {
         val filteredRefVersions = input.recipe.referenceVersions.filterKeys { id ->
             filteredReferences.any { it.assetId == id }
         }
+        val trackAudit = StCharacterTrackAudit.evaluate(
+            hadCharacterBlocks = rawImage.characters.isNotEmpty(),
+            perCharacterPrompt = capabilities.perCharacterPrompt,
+            keptCharacterCount = characters.size,
+            existingWarnings = snapshot.warnings
+        )
+        val freezeWarnings = trackAudit.warnings
+        val trackEvidence = trackAudit.evidence
         val recipe = input.recipe.copy(
             cast = emptyList(),
             style = input.recipe.style.copy(tags = "", natural = "", negative = negative),
@@ -128,6 +145,7 @@ object StPresetFrozenPrompt {
             characterNegativePrompts = perCharacterNegatives,
             references = filteredReferences,
             referenceVersions = filteredRefVersions,
+            evidence = (input.recipe.evidence + trackEvidence).distinctBy { Triple(it.source, it.value, it.reason) },
             exactRequest = true,
             savedAudit = null
         )
@@ -170,7 +188,8 @@ object StPresetFrozenPrompt {
             targetModelType = preset.targetModelType,
             loreHits = snapshot.loreHits,
             qualityPrefix = preset.qualityPrefix,
-            characterNegativePrompts = perCharacterNegatives
+            characterNegativePrompts = perCharacterNegatives,
+            warnings = freezeWarnings
         )
     }
 
