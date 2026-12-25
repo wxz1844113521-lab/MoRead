@@ -187,11 +187,7 @@ internal fun BookDetailMoreInfoSheet(
                 )
             }
             item {
-                FrostedSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 6.dp
-                ) {
+                BookDetailPaperCard(radiusDp = 18) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             stringResource(R.string.i18n_cleanup_reading_heatmap),

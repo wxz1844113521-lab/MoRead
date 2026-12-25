@@ -3,8 +3,6 @@ package com.mozhi.reader.feature.illustrationv2.center
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,7 +18,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,7 +74,6 @@ internal fun StylePresetEditorSheet(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StylePresetEditorContent(
     initial: StylePreset,
@@ -110,12 +106,19 @@ internal fun StylePresetEditorContent(
     }
 
     Column(
-        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .navigationBarsPadding().padding(horizontal = 4.dp).padding(bottom = 16.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 6.dp)
+            .padding(bottom = 16.dp)
             .testTag("style-preset-sheet"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
                 stringResource(if (isNew) R.string.style_preset_new else R.string.style_preset_edit),
                 style = MaterialTheme.typography.titleMedium,
@@ -134,136 +137,157 @@ internal fun StylePresetEditorContent(
             Text(
                 stringResource(R.string.style_preset_error_generic),
                 color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
-        OutlinedTextField(
-            value = artistText,
-            onValueChange = { artistText = it },
-            enabled = !busy,
-            minLines = 3,
-            maxLines = 6,
-            shape = RoundedCornerShape(14.dp),
-            label = { Text(stringResource(R.string.style_preset_field_artist_merged)) },
-            textStyle = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = FontFamily.Monospace,
-                lineHeight = 18.sp
-            ),
-            modifier = Modifier.fillMaxWidth().testTag("style-preset-field-artist")
-        )
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            enabled = !busy,
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            label = { Text(stringResource(R.string.style_preset_field_name)) },
-            placeholder = { Text(stringResource(R.string.style_preset_field_name_hint)) },
-            modifier = Modifier.fillMaxWidth().testTag("style-preset-field-name")
-        )
-        OutlinedTextField(
-            value = note,
-            onValueChange = { note = it },
-            enabled = !busy,
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            label = { Text(stringResource(R.string.style_preset_field_note)) },
-            placeholder = { Text(stringResource(R.string.style_preset_field_note_placeholder)) },
-            modifier = Modifier.fillMaxWidth().testTag("style-preset-field-note")
-        )
-        OutlinedTextField(
-            value = negative,
-            onValueChange = { negative = it },
-            enabled = !busy,
-            minLines = 1,
-            maxLines = 3,
-            shape = RoundedCornerShape(14.dp),
-            label = { Text(stringResource(R.string.style_preset_field_negative_tags)) },
-            placeholder = { Text(stringResource(R.string.style_preset_field_negative_placeholder)) },
-            modifier = Modifier.fillMaxWidth().testTag("style-preset-field-negative")
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                stringResource(R.string.style_preset_size_title),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            // 5 档像素尺寸统一走单行横向滚动：不换行，也不会出现第 5 颗孤立掉到第二行。
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                    .testTag("style-preset-size-row"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+
+        // High-frequency group: prompt, name, and single-row aspect size selector.
+        PaperInkSectionHeader(title = stringResource(R.string.v140_style_editor_prompt_group))
+        PaperInkGroupCard {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                StylePresetPill(
-                    label = stringResource(R.string.style_preset_size_follow),
-                    selected = sizeChoice == STYLE_SIZE_FOLLOW,
+                PaperInkInputField(
+                    value = artistText,
+                    onValueChange = { artistText = it },
                     enabled = !busy,
-                    onClick = { sizeChoice = STYLE_SIZE_FOLLOW },
-                    modifier = Modifier.testTag("style-preset-size-follow")
+                    minLines = 3,
+                    maxLines = 5,
+                    label = { Text(stringResource(R.string.style_preset_field_artist_merged)) },
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 18.sp
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("style-preset-field-artist")
                 )
-                StylePresetPill(
-                    label = stringResource(R.string.style_preset_size_832x1216),
-                    selected = sizeChoice == "832x1216",
-                    enabled = !busy,
-                    onClick = { sizeChoice = "832x1216" },
-                    modifier = Modifier.testTag("style-preset-size-832x1216")
-                )
-                StylePresetPill(
-                    label = stringResource(R.string.style_preset_size_1216x832),
-                    selected = sizeChoice == "1216x832",
-                    enabled = !busy,
-                    onClick = { sizeChoice = "1216x832" },
-                    modifier = Modifier.testTag("style-preset-size-1216x832")
-                )
-                StylePresetPill(
-                    label = stringResource(R.string.style_preset_size_1024x1024),
-                    selected = sizeChoice == "1024x1024",
-                    enabled = !busy,
-                    onClick = { sizeChoice = "1024x1024" },
-                    modifier = Modifier.testTag("style-preset-size-1024x1024")
-                )
-                StylePresetPill(
-                    label = stringResource(R.string.style_preset_size_custom),
-                    selected = sizeChoice == STYLE_SIZE_CUSTOM,
-                    enabled = !busy,
-                    onClick = { sizeChoice = STYLE_SIZE_CUSTOM },
-                    modifier = Modifier.testTag("style-preset-size-custom")
-                )
-            }
-            if (sizeChoice == STYLE_SIZE_CUSTOM) {
-                OutlinedTextField(
-                    value = customSize,
-                    onValueChange = { customSize = it },
+                PaperInkInputField(
+                    value = name,
+                    onValueChange = { name = it },
                     enabled = !busy,
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    placeholder = { Text(stringResource(R.string.style_preset_size_custom_placeholder)) },
-                    modifier = Modifier.fillMaxWidth().testTag("style-preset-field-size-custom")
+                    label = { Text(stringResource(R.string.style_preset_field_name)) },
+                    placeholder = { Text(stringResource(R.string.style_preset_field_name_hint)) },
+                    modifier = Modifier.fillMaxWidth().testTag("style-preset-field-name")
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val portrait = stringResource(R.string.style_preset_size_custom_1024x1536)
-                    val landscape = stringResource(R.string.style_preset_size_custom_1536x1024)
-                    StylePresetPill(
-                        label = portrait,
-                        selected = normalizeStylePixelSize(customSize) == "1024x1536",
-                        enabled = !busy,
-                        onClick = { customSize = portrait },
-                        modifier = Modifier.testTag("style-preset-size-custom-1024x1536")
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        stringResource(R.string.style_preset_size_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 2.dp)
                     )
-                    StylePresetPill(
-                        label = landscape,
-                        selected = normalizeStylePixelSize(customSize) == "1536x1024",
-                        enabled = !busy,
-                        onClick = { customSize = landscape },
-                        modifier = Modifier.testTag("style-preset-size-custom-1536x1024")
-                    )
+                    // 5 pixel-size presets stay on a single horizontally scrollable row.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("style-preset-size-row"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StylePresetPill(
+                            label = stringResource(R.string.style_preset_size_follow),
+                            selected = sizeChoice == STYLE_SIZE_FOLLOW,
+                            enabled = !busy,
+                            onClick = { sizeChoice = STYLE_SIZE_FOLLOW },
+                            modifier = Modifier.testTag("style-preset-size-follow")
+                        )
+                        StylePresetPill(
+                            label = stringResource(R.string.style_preset_size_832x1216),
+                            selected = sizeChoice == "832x1216",
+                            enabled = !busy,
+                            onClick = { sizeChoice = "832x1216" },
+                            modifier = Modifier.testTag("style-preset-size-832x1216")
+                        )
+                        StylePresetPill(
+                            label = stringResource(R.string.style_preset_size_1216x832),
+                            selected = sizeChoice == "1216x832",
+                            enabled = !busy,
+                            onClick = { sizeChoice = "1216x832" },
+                            modifier = Modifier.testTag("style-preset-size-1216x832")
+                        )
+                        StylePresetPill(
+                            label = stringResource(R.string.style_preset_size_1024x1024),
+                            selected = sizeChoice == "1024x1024",
+                            enabled = !busy,
+                            onClick = { sizeChoice = "1024x1024" },
+                            modifier = Modifier.testTag("style-preset-size-1024x1024")
+                        )
+                        StylePresetPill(
+                            label = stringResource(R.string.style_preset_size_custom),
+                            selected = sizeChoice == STYLE_SIZE_CUSTOM,
+                            enabled = !busy,
+                            onClick = { sizeChoice = STYLE_SIZE_CUSTOM },
+                            modifier = Modifier.testTag("style-preset-size-custom")
+                        )
+                    }
+                    if (sizeChoice == STYLE_SIZE_CUSTOM) {
+                        PaperInkInputField(
+                            value = customSize,
+                            onValueChange = { customSize = it },
+                            enabled = !busy,
+                            singleLine = true,
+                            placeholder = { Text(stringResource(R.string.style_preset_size_custom_placeholder)) },
+                            modifier = Modifier.fillMaxWidth().testTag("style-preset-field-size-custom")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val portrait = stringResource(R.string.style_preset_size_custom_1024x1536)
+                            val landscape = stringResource(R.string.style_preset_size_custom_1536x1024)
+                            StylePresetPill(
+                                label = portrait,
+                                selected = normalizeStylePixelSize(customSize) == "1024x1536",
+                                enabled = !busy,
+                                onClick = { customSize = portrait },
+                                modifier = Modifier.testTag("style-preset-size-custom-1024x1536")
+                            )
+                            StylePresetPill(
+                                label = landscape,
+                                selected = normalizeStylePixelSize(customSize) == "1536x1024",
+                                enabled = !busy,
+                                onClick = { customSize = landscape },
+                                modifier = Modifier.testTag("style-preset-size-custom-1536x1024")
+                            )
+                        }
+                    }
                 }
             }
         }
+
+        // Secondary group kept compact and quiet so the sheet fits cleanly on screen.
+        PaperInkSectionHeader(title = stringResource(R.string.v140_style_editor_optional_group))
+        PaperInkGroupCard {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PaperInkInputField(
+                    value = note,
+                    onValueChange = { note = it },
+                    enabled = !busy,
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.style_preset_field_note)) },
+                    placeholder = { Text(stringResource(R.string.style_preset_field_note_placeholder)) },
+                    modifier = Modifier.fillMaxWidth().testTag("style-preset-field-note")
+                )
+                PaperInkInputField(
+                    value = negative,
+                    onValueChange = { negative = it },
+                    enabled = !busy,
+                    minLines = 1,
+                    maxLines = 2,
+                    label = { Text(stringResource(R.string.style_preset_field_negative_tags)) },
+                    placeholder = { Text(stringResource(R.string.style_preset_field_negative_placeholder)) },
+                    modifier = Modifier.fillMaxWidth().testTag("style-preset-field-negative")
+                )
+            }
+        }
+
+        // Low-frequency model / sampler / steps / CFG parameters stay collapsed by default.
         StylePresetBindingEditor(
             state = binding,
             enabled = !busy,
@@ -271,6 +295,7 @@ internal fun StylePresetEditorContent(
             onSizeFilled = { size -> fillSize(size) },
             modifier = Modifier.fillMaxWidth()
         )
+
         Button(
             onClick = {
                 val cleanedArtist = artistText.trim()
@@ -295,7 +320,10 @@ internal fun StylePresetEditorContent(
             },
             enabled = canSave,
             shape = RoundedCornerShape(999.dp),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("style-preset-save")
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("style-preset-save")
         ) {
             Text(
                 stringResource(R.string.style_preset_save_style),

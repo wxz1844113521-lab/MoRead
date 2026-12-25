@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,18 +12,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,14 +48,15 @@ import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.core.illustration.vision.composeStylePrompt
 import com.mozhi.reader.core.illustration.vision.effectivePixelSize
 import com.mozhi.reader.feature.illustrationv2.FoldSection
+import com.mozhi.reader.ui.theme.isDarkTheme
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Lightweight art-style preset block on the lore page: shows the active style for this book,
- * supports one-tap switching (global default or per-book override) and paper-ink editor sheet.
+ * Lightweight paper-ink art-style preset block: shows the active style for this book
+ * with quiet grouped cards, compact one-line model/size summary and one-tap switching.
  */
 @Composable
 internal fun StylePresetSection(
@@ -116,166 +117,204 @@ internal fun StylePresetSection(
         summary = summary,
         count = state.presets.size,
         initiallyExpanded = true,
+        bordered = false,
         testTag = "center-style-preset-section",
         modifier = modifier
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.style_preset_section_desc),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (failed) CenterBanner(stringResource(R.string.style_preset_error_generic), error = true)
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
-                    selected = !hasOverride,
-                    enabled = canEdit,
-                    onClick = { if (hasOverride) mutate({ store.clearBookStyle(bookId) }) },
-                    label = { Text(stringResource(R.string.style_preset_mode_follow_global)) },
-                    modifier = Modifier.testTag("style-preset-mode-global")
-                )
-                FilterChip(
-                    selected = hasOverride,
-                    enabled = canEdit,
-                    onClick = {
-                        if (!hasOverride) {
-                            val target = active?.id ?: fallbackId
-                            if (target != null) mutate({ store.setBookStyle(bookId, target) })
-                        }
-                    },
-                    label = { Text(stringResource(R.string.style_preset_mode_book_specific)) },
-                    modifier = Modifier.testTag("style-preset-mode-book")
-                )
-                Box(Modifier.weight(1f))
-                OutlinedButton(
+                val trackColor = if (isDarkTheme()) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(trackColor)
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PaperInkModePill(
+                        label = globalLabel,
+                        selected = !hasOverride,
+                        enabled = canEdit,
+                        onClick = { if (hasOverride) mutate({ store.clearBookStyle(bookId) }) },
+                        modifier = Modifier.testTag("style-preset-mode-global")
+                    )
+                    PaperInkModePill(
+                        label = bookLabel,
+                        selected = hasOverride,
+                        enabled = canEdit,
+                        onClick = {
+                            if (!hasOverride) {
+                                val target = active?.id ?: fallbackId
+                                if (target != null) mutate({ store.setBookStyle(bookId, target) })
+                            }
+                        },
+                        modifier = Modifier.testTag("style-preset-mode-book")
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(
                     enabled = canEdit,
                     onClick = {
                         failed = false
                         editingIsNew = true
                         editing = StylePreset(id = "custom-${UUID.randomUUID()}", name = "", builtIn = false)
                     },
-                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier.testTag("style-preset-new")
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.style_preset_new), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        stringResource(R.string.style_preset_new),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-            state.presets.forEach { preset ->
-                key(preset.id) {
-                    val displayName = stylePresetName(preset)
-                    var menu by remember(preset.id) { mutableStateOf(false) }
-                    val selected = active?.id == preset.id
-                    val promptPreview = stylePresetPromptPreview(preset)
-                    val bindingSummary = stylePresetRowMeta(preset)
-                    Row(
-                        Modifier.fillMaxWidth().testTag("style-preset-row-${preset.id}")
-                            .clickable(enabled = canEdit) { selectPreset(preset) }
-                            .padding(vertical = 1.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = selected,
-                            enabled = canEdit,
-                            onClick = { selectPreset(preset) },
-                            modifier = Modifier.size(34.dp)
-                        )
-                        Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                            Text(
-                                displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+
+            PaperInkGroupCard {
+                state.presets.forEachIndexed { index, preset ->
+                    key(preset.id) {
+                        val displayName = stylePresetName(preset)
+                        val selected = active?.id == preset.id
+                        val bindingSummary = stylePresetRowMeta(preset)
+                        val promptPreview = stylePresetPromptPreview(preset)
+                        val compactLine = bindingSummary.ifBlank { promptPreview }
+                        var menu by remember(preset.id) { mutableStateOf(false) }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+                                    else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                                )
+                                .testTag("style-preset-row-${preset.id}")
+                                .clickable(enabled = canEdit) { selectPreset(preset) }
+                                .padding(start = 6.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                enabled = canEdit,
+                                onClick = { selectPreset(preset) },
+                                modifier = Modifier.size(34.dp)
                             )
-                            if (promptPreview.isNotBlank()) {
-                                Text(
-                                    promptPreview,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("style-preset-prompt-${preset.id}")
-                                )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (selected) {
+                                        PaperInkTinyBadge(
+                                            label = stringResource(R.string.v140_style_selected_badge)
+                                        )
+                                    }
+                                }
+                                if (compactLine.isNotBlank()) {
+                                    Text(
+                                        compactLine,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag(
+                                            if (bindingSummary.isNotBlank()) "style-preset-meta-${preset.id}"
+                                            else "style-preset-prompt-${preset.id}"
+                                        )
+                                    )
+                                }
                             }
-                            if (bindingSummary.isNotBlank()) {
-                                Text(
-                                    bindingSummary,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("style-preset-meta-${preset.id}")
-                                )
+                            Box {
+                                IconButton(
+                                    enabled = canEdit,
+                                    onClick = { menu = true },
+                                    modifier = Modifier.size(34.dp).testTag("style-preset-more-${preset.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.MoreVert,
+                                        contentDescription = stringResource(R.string.style_preset_action_more),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.style_preset_action_edit)) },
+                                        onClick = {
+                                            menu = false
+                                            failed = false
+                                            editingIsNew = false
+                                            editing = preset
+                                        },
+                                        modifier = Modifier.testTag("style-preset-edit-${preset.id}")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.style_preset_action_duplicate)) },
+                                        onClick = {
+                                            menu = false
+                                            val copyName = context.getString(R.string.style_preset_copy_name, displayName)
+                                            mutate({ store.duplicatePreset(preset.id, copyName) })
+                                        },
+                                        modifier = Modifier.testTag("style-preset-duplicate-${preset.id}")
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(R.string.style_preset_action_delete),
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        onClick = {
+                                            menu = false
+                                            pendingDelete = preset
+                                        },
+                                        modifier = Modifier.testTag("style-preset-delete-${preset.id}")
+                                    )
+                                }
                             }
                         }
-                        Box {
-                            IconButton(
-                                enabled = canEdit,
-                                onClick = { menu = true },
-                                modifier = Modifier.size(36.dp).testTag("style-preset-more-${preset.id}")
-                            ) {
-                                Icon(
-                                    Icons.Outlined.MoreVert,
-                                    contentDescription = stringResource(R.string.style_preset_action_more),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.style_preset_action_edit)) },
-                                    onClick = {
-                                        menu = false
-                                        failed = false
-                                        editingIsNew = false
-                                        editing = preset
-                                    },
-                                    modifier = Modifier.testTag("style-preset-edit-${preset.id}")
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.style_preset_action_duplicate)) },
-                                    onClick = {
-                                        menu = false
-                                        val copyName = context.getString(R.string.style_preset_copy_name, displayName)
-                                        mutate({ store.duplicatePreset(preset.id, copyName) })
-                                    },
-                                    modifier = Modifier.testTag("style-preset-duplicate-${preset.id}")
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(R.string.style_preset_action_delete),
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    },
-                                    onClick = {
-                                        menu = false
-                                        pendingDelete = preset
-                                    },
-                                    modifier = Modifier.testTag("style-preset-delete-${preset.id}")
-                                )
-                            }
+                        if (index < state.presets.lastIndex) {
+                            PaperInkRowDivider(startIndent = 46.dp)
                         }
                     }
                 }
             }
+
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(
                     enabled = canEdit,
                     onClick = { failed = false; mutate({ store.restoreDefaultPresets() }) },
-                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier.testTag("style-preset-restore-defaults")
                 ) {
                     Text(
                         stringResource(R.string.style_preset_restore_defaults),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -336,8 +375,8 @@ private fun stylePresetRowMeta(preset: StylePreset): String {
     val steps = preset.boundSteps?.let { stringResource(R.string.style_preset_summary_steps, it) }
     val cfg = preset.boundScale?.let { stringResource(R.string.style_preset_summary_cfg, formatStyleScale(it)) }
     val parts = listOfNotNull(
-        stylePixelSizeDisplay(preset.effectivePixelSize()),
         shortStyleModelName(preset.boundModel),
+        stylePixelSizeDisplay(preset.effectivePixelSize()),
         steps,
         cfg
     )

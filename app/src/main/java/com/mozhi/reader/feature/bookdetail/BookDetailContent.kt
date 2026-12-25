@@ -382,13 +382,11 @@ internal fun DetailHero(
             )
         }
         if (description.isNotBlank()) {
-            FrostedSurface(
+            BookDetailPaperCard(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .padding(top = 20.dp, start = 20.dp, end = 20.dp)
                     .clickable { descriptionExpanded = !descriptionExpanded },
-                shape = RoundedCornerShape(moReadMetrics().radiusFor(22)),
-                shadowElevation = 3.dp
+                radiusDp = 18
             ) {
                 Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -616,16 +614,15 @@ internal fun BookAnnotationLimitsCard(
 ) {
     val perBook = autonomy.annotationLimitsByBook[bookId]?.enabled == true
     val effective = autonomy.annotationLimitsFor(bookId)
-    FrostedSurface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(moReadMetrics().radiusFor(24)),
-        shadowElevation = 6.dp
+    BookDetailPaperCard(
+        modifier = modifier,
+        radiusDp = 16
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onOpen)
-                .padding(16.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -664,13 +661,12 @@ internal fun DetailGlance(
     modifier: Modifier = Modifier
 ) {
     val seal = sealColor()
-    FrostedSurface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(moReadMetrics().radiusFor(22)),
-        shadowElevation = 5.dp
+    BookDetailPaperCard(
+        modifier = modifier,
+        radiusDp = 18
     ) {
         Row(
-            modifier = Modifier.padding(vertical = 16.dp),
+            modifier = Modifier.padding(vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             GlanceMetric(formatDuration(totalDurationMs), stringResource(R.string.detail_glance_time), Modifier.weight(1f))
@@ -705,13 +701,12 @@ private fun GlanceDivider() {
 
 @Composable
 internal fun MoreBookDetailsEntry(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FrostedSurface(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(moReadMetrics().radiusFor(22)),
-        shadowElevation = 4.dp
+    BookDetailPaperCard(
+        modifier = modifier.clickable(onClick = onClick),
+        radiusDp = 16
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -823,12 +818,9 @@ internal fun List<NoteEntity>.sortedForReview(): List<NoteEntity> = sortedWith(
 
 @Composable
 internal fun NoteCard(note: NoteEntity, onClick: () -> Unit) {
-    FrostedSurface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(moReadMetrics().radiusFor(20)),
-        shadowElevation = 4.dp
+    BookDetailPaperCard(
+        modifier = Modifier.clickable(onClick = onClick),
+        radiusDp = 16
     ) {
         Row(modifier = Modifier.padding(14.dp)) {
             Box(
@@ -941,10 +933,9 @@ private fun DetailReadingModeEntryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    FrostedSurface(
+    BookDetailPaperCard(
         modifier = modifier.clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(moReadMetrics().radiusFor(18)),
-        shadowElevation = 3.dp
+        radiusDp = 16
     ) {
         Row(
             modifier = Modifier

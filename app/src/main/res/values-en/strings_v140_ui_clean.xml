@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v140 Paper-Ink Cleanup: Style Presets -->
+    <string name="v140_style_selected_badge">Active</string>
+    <string name="v140_style_editor_prompt_group">Style &amp; Basics</string>
+    <string name="v140_style_editor_optional_group">Note &amp; Negative Tags</string>
+    <string name="v140_style_editor_binding_hint">Model, sampler, steps and CFG scale</string>
+    <string name="v140_style_wheel_steps_title">Choose Steps</string>
+    <string name="v140_style_wheel_steps_hint">Leave unset to follow the active scheme</string>
+    <string name="v140_style_wheel_scale_title">Choose CFG Scale</string>
+    <string name="v140_style_wheel_scale_hint">Higher values adhere closer to the prompt (4.5–6.5 typical)</string>
+    <string name="v140_style_wheel_follow_option">Follow</string>
+    <string name="v140_style_binding_steps_row">Steps</string>
+    <string name="v140_style_binding_scale_row">CFG Scale</string>
+
+    <!-- v140 Paper-Ink Cleanup: Illustration Queue -->
+    <string name="v140_queue_section_drawing">Drawing</string>
+    <string name="v140_queue_section_waiting">Waiting</string>
+    <string name="v140_queue_section_failed">Failed · Retry</string>
+    <string name="v140_queue_section_count">%1$d</string>
+    <string name="v140_queue_empty_hint">Background illustration tasks will appear here by stage</string>
+    <string name="v140_queue_stop_now">Stop</string>
+    <string name="v140_queue_retry_once">Retry</string>
+
+    <!-- v140 Paper-Ink Cleanup: Book Detail -->
+    <string name="v140_detail_more_group_title">More tools</string>
+    <string name="v140_detail_more_group_summary">AI companion, annotations, notes and export</string>
+    <string name="v140_detail_more_group_expanded_summary">Tap to collapse secondary tools</string>
+</resources>

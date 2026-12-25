@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v140 纸墨减法：画风预设 -->
+    <string name="v140_style_selected_badge">使用中</string>
+    <string name="v140_style_editor_prompt_group">画风与基础信息</string>
+    <string name="v140_style_editor_optional_group">备注与负面词</string>
+    <string name="v140_style_editor_binding_hint">模型、采样器、步数与引导系数</string>
+    <string name="v140_style_wheel_steps_title">选择步数</string>
+    <string name="v140_style_wheel_steps_hint">留空则跟随当前生图方案</string>
+    <string name="v140_style_wheel_scale_title">选择引导系数 (CFG)</string>
+    <string name="v140_style_wheel_scale_hint">数值越大越贴合提示词，建议 4.5–6.5</string>
+    <string name="v140_style_wheel_follow_option">跟设置</string>
+    <string name="v140_style_binding_steps_row">采样步数</string>
+    <string name="v140_style_binding_scale_row">引导系数</string>
+
+    <!-- v140 纸墨减法：智绘任务队列 -->
+    <string name="v140_queue_section_drawing">正在绘制</string>
+    <string name="v140_queue_section_waiting">等待中</string>
+    <string name="v140_queue_section_failed">失败待重试</string>
+    <string name="v140_queue_section_count">%1$d 项</string>
+    <string name="v140_queue_empty_hint">后台生图任务会按进度自动归类到这里</string>
+    <string name="v140_queue_stop_now">停止</string>
+    <string name="v140_queue_retry_once">重试</string>
+
+    <!-- v140 纸墨减法：书籍详情页 -->
+    <string name="v140_detail_more_group_title">更多功能</string>
+    <string name="v140_detail_more_group_summary">AI 伴读、批注、笔记与导出</string>
+    <string name="v140_detail_more_group_expanded_summary">点此收起低频工具</string>
+</resources>

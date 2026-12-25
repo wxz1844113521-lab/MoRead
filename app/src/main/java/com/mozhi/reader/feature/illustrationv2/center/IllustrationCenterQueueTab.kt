@@ -2,6 +2,7 @@ package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,17 +17,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,12 +35,18 @@ import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
-import com.mozhi.reader.core.illustration.automation.isResumable
-import com.mozhi.reader.feature.illustrationautomation.localizedAutomationError
+import com.mozhi.reader.ui.theme.isDarkTheme
+import com.mozhi.reader.ui.theme.sectionHairline
 
 internal enum class GalleryViewTab { ALL, CHAPTERS, QUEUE }
 
 internal enum class IllustrationQueueGroup { ACTIVE, FAILED }
+
+private enum class QueueVisualSection(@StringRes val titleRes: Int, val tag: String) {
+    DRAWING(R.string.v140_queue_section_drawing, "queue-group-drawing"),
+    WAITING(R.string.v140_queue_section_waiting, "queue-group-waiting"),
+    FAILED(R.string.v140_queue_section_failed, "queue-group-failed")
+}
 
 private val QUEUE_STATUSES = setOf(
     IllustrationAutomationTask.Status.ANALYZING,
@@ -58,6 +62,13 @@ internal fun queueGroup(status: IllustrationAutomationTask.Status): Illustration
     IllustrationAutomationTask.Status.FAILED,
     IllustrationAutomationTask.Status.UNKNOWN_RESULT -> IllustrationQueueGroup.FAILED
     else -> IllustrationQueueGroup.ACTIVE
+}
+
+private fun queueVisualSection(status: IllustrationAutomationTask.Status): QueueVisualSection = when (status) {
+    IllustrationAutomationTask.Status.GENERATING,
+    IllustrationAutomationTask.Status.ANALYZING -> QueueVisualSection.DRAWING
+    IllustrationAutomationTask.Status.QUEUED -> QueueVisualSection.WAITING
+    else -> QueueVisualSection.FAILED
 }
 
 internal fun queueTasks(tasks: List<IllustrationAutomationTask>): List<IllustrationAutomationTask> =
@@ -81,7 +92,7 @@ internal fun queueStatusLabelRes(status: IllustrationAutomationTask.Status): Int
     else -> R.string.v132_queue_status_failed
 }
 
-/** 纸墨三段切换胶囊：全部图片 / 按章相册 / 生图队列（带进行中与失败数量徽标）。 */
+/** Paper-ink segmented switcher: All / By Chapter / Queue (with active+failed badge). */
 @Composable
 internal fun GallerySegmentedTabs(
     selected: GalleryViewTab,
@@ -94,52 +105,50 @@ internal fun GallerySegmentedTabs(
         Triple(GalleryViewTab.CHAPTERS, R.string.v132_gallery_tab_chapters, "gallery-tab-chapters"),
         Triple(GalleryViewTab.QUEUE, R.string.v132_gallery_tab_queue, "gallery-tab-queue")
     )
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+    val trackColor = if (isDarkTheme()) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+    }
+    Row(
         modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(trackColor)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Row(Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            tabs.forEach { (tab, labelRes, tag) ->
-                val active = tab == selected
-                Surface(
-                    onClick = { onSelect(tab) },
-                    shape = RoundedCornerShape(11.dp),
-                    color = if (active) MaterialTheme.colorScheme.surface else Color.Transparent,
-                    border = if (active) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)) else null,
-                    shadowElevation = if (active) 1.dp else 0.dp,
-                    modifier = Modifier.weight(1f).testTag(tag)
+        tabs.forEach { (tab, labelRes, tag) ->
+            val active = tab == selected
+            Surface(
+                onClick = { onSelect(tab) },
+                shape = RoundedCornerShape(9.dp),
+                color = if (active) MaterialTheme.colorScheme.surface else Color.Transparent,
+                border = if (active) BorderStroke(0.6.dp, sectionHairline()) else null,
+                modifier = Modifier.weight(1f).testTag(tag)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            stringResource(labelRes),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Text(
+                        stringResource(labelRes),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (tab == GalleryViewTab.QUEUE && queueBadge > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        PaperInkTinyBadge(
+                            label = "$queueBadge",
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.testTag("gallery-tab-queue-badge")
                         )
-                        if (tab == GalleryViewTab.QUEUE && queueBadge > 0) {
-                            Spacer(Modifier.width(4.dp))
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.testTag("gallery-tab-queue-badge")
-                            ) {
-                                Text(
-                                    "$queueBadge",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -147,7 +156,7 @@ internal fun GallerySegmentedTabs(
     }
 }
 
-/** 按章相册：沿用双列画廊卡片，按章节升序分组并插入章节标题。 */
+/** Chapter album view: keeps 2-column gallery cards grouped by ascending chapter index. */
 @Composable
 internal fun GalleryChapterAlbum(
     items: List<IllustrationEntity>,
@@ -202,7 +211,7 @@ internal fun GalleryChapterAlbum(
     }
 }
 
-/** 生图队列子视图：汇总条 + 按状态分组、章节排序的任务卡片。 */
+/** Queue tab wired to [IllustrationCenterViewModel]. */
 @Composable
 internal fun IllustrationCenterQueueTab(
     center: IllustrationCenterState,
@@ -220,6 +229,10 @@ internal fun IllustrationCenterQueueTab(
     )
 }
 
+/**
+ * Clean paper-ink queue view with a compact summary bar and three clear grouped sections:
+ * Drawing / Waiting / Failed & Retry.
+ */
 @Composable
 internal fun IllustrationCenterQueueContent(
     tasks: List<IllustrationAutomationTask>,
@@ -233,10 +246,14 @@ internal fun IllustrationCenterQueueContent(
     val visibleTasks = remember(tasks) { queueTasks(tasks) }
     val activeCount = remember(visibleTasks) { queueActiveCount(visibleTasks) }
     val failedCount = remember(visibleTasks) { queueFailedCount(visibleTasks) }
+    val bySection = remember(visibleTasks) {
+        visibleTasks.groupBy { queueVisualSection(it.status) }
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("queue-list"),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "queue-summary") {
             QueueSummaryBar(
@@ -249,192 +266,53 @@ internal fun IllustrationCenterQueueContent(
         }
         if (visibleTasks.isEmpty()) {
             item(key = "queue-empty") {
-                Text(
-                    stringResource(R.string.v132_queue_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("queue-empty")
-                )
-            }
-        }
-        IllustrationQueueGroup.entries.forEach { group ->
-            val grouped = visibleTasks.filter { queueGroup(it.status) == group }
-            if (grouped.isNotEmpty()) {
-                item(key = "queue-group-${group.name}") {
-                    Text(
-                        stringResource(if (group == IllustrationQueueGroup.ACTIVE) R.string.v132_queue_group_active
-                        else R.string.v132_queue_group_failed),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 4.dp).testTag("queue-group-${group.name.lowercase()}")
-                    )
-                }
-                items(grouped, key = { "queue-task-${it.id}" }) { task ->
-                    QueueTaskCard(
-                        task = task,
-                        chapterTitles = chapterTitles,
-                        onRetry = { onRetryChapter(task.chapterIndex) },
-                        onCancel = { onCancelTask(task.id) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QueueSummaryBar(
-    activeCount: Int,
-    failedCount: Int,
-    canStopAll: Boolean,
-    onRetryAll: () -> Unit,
-    onStopAll: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
-        modifier = Modifier.fillMaxWidth().testTag("queue-summary-bar")
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                ) {
-                    Text(
-                        stringResource(R.string.v132_queue_active_count, activeCount),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp).testTag("queue-active-count")
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (failedCount > 0) MaterialTheme.colorScheme.errorContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Text(
-                        stringResource(R.string.v132_queue_failed_count, failedCount),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (failedCount > 0) MaterialTheme.colorScheme.onErrorContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp).testTag("queue-failed-count")
-                    )
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onRetryAll,
-                    enabled = failedCount > 0,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier.weight(1f).height(34.dp).testTag("queue-retry-all")
-                ) {
-                    Text(stringResource(R.string.v132_queue_retry_all), style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                }
-                TextButton(
-                    onClick = onStopAll,
-                    enabled = canStopAll,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.height(34.dp).testTag("queue-stop-all")
-                ) {
-                    Text(stringResource(R.string.v132_queue_stop_all), style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QueueTaskCard(
-    task: IllustrationAutomationTask,
-    chapterTitles: Map<Int, String>,
-    onRetry: () -> Unit,
-    onCancel: () -> Unit
-) {
-    val isFailed = queueGroup(task.status) == IllustrationQueueGroup.FAILED
-    val title = chapterTitles[task.chapterIndex]?.trim().orEmpty()
-    val chapterLabel = title.ifBlank { stringResource(R.string.v132_queue_chapter, task.chapterIndex + 1) }
-    val friendlyError = localizedAutomationError(task.error)
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
-        modifier = Modifier.fillMaxWidth().testTag("queue-task-${task.id}")
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        chapterLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).testTag("queue-task-title-${task.id}")
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (isFailed) MaterialTheme.colorScheme.errorContainer
-                        else MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.testTag("queue-task-status-${task.id}")
+                PaperInkGroupCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 28.dp)
+                            .testTag("queue-empty"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            stringResource(queueStatusLabelRes(task.status)),
+                            stringResource(R.string.v132_queue_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            stringResource(R.string.v140_queue_empty_hint),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isFailed) MaterialTheme.colorScheme.onErrorContainer
-                            else MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-                if (task.expectedImages > 0 || task.generatedImages > 0) {
-                    Text(
-                        stringResource(R.string.v132_queue_progress, task.generatedImages, task.expectedImages),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("queue-task-progress-${task.id}")
-                    )
-                }
-                if (isFailed && friendlyError.isNotBlank()) {
-                    Text(
-                        friendlyError,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("queue-task-error-${task.id}")
-                    )
-                }
             }
-            if (isFailed) {
-                TextButton(
-                    onClick = onRetry,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                    modifier = Modifier.height(32.dp).testTag("queue-task-retry-${task.id}")
-                ) {
-                    Text(stringResource(R.string.v132_queue_retry), style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                }
-            }
-            if (task.status.isResumable() ||
-                task.status == IllustrationAutomationTask.Status.FAILED ||
-                task.status == IllustrationAutomationTask.Status.UNKNOWN_RESULT
-            ) {
-                TextButton(
-                    onClick = onCancel,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                    modifier = Modifier.height(32.dp).testTag("queue-task-cancel-${task.id}")
-                ) {
-                    Text(
-                        stringResource(R.string.v132_queue_cancel),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        maxLines = 1
+        }
+        QueueVisualSection.entries.forEach { section ->
+            val grouped = bySection[section].orEmpty()
+            if (grouped.isNotEmpty()) {
+                item(key = "queue-section-header-${section.name}") {
+                    PaperInkSectionHeader(
+                        title = stringResource(section.titleRes),
+                        trailing = stringResource(R.string.v140_queue_section_count, grouped.size),
+                        modifier = Modifier.testTag(section.tag)
                     )
+                }
+                item(key = "queue-section-card-${section.name}") {
+                    PaperInkGroupCard {
+                        grouped.forEachIndexed { index, task ->
+                            QueueTaskRow(
+                                task = task,
+                                chapterTitles = chapterTitles,
+                                onRetry = { onRetryChapter(task.chapterIndex) },
+                                onCancel = { onCancelTask(task.id) }
+                            )
+                            if (index < grouped.lastIndex) {
+                                PaperInkRowDivider(startIndent = 14.dp)
+                            }
+                        }
+                    }
                 }
             }
         }
