@@ -1,11 +1,14 @@
 package com.mozhi.reader.core.library
 
+import android.content.Context
 import com.mozhi.reader.ai.chat.CompanionGenerationTracker
 import com.mozhi.reader.ai.companion.ProactiveAnnotationScheduler
 import com.mozhi.reader.ai.embedding.EmbeddingProgressTracker
 import com.mozhi.reader.ai.listen.ListenEngine
+import com.mozhi.reader.ai.media.CharacterAnchorStore
 import com.mozhi.reader.core.database.dao.ChatDao
 import com.mozhi.reader.core.database.entity.BookEntity
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.sync.Mutex
@@ -14,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 /** User-facing deletion policy. Import rollback keeps using the repository's permanent delete. */
 @Singleton
 class BookRemovalCoordinator @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val library: LibraryRepository,
     private val chats: ChatDao,
     private val generations: CompanionGenerationTracker,
@@ -46,6 +50,7 @@ class BookRemovalCoordinator @Inject constructor(
         if (deleteRecords) {
             library.deleteBook(current)
             settings.removeBookOverrides(book.id)
+            runCatching { CharacterAnchorStore.forContext(context).clearBook(book.id) }
         } else library.removeBookKeepingRecords(current)
     }
 }

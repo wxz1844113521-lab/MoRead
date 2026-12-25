@@ -3,6 +3,10 @@ package com.mozhi.reader.ai.media
 import android.content.Context
 import com.mozhi.reader.core.illustrationv2.AtomicFileStore
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -36,10 +40,24 @@ data class CharacterVisualAnchor(
  * Crash-safe app-private JSON store for character visual anchors.
  * Writes atomically via [AtomicFileStore] with primary/backup `.bak` recovery and file locking.
  */
-class CharacterAnchorStore(private val file: File?) {
+class CharacterAnchorStore(
+    private val file: File?,
+    private val anchorsRootDir: File? = deriveAnchorsRoot(file)
+) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true; prettyPrint = true }
     private val memoryLock = Any()
     private var memoryState = AnchorFile()
+    @Volatile private var cachedLastModified: Long = -1L
+    @Volatile private var cachedLength: Long = -1L
+    @Volatile private var cachedState: AnchorFile? = null
+    @Volatile private var cachedRecoveredFromBackup: Boolean = false
+
+    /** Process-wide monotonic version bumped on every anchor write/clear for cross-screen refresh. */
+    val versionFlow: StateFlow<Long> get() = sharedVersionFlow
+
+    /** Read count incremented only when loading/parsing from disk (cache misses). */
+    internal var diskReadCount: Int = 0
+        private set
 
     @Serializable
     private data class AnchorFile(
@@ -125,6 +143,34 @@ class CharacterAnchorStore(private val file: File?) {
         }
     }
 
+    /** Removes all anchor entries for [bookId] and deletes `filesDir/illustrations/anchors/<bookId>/`. */
+    fun clearBook(bookId: Long): Boolean {
+        if (bookId <= 0L) return false
+        var wroteJson = false
+        val removedRecords = withLock {
+            val current = readUnlocked()
+            val bookKey = bookId.toString()
+            if (bookKey !in current.books) return@withLock false
+            val nextBooks = current.books.toMutableMap().apply { remove(bookKey) }
+            writeUnlocked(current.copy(books = nextBooks))
+            wroteJson = true
+            true
+        }
+        val removedFiles = deleteBookAnchorDir(bookId)
+        if (removedFiles && !wroteJson) bumpVersion()
+        return removedRecords || removedFiles
+    }
+
+    private fun deleteBookAnchorDir(bookId: Long): Boolean {
+        val root = anchorsRootDir ?: return false
+        val target = File(root, bookId.toString())
+        val safeParent = runCatching {
+            target.canonicalFile.parentFile == root.canonicalFile
+        }.getOrDefault(false)
+        if (!safeParent || !target.exists()) return false
+        return runCatching { target.deleteRecursively() }.getOrDefault(false)
+    }
+
     /** Returns every characterKey in [bookId] whose anchor points to [imagePath]. */
     fun charactersUsingImage(bookId: Long, imagePath: String): Set<String> {
         val normalized = normalizePath(imagePath)
@@ -146,12 +192,21 @@ class CharacterAnchorStore(private val file: File?) {
 
     private fun readUnlocked(): AnchorFile {
         val target = file ?: return memoryState
+        val modified = if (target.isFile) target.lastModified() else -1L
+        val length = if (target.isFile) target.length() else -1L
+        val snapshot = cachedState
+        if (snapshot != null && modified > 0L && modified == cachedLastModified && length == cachedLength) {
+            lastReadRecoveredFromBackup = cachedRecoveredFromBackup
+            return snapshot
+        }
+        diskReadCount++
         val recovered = runCatching {
             AtomicFileStore.readWithRecovery(target) { actual ->
                 json.decodeFromString(AnchorFile.serializer(), actual.readText(Charsets.UTF_8))
             }
         }.getOrNull()
-        lastReadRecoveredFromBackup = recovered?.fromBackup == true
+        val fromBackup = recovered?.fromBackup == true
+        lastReadRecoveredFromBackup = fromBackup
         val loaded = recovered?.value ?: AnchorFile()
         val sanitizedBooks = loaded.books.mapNotNull { (bookKey, entries) ->
             if (bookKey.toLongOrNull()?.let { it > 0L } != true) return@mapNotNull null
@@ -161,34 +216,60 @@ class CharacterAnchorStore(private val file: File?) {
             }.toMap()
             if (validEntries.isEmpty()) null else bookKey to validEntries
         }.toMap()
-        return AnchorFile(schemaVersion = SCHEMA_VERSION, books = sanitizedBooks)
+        val result = AnchorFile(schemaVersion = SCHEMA_VERSION, books = sanitizedBooks)
+        cachedState = result
+        cachedLastModified = modified
+        cachedLength = length
+        cachedRecoveredFromBackup = fromBackup
+        return result
     }
 
     private fun writeUnlocked(value: AnchorFile) {
+        val sanitized = value.copy(schemaVersion = SCHEMA_VERSION)
         val target = file
         if (target == null) {
-            memoryState = value.copy(schemaVersion = SCHEMA_VERSION)
+            memoryState = sanitized
+            bumpVersion()
             return
         }
-        val payload = json.encodeToString(
-            AnchorFile.serializer(),
-            value.copy(schemaVersion = SCHEMA_VERSION)
-        )
+        val payload = json.encodeToString(AnchorFile.serializer(), sanitized)
         AtomicFileStore.writeText(target, payload)
+        cachedState = sanitized
+        cachedLastModified = if (target.isFile) target.lastModified() else -1L
+        cachedLength = if (target.isFile) target.length() else -1L
+        cachedRecoveredFromBackup = false
+        bumpVersion()
     }
 
     companion object {
         const val SCHEMA_VERSION = 1
         const val DEFAULT_STRENGTH = 0.72f
         const val DEFAULT_FIDELITY = 0.95f
-        private const val DEFAULT_RELATIVE_PATH = "nai-vision/character-anchors-v1.json"
+        private const val DEFAULT_DIR_NAME = "nai-vision"
+        private const val DEFAULT_FILE_NAME = "character-anchors-v1.json"
+        private const val DEFAULT_RELATIVE_PATH = "$DEFAULT_DIR_NAME/$DEFAULT_FILE_NAME"
+        private const val ANCHORS_RELATIVE_DIR = "illustrations/anchors"
+        private val _sharedVersionFlow = MutableStateFlow(0L)
+        val sharedVersionFlow: StateFlow<Long> = _sharedVersionFlow.asStateFlow()
+
+        private fun bumpVersion() {
+            _sharedVersionFlow.update { it + 1L }
+        }
+
+        private fun deriveAnchorsRoot(file: File?): File? {
+            if (file == null || file.name != DEFAULT_FILE_NAME || file.parentFile?.name != DEFAULT_DIR_NAME) return null
+            return file.parentFile?.parentFile?.let { File(it, ANCHORS_RELATIVE_DIR) }
+        }
 
         fun forContext(context: Context): CharacterAnchorStore {
             val dirPath = runCatching { context.filesDir?.path }.getOrNull()?.takeIf(String::isNotBlank)
-            return if (dirPath != null) CharacterAnchorStore(File(dirPath, DEFAULT_RELATIVE_PATH)) else inMemory()
+            return if (dirPath != null) {
+                CharacterAnchorStore(File(dirPath, DEFAULT_RELATIVE_PATH), File(dirPath, ANCHORS_RELATIVE_DIR))
+            } else inMemory()
         }
 
-        fun forFile(file: File): CharacterAnchorStore = CharacterAnchorStore(file)
+        fun forFile(file: File, anchorsRootDir: File? = deriveAnchorsRoot(file)): CharacterAnchorStore =
+            CharacterAnchorStore(file, anchorsRootDir)
 
         fun inMemory(): CharacterAnchorStore = CharacterAnchorStore(null)
 
@@ -208,7 +289,8 @@ data class ResolvedCharacterAnchor(
     val file: File,
     val strength: Float,
     val fidelity: Float,
-    val nsfwFaceLockOnly: Boolean
+    val nsfwFaceLockOnly: Boolean,
+    val wardrobeSwapFaceLockOnly: Boolean = false
 )
 
 /**
@@ -224,6 +306,7 @@ data class AppliedAnchorResult(
 ) {
     val hasAppliedAnchor: Boolean get() = applied.isNotEmpty()
     val isFaceLockOnlyNsfw: Boolean get() = applied.any { it.nsfwFaceLockOnly }
+    val isFaceLockOnlyWardrobeSwap: Boolean get() = applied.any { it.wardrobeSwapFaceLockOnly }
 }
 
 /**
@@ -237,6 +320,9 @@ object CharacterAnchorResolver {
     const val MAX_ANCHOR_FILE_BYTES = 40L * 1024 * 1024
     const val EVIDENCE_REASON_STANDARD = "face-lock"
     const val EVIDENCE_REASON_NSFW = "face-lock-only-nsfw"
+    const val EVIDENCE_REASON_WARDROBE_SWAP = "face-lock-only-wardrobe-swap"
+    const val FACE_LOCK_MAX_STRENGTH = 0.52f
+    const val FACE_LOCK_MAX_FIDELITY = 0.72f
 
     fun anchorAssetId(characterKey: String): String = "$ANCHOR_ASSET_PREFIX${characterKey.trim()}"
 
@@ -267,11 +353,13 @@ object CharacterAnchorResolver {
         bookId: Long,
         castKeys: List<String>,
         store: CharacterAnchorStore,
-        nsfwFaceLockOnly: Boolean = false
+        nsfwFaceLockOnly: Boolean = false,
+        wardrobeSwapFaceLockOnly: Boolean = false
     ): Pair<List<ResolvedCharacterAnchor>, Boolean> {
         if (bookId <= 0L || castKeys.isEmpty()) return emptyList<ResolvedCharacterAnchor>() to false
         val bookAnchors = store.anchorsForBook(bookId)
         if (bookAnchors.isEmpty()) return emptyList<ResolvedCharacterAnchor>() to false
+        val downweight = nsfwFaceLockOnly || wardrobeSwapFaceLockOnly
         val resolved = mutableListOf<ResolvedCharacterAnchor>()
         var missing = false
         for (rawKey in castKeys.distinct()) {
@@ -282,14 +370,17 @@ object CharacterAnchorResolver {
                 missing = true
                 continue
             }
+            val rawStrength = entry.strength.coerceIn(0f, 1f)
+            val rawFidelity = entry.fidelity.coerceIn(0f, 1f)
             resolved += ResolvedCharacterAnchor(
                 characterKey = entry.characterKey,
                 characterName = entry.characterName,
                 imagePath = file.absolutePath,
                 file = file,
-                strength = entry.strength.coerceIn(0f, 1f),
-                fidelity = entry.fidelity.coerceIn(0f, 1f),
-                nsfwFaceLockOnly = nsfwFaceLockOnly
+                strength = if (downweight) minOf(rawStrength, FACE_LOCK_MAX_STRENGTH) else rawStrength,
+                fidelity = if (downweight) minOf(rawFidelity, FACE_LOCK_MAX_FIDELITY) else rawFidelity,
+                nsfwFaceLockOnly = nsfwFaceLockOnly,
+                wardrobeSwapFaceLockOnly = wardrobeSwapFaceLockOnly
             )
         }
         return resolved to missing
@@ -308,14 +399,15 @@ object CharacterAnchorResolver {
         recipe: ImageRecipe,
         capabilities: ImageCapabilities,
         store: CharacterAnchorStore,
-        prompt: String = ""
+        prompt: String = "",
+        wardrobeSwap: Boolean = false
     ): AppliedAnchorResult {
         if (bookId == null || bookId <= 0L) {
             return AppliedAnchorResult(references = recipe.references)
         }
         val castKeys = recipe.cast.map { it.characterKey }.ifEmpty { recipe.shot.cast }
         val nsfwOnly = isFaceLockOnlyNsfw(recipe, prompt)
-        val (valid, fellBackMissing) = resolveValidAnchors(bookId, castKeys, store, nsfwOnly)
+        val (valid, fellBackMissing) = resolveValidAnchors(bookId, castKeys, store, nsfwOnly, wardrobeSwap)
         if (valid.isEmpty()) {
             return AppliedAnchorResult(
                 references = recipe.references,
@@ -396,7 +488,11 @@ object CharacterAnchorResolver {
                 source = EVIDENCE_SOURCE,
                 value = anchor.characterKey,
                 status = ImageEvidenceStatus.Applied,
-                reason = if (anchor.nsfwFaceLockOnly) EVIDENCE_REASON_NSFW else EVIDENCE_REASON_STANDARD
+                reason = when {
+                    anchor.nsfwFaceLockOnly -> EVIDENCE_REASON_NSFW
+                    anchor.wardrobeSwapFaceLockOnly -> EVIDENCE_REASON_WARDROBE_SWAP
+                    else -> EVIDENCE_REASON_STANDARD
+                }
             )
         }
         return base + extra
