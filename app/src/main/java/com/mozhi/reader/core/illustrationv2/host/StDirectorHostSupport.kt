@@ -70,7 +70,7 @@ internal object StDirectorHostSupport {
         val effectiveNsfw = isNsfw ?: ChapterNsfwRoutingSupport.resolveChapterNsfwForBook(runtime, bookId, chapterIndex)
         val effectiveSchemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(runtime, schemeId, effectiveNsfw)
         val current = runtime.contextForSelections(bookId, chapterIndex, fullChapterAuthorized, selections, isNsfw = effectiveNsfw)
-        val (initialLedger, initialPrevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
+        val (initialLedger, initialPrevLedger) = StDirectorFloorSupport.loadSanitizedLedgers(runtime, bookId, chapterIndex, effectiveNsfw)
         val body = current.body
         val readableEnd = current.readableEnd
         val shotLimit = resolveChapterShotLimit(
@@ -101,7 +101,7 @@ internal object StDirectorHostSupport {
         var lastAnchorStart = -1
         var rollingPrevLedger = initialPrevLedger
         var rollingLedger = initialLedger
-        var rollingTailContext = previousChapterTail(runtime, bookId, chapterIndex)
+        var rollingTailContext = StDirectorFloorSupport.loadSanitizedPreviousTail(runtime, bookId, chapterIndex, effectiveNsfw)
         var latestLedgerToSave = ""
         for ((floorIndex, floor) in floors.withIndex()) {
             val remainingBudget = totalCap - emittedCount
@@ -123,7 +123,7 @@ internal object StDirectorHostSupport {
                 instruction = effectiveInstruction,
                 floorShotLimit = floorShotLimit,
                 prevLedger = rollingLedger,
-                prevPrevLedger = rollingPrevLedger
+                prevPrevLedger = rollingPrevLedger, pacingGuidance = StDirectorFloorSupport.pacingGuidanceFromCompositions(emittedShots.map { it.image.sceneComposition }, effectiveInstruction, selections.size >= 2)
             )
             val rendered = StPresetDirector.buildMessages(
                 document, variablesInput, random,
@@ -247,7 +247,7 @@ internal object StDirectorHostSupport {
         val effectiveNsfw = isNsfw ?: ChapterNsfwRoutingSupport.resolveChapterNsfwForBook(runtime, bookId, chapterIndex)
         val effectiveSchemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(runtime, schemeId, effectiveNsfw)
         val current = runtime.contextForSelections(bookId, chapterIndex, fullChapterAuthorized, selections, isNsfw = effectiveNsfw)
-        val (initialLedger, initialPrevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
+        val (initialLedger, initialPrevLedger) = StDirectorFloorSupport.loadSanitizedLedgers(runtime, bookId, chapterIndex, effectiveNsfw)
         val body = current.body
         val readableEnd = current.readableEnd
         val shotLimit = resolveChapterShotLimit(
@@ -276,7 +276,7 @@ internal object StDirectorHostSupport {
         var lastAnchorStart = -1
         var rollingPrevLedger = initialPrevLedger
         var rollingLedger = initialLedger
-        var rollingTailContext = previousChapterTail(runtime, bookId, chapterIndex)
+        var rollingTailContext = StDirectorFloorSupport.loadSanitizedPreviousTail(runtime, bookId, chapterIndex, effectiveNsfw)
         var latestLedgerToSave = ""
         for ((floorIndex, floor) in floors.withIndex()) {
             val remainingBudget = totalCap - allPassages.size
@@ -297,7 +297,7 @@ internal object StDirectorHostSupport {
                 instruction = effectiveInstruction,
                 floorShotLimit = floorShotLimit,
                 prevLedger = rollingLedger,
-                prevPrevLedger = rollingPrevLedger
+                prevPrevLedger = rollingPrevLedger, pacingGuidance = StDirectorFloorSupport.pacingGuidanceFromCompositions(allImages.map { it.sceneComposition }, effectiveInstruction, selections.size >= 2)
             )
             val rendered = StPresetDirector.buildMessages(
                 document, variablesInput, random,

@@ -1,5 +1,7 @@
 package com.mozhi.reader.core.illustrationv2.host
 
+import com.mozhi.reader.ai.director.ShotPacingPlanner
+import com.mozhi.reader.ai.director.ShotPacingTracker
 import com.mozhi.reader.ai.illustrationv2.ChapterFloorSplitter
 import com.mozhi.reader.ai.illustrationv2.FrozenLoreHit
 import com.mozhi.reader.ai.lorebook.ActiveLore
@@ -61,6 +63,30 @@ internal object StDirectorFloorSupport {
         readableEnd = readableEnd
     )
 
+    suspend fun loadSanitizedLedgers(
+        runtime: NovelAiIllustrationRuntime,
+        bookId: Long,
+        chapterIndex: Int,
+        effectiveNsfw: Boolean
+    ): Pair<String, String> {
+        val (ledger, prevLedger) = runtime.chapterLedgers.previousLedgers(bookId, chapterIndex)
+        if (effectiveNsfw) return ledger to prevLedger
+        return ChapterNsfwRoutingSupport.sanitizeLedgerForSfw(ledger) to
+            ChapterNsfwRoutingSupport.sanitizeLedgerForSfw(prevLedger)
+    }
+
+    suspend fun loadSanitizedPreviousTail(
+        runtime: NovelAiIllustrationRuntime,
+        bookId: Long,
+        chapterIndex: Int,
+        effectiveNsfw: Boolean
+    ): String {
+        val tail = StDirectorHostSupport.previousChapterTail(runtime, bookId, chapterIndex)
+        if (effectiveNsfw || tail.isBlank()) return tail
+        val prevWasNsfw = ChapterNsfwRoutingSupport.resolveChapterNsfwForBook(runtime, bookId, chapterIndex - 1)
+        return ChapterNsfwRoutingSupport.sanitizePreviousTailForSfw(tail, prevWasNsfw)
+    }
+
     fun buildFloorInput(
         sliceText: String,
         contextTail: String,
@@ -71,7 +97,8 @@ internal object StDirectorFloorSupport {
         instruction: String,
         floorShotLimit: Int?,
         prevLedger: String,
-        prevPrevLedger: String
+        prevPrevLedger: String,
+        pacingGuidance: String = ""
     ): StDirectorInput = StDirectorInput(
         body = sliceText,
         readableEnd = sliceText.length,
@@ -80,12 +107,28 @@ internal object StDirectorFloorSupport {
         genericCharacters = genericCharacters,
         genericOutfits = genericOutfits,
         loreText = loreBundle.loreText,
-        userRequest = StPresetDirector.withShotLimit(instruction, floorShotLimit),
+        userRequest = StPresetDirector.withShotLimit(
+            if (pacingGuidance.isBlank() || ShotPacingPlanner.hasExplicitFraming(instruction)) instruction
+            else listOf(instruction.trim(), pacingGuidance.trim()).filter(String::isNotBlank).joinToString("\n\n"),
+            floorShotLimit
+        ),
         constantLoreText = loreBundle.constantLoreText,
         triggeredLoreText = loreBundle.triggeredLoreText,
         prevLedger = prevLedger,
         prevPrevLedger = prevPrevLedger
     )
+
+    fun pacingGuidanceFromCompositions(
+        compositions: List<String>,
+        instruction: String,
+        hasMultipleCharacters: Boolean = false
+    ): String {
+        if (compositions.isEmpty() || ShotPacingPlanner.hasExplicitFraming(instruction)) return ""
+        val tracker = ShotPacingTracker()
+        compositions.forEach { tracker.record(it) }
+        val suggestion = tracker.suggestNext(hasMultipleCharacters, instruction)
+        return ShotPacingPlanner.buildGuidanceBlock(suggestion, tracker.recent())
+    }
 
     fun nextTailContext(floorText: String, limit: Int = TAIL_CONTEXT_CHARS): String {
         val trimmed = floorText.trim()

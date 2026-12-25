@@ -5,6 +5,10 @@ import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.containsHan
+import com.mozhi.reader.ai.director.MultiCharacterInteractionSupport
+import com.mozhi.reader.ai.director.MultiCharacterProfile
+import com.mozhi.reader.ai.director.ShotPacingPlanner
+import com.mozhi.reader.ai.director.ShotPacingTracker
 import com.mozhi.reader.ai.illustrationv2.BuiltinCastMember
 import com.mozhi.reader.ai.illustrationv2.BuiltinMultiShotPlanner
 import com.mozhi.reader.ai.illustrationv2.BuiltinPlanRequest
@@ -188,6 +192,7 @@ internal object BuiltinMultiShotChapterRunner {
         val allCompiled = ArrayList<CompiledBuiltinShot>()
         var rollingSummary = previousChapterSummary.trim()
         val previousCompositions = ArrayList<String>()
+        val pacingTracker = ShotPacingTracker()
         var nextOrder = 0
         var lastAnchorStart = -1
         for ((index, floor) in floors.withIndex()) {
@@ -195,17 +200,22 @@ internal object BuiltinMultiShotChapterRunner {
             if (remaining <= 0) break
             IllustrationLiveProgressStore.updateFloor(bookId, chapterIndex, index + 1, floors.size, isNsfw)
             val floorLimit = minOf(remaining, allocateFloorLimit(totalLimit, floors.size, index))
+            val pacingSuggestion = pacingTracker.suggestNext(
+                hasMultipleCharacters = cast.size >= 2,
+                explicitUserInstruction = instruction
+            )
+            val floorInstruction = ShotPacingPlanner.appendGuidance(instruction, pacingSuggestion, pacingTracker.recent())
             val request = BuiltinPlanRequest(
                 text = floor.text,
                 imageLimit = floorLimit,
                 chapterTitle = current.chapterTitle,
                 characters = cast,
                 previousChapterSummary = rollingSummary,
-                instruction = instruction,
+                instruction = floorInstruction,
                 visualLore = visualLore,
                 useTags = capabilities.tags,
                 isNsfw = isNsfw,
-                previousCompositions = previousCompositions.toList()
+                previousCompositions = (previousCompositions + pacingTracker.previousCompositionSummaries()).distinct().takeLast(6)
             )
             val messages = BuiltinMultiShotPlanner.buildMessages(request)
             val options = chat.options.copy(reasoning = null)
@@ -294,7 +304,10 @@ internal object BuiltinMultiShotChapterRunner {
                     .map(String::trim)
                     .filter(String::isNotBlank)
                     .joinToString(" / ")
-                if (comp.isNotBlank()) previousCompositions += comp
+                if (comp.isNotBlank()) {
+                    previousCompositions += comp
+                    pacingTracker.record(comp)
+                }
             }
         }
         return allCompiled
@@ -368,23 +381,47 @@ internal object BuiltinMultiShotChapterRunner {
         images = compiled.map { shot -> toStDirectorImage(shot) }
     )
 
-    internal fun toStDirectorImage(shot: CompiledBuiltinShot): StDirectorImage = StDirectorImage(
-        order = shot.order,
-        regex = shot.anchorText,
-        titleStyled = shot.title,
-        size = shot.size,
-        sceneComposition = shot.positive,
-        characters = shot.characterPrompts.mapIndexed { index, prompt ->
-            StDirectorCharacter(
-                index = index,
-                prompt = prompt,
-                centers = shot.characterCenters.getOrElse(index) { "0.5,0.5" },
-                uc = ""
-            )
-        },
-        characterKeys = shot.characterKeys,
-        characterKeysResolved = true
-    )
+    internal fun toStDirectorImage(
+        shot: CompiledBuiltinShot,
+        perCharacterPrompt: Boolean = true,
+        useTags: Boolean = true,
+        multilingual: Boolean = false
+    ): StDirectorImage {
+        val refined = MultiCharacterInteractionSupport.refineShot(
+            positive = shot.positive,
+            characters = shot.characterPrompts,
+            centers = shot.characterCenters,
+            profiles = shot.planned.characters.mapIndexed { idx, plannedChar ->
+                MultiCharacterProfile(
+                    key = shot.characterKeys.getOrElse(idx) { "" },
+                    name = plannedChar.name,
+                    gender = plannedChar.gender
+                )
+            },
+            interactionHint = shot.planned.interaction,
+            perCharacterPrompt = perCharacterPrompt,
+            useTags = useTags,
+            multilingual = multilingual,
+            isNsfw = shot.rating == "nsfw"
+        )
+        return StDirectorImage(
+            order = shot.order,
+            regex = shot.anchorText,
+            titleStyled = shot.title,
+            size = shot.size,
+            sceneComposition = refined.positive,
+            characters = refined.characters.mapIndexed { index, prompt ->
+                StDirectorCharacter(
+                    index = index,
+                    prompt = prompt,
+                    centers = refined.centers.getOrElse(index) { "0.5,0.5" },
+                    uc = refined.characterNegatives.getOrElse(index) { "" }
+                )
+            },
+            characterKeys = shot.characterKeys,
+            characterKeysResolved = true
+        )
+    }
 
     private val EMPTY_IMAGES_ARRAY = Regex(""""images"\s*:\s*\[\s*\]""")
 
