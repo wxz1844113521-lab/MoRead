@@ -103,7 +103,16 @@ fun IllustrationCenterScreen(
     var characterAnalysisRequest by remember { mutableIntStateOf(0) }
     var focusSelectionKey by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(bookId, chapterIndex) { centerViewModel.open(bookId, chapterIndex) }
+    var hasSeenFirstResume by remember(bookId, chapterIndex) { mutableStateOf(false) }
+    var lastResumeReloadAtMs by remember(bookId, chapterIndex) { mutableStateOf(0L) }
+
+    LaunchedEffect(bookId, chapterIndex) {
+        centerViewModel.open(bookId, chapterIndex)
+        if (bookId > 0L && chapterIndex >= 0) {
+            createViewModel.open(bookId, chapterIndex)
+            characterViewModel.open(bookId, chapterIndex)
+        }
+    }
     // 选段请求可能早于中心解析出书籍与章节到达：必须等中心就绪、两个宿主 ViewModel 绑定完再接收，
     // 否则 accept() 会因 bookId/chapterIndex 不匹配而丢掉刚选的段落。
     LaunchedEffect(center.ready, center.bookId, center.chapterIndex, incomingSelection) {
@@ -124,7 +133,19 @@ fun IllustrationCenterScreen(
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (center.hasBook) {
+        val now = System.currentTimeMillis()
+        if (!hasSeenFirstResume) {
+            hasSeenFirstResume = true
+            lastResumeReloadAtMs = now
+            return@LifecycleEventEffect
+        }
+        val shouldReload = shouldReloadOnResume(
+            hasSeenFirstResume = true,
+            isBusy = create.busy,
+            elapsedSinceLastReloadMs = now - lastResumeReloadAtMs
+        )
+        if (shouldReload && center.hasBook) {
+            lastResumeReloadAtMs = now
             createViewModel.reload()
         }
     }
@@ -257,6 +278,15 @@ fun IllustrationCenterScreen(
         }
     }
 }
+
+internal const val RESUME_RELOAD_DEBOUNCE_MS = 1_500L
+
+internal fun shouldReloadOnResume(
+    hasSeenFirstResume: Boolean,
+    isBusy: Boolean,
+    elapsedSinceLastReloadMs: Long,
+    minIntervalMs: Long = RESUME_RELOAD_DEBOUNCE_MS
+): Boolean = hasSeenFirstResume && !isBusy && elapsedSinceLastReloadMs >= minIntervalMs
 
 /**
  * 跨章/未知章（chapterIndex < 0）的选段请求在进入中心时按已解析章节补齐；

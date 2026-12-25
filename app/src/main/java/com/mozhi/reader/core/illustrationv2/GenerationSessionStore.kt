@@ -37,6 +37,8 @@ class GenerationSessionStore(
     private var verifiedModified: Long = -1L
     internal var backupDecodeCountForTest: Int = 0
         private set
+    internal var decodeCountForTest: Int = 0
+        private set
 
     suspend fun load(): SessionStoreLoad = withContext(Dispatchers.IO) { processMutex.withLock { read() } }
 
@@ -56,6 +58,7 @@ class GenerationSessionStore(
 
     private fun decode(source: File): GenerationSessionDocument {
         require(source.length() <= 32L * 1024 * 1024) { "会话文件超过上限" }
+        decodeCountForTest++
         val document = codec.decodeFromString<GenerationSessionDocument>(source.readText())
         check(document.schemaVersion == 1) { "不支持会话 schemaVersion=${document.schemaVersion}，请使用匹配版本" }
         require(document.sessions.map { it.id }.distinct().size == document.sessions.size)
@@ -63,14 +66,28 @@ class GenerationSessionStore(
     }
 
     private fun read(): SessionStoreLoad {
-        if (!file.exists()) return SessionStoreLoad(emptyList())
+        if (!file.exists()) {
+            fileCaches.remove(fileKey)
+            recordVerified(file)
+            return SessionStoreLoad(emptyList())
+        }
+        val currentLength = file.length()
+        val currentModified = file.lastModified()
+        val cached = fileCaches[fileKey]
+        if (cached != null && cached.length == currentLength && cached.lastModified == currentModified) {
+            return cached.load
+        }
         try {
             val document = decode(file)
+            val loaded = SessionStoreLoad(document.sessions, document.warnings)
             recordVerified(file)
-            return SessionStoreLoad(document.sessions, document.warnings)
+            fileCaches[fileKey] = CachedSnapshot(verifiedLength, verifiedModified, loaded)
+            return loaded
         } catch (unsupported: IllegalStateException) {
+            fileCaches.remove(fileKey)
             throw unsupported
         } catch (damaged: Exception) {
+            fileCaches.remove(fileKey)
             verifiedLength = -1L
             verifiedModified = -1L
             val backup = File(file.parentFile, "${file.name}.bak")
@@ -111,6 +128,11 @@ class GenerationSessionStore(
             }
         )
         recordVerified(file)
+        fileCaches[fileKey] = CachedSnapshot(
+            length = verifiedLength,
+            lastModified = verifiedModified,
+            load = SessionStoreLoad(sessions, warnings)
+        )
         revisionFlowFor(fileKey).update { it + 1L }
     }
 
@@ -124,10 +146,17 @@ class GenerationSessionStore(
         }
     }
 
+    private data class CachedSnapshot(
+        val length: Long,
+        val lastModified: Long,
+        val load: SessionStoreLoad
+    )
+
     private companion object {
         val processMutex = Mutex()
         val codec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         val fileRevisions = ConcurrentHashMap<String, MutableStateFlow<Long>>()
+        val fileCaches = ConcurrentHashMap<String, CachedSnapshot>()
 
         fun revisionFlowFor(key: String): MutableStateFlow<Long> =
             fileRevisions.computeIfAbsent(key) { MutableStateFlow(0L) }

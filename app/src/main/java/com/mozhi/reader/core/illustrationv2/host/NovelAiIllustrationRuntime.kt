@@ -38,7 +38,7 @@ import javax.inject.Singleton
 class NovelAiIllustrationRuntime @Inject constructor(
     @ApplicationContext private val context: Context,
     val library: LibraryRepository,
-    private val consistency: ImageConsistencyRepository,
+    internal val consistency: ImageConsistencyRepository,
     internal val database: MoReadDatabase,
     internal val apiSettings: ImageApiSettingsStore,
     internal val clients: AiClientFactory,
@@ -95,34 +95,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
 
     suspend fun context(bookId: Long, chapterIndex: Int, fullChapterAuthorized: Boolean = false,
         includeSoftCharacters: Boolean = false, isNsfw: Boolean = false): HostChapterContext = withContext(Dispatchers.IO) {
-        val book = library.getBook(bookId) ?: error("书籍不存在。")
-        require(book.removedAt == 0L) { "书籍已移除。" }
-        val scope = ReadingScope.upto(chapterIndex, Int.MAX_VALUE)
-        require(scope.allowsChapter(chapterIndex)) { "章节不存在或超出范围。" }
-        val chapter = library.getChapter(bookId, chapterIndex) ?: error("章节不存在。")
-        val body = library.readChapterTextStrict(bookId, chapter)
-        val looks = consistency.looks(bookId).filter { lookWithinScope(it, scope) }
-        val appearanceTags = runCatching { analysisStore.load().appearanceTagsFor(bookId) }.getOrDefault(emptyMap())
-        val characters = buildHostCharacters(bookId, chapterIndex, database.novelWorkbenchDao().characters(bookId),
-            looks, scope, includeSoftCharacters, storyLooks, appearanceTags, isNsfw = isNsfw,
-            characterCards = characterCards)
-        val outfits = database.studioLibraryDao().observeMaterials(bookId).first().filter {
-            it.enabled && it.kind == MaterialParts.KIND_OUTFIT
-        }.map { outfit -> HostOutfit(outfit.id, outfit.name, listOf(outfit.description, outfit.positive,
-            MaterialParts.joinPartsForState(outfit.kind, MaterialParts.decodeParts(outfit.partsJson), "intact"))
-            .filter(String::isNotBlank).joinToString(", ")) }
-        val schemes = apiSettings.presets.first().map { preset ->
-            HostScheme(preset.id, preset.name, preset.profile.model, preset.profile.size,
-                preset.profile.steps, preset.profile.sampler, preset.profile.scale)
-        }
-        val loreSnapshot = augmentedLore(bookId, lore.snapshot(bookId))
-        val director = directorPresets.resolveCurrent(activeSchemeSupportsTags())
-        HostChapterContext(chapter.title, body, scope.readableEnd(chapterIndex, body), characters, outfits, schemes,
-            loreSnapshot.entries, loreSnapshot.warnings, director.name, buildList {
-                if (characters.isEmpty()) add("当前没有已审核、已锁定且来源可核对的角色外貌，可先生成无人物场景。")
-                if (schemes.isEmpty()) add("请先在设置中保存一个生图方案。")
-                addAll(loreSnapshot.warnings)
-            })
+        loadHostChapterContextParallel(bookId, chapterIndex, includeSoftCharacters, isNsfw)
     }
 
     /** Re-loads soft candidates only when a selection references a character missing from the locked set. */
@@ -208,7 +181,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
         }
 
     /** 当前活跃生图方案是否吃 Danbooru tags；无方案或读取异常时回退 true（保持旧行为）。 */
-    private suspend fun activeSchemeSupportsTags(): Boolean = try {
+    internal suspend fun activeSchemeSupportsTags(): Boolean = try {
         val activeId = apiSettings.activePresetId.first()
         if (activeId == null) true else clients.imageGeneration(activeId).client.capabilities.tags
     } catch (cancelled: CancellationException) {
@@ -471,7 +444,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
             com.mozhi.reader.ai.stpreset.StPresetDirector.carryStSnapshot(session.input, fresh))
     }
 
-    private fun lookWithinScope(look: LookSpec, scope: ReadingScope): Boolean = look.attributes.all {
+    internal fun lookWithinScope(look: LookSpec, scope: ReadingScope): Boolean = look.attributes.all {
         if (it.chapterIndex == null) look.source == "manual" else it.end != null && it.start != null &&
             it.start >= 0 && it.end > it.start && scope.allowsPosition(it.chapterIndex, it.end)
     } && (look.source == "manual" || look.attributes.isNotEmpty())
