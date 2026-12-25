@@ -190,9 +190,11 @@ class CharacterAutoAnalysisCoordinator(
             val chapters = batch.map { index -> gateway.chapter(bookId, index) ?: error("章节 $index 不存在，无法分析。") }
             val profiles = gateway.profiles(bookId)
             val result = analyzer.analyze(chapters, profiles)
+            // 模型请求耗时较长，返回后重新读取最新档案，避免请求期间用户手工锁定的外貌被旧快照覆盖。
+            val latestProfiles = gateway.profiles(bookId)
             val now = clock()
-            val created = result.suggestions.map { item ->
-                CharacterSuggestion(
+            val created = result.suggestions.mapNotNull { item ->
+                val suggestion = CharacterSuggestion(
                     id = idFactory(),
                     bookId = bookId,
                     characterKey = item.characterKey,
@@ -205,10 +207,16 @@ class CharacterAutoAnalysisCoordinator(
                     sourceChapterEnd = batch.last(),
                     newAppearanceTags = item.appearanceTags
                 )
+                val latestProfile = profileFor(latestProfiles, suggestion)
+                if (suggestion.field == SuggestionFields.APPEARANCE && latestProfile?.appearanceLocked == true) {
+                    null
+                } else {
+                    suggestion
+                }
             }
             val roles = result.roles.associate { it.name.trim() to it.role.wire }.filterKeys { it.isNotEmpty() }
             val (autoCandidates, pendingCandidates) = if (quiet) {
-                partitionQuietSuggestions(created, result, doc, bookId, profiles)
+                partitionQuietSuggestions(created, result, doc, bookId, latestProfiles)
             } else {
                 emptyList<CharacterSuggestion>() to created
             }
@@ -290,16 +298,23 @@ class CharacterAutoAnalysisCoordinator(
 
     private fun roleFor(result: CharacterAnalysisResult, document: CharacterAnalysisDocument,
         bookId: Long, suggestion: CharacterSuggestion): CharacterRole? {
-        val key = suggestion.characterKey
+        val key = suggestion.characterKey?.trim()?.takeIf(String::isNotEmpty)
         val name = suggestion.name.trim()
-        result.roles.firstOrNull { !key.isNullOrBlank() && it.characterKey == key }?.let { return it.role }
+        if (key != null) {
+            result.roles.firstOrNull { it.characterKey == key }?.let { return it.role }
+            // 仅当角色条目没有 key 时才按名字回退，避免同名配角误判并静默覆盖主角外貌。
+            result.roles.firstOrNull { it.characterKey.isNullOrBlank() && it.name.trim() == name }?.let { return it.role }
+            return null
+        }
         result.roles.firstOrNull { it.name.trim() == name }?.let { return it.role }
         return document.rolesFor(bookId)[name]
     }
 
-    private fun profileFor(profiles: List<CharacterProfile>, suggestion: CharacterSuggestion): CharacterProfile? =
-        suggestion.characterKey?.let { key -> profiles.firstOrNull { it.key == key } }
-            ?: profiles.firstOrNull { it.name.trim() == suggestion.name.trim() }
+    private fun profileFor(profiles: List<CharacterProfile>, suggestion: CharacterSuggestion): CharacterProfile? {
+        val key = suggestion.characterKey?.trim()?.takeIf(String::isNotEmpty)
+        if (key != null) return profiles.firstOrNull { it.key == key }
+        return profiles.filter { it.name.trim() == suggestion.name.trim() }.singleOrNull()
+    }
 
     /** Asks the analyzer to classify every known character as protagonist/supporting without touching suggestions. */
     suspend fun classifyRoles(bookId: Long, chapterIndex: Int): Boolean = bookMutex(bookId).withLock {
@@ -325,8 +340,12 @@ class CharacterAutoAnalysisCoordinator(
             if (item.field != SuggestionFields.APPEARANCE) return@forEach
             val tags = item.newAppearanceTags.trim()
             if (tags.isEmpty()) return@forEach
-            item.characterKey?.trim()?.takeIf { it.isNotEmpty() }?.let { updates[it] = tags }
-            item.name.trim().takeIf { it.isNotEmpty() }?.let { updates[it] = tags }
+            val key = item.characterKey?.trim()?.takeIf { it.isNotEmpty() }
+            if (key != null) {
+                updates[key] = tags
+            } else {
+                item.name.trim().takeIf { it.isNotEmpty() }?.let { updates[it] = tags }
+            }
         }
         if (updates.isEmpty()) return document
         val merged = document.characterAppearanceTags[bookId].orEmpty() + updates

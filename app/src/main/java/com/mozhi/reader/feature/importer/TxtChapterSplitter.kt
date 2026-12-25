@@ -197,6 +197,7 @@ class TxtChapterSplitter @Inject constructor() {
             var start = matcher.start()
             while (start > 0 && text[start - 1] != '\n') start--
             var end = matcher.end()
+            if (end > matcher.start() && text[end - 1] == '\n') end--
             while (end < text.length && text[end] != '\n') end++
             val bounds = trimmed(text, start, end, checkActive)
             if (bounds.second - bounds.first in 1..MAX_TITLE_LENGTH && headings.lastOrNull()?.start != start)

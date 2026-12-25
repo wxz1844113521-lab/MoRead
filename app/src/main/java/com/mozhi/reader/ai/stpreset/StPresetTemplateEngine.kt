@@ -27,11 +27,12 @@ object StPresetTemplateEngine {
     // ---------- 解析 ----------
 
     fun parsePreset(source: String, fallbackName: String = "ST多图导演预设"): StPresetDocument {
-        require(source.isNotBlank()) { "预设文件为空" }
-        val bytes = source.toByteArray(Charsets.UTF_8)
+        val normalized = source.removePrefix("\uFEFF")
+        require(normalized.isNotBlank()) { "预设文件为空" }
+        val bytes = normalized.toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_SOURCE_BYTES) { "预设文件超过 8 MB 上限" }
 
-        val root = runCatching { json.parseToJsonElement(source) }
+        val root = runCatching { json.parseToJsonElement(normalized) }
             .getOrElse { throw IllegalArgumentException("预设 JSON 格式无效", it) }
         require(root is JsonObject) { "预设 JSON 根节点必须是对象" }
 
@@ -63,11 +64,15 @@ object StPresetTemplateEngine {
             val identifier = item.string("id").ifBlank { item.string("identifier") }
             val roleRaw = item.string("role").lowercase()
             val role = if (roleRaw in validRoles) roleRaw else "system"
+            val enabled = item.boolean("enabled")
+                ?: item.boolean("disable")?.not()
+                ?: item.boolean("disabled")?.not()
+                ?: true
             StPresetEntry(
                 identifier = identifier,
                 name = item.string("name"),
                 role = role,
-                enabled = item.boolean("enabled") ?: true,
+                enabled = enabled,
                 content = item.string("content"),
                 order = index,
                 triggerMode = item.string("triggerMode").ifBlank { "always" },

@@ -51,9 +51,13 @@ internal object StChatu8Compat {
         if (text.isEmpty()) return text
         var out = text
             .replace(Regex("""\{\{//[\s\S]*?\}\}"""), "")
-            .replace(Regex("""^[ \t]*//\*.*?(?:\*+/+|\*/)?[ \t]*(?:\r?\n|$)""", RegexOption.MULTILINE), "")
+            // 先剥离同行闭合的 //* ... *//，仅在独占整行时连带吃掉换行，避免误删同行后续正文。
+            .replace(Regex("""^[ \t]*//\*[^\r\n]*?(?:\*+/+|\*/)[ \t]*(?:\r?\n|$)""", RegexOption.MULTILINE), "")
+            .replace(Regex("""//\*[^\r\n]*?(?:\*+/+|\*/)"""), "")
+            // 再剥离剩余行首未闭合 //* 注释、多行闭合注释与行尾未闭合注释。
+            .replace(Regex("""^[ \t]*//\*[^\r\n]*[ \t]*(?:\r?\n|$)""", RegexOption.MULTILINE), "")
             .replace(Regex("""//\*[\s\S]*?(?:\*+/+|\*/)"""), "")
-            .replace(Regex("""[ \t]+//\*.*?(?:\*+/+|\*/)?(?=$|\r?\n)"""), "")
+            .replace(Regex("""[ \t]+//\*[^\r\n]*(?=$|\r?\n)"""), "")
         out = Regex("""(\r?\n){3,}""").replace(out) { it.groupValues[1] + it.groupValues[1] }
         return out.trim()
     }

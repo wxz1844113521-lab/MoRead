@@ -5,6 +5,7 @@ import com.mozhi.reader.ai.client.BackgroundLlmGate
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.LlmJsonResponseDiagnostics
+import com.mozhi.reader.ai.client.ThinkingBlockStripper
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.core.characteranalysis.CharacterRole
 import com.mozhi.reader.core.characteranalysis.SuggestionFields
@@ -114,18 +115,21 @@ internal fun parseCharacterRoles(existing: List<CharacterProfile>, result: Strin
     parseCharacterAnalysis(existing, result).roles
 
 internal fun parseCharacterAnalysis(existing: List<CharacterProfile>, result: String): CharacterAnalysisResult {
-    val raw = result.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+    val raw = extractAnalysisJsonPayload(result)
     val response = try {
         analysisJson.decodeFromString<SuggestionResponse>(raw)
     } catch (error: IllegalArgumentException) {
         throw IllegalArgumentException(LlmJsonResponseDiagnostics.diagnose(result).userMessage, error)
     }
     val byKey = existing.associateBy { it.key }
-    val byName = existing.associateBy { it.name.trim() }
-    fun resolveProfile(key: String, name: String): CharacterProfile? =
-        key.trim().takeIf(String::isNotEmpty)?.let { byKey[it] } ?: byName[name.trim()]
+    val byName = existing.groupBy { it.name.trim() }
+    fun resolveProfile(key: String, name: String): CharacterProfile? {
+        val trimmedKey = key.trim()
+        if (trimmedKey.isNotEmpty()) return byKey[trimmedKey]
+        return byName[name.trim()]?.singleOrNull()
+    }
     val suggestions = response.suggestions.mapNotNull { item ->
-        val field = item.field.trim()
+        val field = item.field.trim().lowercase()
         if (field !in SuggestionFields.all) return@mapNotNull null
         val value = item.value.trim().take(2_000)
         if (value.isEmpty()) return@mapNotNull null
@@ -151,8 +155,22 @@ internal fun parseCharacterAnalysis(existing: List<CharacterProfile>, result: St
         val name = profile?.name ?: item.name.trim().take(80)
         if (name.isEmpty()) return@mapNotNull null
         CharacterRoleAssignment(name, role, profile?.key)
-    }.distinctBy { it.name }.take(100)
+    }.distinctBy { it.characterKey?.takeIf(String::isNotBlank) ?: it.name }.take(100)
     return CharacterAnalysisResult(suggestions, roles)
 }
 
-private val analysisJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+private fun extractAnalysisJsonPayload(result: String): String {
+    val stripped = ThinkingBlockStripper.strip(result).trim()
+    val fenced = Regex("""```(?:json)?\s*([\s\S]*?)\s*```""", RegexOption.IGNORE_CASE).find(stripped)
+    val candidate = fenced?.groupValues?.get(1)?.trim() ?: stripped
+    if (candidate.startsWith('{') && candidate.endsWith('}')) return candidate
+    val firstBrace = candidate.indexOf('{')
+    val lastBrace = candidate.lastIndexOf('}')
+    return if (firstBrace >= 0 && lastBrace > firstBrace) {
+        candidate.substring(firstBrace, lastBrace + 1).trim()
+    } else {
+        candidate
+    }
+}
+
+private val analysisJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }

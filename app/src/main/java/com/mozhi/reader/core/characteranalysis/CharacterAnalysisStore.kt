@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -105,7 +106,13 @@ class CharacterAnalysisStore(private val file: File) {
         val document = runCatching { codec.decodeFromString<CharacterAnalysisDocument>(file.readText()) }.getOrElse {
             val quarantine = File(file.parentFile, "${file.name}.corrupt-${System.nanoTime()}")
             runCatching { Files.copy(file.toPath(), quarantine.toPath()) }
-            return CharacterAnalysisDocument()
+            val backup = File(file.parentFile, "${file.name}.bak")
+            val restored = if (backup.isFile) {
+                runCatching { codec.decodeFromString<CharacterAnalysisDocument>(backup.readText()) }
+                    .getOrNull()
+                    ?.takeIf { it.schemaVersion == 1 }
+            } else null
+            return restored ?: CharacterAnalysisDocument()
         }
         check(document.schemaVersion == 1) { "不支持角色分析 schemaVersion=${document.schemaVersion}" }
         return document
@@ -121,7 +128,11 @@ class CharacterAnalysisStore(private val file: File) {
             runCatching { Files.copy(file.toPath(), File(file.parentFile, "${file.name}.bak").toPath(),
                 StandardCopyOption.REPLACE_EXISTING) }
         }
-        Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        try {
+            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     private companion object {

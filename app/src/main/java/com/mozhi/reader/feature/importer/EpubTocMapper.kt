@@ -2,6 +2,8 @@ package com.mozhi.reader.feature.importer
 
 import com.mozhi.reader.core.library.BookTocEntryDraft
 import com.mozhi.reader.core.library.ChapterDraft
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 
 internal data class EpubNavigationNode(
     val title: String?,
@@ -187,7 +189,19 @@ private val PLACEHOLDER_CHAPTER_TITLE = Regex("""^第 \d+ 章$""")
 private val CONTENTS_TEXT_PREFIX = Regex("""^(?:未知\s*)?目录(?:\s|$)""", RegexOption.IGNORE_CASE)
 private val MEANINGLESS_DOCUMENT_TITLES = setOf("未知", "unknown", "untitled", "无标题")
 
-private fun normalizeEpubHref(href: String): String = href
-    .substringBefore('#')
-    .replace('\\', '/')
-    .removePrefix("./")
+private fun normalizeEpubHref(href: String): String {
+    val raw = href.substringBefore('#').substringBefore('?').replace('\\', '/').trim()
+    if (raw.isEmpty()) return ""
+    val decoded = runCatching {
+        URLDecoder.decode(raw.replace("+", "%2B"), StandardCharsets.UTF_8.name())
+    }.getOrDefault(raw)
+    val segments = ArrayDeque<String>()
+    decoded.removePrefix("/").split('/').forEach { segment ->
+        when (segment) {
+            "", "." -> Unit
+            ".." -> if (segments.isNotEmpty()) segments.removeLast()
+            else -> segments.addLast(segment)
+        }
+    }
+    return segments.joinToString("/")
+}
