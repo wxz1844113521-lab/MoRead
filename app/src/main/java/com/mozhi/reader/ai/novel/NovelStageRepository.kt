@@ -1024,6 +1024,10 @@ class NovelStageRepository @Inject constructor(
         settingsRepository.ignoreNovelOutfit(bookId, pending.signature)
     }
 
+    /** 一键将当前积压的待确认新服装全部标记为沿用现有立绘，返回实际清空的去重数量。 */
+    suspend fun ignoreAllPendingOutfits(bookId: Long, outfits: Collection<NovelPendingOutfit>): Int =
+        outfits.map { it.signature }.distinct().onEach { settingsRepository.ignoreNovelOutfit(bookId, it) }.size
+
     private suspend fun runBatchMark(
         bookId: Long,
         startChapterIndex: Int,

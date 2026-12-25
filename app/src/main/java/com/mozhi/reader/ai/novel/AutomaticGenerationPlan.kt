@@ -23,10 +23,22 @@ internal suspend fun automaticGenerationPlan(
         needsSeed = draft.seed != null, purpose = purpose, nsfw = draft.nsfw,
         promptDialectTags = historical?.promptDialectTags ?: selected?.resolved?.client?.capabilities?.tags ?: false
     )
-    val candidates = resolver.resolve(dispatch, requirements).filter {
+    val rawCandidates = resolver.resolve(dispatch, requirements).filter {
         draft.allowedPresetIds.isEmpty() || it.presetId in draft.allowedPresetIds
     }.filter { lane -> lane.resolved.client.capabilities.multilingual ||
         (draft.positive + draft.negative).none { it in '\u3400'..'\u9FFF' }
+    }
+    val usedFallback = rawCandidates.isEmpty()
+    val candidates = rawCandidates.ifEmpty {
+        val fallback = selected ?: resolver.resolveOne(null)
+        if (fallback != null) {
+            require(!draft.nsfw || fallback.resolved.settings?.isSfwOnly != true) {
+                text(com.mozhi.reader.R.string.image_routing_sfw_blocked)
+            }
+            listOf(fallback)
+        } else {
+            emptyList()
+        }
     }
     require(candidates.isNotEmpty()) { text(com.mozhi.reader.R.string.image_dispatch_no_compatible_channel) }
     val snapshots = candidates.map { lane ->
@@ -45,7 +57,7 @@ internal suspend fun automaticGenerationPlan(
                 ?: kotlin.random.Random.nextLong(0x1_0000_0000L) else null,
             seedIsAutomatic = draft.seed == null, size = decision.effectiveSize,
             backend = lane.resolved.label, generationChannelPresetId = lane.presetId,
-            exactRequest = true, automaticRouting = true, purpose = purpose, nsfw = draft.nsfw,
+            exactRequest = true, automaticRouting = !usedFallback, purpose = purpose, nsfw = draft.nsfw,
             generationChannelBound = true,
             generationChannelConfigHash = "",
             promptDialectTags = requirements.promptDialectTags,

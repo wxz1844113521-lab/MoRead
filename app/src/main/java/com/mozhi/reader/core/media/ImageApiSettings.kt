@@ -262,7 +262,7 @@ enum class ImageBillingRisk {
         get() = false
 
     val pausesAutomation: Boolean
-        get() = this == OFFICIAL_PAID_OR_UNKNOWN || this == RELAY_UNKNOWN
+        get() = this == OFFICIAL_PAID_OR_UNKNOWN
 }
 
 @Serializable

@@ -132,7 +132,8 @@ class ImageBillingPolicyTest {
         ).billingDecision()
         assertEquals("1216x832", relay.effectiveSize)
         assertFalse(relay.requiresManualConfirmation)
-        assertTrue(relay.pausesAutomation)
+        // User-configured NovelAI relays no longer pause background automation.
+        assertFalse(relay.pausesAutomation)
         assertTrue(relay.summary.contains("实际费用未知"))
     }
 }

@@ -466,6 +466,11 @@ class NovelVnViewModel @Inject constructor(
             eventsChannel.tryEmit("已忽略「${pending.characterName}」本次换装，继续沿用现有立绘")
         }
     }
+    fun ignoreAllOutfits(doneMessageFormat: ((Int) -> String)? = null) {
+        if (isPreview) return
+        val pending = stageStatus.value?.pendingOutfits.orEmpty().ifEmpty { return }
+        viewModelScope.launch { val cleared = novelStageRepository.ignoreAllPendingOutfits(bookId, pending); doneMessageFormat?.let { eventsChannel.tryEmit(it(cleared)) } }
+    }
 
     fun setBackgroundMode(mode: NovelArtMode) {
         if (isPreview) return
