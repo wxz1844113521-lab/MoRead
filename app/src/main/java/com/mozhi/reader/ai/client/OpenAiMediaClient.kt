@@ -115,6 +115,7 @@ class OpenAiMediaClient(
     }
     override suspend fun generateImages(request: ImageRequest): List<GeneratedImage> {
         require(request.count in 1..4)
+        require(request.prompt.isNotBlank()) { "生图提示词不能为空" }
         require(request.references.size <= capabilities.maxReferences)
         if (model.endpointPath.contains("chat/completion", true)) {
             return (0 until request.count).flatMap {
@@ -126,11 +127,12 @@ class OpenAiMediaClient(
         require(!isNovelAiDialectModel(model.modelName)) {
             "当前 NovelAI 中转不支持参考图；请关闭参考图，或改用 NovelAI 官方端点"
         }
-        val fields = overrides.body.toMutableMap().apply {
-            put("model", JsonPrimitive(model.modelName))
+        val fields = overrides.body.filterValues { it !is kotlinx.serialization.json.JsonNull }.toMutableMap().apply {
+            if (model.modelName.isNotBlank()) put("model", JsonPrimitive(model.modelName)) else remove("model")
             put("prompt", JsonPrimitive(imageEndpointPrompt(request.prompt)))
             put("n", JsonPrimitive(if (isNovelAiDialectModel(model.modelName)) 1 else request.count))
-            request.size?.let { put("size", JsonPrimitive(it)) }
+            request.size?.takeIf(String::isNotBlank)?.let { put("size", JsonPrimitive(it)) }
+            (get("size") as? JsonPrimitive)?.contentOrNull?.let { put("size", JsonPrimitive(imageWireSize(it))) }
             remove("response_format")
             remove("seed")
             // gpt-image-2 always uses high fidelity; mini does not support this parameter.
@@ -140,7 +142,8 @@ class OpenAiMediaClient(
         val form = MultipartBody.Builder().setType(MultipartBody.FORM)
         fields.forEach { (key, value) -> form.addFormDataPart(key, (value as? JsonPrimitive)?.content ?: value.toString()) }
         request.references.forEachIndexed { index, ref ->
-            form.addFormDataPart("image[]", "reference-${index + 1}.png", ref.bytes.toRequestBody(ref.mediaType.toMediaType()))
+            val fileName = OpenAiImageResponseSupport.referenceFilename(index, ref.mediaType)
+            form.addFormDataPart("image[]", fileName, ref.bytes.toRequestBody(ref.mediaType.toMediaType()))
         }
         val path = model.endpointPath.ifBlank { "/images/generations" }
             .replace(Regex("/generations/?$"), "/edits")
@@ -207,28 +210,8 @@ class OpenAiMediaClient(
         append(prompt.trim())
     }
 
-    private fun parseImageResponse(body: String): List<GeneratedImage> {
-        val response = runCatching {
-            AiJson.decodeFromString(ImageResponse.serializer(), body)
-        }.getOrElse { throw AiClientException.Malformed("无法解析生图响应") }
-        val images = response.data.mapNotNull { item ->
-            val bytes = item.base64?.let { encoded ->
-                require(encoded.length <= MAX_IMAGE_BASE64_CHARS) {
-                    "生成图片超过 30 MB，已取消保存"
-                }
-                runCatching { Base64.getDecoder().decode(encoded) }
-                    .getOrNull()
-                    ?.also {
-                        require(it.size <= MAX_IMAGE_BYTES) { "生成图片超过 30 MB，已取消保存" }
-                    }
-            }
-            if (bytes == null && item.url.isNullOrBlank()) null else {
-                GeneratedImage(bytes, item.url, item.mediaType)
-            }
-        }
-        if (images.isEmpty()) throw AiClientException.Empty()
-        return images
-    }
+    private fun parseImageResponse(body: String): List<GeneratedImage> =
+        OpenAiImageResponseSupport.parseOpenAiImageResponse(body)
 
     /** chat/completions 出图：发一轮用户消息，从响应各处（images[] / markdown / data URI）捞图。 */
     private suspend fun generateImagesViaChat(prompt: String, path: String,
@@ -277,21 +260,9 @@ class OpenAiMediaClient(
         return images
     }
 
-    private fun imageFromRef(ref: String): GeneratedImage? {
-        if (!ref.startsWith("data:", ignoreCase = true)) {
-            return GeneratedImage(bytes = null, url = ref, mediaType = null)
-        }
-        val comma = ref.indexOf(',')
-        if (comma <= 5) return null
-        val header = ref.substring(5, comma)
-        val mediaType = header.substringBefore(';').trim().ifBlank { "image/png" }
-        val encoded = ref.substring(comma + 1)
-        require(encoded.length <= MAX_IMAGE_BASE64_CHARS) { "生成图片超过 30 MB，已取消保存" }
-        val bytes = runCatching { Base64.getDecoder().decode(encoded) }.getOrNull() ?: return null
-        if (bytes.isEmpty()) return null
-        require(bytes.size <= MAX_IMAGE_BYTES) { "生成图片超过 30 MB，已取消保存" }
-        return GeneratedImage(bytes = bytes, url = null, mediaType = mediaType)
-    }
+    private fun imageFromRef(ref: String): GeneratedImage? =
+        if (!ref.startsWith("data:", ignoreCase = true)) GeneratedImage(bytes = null, url = ref, mediaType = null)
+        else OpenAiImageResponseSupport.decodeBase64OrDataUri(ref)
 
     /** 生图服务返回临时 URL 时立即下载，避免链接过期后插图丢失。 */
     override suspend fun materializeImage(image: GeneratedImage): ByteArray {
@@ -797,16 +768,6 @@ class OpenAiMediaClient(
     }
 
     @Serializable
-    private data class ImageResponse(val data: List<ImageData> = emptyList())
-
-    @Serializable
-    private data class ImageData(
-        @SerialName("b64_json") val base64: String? = null,
-        val url: String? = null,
-        @SerialName("media_type") val mediaType: String? = null
-    )
-
-    @Serializable
     private data class MiniMaxSpeechResponse(
         val data: MiniMaxSpeechData? = null,
         @SerialName("trace_id") val traceId: String? = null,
@@ -827,7 +788,6 @@ class OpenAiMediaClient(
         const val MAX_AUDIO_BYTES = 30 * 1024 * 1024
         const val MAX_AUDIO_ENCODED_CHARS = MAX_AUDIO_BYTES * 2 + 8
         const val MAX_AUDIO_BASE64_CHARS = MAX_AUDIO_BYTES * 4 / 3 + 8
-        const val MAX_IMAGE_BASE64_CHARS = MAX_IMAGE_BYTES * 4 / 3 + 8
         const val GMI_REQUEST_PATH = "/api/v1/ie/requestqueue/apikey/requests"
         const val GMI_POLL_INTERVAL_MS = 1_500L
         const val GMI_MAX_POLL_ATTEMPTS = 80

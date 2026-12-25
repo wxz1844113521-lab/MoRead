@@ -3,6 +3,7 @@ package com.mozhi.reader.ai.illustrationv2
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -19,6 +20,22 @@ class IllustrationSessionService(
 ) {
     private val sessionMutexes = ConcurrentHashMap<String, Mutex>()
     internal val activeGeneratingSessions = ConcurrentHashMap.newKeySet<String>()
+    private val activeGeneratingCounts = ConcurrentHashMap<String, AtomicInteger>()
+
+    internal fun isSessionActivelyGenerating(sessionId: String): Boolean =
+        sessionId in activeGeneratingSessions || (activeGeneratingCounts[sessionId]?.get() ?: 0) > 0
+
+    internal suspend fun <T> withActiveGeneratingSession(sessionId: String, block: suspend () -> T): T {
+        val counter = activeGeneratingCounts.computeIfAbsent(sessionId) { AtomicInteger(0) }
+        counter.incrementAndGet()
+        return try {
+            block()
+        } finally {
+            if (counter.decrementAndGet() <= 0) {
+                activeGeneratingCounts.remove(sessionId, counter)
+            }
+        }
+    }
 
     internal fun sessionLock(sessionId: String): Mutex =
         sessionMutexes.computeIfAbsent(sessionId) { Mutex() }
@@ -257,9 +274,9 @@ class IllustrationSessionService(
     suspend fun recover(): List<String> {
         val loaded = repository.store.load()
         for (stored in loaded.sessions) {
-            if (stored.id in activeGeneratingSessions) continue
+            if (isSessionActivelyGenerating(stored.id)) continue
             sessionLock(stored.id).withLock {
-                if (stored.id in activeGeneratingSessions) return@withLock
+                if (isSessionActivelyGenerating(stored.id)) return@withLock
                 val session = runCatching { repository.get(stored.id) }.getOrNull() ?: return@withLock
                 val validity = environment.current(session)
                 val shots = recoverSessionShots(session, validity) { gateway.assetExists(it) }

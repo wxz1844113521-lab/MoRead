@@ -52,9 +52,9 @@ internal suspend fun IllustrationSessionService.runGenerateApproved(
             }.thenBy { it.order }
         ).map { it.id }
     }
-    activeGeneratingSessions.add(sessionId)
-    try {
-        val callbackMutex = Mutex()
+    withActiveGeneratingSession(sessionId) {
+        try {
+            val callbackMutex = Mutex()
         val guardedBeforeRequest: suspend (String, Int) -> Unit = { key, count ->
             callbackMutex.withLock { beforeImageRequest(key, count) }
         }
@@ -124,11 +124,11 @@ internal suspend fun IllustrationSessionService.runGenerateApproved(
         sessionLock(sessionId).withLock {
             repository.update(sessionId, ::applyCompletedGenerationSession)
         }
-    } finally {
-        activeGeneratingSessions.remove(sessionId)
-        withContext(NonCancellable) {
-            sessionLock(sessionId).withLock {
-                repository.update(sessionId, ::applyInterruptedGenerationCleanup)
+        } finally {
+            withContext(NonCancellable) {
+                sessionLock(sessionId).withLock {
+                    repository.update(sessionId, ::applyInterruptedGenerationCleanup)
+                }
             }
         }
     }
@@ -147,9 +147,8 @@ internal suspend fun IllustrationSessionService.generateSingleApprovedShot(
     onImageRequestSettled: suspend (requestKey: String) -> Unit = {},
     onImageGenerated: suspend (expectedImages: Int, generatedImages: Int) -> Unit = { _, _ -> },
     onShotCandidateReady: suspend (shotId: String) -> Unit = {}
-): Boolean {
-    activeGeneratingSessions.add(sessionId)
-    return generateApprovedShot(
+): Boolean = withActiveGeneratingSession(sessionId) {
+    generateApprovedShot(
         sessionId = sessionId,
         shotId = shotId,
         continueOnShotFailure = continueOnShotFailure,

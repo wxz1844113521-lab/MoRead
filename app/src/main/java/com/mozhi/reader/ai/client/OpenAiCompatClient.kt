@@ -314,7 +314,15 @@ private suspend fun Call.awaitBody(
             try {
                 val body = response.use {
                     val text = it.body?.string().orEmpty()
-                    if (!it.isSuccessful) throw errorMapper(it.code, extractErrorMessage(text))
+                    if (!it.isSuccessful) {
+                        val mapped = errorMapper(it.code, extractErrorMessage(text))
+                        val retryAfter = OpenAiImageResponseSupport.parseRetryAfterSeconds(it.header("Retry-After"))
+                        throw if (mapped is AiClientException.RateLimited && mapped.retryAfterSeconds == null && retryAfter != null) {
+                            AiClientException.RateLimited(retryAfter)
+                        } else {
+                            mapped
+                        }
+                    }
                     if (text.isBlank()) throw AiClientException.Empty()
                     text
                 }

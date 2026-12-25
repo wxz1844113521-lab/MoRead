@@ -166,6 +166,7 @@ class IllustrationAutomationWorker(
         private var latest = originalTask
         private var currentPolicy = initialPolicy
         private var activeRequests = 0
+        private val activeRequestCounts = mutableMapOf<String, Int>()
         private var authorizedAdoptionPrepared = false
 
         override suspend fun beforeTextAnalysis(sessionId: String) {
@@ -197,29 +198,22 @@ class IllustrationAutomationWorker(
         override suspend fun beforeImageRequest(requestKey: String, count: Int) {
             require(requestKey.isNotBlank() && count > 0)
             val todayKey = LocalDate.now().toString()
-            checkAndHandleDailyLimitBeforeImage(latest.bookId, repository, todayKey, latest.origin, context, bookTitle)?.let { limitErr ->
+            checkAndHandleDailyLimitBeforeImage(latest.bookId, repository, todayKey, latest.origin, context, bookTitle)?.let {
                 if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) pauseBeforeRequest()
-                throw limitErr
+                throw it
             }
             val expected = latest.expectedImages.coerceAtLeast(latest.generatedImages + count)
-            IllustrationLiveProgressStore.imageRequestStarted(
-                latest.bookId, latest.chapterIndex, count, expected, requestKey = requestKey
-            )
-            onForeground(AutomationForegroundState(
-                chapterIndex = latest.chapterIndex,
-                stage = AutomationForegroundStage.GENERATING,
-                generated = latest.generatedImages,
-                expected = expected,
-                chapterTitle = chapterTitle
-            ))
             beforeRequest(IllustrationAutomationRequestStage.IMAGE_GENERATION, latest.sessionId)
-            val keys = (0 until count).map { index -> "$requestKey:image-$index" }
-            repository.recordImageUsage(
-                bookId = latest.bookId,
-                localDate = todayKey,
-                generationKeys = keys,
-                now = System.currentTimeMillis()
-            )
+            val keys = (0 until count).map { "$requestKey:image-$it" }
+            try {
+                repository.recordImageUsage(latest.bookId, todayKey, keys, System.currentTimeMillis())
+            } catch (error: Throwable) {
+                activeRequests = (activeRequests - 1).coerceAtLeast(0)
+                throw error
+            }
+            activeRequestCounts[requestKey] = count
+            IllustrationLiveProgressStore.imageRequestStarted(latest.bookId, latest.chapterIndex, count, expected, requestKey = requestKey)
+            onForeground(AutomationForegroundState(latest.chapterIndex, AutomationForegroundStage.GENERATING, latest.generatedImages, expected, chapterTitle = chapterTitle))
         }
 
         override suspend fun imageGenerated(
@@ -255,9 +249,8 @@ class IllustrationAutomationWorker(
 
         override suspend fun imageRequestFinished(requestKey: String) {
             if (requestKey.isNotBlank()) {
-                IllustrationLiveProgressStore.imageRequestFinished(
-                    latest.bookId, latest.chapterIndex, 1, requestKey = requestKey
-                )
+                val count = activeRequestCounts.remove(requestKey) ?: 1
+                IllustrationLiveProgressStore.imageRequestFinished(latest.bookId, latest.chapterIndex, count, requestKey = requestKey)
                 activeRequests = (activeRequests - 1).coerceAtLeast(0)
             }
         }

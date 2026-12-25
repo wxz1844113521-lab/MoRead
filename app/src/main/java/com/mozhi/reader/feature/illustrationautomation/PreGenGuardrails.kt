@@ -71,10 +71,11 @@ internal class ConsecutiveFailureTracker(
         consecutiveFailures = 0
     }
 
-    /** Returns true on the failure that reaches or exceeds [threshold]. */
-    fun onFailed(): Boolean {
+    /** Returns true on the failure that reaches or exceeds [overrideThreshold] (or initial threshold). */
+    fun onFailed(overrideThreshold: Int? = null): Boolean {
         consecutiveFailures += 1
-        return threshold > 0 && consecutiveFailures >= threshold
+        val effective = overrideThreshold ?: threshold
+        return effective > 0 && consecutiveFailures >= effective
     }
 }
 
