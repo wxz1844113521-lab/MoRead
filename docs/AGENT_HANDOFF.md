@@ -1,6 +1,28 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-25 · 七大真机体验专项精修全绿已发包）
+## 当前快照（2026-12-25 · NovelAI 4.5 生图质量链路全面修复全绿已发包）
+
+- **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。零 Room 表结构/版本变更。
+- **最新关键提交（`fork/main`）**：基线 `77726cc` → NAI 4.5 质量链路修复（A～E 全部实现）`decf5b4` → 编译/导入与测试断言对齐 `239dbc9` → 原始字符串 `$` 转义 `1520a4f` → 空负面词预算放行与 relay 默认参数回退修复 `7064d01`（APK 对应提交）→ 本次交接账本同步（`[skip ci]`，经 GitHub REST API 基于 `fork/main` 提交，避开本地并行工作流未推送的 v1.40 分支合并）。
+- **云端验证与 APK 发布（全部全绿 `success`）**：
+  - Push 触发的编译 + 全量 UI 预览 + 硬编码棘轮：`run #51742095361`（`7064d01`，attempt 2 **全绿 `success`**；attempt 1 因 Maven Central 对 Robolectric 原生库瞬时返回 `HTTP 429` 失败，`rerun-failed-jobs` 后通过；全部单测源码均编译通过，单测筛选按 `changed-and-preview` 规则仅跑 UI 预览与棘轮）。
+  - 定向单测回归 + Performance APK 打包发布（`filtered-tests` + `build_apk = true`）：`run #51743480169`（`7064d01a58725cedd78d1b60efbeab853c851c1d`，attempt 1 **全绿 `success`**，`2026-12-25T06:57:42Z` → `07:18:33Z`；**36 套件 / 277 测试：0 失败 / 0 错误 / 2 跳过**）。
+  - A～E 测试明细：`NovelAiChannelAndTokenBudgetTest`(9/9)、`StJsonRoleCallAndCharacterTrackTest`(7/7)、`NovelAiStylePresetMigrationTest`(4/4)、`NovelAiImageClientTest`(24/24)、`NovelAiImagePromptBudgetTest`(4/4)、`StPresetWireIntegrationTest`(5/5)，及 `HardcodedTextRatchetTest`(2/2) 和其余 29 个 NAI/ST/画风预设/提示词/配方回归套件全部 0 失败。
+  - **最新预览包（`v1.39-preview`）**：tag `v1.39-preview` 指向提交 `7064d01a58725cedd78d1b60efbeab853c851c1d`；资产 `MoRead-v1.39-preview-performance.apk`（**28.91 MB / 30,318,779 字节**，更新于 `2026-12-25T07:18:30Z`，SHA-256 `fbc0fc4297a0761d5d0516fab8caa9ff76c6e61957be835eba227b658220d64b`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **本轮交付（A～E，全部单测全 mock 零真实外网生图请求）**：
+  1. **A 通道能力与 token 护栏**：原生/中转 `capabilities` 如实拆分；中转尽力而为附带 `negative_prompt`/`steps`/`scale`/`sampler`/`seed`/`n_samples` 与 V4/V5 `v4_prompt`/`v4_negative_prompt`（非空才写），`savedAudit.wireFields` 如实记录实际上线纯值；`base ≤390 / 单角色 ≤300` token 预算按优先级自动裁剪并保留画师/核心/高权重词；中转 400 512-token 超限精确重试 1 次收紧预算；`sanitizeEnglishTags` 兜底剥除 JSON 宏残渣。
+  2. **B 原生角色分栏与拍平审计**：`perCharacterPrompt=true` 原生保留 `characterPrompts`/`characterCenters`/`characterNegativePrompts`；中转拍平时在 `frozen.warnings` 与 `recipe.evidence` 记录 `characterTrackSupported=false` 拍平 warning，并把人物 UC 并入全局负面词。
+  3. **C JSON 角色宏解析**：`expandJsonRoleCalls` 先于 `$角色$` 展开 `${"name":"...",...}$`，支持角色/服装命中、`angle`/`upperBody`/`lowerBody`、未知键与未命中安全剥除 + 中文 warning，畸形宏零引号/花括号/`$` 残渣。
+  4. **D「Novel Ai」画风预设**：内置 `builtin-anime-impasto` 改为 NAI 4.5 画师标签 + 短风格 tag + 质量 tag（权重 ≤1.5），负面词改为无 `no ` 的正向排除 tag；仅当存量预设仍为旧默认散文前缀时幂等迁移并保留用户自定义字段。
+  5. **E 全 mock 单测**：补齐并更新 6 个测试类，覆盖 A～D 全部主路径与边界。
+- **门禁与边界核对**：提交前 `py -3 scripts/check_governance.py` PASS（2111 源码文件 0 违规，新文件 ≤315 行，`ImageConsistencyRepository.kt` 500 行达标）；未新增 `R.string`、中英 XML 键 1:1 对齐；未改 Room；未推 `upstream`；未读取/提交任何 API Key 或 `_moread_phone_diag/` 文件。
+- **真机验收建议**：下载上方 `v1.39-preview` 覆盖安装后，重点对比 NovelAI 4.5 中转与官方通道的多角色串色改善、超长提示词自动裁剪不报错、旧「Novel Ai」散文预设自动变为画师标签（自定义画风不受影响）。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-25 · 七大真机体验专项精修全绿已发包）
 
 - **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
 - **最新关键提交（`fork/main`）**：基线 `495faa0` → 七大精修主实现 `417a180` → `StageScreen` 声景参数透传修复 `c6fb80e` → 测试配方序列化修复 `baf0b8a` → 音色库双语外置与改图芯片紧凑化 `dc5b89f` → 硬编码基线收紧 `11e7d0a` → 3 个单测断言/参数对齐 `d6d98fc`（`[skip ci]`，对应最新 APK）→ 本次交接账本同步（`[skip ci]`）。
@@ -24,8 +46,6 @@
   - 可直接下载覆盖安装 `v1.39-preview` 预览包，真机重点体验：VN 翻页与底栏防误触、瘦身听书页底栏、TTS 新设置页、音色批管、中文原地微调（锁画风）、角色卡去重与绑声线。
 
 ---
-
-## 历史记录
 
 ### 快照（2026-12-25 · 收官轮：紧凑角色名片 + 灵动听书 7 项修复 + SceneWeave 第三批全绿已发包）
 
