@@ -90,17 +90,18 @@ class GalleryOrganizerAndCleanupTest {
             assertEquals(true, reloaded.favoritesForBook(7L)[12L])
             assertEquals(true, reloaded.favoritesForBook(7L)[13L])
 
-            // Simulate corruption in primary file; backup file should recover cleanly.
-            file.writeText("{not-valid-json", Charsets.UTF_8)
-            val recovered = GalleryFavoritesStore.forFile(file).favoritesForBook(7L)
-            assertEquals(true, recovered[11L])
-            assertEquals(false, recovered[10L])
-
-            // Removing deleted IDs keeps unrelated entries intact.
+            // Removing deleted IDs keeps unrelated entries intact (and rotates the backup to include 13L).
             val afterRemove = reloaded.removeIds(7L, listOf(11L, 12L))
             assertFalse(11L in afterRemove)
             assertFalse(12L in afterRemove)
             assertEquals(true, afterRemove[13L])
+
+            // Simulate corruption in primary file; backup file should recover the prior valid snapshot cleanly.
+            file.writeText("{not-valid-json", Charsets.UTF_8)
+            val recovered = GalleryFavoritesStore.forFile(file).favoritesForBook(7L)
+            assertEquals(true, recovered[11L])
+            assertEquals(false, recovered[10L])
+            assertEquals(true, recovered[13L])
         } finally {
             dir.deleteRecursively()
         }

@@ -244,68 +244,58 @@ class V140SecondaryPagesUiPreviewTest {
             isRunning = false
         )
         themed(dark) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 28.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item {
-                    DetailTopBar(
-                        onBack = {}, onEditInfo = {}, onChangeCover = {},
-                        onPickGroup = {}, onPickTags = {}, groupName = "长篇", tagCount = 2,
-                        onBookmarks = {}
+                DetailTopBar(
+                    onBack = {}, onEditInfo = {}, onChangeCover = {},
+                    onPickGroup = {}, onPickTags = {}, groupName = "长篇", tagCount = 2,
+                    onBookmarks = {}
+                )
+                DetailHero(
+                    book = book,
+                    tags = listOf("东方幻想", "慢热"),
+                    description = "寒雪落满檐下长街，少年提灯穿过十二座孤城，在旧书页间寻回失落的姓名。",
+                    onEditReadState = {},
+                    onListen = {},
+                    onContinueReading = {},
+                    onOpenStage = {},
+                    onOpenVisualNovel = {},
+                    progress = 0.28f,
+                    chapterTitle = "第十二章 · 山河夜色"
+                )
+                DetailGlance(
+                    totalDurationMs = 15_300_000L,
+                    readingDays = 12,
+                    streakDays = 5,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                ReadingAssetsEntry(
+                    noteCount = 4,
+                    annotationCount = 18,
+                    illustrationCount = 26,
+                    bookmarkCount = 7,
+                    onNotes = {}, onAnnotations = {}, onGallery = {}, onBookmarks = {},
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                BookIllustrationPreGenCard(
+                    state = preGenState,
+                    onOpenSheet = {}, onStop = {}, onResume = {}, onDismissNotice = {},
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                BookDetailMoreToolsGroup(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    BookAnnotationLimitsCard(
+                        autonomy = CompanionAutonomySettings(),
+                        bookId = 1L,
+                        onOpen = {}
                     )
-                }
-                item {
-                    DetailHero(
-                        book = book,
-                        tags = listOf("东方幻想", "慢热"),
-                        description = "寒雪落满檐下长街，少年提灯穿过十二座孤城，在旧书页间寻回失落的姓名。",
-                        onEditReadState = {},
-                        onListen = {},
-                        onContinueReading = {},
-                        onOpenStage = {},
-                        onOpenVisualNovel = {},
-                        progress = 0.28f,
-                        chapterTitle = "第十二章 · 山河夜色"
-                    )
-                }
-                item {
-                    DetailGlance(
-                        totalDurationMs = 15_300_000L,
-                        readingDays = 12,
-                        streakDays = 5,
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-                }
-                item {
-                    ReadingAssetsEntry(
-                        noteCount = 4,
-                        annotationCount = 18,
-                        illustrationCount = 26,
-                        bookmarkCount = 7,
-                        onNotes = {}, onAnnotations = {}, onGallery = {}, onBookmarks = {},
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-                }
-                item {
-                    BookIllustrationPreGenCard(
-                        state = preGenState,
-                        onOpenSheet = {}, onStop = {}, onResume = {}, onDismissNotice = {},
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-                }
-                item {
-                    BookDetailMoreToolsGroup(modifier = Modifier.padding(horizontal = 20.dp)) {
-                        BookAnnotationLimitsCard(
-                            autonomy = CompanionAutonomySettings(),
-                            bookId = 1L,
-                            onOpen = {}
-                        )
-                        NotesSection(notes = emptyList(), onNoteClick = {}, onShowAll = {}, onCreate = {})
-                        MoreBookDetailsEntry(onClick = {})
-                        BookExportEntry(onClick = {})
-                    }
+                    NotesSection(notes = emptyList(), onNoteClick = {}, onShowAll = {}, onCreate = {})
+                    MoreBookDetailsEntry(onClick = {})
+                    BookExportEntry(onClick = {})
                 }
             }
         }
