@@ -15,7 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.WardrobeInlineArtBridge
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.feature.reader.engine.ReaderPageImage
 import kotlinx.coroutines.CoroutineScope
@@ -262,6 +264,14 @@ internal fun ReaderScreenArtQuickSheetHost(
     }
     var versions by remember(art?.id) { mutableStateOf(listOfNotNull(art)) }
     var stylePrefixes by remember(bookId, art?.id) { mutableStateOf<List<String>>(emptyList()) }
+    var showOutfitPicker by remember(art?.id) { mutableStateOf(false) }
+    val stageStatus by viewModel.novelStageStatus.collectAsStateWithLifecycle()
+    val (orderedWardrobe, matchedCharacterKeys) = remember(
+        stageStatus?.wardrobeCharacters, art?.id, art?.recipeJson, art?.castKeys, art?.sourceText, art?.prompt
+    ) {
+        WardrobeInlineArtBridge.orderWardrobeEntriesForArt(stageStatus?.wardrobeCharacters.orEmpty(), art)
+    }
+    val outfitHint = stringResource(R.string.i18n_cleanup_art_quick_outfit_hint)
     LaunchedEffect(art?.id) {
         art?.let { current -> versions = viewModel.readerArtVersions(current).ifEmpty { listOf(current) } }
     }
@@ -283,6 +293,26 @@ internal fun ReaderScreenArtQuickSheetHost(
                 }
             }.filter(String::isNotBlank)
         }
+    }
+    if (showOutfitPicker && art != null && orderedWardrobe.isNotEmpty()) {
+        ReaderWardrobeOutfitPickerSheet(
+            entries = orderedWardrobe,
+            matchedCharacterKeys = matchedCharacterKeys,
+            palette = palette,
+            busy = art.id in redrawingIds,
+            onDismiss = { showOutfitPicker = false; onDismiss() },
+            onAiFreeSwap = {
+                inlineController.aiTweakInPlace(bookId, art, outfitHint)
+                showOutfitPicker = false
+                onDismiss()
+            },
+            onSelectOutfit = { item ->
+                inlineController.swapWardrobeOutfitInPlace(bookId, art, item)
+                showOutfitPicker = false
+                onDismiss()
+            }
+        )
+        return
     }
     ReaderArtQuickSheet(
         image = image,
@@ -341,6 +371,7 @@ internal fun ReaderScreenArtQuickSheetHost(
         },
         onTranslatePrompt = { text -> viewModel.translatePromptText(context, text) },
         extraStylePrefixes = stylePrefixes,
-        chapterTitle = chapterTitles[art?.chapterIndex ?: image.chapterIndex]?.trim().orEmpty()
+        chapterTitle = chapterTitles[art?.chapterIndex ?: image.chapterIndex]?.trim().orEmpty(),
+        onOpenOutfitPicker = if (art != null && orderedWardrobe.isNotEmpty()) ({ showOutfitPicker = true }) else null
     )
 }

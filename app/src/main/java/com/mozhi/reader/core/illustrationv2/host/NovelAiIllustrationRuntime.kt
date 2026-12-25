@@ -176,9 +176,10 @@ class NovelAiIllustrationRuntime @Inject constructor(
                 }
                 val card = characterCards.card(bookId, character.key)
                 val splitActive = CharacterAppearanceSplitter.isSplitActive(card)
+                val activeOutfit = outfit?.detail?.takeIf(String::isNotBlank) ?: consistency.wardrobeOutfitPrompt(bookId, chapterIndex, character.key, character.name, verified.joinToString("\n") { it.text }, current.chapterTitle)
                 CharacterSnapshot(
                     character.key, character.name, look.natural.ifBlank { look.tags },
-                    outfit?.detail.orEmpty(), sourceChapter, sourceEnd,
+                    activeOutfit, sourceChapter, sourceEnd,
                     if (splitActive) card?.permanentAppearance.orEmpty().trim() else "", splitActive
                 )
             }

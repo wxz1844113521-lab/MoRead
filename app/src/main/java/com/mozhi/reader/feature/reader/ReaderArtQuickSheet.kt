@@ -94,7 +94,8 @@ internal fun ReaderArtQuickSheet(
     onOpenStudioPolish: (() -> Unit)? = null,
     onTranslatePrompt: (suspend (String) -> String)? = null,
     extraStylePrefixes: List<String> = emptyList(),
-    chapterTitle: String = ""
+    chapterTitle: String = "",
+    onOpenOutfitPicker: (() -> Unit)? = null
 ) {
     var showPrompt by remember { mutableStateOf(false) }
     var removeConfirm by remember { mutableStateOf<Boolean?>(null) }
@@ -246,7 +247,13 @@ internal fun ReaderArtQuickSheet(
                     val label = stringResource(option.labelRes)
                     val hint = stringResource(option.hintRes)
                     Surface(
-                        onClick = { onDismiss(); onQuickEdit(hint) },
+                        onClick = {
+                            if (option.labelRes == R.string.i18n_cleanup_art_quick_outfit && onOpenOutfitPicker != null) {
+                                onOpenOutfitPicker()
+                            } else {
+                                onDismiss(); onQuickEdit(hint)
+                            }
+                        },
                         shape = RoundedCornerShape(999.dp),
                         color = palette.onBackground.copy(alpha = .07f),
                         contentColor = palette.onBackground,

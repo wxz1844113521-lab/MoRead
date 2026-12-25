@@ -335,7 +335,7 @@ class ImageConsistencyRepository @Inject constructor(
             style = style.copy(tags = translateLook(LookSpec("style", "style", "", natural = style.natural), "visual style").tags)
         }
         val refs = planReferences(client.client.capabilities, cast, style, useReferences)
-        return ImageRecipe(style = style, cast = cast, shot = shot.copy(cast = selected), references = refs.references,
+        val planned = ImageRecipe(style = style, cast = cast, shot = shot.copy(cast = selected), references = refs.references,
             seed = if (client.client.capabilities.seed) style.seed ?: randomImageSeed() else null,
             size = size ?: style.size ?: client.client.defaultImageSize, backend = client.label, generation = style.generation,
             seedIsAutomatic = style.seed == null, promptDialectTags = client.client.capabilities.tags,
@@ -369,7 +369,9 @@ class ImageConsistencyRepository @Inject constructor(
             plannerSourceCompressed = sourceWindow.compressed,
             useAdvancedRules = useAdvancedRules
         )
+        return WardrobeInlineArtBridge.applyToPlannedRecipe(database, settings, bookId, book.chapterIndex, source, planned, client.client.capabilities.tags)
     }
+    internal suspend fun wardrobeOutfitPrompt(bookId: Long, chapterIndex: Int, key: String, name: String, source: String, title: String) = WardrobeInlineArtBridge.resolveOutfitPromptForSnapshot(database, settings, bookId, chapterIndex, key, name, source, title)
     companion object {
         /** Planner source budget; adapter/model context overhead is measured separately. */
         const val MAX_PLANNER_SOURCE_CHARS = 12_000
