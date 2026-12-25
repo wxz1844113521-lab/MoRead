@@ -1,6 +1,11 @@
 package com.mozhi.reader.ai.illustrationv2
 
+import com.mozhi.reader.ai.client.NovelAiImageClient
+import com.mozhi.reader.ai.client.NovelAiPromptBudgeter
 import com.mozhi.reader.ai.client.containsHan
+import com.mozhi.reader.ai.client.parseNovelAiSize
+import com.mozhi.reader.ai.media.ComicPanelMode
+import com.mozhi.reader.ai.media.ComicPanelPromptSupport
 import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.ai.stpreset.StImageReplyParser
 import com.mozhi.reader.ai.stpreset.StShotAnchorMapper
@@ -116,32 +121,50 @@ object BuiltinShotCompiler {
         return texts.any { NUDE_REGEX.containsMatchIn(it) }
     }
 
-    fun extractSize(shot: BuiltinPlannedShot, defaultSize: String = DEFAULT_SIZE): String {
+    /** Aligns a size string to multiples of 64; free tier converges proportionally to <= 1,048,576 px. */
+    fun alignNovelAiSize(rawSize: String, freeTierOnly: Boolean = false): String {
+        val clean = rawSize.trim()
+        if (clean.isEmpty()) return DEFAULT_SIZE
+        val maxArea = if (freeTierOnly) NovelAiImageClient.FREE_TIER_MAX_PIXEL_AREA else NovelAiImageClient.MAX_PIXEL_AREA
+        val (w, h) = parseNovelAiSize(clean, maxArea)
+        return "${w}x${h}"
+    }
+
+    /**
+     * Four-tier aspect ratio priority:
+     * 1. Multi-panel comic dedicated canvas size
+     * 2. Explicit valid shot size
+     * 3. Book / style preset default size
+     * 4. Global fallback (`832x1216` when not explicitly blanked for natural-language mode)
+     */
+    fun extractSize(
+        shot: BuiltinPlannedShot,
+        defaultSize: String = DEFAULT_SIZE,
+        comicPanelMode: ComicPanelMode = ComicPanelMode.SINGLE,
+        bookDefaultSize: String? = null
+    ): String {
+        ComicPanelPromptSupport.preferredCanvasSize(comicPanelMode, null)?.let { return it }
         val candidates = buildList {
-            add(shot.size)
-            add(shot.scene)
-            add(shot.composition.shot)
-            add(shot.composition.camera)
-            add(shot.composition.layout)
-            add(shot.composition.lighting)
-            add(shot.interaction)
-            shot.characters.forEach { character ->
-                add(character.appearance)
-                add(character.outfit)
-                add(character.pose)
-                add(character.action)
-                add(character.expression)
-                add(character.gaze)
-                add(character.tags.joinToString(", "))
+            add(shot.size); add(shot.scene); add(shot.composition.shot); add(shot.composition.camera)
+            add(shot.composition.layout); add(shot.composition.lighting); add(shot.interaction)
+            shot.characters.forEach { c ->
+                add(c.appearance); add(c.outfit); add(c.pose); add(c.action)
+                add(c.expression); add(c.gaze); add(c.tags.joinToString(", "))
             }
         }
         for (candidate in candidates) {
-            val match = SIZE_REGEX.find(candidate) ?: continue
-            val width = match.groupValues[1].toIntOrNull() ?: continue
-            val height = match.groupValues[2].toIntOrNull() ?: continue
-            if (width in MIN_SIZE..MAX_SIZE && height in MIN_SIZE..MAX_SIZE) return "${width}x${height}"
+            firstValidSize(candidate)?.let { return it }
         }
+        bookDefaultSize?.let(::firstValidSize)?.let { return it }
+        firstValidSize(defaultSize)?.let { return it }
         return defaultSize.trim()
+    }
+
+    private fun firstValidSize(text: String): String? {
+        val match = SIZE_REGEX.find(text) ?: return null
+        val width = match.groupValues[1].toIntOrNull() ?: return null
+        val height = match.groupValues[2].toIntOrNull() ?: return null
+        return if (width in MIN_SIZE..MAX_SIZE && height in MIN_SIZE..MAX_SIZE) "${width}x${height}" else null
     }
 
     fun compilePrompt(
@@ -151,41 +174,62 @@ object BuiltinShotCompiler {
         defaultSize: String? = null,
         useTags: Boolean = true,
         requireEnglish: Boolean = true,
-        isNsfw: Boolean = false
+        isNsfw: Boolean = false,
+        comicPanelMode: ComicPanelMode = ComicPanelMode.SINGLE,
+        stylePrefix: String = "",
+        bookDefaultSize: String? = null,
+        preserveExactStylePrefix: Boolean = false,
+        promptMaxChars: Int = NovelAiPromptBudgeter.DEFAULT_MAX_CHARS,
+        freeTierOnly: Boolean = false
     ): CompiledBuiltinPrompt {
         val rating = normalizeRating(shot.rating, if (isNsfw) "nsfw" else defaultRating)
         val nude = isNudeShot(shot) || isNsfw || rating == "nsfw"
         val characters = shot.characters.mapNotNull {
-            compileCharacter(it, cast, nude, useTags = useTags, requireEnglish = requireEnglish)
+            compileCharacter(it, cast, nude, useTags = useTags, requireEnglish = requireEnglish, promptMaxChars = promptMaxChars)
         }
-        val positiveParts = buildList {
+        val p0Parts = buildList {
             if (useTags) {
                 add(rating)
                 addAll(subjectCountTags(characters.map { it.gender }))
+                if (comicPanelMode.isMultiPanel) addAll(ComicPanelPromptSupport.layoutTagsFor(comicPanelMode))
+            } else if (comicPanelMode.isMultiPanel) {
+                add(ComicPanelPromptSupport.layoutSentenceFor(comicPanelMode))
             }
-            add(shot.scene)
-            add(shot.composition.shot)
-            add(shot.composition.camera)
-            add(shot.composition.layout)
-            add(shot.composition.lighting)
             add(shot.interaction)
         }
-        val positive = if (useTags) {
-            splitTags(positiveParts).joinToString(", ")
-        } else {
-            positiveParts.map { SIZE_REGEX.replace(it, " ").trim() }.filter(String::isNotBlank).joinToString(", ")
-        }
-        val effectiveDefaultSize = defaultSize ?: if (useTags) DEFAULT_SIZE else ""
-        val anchor = shot.source.trim().ifBlank { shot.moment.trim() }.ifBlank { shot.title.trim() }
-        val normalizedAnchor = WHITESPACE_REGEX.replace(anchor, " ").trim()
-        return CompiledBuiltinPrompt(
-            positive = positive,
+        val p3Parts = listOf(shot.scene, shot.composition.shot, shot.composition.camera, shot.composition.layout, shot.composition.lighting)
+        val cleanP0 = if (useTags) splitTags(p0Parts).joinToString(", ") else joinNatural(p0Parts)
+        val cleanP3 = if (useTags) splitTags(p3Parts).joinToString(", ") else joinNatural(p3Parts)
+        val budgetedPositive = NovelAiPromptBudgeter.budget(
+            com.mozhi.reader.ai.client.PromptBudgetInput(
+                p0Core = cleanP0,
+                p2StylePrefix = stylePrefix,
+                p3SecondaryEnvironment = cleanP3,
+                maxChars = promptMaxChars,
+                preserveExactStylePrefix = preserveExactStylePrefix
+            )
+        ).prompt
+        val guarded = CharacterSlotGuard.guard(
+            positive = budgetedPositive,
             characterPrompts = characters.map { it.prompt },
             characterCenters = characters.map { it.center },
-            characterKeys = characters.map { it.key }.filter(String::isNotBlank).distinct(),
-            size = extractSize(shot, effectiveDefaultSize),
+            characterKeys = characters.map { it.key },
+            castSize = if (shot.characters.isEmpty()) 0 else null,
+            useTags = useTags,
+            preferredGenders = characters.map { it.gender }
+        )
+        val effectiveDefaultSize = defaultSize ?: if (useTags) DEFAULT_SIZE else ""
+        val rawSize = extractSize(shot, effectiveDefaultSize, comicPanelMode = comicPanelMode, bookDefaultSize = bookDefaultSize)
+        val finalSize = if (rawSize.isNotBlank() && (useTags || freeTierOnly)) alignNovelAiSize(rawSize, freeTierOnly) else rawSize
+        val anchor = shot.source.trim().ifBlank { shot.moment.trim() }.ifBlank { shot.title.trim() }
+        return CompiledBuiltinPrompt(
+            positive = guarded.positive,
+            characterPrompts = guarded.characterPrompts,
+            characterCenters = guarded.characterCenters,
+            characterKeys = guarded.nonBlankCharacterKeys,
+            size = finalSize,
             rating = rating,
-            anchorText = normalizedAnchor
+            anchorText = WHITESPACE_REGEX.replace(anchor, " ").trim()
         )
     }
 
@@ -291,7 +335,8 @@ object BuiltinShotCompiler {
         cast: List<BuiltinCastMember>,
         nude: Boolean,
         useTags: Boolean,
-        requireEnglish: Boolean
+        requireEnglish: Boolean,
+        promptMaxChars: Int = NovelAiPromptBudgeter.DEFAULT_MAX_CHARS
     ): CompiledCharacter? {
         val normalizedName = normalizeCharacterName(plan.name)
         val match = matchCastMember(normalizedName, cast)
@@ -308,9 +353,7 @@ object BuiltinShotCompiler {
                 else match.appearance
                 if (baseApp.isNotBlank()) appearanceParts += baseApp
             }
-            if (plan.appearance.isNotBlank()) {
-                appearanceParts += plan.appearance
-            }
+            if (plan.appearance.isNotBlank()) appearanceParts += plan.appearance
             if (!nude) {
                 if (usableBaseline(match.outfit)) outfitParts += match.outfit
                 if (plan.outfit.isNotBlank()) outfitParts += plan.outfit
@@ -318,36 +361,35 @@ object BuiltinShotCompiler {
                 outfitParts += plan.outfit
             }
         } else {
-            if (plan.appearance.isNotBlank()) {
-                appearanceParts += plan.appearance
-            }
+            if (plan.appearance.isNotBlank()) appearanceParts += plan.appearance
             if (plan.outfit.isNotBlank()) outfitParts += plan.outfit
         }
         val snappedX = snapCoordinate(plan.position.x)
         val snappedY = snapCoordinate(plan.position.y)
-        val rawParts = buildList {
-            addAll(appearanceParts)
-            addAll(outfitParts)
-            add(plan.pose)
-            add(plan.action)
-            add(plan.expression)
-            add(plan.gaze)
-            addAll(plan.tags)
-            add(plan.position.depth)
+        val dnaText = if (useTags) splitTags(appearanceParts).joinToString(", ") else joinNatural(appearanceParts)
+        val coreParts = buildList {
+            addAll(outfitParts); add(plan.pose); add(plan.action); add(plan.expression); add(plan.gaze)
             if (useTags) add(positionWordFor(snappedX))
         }
-        val prompt = if (useTags) {
-            splitTags(rawParts).joinToString(", ")
-        } else {
-            rawParts.map { SIZE_REGEX.replace(it, " ").trim() }.filter(String::isNotBlank).joinToString(", ")
-        }
+        val extraParts = plan.tags + listOf(plan.position.depth)
+        val rawPrompt = NovelAiPromptBudgeter.budget(
+            com.mozhi.reader.ai.client.PromptBudgetInput(
+                p0Core = if (useTags) splitTags(coreParts).joinToString(", ") else joinNatural(coreParts),
+                p1CharacterDna = dnaText,
+                p3SecondaryEnvironment = if (useTags) splitTags(extraParts).joinToString(", ") else joinNatural(extraParts),
+                maxChars = promptMaxChars
+            )
+        ).prompt
         return CompiledCharacter(
-            prompt = prompt,
+            prompt = rawPrompt,
             center = "${formatTenth(snappedX)},${formatTenth(snappedY)}",
             key = match?.key.orEmpty(),
             gender = plan.gender
         )
     }
+
+    private fun joinNatural(parts: List<String>): String =
+        parts.map { SIZE_REGEX.replace(it, " ").trim() }.filter(String::isNotBlank).joinToString(", ")
 
     private fun subjectCountTags(genders: List<String>): List<String> {
         if (genders.isEmpty()) return listOf("no humans")
@@ -382,7 +424,7 @@ object BuiltinShotCompiler {
         for (part in parts) {
             if (part.isBlank()) continue
             val withoutSize = SIZE_REGEX.replace(part, " ")
-            for (raw in withoutSize.split(',', '\n', '，')) {
+            for (raw in NovelAiPromptBudgeter.splitTopLevelTags(withoutSize)) {
                 val tag = WHITESPACE_REGEX.replace(raw, " ").trim().trim(';', '|')
                 if (tag.isEmpty() || EMPTY_LABEL_REGEX.matches(tag)) continue
                 if (seen.add(tag.lowercase())) result += tag
