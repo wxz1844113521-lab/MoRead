@@ -1,24 +1,37 @@
 package com.mozhi.reader.feature.reader.novelvn
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.novel.NovelPendingOutfit
 import com.mozhi.reader.ai.novel.NovelStageStatus
 import com.mozhi.reader.core.datastore.NovelArtMode
+import com.mozhi.reader.core.datastore.NovelOutfitPolicy
 import com.mozhi.reader.core.datastore.StageSettings
+import com.mozhi.reader.core.speech.NarrationStyle
+import com.mozhi.reader.feature.reader.NovelStageArtBoard
 
 @Composable
 internal fun VnControlSheet(
@@ -32,7 +45,6 @@ internal fun VnControlSheet(
     onCancelArt: () -> Unit,
     onRetryMark: () -> Unit,
     onConfirmOutfit: (NovelPendingOutfit) -> Unit,
-    onIgnoreOutfit: (NovelPendingOutfit) -> Unit,
     onBackgroundModeChange: (NovelArtMode) -> Unit,
     onSpriteModeChange: (NovelArtMode) -> Unit,
     onCgChange: (Boolean) -> Unit,
@@ -51,12 +63,20 @@ internal fun VnControlSheet(
     onEnsembleChange: (Boolean) -> Unit,
     onTextSizeChange: (Float) -> Unit,
     onVoiceFollowChange: ((Boolean) -> Unit)? = null,
-    narrationStyle: com.mozhi.reader.core.speech.NarrationStyle? = null,
-    onNarrationStyleChange: ((com.mozhi.reader.core.speech.NarrationStyle) -> Unit)? = null,
+    narrationStyle: NarrationStyle? = null,
+    onNarrationStyleChange: ((NarrationStyle) -> Unit)? = null,
     ambientSummary: String? = null,
-    onOpenAmbient: (() -> Unit)? = null
+    onOpenAmbient: (() -> Unit)? = null,
+    onOutfitPolicyChange: (NovelOutfitPolicy) -> Unit = {},
+    onSetPreferredOutfit: (characterKey: String, signature: String?) -> Unit = { _, _ -> },
+    initiallyArtDetailsExpanded: Boolean = false,
+    initiallySwitchesExpanded: Boolean = false
 ) {
     var showBatchDialog by remember { mutableStateOf(false) }
+    var showWardrobeSheet by remember { mutableStateOf(false) }
+    var switchesExpanded by remember { mutableStateOf(initiallySwitchesExpanded) }
+    val chapterOutfits = status?.currentChapterOutfits.orEmpty()
+    val wardrobeEntries = status?.wardrobeCharacters.orEmpty()
 
     Column(
         Modifier
@@ -65,65 +85,38 @@ internal fun VnControlSheet(
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("视觉小说控制面板", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.vn_panel_title), style = MaterialTheme.typography.titleMedium)
 
-        VnPlaybackSettings(settings, onTypewriterChange, onTypingSpeedChange, onAutoSpeedChange,
-            onFullscreenChange, onMotionChange, onEnsembleChange, onTextSizeChange,
+        VnPlaybackSettings(
+            settings = settings,
+            onTypewriterChange = onTypewriterChange,
+            onTypingSpeedChange = onTypingSpeedChange,
+            onAutoSpeedChange = onAutoSpeedChange,
+            onFullscreenChange = onFullscreenChange,
+            onMotionChange = onMotionChange,
+            onEnsembleChange = onEnsembleChange,
+            onTextSizeChange = onTextSizeChange,
             onVoiceFollowChange = onVoiceFollowChange,
             narrationStyle = narrationStyle,
             onNarrationStyleChange = onNarrationStyleChange,
             ambientSummary = ambientSummary,
-            onOpenAmbient = onOpenAmbient)
+            onOpenAmbient = onOpenAmbient
+        )
 
-        // 待确认新服装变更（用户决定是否花额度生成）
-        val outfits = status?.pendingOutfits.orEmpty()
-        if (outfits.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("检测到角色更换了新服装（由你决定是否生成新立绘）", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    outfits.forEach { pending ->
-                        val busy = state.handlingOutfitSignature == pending.signature
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                "${pending.characterName}（第 ${pending.chapterIndex + 1} 章）",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(pending.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { onConfirmOutfit(pending) },
-                                    enabled = state.handlingOutfitSignature == null,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                ) {
-                                    Text(if (busy) "生成中…" else "生成新服装立绘", fontSize = 12.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { onIgnoreOutfit(pending) },
-                                    enabled = state.handlingOutfitSignature == null,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                ) {
-                                    Text("沿用现有立绘", fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // 本章新装扮：安静按需点画，无「沿用现有」按钮，翻章自动归档入衣柜。
+        VnChapterOutfitStrip(
+            outfits = chapterOutfits,
+            handlingSignature = state.handlingOutfitSignature,
+            onDrawOutfit = onConfirmOutfit
+        )
 
-        // 本章精细化出图进度、参数摘要与逐张重试面板
-        com.mozhi.reader.feature.reader.NovelStageArtBoard(
+        // 角色衣柜入口：全书已整理装扮与已画服装立绘集中管理。
+        VnWardrobeEntryRow(
+            entries = wardrobeEntries,
+            onClick = { showWardrobeSheet = true }
+        )
+
+        NovelStageArtBoard(
             status = status,
             marking = settings.novelMarking,
             markingWorking = state.markingWorking,
@@ -139,26 +132,45 @@ internal fun VnControlSheet(
             onOpenImageStudio = null,
             onOpenAiServices = onOpenAiServices,
             onOpenImageGenSettings = onOpenImageGenSettings,
-            onPreviewImage = onPreviewImage
+            onPreviewImage = onPreviewImage,
+            initiallyExpanded = initiallyArtDetailsExpanded
+        )
+
+        VnArtSwitchesAccordion(
+            settings = settings,
+            expanded = switchesExpanded,
+            onToggleExpanded = { switchesExpanded = !switchesExpanded },
+            onBackgroundModeChange = onBackgroundModeChange,
+            onSpriteModeChange = onSpriteModeChange,
+            onCgChange = onCgChange,
+            onMarkingChange = onMarkingChange,
+            onPregenerateChange = onPregenerateChange,
+            onOutfitPolicyChange = onOutfitPolicyChange
         )
 
         HorizontalDivider()
-        Text("独立生图开关", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        VnArtModeRow("地点背景生成", settings.novelBackgroundMode, onBackgroundModeChange)
-        VnArtModeRow("角色立绘生成", settings.novelSpriteMode, onSpriteModeChange)
-        VnSwitchRow("章节 CG 生成", "挑出高光一幕生成并嵌进正文与图库", settings.novelCg, onCgChange)
-        VnSwitchRow("自动整理章节", "进入新章或翻章时自动识别对白、地点与新服装", settings.novelMarking, onMarkingChange)
-        VnSwitchRow("提前补画素材", "连同提前整理章节一起补齐缺失图片", settings.novelPregenerateArt, onPregenerateChange)
-
-        HorizontalDivider()
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 16.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(bottom = 16.dp)
+        ) {
             OutlinedButton(onClick = onOpenAiServices, modifier = Modifier.weight(1f)) {
-                Text("AI 服务分配")
+                Text(stringResource(R.string.vn_panel_ai_services))
             }
             OutlinedButton(onClick = onOpenImageGenSettings, modifier = Modifier.weight(1f)) {
-                Text("生图 API 设置")
+                Text(stringResource(R.string.vn_panel_image_api))
             }
         }
+    }
+
+    if (showWardrobeSheet) {
+        VnCharacterWardrobeSheet(
+            entries = wardrobeEntries,
+            handlingSignature = state.handlingOutfitSignature,
+            onDismiss = { showWardrobeSheet = false },
+            onDrawOutfit = onConfirmOutfit,
+            onSelectPreferred = onSetPreferredOutfit,
+            onPreviewImage = onPreviewImage
+        )
     }
 
     if (showBatchDialog) {
@@ -167,14 +179,24 @@ internal fun VnControlSheet(
         var withArt by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showBatchDialog = false },
-            title = { Text("批量整理章节范围") },
+            title = { Text(stringResource(R.string.vn_batch_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(fromText, { fromText = it.filter(Char::isDigit) }, label = { Text("起始章（1 起）") }, singleLine = true)
-                    OutlinedTextField(toText, { toText = it.filter(Char::isDigit) }, label = { Text("结束章（共 ${state.chapters.size} 章）") }, singleLine = true)
+                    OutlinedTextField(
+                        fromText,
+                        { fromText = it.filter(Char::isDigit) },
+                        label = { Text(stringResource(R.string.vn_batch_from_label)) },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        toText,
+                        { toText = it.filter(Char::isDigit) },
+                        label = { Text(stringResource(R.string.vn_batch_to_label, state.chapters.size)) },
+                        singleLine = true
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = withArt, onCheckedChange = { withArt = it })
-                        Text("同时补画已开启的素材开关")
+                        Text(stringResource(R.string.vn_batch_with_art))
                     }
                 }
             },
@@ -184,43 +206,13 @@ internal fun VnControlSheet(
                     val t = ((toText.toIntOrNull() ?: (f + 1)) - 1).coerceIn(f, state.chapters.lastIndex.coerceAtLeast(0))
                     showBatchDialog = false
                     onBatchMark(f, t, withArt)
-                }) { Text("开始") }
+                }) { Text(stringResource(R.string.vn_batch_start)) }
             },
             dismissButton = {
-                TextButton(onClick = { showBatchDialog = false }) { Text("取消") }
+                TextButton(onClick = { showBatchDialog = false }) {
+                    Text(stringResource(R.string.vn_art_board_dialog_cancel))
+                }
             }
         )
-    }
-}
-
-@Composable
-private fun VnArtModeRow(label: String, current: NovelArtMode, onSelect: (NovelArtMode) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf(
-                NovelArtMode.OFF to "关闭",
-                NovelArtMode.VISUAL_NOVEL_ONLY to "仅视觉小说",
-                NovelArtMode.ALWAYS to "始终生成"
-            ).forEach { (mode, title) ->
-                FilterChip(
-                    selected = current == mode,
-                    onClick = { onSelect(mode) },
-                    label = { Text(title, fontSize = 11.sp) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun VnSwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

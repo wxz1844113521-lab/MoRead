@@ -28,6 +28,9 @@ enum class StageWeather { AUTO, OFF, RAIN, SNOW, PETALS, LEAVES, FIREFLIES, DUST
 /** 视觉小说素材生成范围：关闭、仅独立视觉小说模式生成、或全部阅读模式均生成。 */
 enum class NovelArtMode { OFF, VISUAL_NOVEL_ONLY, ALWAYS }
 
+/** 视觉小说角色换装策略：默认手动按需收录衣柜、仅主角自动画、或全部自动画。 */
+enum class NovelOutfitPolicy { MANUAL, PROTAGONIST_ONLY, ALL_AUTO }
+
 @Serializable
 data class StageSettings(
     val theme: StageTheme = StageTheme.XUAN,
@@ -108,6 +111,10 @@ data class StageSettings(
     val novelCg: Boolean = true,
     /** 提前画：整理到哪章就把那章缺的可用素材（受模式开关约束）提前画出来（默认只在翻到时画）。 */
     val novelPregenerateArt: Boolean = false,
+    /** 角色换装策略：默认手动按需（静默收录衣柜，本章安静露出「画这身」，不自动扣费）。 */
+    val novelOutfitPolicy: NovelOutfitPolicy = NovelOutfitPolicy.MANUAL,
+    /** 角色衣柜中手动选定的优先立绘映射：key = "$bookId:$characterKey"，value = 服装签名或 BASE_OUTFIT_CHOICE。 */
+    val novelPreferredOutfits: Map<String, String> = emptyMap(),
     /** 独立视觉小说的逐字显示，默认关闭；不跟随舞台阅读的文字效果。 */
     val novelTypewriter: Boolean = false,
     /** 独立 VN 的画面偏好，与普通舞台阅读的全屏设置分开。 */
@@ -138,6 +145,15 @@ data class StageSettings(
         NovelArtMode.ALWAYS -> true
     }
 
+    fun preferredOutfitFor(bookId: Long, characterKey: String): String? =
+        novelPreferredOutfits["$bookId:$characterKey"]
+
+    fun withPreferredOutfit(bookId: Long, characterKey: String, signature: String?): StageSettings {
+        val key = "$bookId:$characterKey"
+        val next = if (signature == null) novelPreferredOutfits - key else novelPreferredOutfits + (key to signature)
+        return copy(novelPreferredOutfits = next)
+    }
+
     fun normalized(): StageSettings = copy(
         typingSpeed = typingSpeed.finiteIn(.5f, 2f, 1f),
         autoSpeed = autoSpeed.finiteIn(.5f, 2f, 1f),
@@ -165,6 +181,7 @@ data class StageSettings(
         /** 2：墨戏改版，不再默认顶部光晕；3：文字显示效果默认关；4：读小说叠加层；5：三模式拆分与独立背景/立绘开关。 */
         const val CURRENT_REVISION = 5
         const val OWNER_VISUAL_NOVEL = "visual_novel"
+        const val BASE_OUTFIT_CHOICE = "__BASE__"
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
         fun decode(raw: String?): StageSettings =

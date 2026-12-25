@@ -178,13 +178,16 @@ class AiMediaGenerationService @Inject constructor(
         check(!(plannedRecipe.automaticRouting && resolvedClient != null && !dispatch.enabled)) {
             context.getString(R.string.image_routing_blocked)
         }
+        var usedFallbackChannel = false
         val resolved = if (automaticDispatch && resolvedClient == null && !plannedRecipe.generationChannelBound) {
             val candidates = ImageGenerationChannelResolver(clientFactory, imageApiSettings).resolve(dispatch,
                 plannedRecipe.generationChannelRequirements().copy(imageToImage = inputImagePath != null))
-            check(candidates.isNotEmpty()) { context.getString(R.string.image_dispatch_no_compatible_channel) }
-            candidates.first().resolved
-        } else initialClient ?: plannedRecipe.generationChannelPresetId?.let { clientFactory.imageGeneration(it) }
-            ?: clientFactory.imageGeneration()
+            candidates.firstOrNull()?.resolved ?: clientFactory.imageGeneration().also { fallback ->
+                check(!plannedRecipe.nsfw || !(fallback.settings ?: initialApi).isSfwOnly) { context.getString(R.string.image_routing_sfw_blocked) }
+                usedFallbackChannel = true
+            }
+        } else initialClient ?: plannedRecipe.generationChannelPresetId?.let { clientFactory.imageGeneration(it) } ?: clientFactory.imageGeneration()
+        val effectiveAutoDispatch = automaticDispatch && !usedFallbackChannel
         check(allowRotatedChannel || plannedRecipe.generationChannelConfigHash.isBlank() ||
             resolved.matchesSavedConfigurationHash(plannedRecipe.generationChannelConfigHash)) {
             context.getString(R.string.image_routing_blocked)
@@ -219,7 +222,7 @@ class AiMediaGenerationService @Inject constructor(
             seed = plannedRecipe.seed.takeIf { resolved.client.capabilities.seed || !plannedRecipe.seedIsAutomatic }
         )
         check(dispatch.routing.permits(
-            resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, automaticDispatch,
+            resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, effectiveAutoDispatch,
             presetSfwOnly = api.isSfwOnly
         )) { context.getString(R.string.image_routing_blocked) }
         imageConsistency.validateRecipe(bookId, actualRecipe, chapterIndex, authorizedScope)
@@ -260,10 +263,8 @@ class AiMediaGenerationService @Inject constructor(
         )
         val frozenRecipe = actualRecipe.copy(promptOverride = request.prompt, savedAudit = null,
             editSourceVersion = if (request.imageToImage) actualRecipe.editSourceVersion ?: editFingerprint(request.references.single().bytes) else null,
-            style = actualRecipe.style.copy(negative = request.negative),
-            frozenCharacterPrompts = request.characterPrompts,
-            characterNegativePrompts = request.characterNegativePrompts,
-            exactRequest = true)
+            style = actualRecipe.style.copy(negative = request.negative), frozenCharacterPrompts = request.characterPrompts,
+            characterNegativePrompts = request.characterNegativePrompts, exactRequest = true)
         observeImageGeneration(ImageGenerationEvent.Request(audit, frozenRecipe, resolved.copy(settings = api)))
         var sent = audit
         val generatedPrompt = request.prompt
@@ -276,7 +277,7 @@ class AiMediaGenerationService @Inject constructor(
                 val latestDispatch = imageApiSettings.currentGenerationDispatchSettings()
                 check(!automaticDispatch || latestDispatch.enabled) { context.getString(R.string.image_routing_blocked) }
                 val latestApi = if (target.presetId != null) imageApiSettings.settingsForPreset(target.presetId) else imageApiSettings.current()
-                check(latestDispatch.routing.permits(target.presetId, actualRecipe.purpose, actualRecipe.nsfw, automaticDispatch,
+                check(latestDispatch.routing.permits(target.presetId, actualRecipe.purpose, actualRecipe.nsfw, effectiveAutoDispatch,
                     presetSfwOnly = latestApi?.isSfwOnly ?: target.settings?.isSfwOnly ?: api.isSfwOnly)) { context.getString(R.string.image_routing_blocked) }
                 if (actualRecipe.nsfw) {
                     val checkedLatestApi = latestApi ?: error(context.getString(R.string.image_routing_blocked))
@@ -290,7 +291,7 @@ class AiMediaGenerationService @Inject constructor(
                 }
             }
         }
-        val shouldRotateAtSend = automaticDispatch && !plannedRecipe.generationChannelBound
+        val shouldRotateAtSend = effectiveAutoDispatch && !plannedRecipe.generationChannelBound
         val bytes = if (resolvedClient != null) execSend(resolved) else ImageDispatchExecutor.executeAcrossSchemePool(
             clients = clientFactory, settingsStore = imageApiSettings, dispatch = dispatch.copy(enabled = shouldRotateAtSend),
             primaryPresetId = if (shouldRotateAtSend) plannedRecipe.generationChannelPresetId else resolved.presetId,
@@ -494,7 +495,5 @@ class AiMediaGenerationService @Inject constructor(
         const val MAX_MEDIA_BYTES = 30 * 1024 * 1024
         /** Fish 冷启动实测可超过 30 秒；留足余量，但绝不无限停留在“正在合成”。 */
         const val TTS_SYNTHESIS_TIMEOUT_MS = 120_000L
-        /** 默认不再人为等待；遇到 429 时由客户端按 Retry-After 退避。 */
-        const val NOVELAI_GENERATION_PACING_MS = 0L
     }
 }

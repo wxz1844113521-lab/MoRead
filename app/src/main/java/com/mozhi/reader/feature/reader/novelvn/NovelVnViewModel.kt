@@ -12,6 +12,7 @@ import com.mozhi.reader.ai.novel.NovelVnChapterData
 import com.mozhi.reader.core.database.entity.ChapterEntity
 import com.mozhi.reader.core.datastore.ChineseConversionMode
 import com.mozhi.reader.core.datastore.NovelArtMode
+import com.mozhi.reader.core.datastore.NovelOutfitPolicy
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
 import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.core.datastore.chineseConversionModeFor
@@ -466,6 +467,8 @@ class NovelVnViewModel @Inject constructor(
             eventsChannel.tryEmit("已忽略「${pending.characterName}」本次换装，继续沿用现有立绘")
         }
     }
+    fun setOutfitPolicy(policy: NovelOutfitPolicy) { if (!isPreview) updateStageSettings { it.copy(novelOutfitPolicy = policy).normalized() } }
+    fun setPreferredOutfit(characterKey: String, signature: String?) { if (!isPreview) viewModelScope.launch { novelStageRepository.setPreferredOutfit(bookId, characterKey, signature) } }
 
     fun setBackgroundMode(mode: NovelArtMode) {
         if (isPreview) return
