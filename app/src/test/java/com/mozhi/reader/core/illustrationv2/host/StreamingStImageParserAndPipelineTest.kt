@@ -133,7 +133,11 @@ class StreamingStImageParserAndPipelineTest {
         coEvery { media.currentDispatchSettings() } returns com.mozhi.reader.core.media.ImageGenerationDispatchSettings()
         coEvery { media.currentImageConcurrency() } returns 1
         every { media.imageSettingsStore() } returns apiSettings
-        coEvery { clients.resolveKeyPool(any()) } returns emptyList()
+        coEvery { clients.resolveKeyPool(any()) } returns listOf("mock-key-1")
+        coEvery { clients.imageGenerationWithKey(any(), any(), any(), any(), any(), any()) } returns ResolvedImageGeneration(
+            imageClient, "NovelAI", presetId = "nai",
+            settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full", activePresetId = "nai")
+        )
         coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } returns
             ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full").billingDecision("832x1216")
         coEvery {
