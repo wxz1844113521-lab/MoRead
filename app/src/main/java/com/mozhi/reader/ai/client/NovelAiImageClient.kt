@@ -231,7 +231,10 @@ class NovelAiImageClient(
                 size = "${width}x$height",
                 generation = input.generation,
                 freeTierOnly = freeTierOnly,
-                seed = input.seed
+                seed = input.seed,
+                defaultSteps = steps,
+                defaultScale = scale,
+                defaultSampler = sampler
             )
             val request = relayRequest("NovelAI relay", fields)
             try {

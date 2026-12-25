@@ -197,7 +197,7 @@ class NovelAiImageClientTest {
 
         assertEquals(2, images.size)
         assertEquals(2, bodies.size)
-        bodies.forEach { body ->
+        bodies.forEachIndexed { bodyIndex, body ->
             val payload = AiJson.parseToJsonElement(body).jsonObject
             assertEquals("nai-diffusion-4-5-full", payload.string("model"))
             assertEquals("starry_sky, town", payload.string("prompt"))
@@ -221,7 +221,7 @@ class NovelAiImageClientTest {
             assertEquals(28, payload.int("steps"))
             assertEquals(5.0, payload.getValue("scale").jsonPrimitive.content.toDouble(), 0.001)
             assertEquals("k_euler_ancestral", payload.string("sampler"))
-            assertEquals(12L, payload.getValue("seed").jsonPrimitive.content.toLong())
+            assertEquals(12L + bodyIndex, payload.getValue("seed").jsonPrimitive.content.toLong())
             assertEquals(1, payload.int("n_samples"))
             val v4Caption = payload.obj("v4_prompt").obj("caption")
             assertEquals("starry_sky, town", v4Caption.string("base_caption"))

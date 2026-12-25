@@ -112,7 +112,7 @@ object NovelAiTokenBudget {
      */
     fun enforceBudget(text: String, budgetTokens: Int, label: String, isCharacter: Boolean = false): String {
         val result = trimToBudget(text, budgetTokens, isCharacter)
-        if (result.text.isBlank() || result.finalTokens > budgetTokens) {
+        if (result.finalTokens > budgetTokens || (text.isNotBlank() && result.text.isBlank())) {
             val budget = budgetTokens.coerceAtLeast(1)
             throw IllegalArgumentException(
                 "${label}超出 token 预算：原文约 ${result.originalTokens} token，" +

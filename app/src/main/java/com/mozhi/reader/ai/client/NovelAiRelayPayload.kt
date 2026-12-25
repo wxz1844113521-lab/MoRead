@@ -26,13 +26,15 @@ internal object NovelAiRelayPayload {
         generation: RecipeGenerationParameters?,
         freeTierOnly: Boolean,
         seed: Long?,
-        random: Random = Random()
+        random: Random = Random(),
+        defaultSteps: Int = 28,
+        defaultScale: Float = 5f,
+        defaultSampler: String = ""
     ): LinkedHashMap<String, JsonElement> {
-        val effectiveSteps = (generation?.steps ?: if (freeTierOnly) DEFAULT_FREE_STEPS else 28)
-            .coerceIn(1, 50)
-            .let { if (freeTierOnly) minOf(it, DEFAULT_FREE_STEPS) else it }
-        val effectiveScale = (generation?.scale ?: 5.0f).coerceIn(0f, 10f)
-        val effectiveSampler = generation?.sampler?.trim().orEmpty()
+        val requestedSteps = generation?.steps ?: defaultSteps
+        val effectiveSteps = if (freeTierOnly) requestedSteps.coerceIn(1, DEFAULT_FREE_STEPS) else requestedSteps.coerceIn(1, 50)
+        val effectiveScale = (generation?.scale ?: defaultScale).coerceIn(0f, 10f)
+        val effectiveSampler = (generation?.sampler ?: defaultSampler).trim()
             .ifBlank { NovelAiImageClient.DEFAULT_SAMPLER }
         val effectiveSeed = (seed ?: random.nextInt(Int.MAX_VALUE)).toLong() and 0xffffffffL
 
