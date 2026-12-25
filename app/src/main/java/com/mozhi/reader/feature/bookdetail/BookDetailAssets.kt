@@ -198,12 +198,11 @@ internal fun AnnotationReviewCard(
     onLocate: ((AnnotationEntity) -> Unit)?
 ) {
     val first = comments.first()
-    FrostedSurface(
-        modifier = Modifier.fillMaxWidth().let { base ->
+    BookDetailPaperCard(
+        modifier = Modifier.let { base ->
             if (onLocate != null) base.clickable(onClickLabel = "跳到原文") { onLocate(first) } else base
         },
-        shape = RoundedCornerShape(18.dp),
-        shadowElevation = 3.dp
+        radiusDp = 16
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             if (onLocate != null) TextButton(onClick = { onLocate(first) }, modifier = Modifier.align(Alignment.End)) { Text("跳到原文") }
@@ -259,12 +258,9 @@ internal fun IllustrationGalleryCard(
     onOpen: () -> Unit,
     onDelete: () -> Unit
 ) {
-    FrostedSurface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(20.dp),
-        shadowElevation = 4.dp
+    BookDetailPaperCard(
+        modifier = Modifier.clickable(onClick = onOpen),
+        radiusDp = 16
     ) {
         Column {
             AsyncImage(
@@ -303,10 +299,9 @@ internal fun AudiobookEntryCard(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    FrostedSurface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        shadowElevation = 6.dp
+    BookDetailPaperCard(
+        modifier = modifier,
+        radiusDp = 16
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

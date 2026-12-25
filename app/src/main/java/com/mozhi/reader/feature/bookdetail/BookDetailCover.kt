@@ -241,12 +241,11 @@ internal fun BookIndexCard(
     val enabled = progress.stage != EmbeddingIndexStage.DISABLED
     val problem = progress.stage == EmbeddingIndexStage.BLOCKED ||
         progress.stage == EmbeddingIndexStage.FAILED
-    FrostedSurface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(moReadMetrics().radiusFor(24)),
-        shadowElevation = 6.dp
+    BookDetailPaperCard(
+        modifier = modifier,
+        radiusDp = 16
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

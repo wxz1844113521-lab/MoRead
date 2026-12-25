@@ -352,48 +352,39 @@ fun BookDetailScreen(
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }
-                item(key = "detail-index") {
-                    state.embeddingProgress?.let { progress ->
-                        BookIndexCard(
-                            progress = progress,
-                            onEnabledChange = viewModel::setBookIndexEnabled,
-                            onRetry = viewModel::retryBookIndex,
-                            onRebuild = viewModel::rebuildBookIndex,
-                            modifier = Modifier.padding(horizontal = 20.dp)
+                item(key = "detail-more-tools") {
+                    BookDetailMoreToolsGroup(
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    ) {
+                        state.embeddingProgress?.let { progress ->
+                            BookIndexCard(
+                                progress = progress,
+                                onEnabledChange = viewModel::setBookIndexEnabled,
+                                onRetry = viewModel::retryBookIndex,
+                                onRebuild = viewModel::rebuildBookIndex
+                            )
+                        }
+                        BookAnnotationLimitsCard(
+                            autonomy = state.autonomy,
+                            bookId = bookId,
+                            onOpen = { onOpenAnnotationLimits(bookId) }
+                        )
+                        NotesSection(
+                            notes = state.notes,
+                            onNoteClick = { selectedNote = it },
+                            onShowAll = { showAllNotes = true },
+                            onCreate = {
+                                editingNote = null
+                                showNoteEditor = true
+                            }
+                        )
+                        MoreBookDetailsEntry(
+                            onClick = { showMoreInfo = true }
+                        )
+                        BookExportEntry(
+                            onClick = { showBookExport = true }
                         )
                     }
-                }
-                item(key = "detail-annotation-settings") {
-                    BookAnnotationLimitsCard(
-                        autonomy = state.autonomy,
-                        bookId = bookId,
-                        onOpen = { onOpenAnnotationLimits(bookId) },
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-                }
-                item(key = "detail-notes") {
-                    NotesSection(
-                        notes = state.notes,
-                        onNoteClick = { selectedNote = it },
-                        onShowAll = { showAllNotes = true },
-                        onCreate = {
-                            editingNote = null
-                            showNoteEditor = true
-                        },
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-                }
-                item(key = "detail-more") {
-                    MoreBookDetailsEntry(
-                        onClick = { showMoreInfo = true },
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-                }
-                item(key = "detail-export") {
-                    BookExportEntry(
-                        onClick = { showBookExport = true },
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
                 }
             }
         }
