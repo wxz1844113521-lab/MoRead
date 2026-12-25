@@ -160,15 +160,9 @@ class UnifiedCharacterHubViewModel @Inject constructor(
             .getOrDefault(_state.value.wardrobeEntries.takeIf { _state.value.bookId == bookId }.orEmpty())
         val defaultEngine = if (settings.engineMode == TtsEngineMode.SYSTEM) AudiobookEngine.SYSTEM.name else AudiobookEngine.AI.name
         val baseCards = buildUnifiedCharacterCards(
-            characters = entities,
-            cardMetas = metas,
-            looks = looks,
-            gallery = gallery,
-            audiobookRoles = roles,
-            aiVoices = aiVoices,
-            systemVoices = systemVoices,
-            narrativeRoles = narrativeRoles,
-            storyLooks = storyLooks,
+            characters = entities, cardMetas = metas, looks = looks, gallery = gallery,
+            audiobookRoles = roles, aiVoices = aiVoices, systemVoices = systemVoices,
+            narrativeRoles = narrativeRoles, storyLooks = storyLooks,
             defaultVoiceLabel = context.getString(R.string.sw_char_voice_default),
             unboundVoiceLabel = context.getString(R.string.sw_char_voice_unbound),
             defaultEngine = defaultEngine
@@ -177,7 +171,8 @@ class UnifiedCharacterHubViewModel @Inject constructor(
             val cached = zhSummaryCache[summaryCacheKey(bookId, card.characterKey, raw)]
             if (cached != null) card.copy(localizedSummary = cached) else card
         }
-        val cards = applyWardrobeToCards(baseCards, wardrobeEntries)
+        val anchorPaths = runCatching { loadValidAnchorPaths(context, bookId) }.getOrDefault(emptyMap())
+        val cards = applyAnchorsToCards(applyWardrobeToCards(baseCards, wardrobeEntries), anchorPaths)
         scheduleEnglishSummaryTranslations(bookId, cards)
         return _state.value.copy(
             bookId = bookId,
@@ -427,6 +422,23 @@ class UnifiedCharacterHubViewModel @Inject constructor(
 
     fun bindVoice(card: UnifiedCharacterCard, engine: String, voiceId: String) {
         saveCard(card.toVoiceBindingDraft(engine, voiceId))
+    }
+
+    fun lockVisualAnchor(characterKey: String, imagePath: String, characterName: String = "", sourceLabel: String = "card") {
+        val bookId = currentBookId; if (bookId <= 0L || characterKey.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            persistCardVisualAnchor(context, bookId, characterKey, imagePath, characterName, sourceLabel)
+                .onSuccess { msg -> _state.update { s -> s.copy(cards = s.cards.map { if (it.characterKey == characterKey) it.copy(visualAnchorPath = imagePath) else it }, notice = msg, error = null) } }
+                .onFailure { err -> _state.update { it.copy(error = err.message ?: err.javaClass.simpleName) } }
+        }
+    }
+
+    fun clearVisualAnchor(characterKey: String, characterName: String = "") {
+        val bookId = currentBookId; if (bookId <= 0L || characterKey.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val msg = clearCardVisualAnchor(context, bookId, characterKey, characterName)
+            _state.update { s -> s.copy(cards = s.cards.map { if (it.characterKey == characterKey) it.copy(visualAnchorPath = null) else it }, notice = msg, error = null) }
+        }
     }
 
     private fun summaryCacheKey(bookId: Long, key: String, raw: String): String =

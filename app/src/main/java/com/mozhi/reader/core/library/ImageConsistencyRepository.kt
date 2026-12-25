@@ -422,27 +422,26 @@ class ImageConsistencyRepository @Inject constructor(
             assembled.characterNegativePrompts.map {
                 if (requiresEnglish) ImageClientSupport.sanitizeEnglishTags(it, "人物负面提示词") else it
             }
-        } else {
-            emptyList()
-        }
+        } else emptyList()
+        val missingRefError = "参考图已移除，请重新选择参考图"
         val assets = settings.settings.first().imageLibrary.associateBy { it.id }
-        val refs = recipe.references.map { ref ->
-            val asset = assets[ref.assetId] ?: error("参考图已移除，请重新选择参考图")
-            val bytes = withContext(Dispatchers.IO) { normalizedReference(File(asset.filePath), caps.tags && ref.kind == ReferenceKind.CHARACTER) }
-            if (client is NovelAiImageClient && ref.kind == ReferenceKind.STYLE) {
-                encodeNovelAiStyleVibe(context, imageApiSettings, vibeMutex, recipe, ref, bytes, client)
-            } else ImageReferenceInput(ref, bytes)
+        val anchorRes = CharacterAnchorResolver.applyToReferences(bookId, recipe, caps, CharacterAnchorStore.forContext(context), prompt)
+        val refs = anchorRes.references.mapNotNull { ref ->
+            val path = anchorRes.anchorAssetPaths[ref.assetId] ?: assets[ref.assetId]?.filePath ?: error(missingRefError)
+            val bytes = withContext(Dispatchers.IO) { runCatching { normalizedReference(File(path), caps.tags && ref.kind == ReferenceKind.CHARACTER) }.getOrNull() }
+                ?: return@mapNotNull if (CharacterAnchorResolver.isAnchorAssetId(ref.assetId)) null else error(missingRefError)
+            if (client is NovelAiImageClient && ref.kind == ReferenceKind.STYLE) encodeNovelAiStyleVibe(context, imageApiSettings, vibeMutex, recipe, ref, bytes, client) else ImageReferenceInput(ref, bytes)
         }
         val vibeTransfers = withContext(Dispatchers.IO) {
-            loadBookVibeTransferInputs(context, bookId, recipe, caps, assets.mapValues { it.value.filePath }, allowVibeTransfers)
+            val anchorVibe = anchorRes.vibeAnchor?.takeIf { allowVibeTransfers && caps.vibe }?.let { anchor ->
+                runCatching { normalizedReference(anchor.file, precise = false) }.getOrNull()?.takeIf(ByteArray::isNotEmpty)?.let { listOf(VibeTransferInput(it, 1f, anchor.strength)) }
+            }
+            anchorVibe ?: loadBookVibeTransferInputs(context, bookId, recipe.copy(references = anchorRes.references), caps, assets.mapValues { it.value.filePath }, allowVibeTransfers)
         }
         return ImageRequest(prompt, characterPrompts, negative, refs, recipe.seed, recipe.size, generation = recipe.generation,
-            characterCenters = assembled.characterCenters,
-            vibeTransfers = vibeTransfers,
-            characterNegativePrompts = characterNegatives,
-            evidence = requestEvidence(recipe, converted, assembled.prompt),
-            preparation = PromptPreparationReport(
-                sourceLength = recipe.evidence.firstOrNull { it.kind == ImageEvidenceKind.Passage }?.value?.length ?: 0,
+            characterCenters = assembled.characterCenters, vibeTransfers = vibeTransfers, characterNegativePrompts = characterNegatives,
+            evidence = CharacterAnchorResolver.appendEvidence(requestEvidence(recipe, converted, assembled.prompt), anchorRes),
+            preparation = PromptPreparationReport(sourceLength = recipe.evidence.firstOrNull { it.kind == ImageEvidenceKind.Passage }?.value?.length ?: 0,
                 plannerInputLimit = MAX_PLANNER_SOURCE_CHARS,
                 plannerInputLength = recipe.plannerInputLength,
                 plannerSourceCovered = recipe.plannerSourceCovered,

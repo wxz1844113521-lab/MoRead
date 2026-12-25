@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Character visual face-lock anchor -->
+    <string name="v141_anchor_badge_locked">Face-locked</string>
+    <string name="v141_anchor_section_title">Visual Anchor</string>
+    <string name="v141_anchor_status_locked_desc">Prioritized for consistent face, hair and eye colors</string>
+    <string name="v141_anchor_status_locked_nsfw_note">Face-lock only in intimate scenes; no everyday clothes</string>
+    <string name="v141_anchor_status_missing_desc">Anchor file was removed; fell back to default portrait</string>
+    <string name="v141_anchor_status_unlocked_desc">Pin your favorite image to keep future renders consistent</string>
+    <string name="v141_anchor_status_empty_desc">No portrait yet. Pick any image in the gallery to lock face</string>
+    <string name="v141_anchor_action_lock_default">Lock as default</string>
+    <string name="v141_anchor_action_replace_current">Use current</string>
+    <string name="v141_anchor_action_clear">Unlock</string>
+    <string name="v141_anchor_notice_locked">Face-lock anchor set for %1$s</string>
+    <string name="v141_anchor_notice_cleared">Face-lock anchor cleared for %1$s</string>
+    <string name="v141_anchor_notice_cleared_generic">Face-lock anchor cleared</string>
+    <string name="v141_anchor_notice_file_missing">Selected image file is missing and cannot be locked</string>
+
+    <!-- Gallery one-tap set character anchor -->
+    <string name="v141_anchor_gallery_action">Set as face-lock ref</string>
+    <string name="v141_anchor_gallery_badge">Anchor</string>
+    <string name="v141_anchor_picker_title">Set as face-lock reference</string>
+    <string name="v141_anchor_picker_subtitle">Pick a character to keep face, hair and eye color consistent with this image</string>
+    <string name="v141_anchor_picker_current_image">Locked to this image</string>
+    <string name="v141_anchor_picker_has_other">Has another anchor</string>
+    <string name="v141_anchor_picker_unlocked">Unlocked</string>
+    <string name="v141_anchor_picker_empty">No characters yet. Create one in the Characters tab first</string>
+    <string name="v141_anchor_picker_cancel">Cancel</string>
+    <string name="v141_anchor_picker_nsfw_note">Intimate scenes lock facial identity only without adding everyday outfit words</string>
+    <string name="v141_anchor_thumb_cd">Face-lock anchor thumbnail</string>
+    <string name="v141_anchor_list_badge_cd">Face-lock anchor active</string>
+</resources>

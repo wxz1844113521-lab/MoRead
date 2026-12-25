@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -269,6 +270,14 @@ fun UnifiedCharacterCardRow(
                             contentDescription = stringResource(R.string.sw_char_badge_locked),
                             tint = lockTint,
                             modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    if (!card.visualAnchorPath.isNullOrBlank()) {
+                        Icon(
+                            imageVector = Icons.Outlined.PushPin,
+                            contentDescription = stringResource(R.string.v141_anchor_list_badge_cd),
+                            tint = lockTint,
+                            modifier = Modifier.size(13.dp).testTag("unified-char-anchor-badge-${card.characterKey}")
                         )
                     }
                     if (formattedAliases.isNotEmpty()) {

@@ -43,7 +43,8 @@ data class UnifiedCharacterCard(
     val narrativeRole: CharacterRole? = null,
     val hasStoryLookDelta: Boolean = false,
     val localizedSummary: String = "",
-    val wardrobeEntry: CharacterWardrobeEntry? = null
+    val wardrobeEntry: CharacterWardrobeEntry? = null,
+    val visualAnchorPath: String? = null
 ) {
     /** Total outfits recorded in this character's book-wide wardrobe (drawn + text-only). */
     val wardrobeCount: Int

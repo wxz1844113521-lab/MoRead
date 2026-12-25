@@ -51,6 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.CharacterAnchorResolver
+import com.mozhi.reader.ai.media.CharacterAnchorStore
+import com.mozhi.reader.ai.media.CharacterVisualAnchor
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -73,10 +76,17 @@ internal fun IllustrationCenterGallerySection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val favoritesStore = remember(context) { GalleryFavoritesStore.forContext(context) }
+    val anchorStore = remember(context) { CharacterAnchorStore.forContext(context) }
+    val (hubCards, refreshHubCards) = rememberGalleryAnchorHubCards(center.bookId)
     var favoriteOverrides by remember(center.bookId) { mutableStateOf<Map<Long, Boolean>>(emptyMap()) }
+    var bookAnchors by remember(center.bookId) { mutableStateOf<Map<String, CharacterVisualAnchor>>(emptyMap()) }
+    var anchorTarget by remember { mutableStateOf<IllustrationEntity?>(null) }
+    var anchorNotice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     LaunchedEffect(center.bookId) {
         favoriteOverrides = withContext(Dispatchers.IO) { favoritesStore.favoritesForBook(center.bookId) }
+        bookAnchors = withContext(Dispatchers.IO) { anchorStore.anchorsForBook(center.bookId) }
     }
+    val activeAnchorPaths = remember(bookAnchors) { activeAnchorNormalizedPaths(bookAnchors) }
     var detailId by remember { mutableStateOf<Long?>(null) }
     var filter by remember { mutableStateOf(GalleryFilterState()) }
     var manageMode by remember { mutableStateOf(false) }
@@ -148,19 +158,17 @@ internal fun IllustrationCenterGallerySection(
             }
         }
         center.galleryNotice?.let { notice ->
-            Surface(
-                color = if (center.galleryNoticeIsError) MaterialTheme.colorScheme.errorContainer
-                else MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
+            Surface(color = if (center.galleryNoticeIsError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                 Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(notice, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
-                        color = if (center.galleryNoticeIsError) MaterialTheme.colorScheme.onErrorContainer
-                        else MaterialTheme.colorScheme.onSecondaryContainer)
+                        color = if (center.galleryNoticeIsError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer)
                     TextButton(onClick = viewModel::clearGalleryNotice) { Text(stringResource(R.string.i18n_cleanup_got_it)) }
                 }
             }
+        }
+        anchorNotice?.let { (msg, isErr) ->
+            GalleryAnchorNoticeBanner(msg, isErr, onDismiss = { anchorNotice = null }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
         if (viewTab != GalleryViewTab.QUEUE && effectiveGallery.isNotEmpty()) {
             GalleryOrganizerFilterBar(
@@ -208,8 +216,8 @@ internal fun IllustrationCenterGallerySection(
                 items(filtered, key = { it.id }) { item ->
                     GalleryCard(item, busy = center.galleryBusyId == item.id,
                         chapterTitles = center.chapterTitles,
-                        selectable = manageMode,
-                        selected = item.id in selectedIds,
+                        selectable = manageMode, selected = item.id in selectedIds,
+                        isAnchor = item.imagePath.isNotBlank() && CharacterAnchorStore.normalizePath(item.imagePath) in activeAnchorPaths,
                         onClick = {
                             if (manageMode) {
                                 selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id
@@ -283,16 +291,32 @@ internal fun IllustrationCenterGallerySection(
         if (item != null) {
             GalleryDetailDialog(item, busy = center.galleryBusyId == id, viewModel = viewModel,
                 chapterTitles = center.chapterTitles, onToggleFavorite = { toggleFavorite(item) },
+                onSetAnchor = { anchorTarget = item },
                 onDeleted = { removeFavoritesFor(listOf(id)) }, onDismiss = { detailId = null })
         }
+    }
+    anchorTarget?.let { target ->
+        val candidates = remember(target, hubCards, bookAnchors, casts) { buildGalleryAnchorCandidates(target, hubCards, bookAnchors, casts) }
+        GalleryAnchorPickerDialog(target.imagePath, candidates, onPick = { picked ->
+            anchorTarget = null
+            if (!CharacterAnchorResolver.isUsableImageFile(target.imagePath)) {
+                anchorNotice = context.getString(R.string.v141_anchor_notice_file_missing) to true
+            } else scope.launch {
+                val updated = withContext(Dispatchers.IO) {
+                    anchorStore.setAnchor(center.bookId, picked.characterKey, target.imagePath, picked.name, sourceLabel = "gallery")
+                    anchorStore.anchorsForBook(center.bookId)
+                }
+                bookAnchors = updated; refreshHubCards?.invoke()
+                anchorNotice = context.getString(R.string.v141_anchor_notice_locked, picked.name) to false
+            }
+        }, onDismiss = { anchorTarget = null })
     }
 }
 
 @Composable
 internal fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () -> Unit,
-    chapterTitles: Map<Int, String> = emptyMap(),
-    selectable: Boolean = false, selected: Boolean = false, onSelectChange: () -> Unit = {},
-    onToggleFavorite: () -> Unit = {}) {
+    chapterTitles: Map<Int, String> = emptyMap(), selectable: Boolean = false, selected: Boolean = false,
+    onSelectChange: () -> Unit = {}, onToggleFavorite: () -> Unit = {}, isAnchor: Boolean = false) {
     val summary = item.displayName.replace(Regex("\\s+"), " ").trim().takeIf { it.isNotEmpty() }
         ?: item.sourceText.replace(Regex("\\s+"), " ").trim().take(24).takeIf { it.isNotEmpty() }
         ?: item.prompt.replace(Regex("\\s+"), " ").trim().take(24).takeIf { it.isNotEmpty() }
@@ -320,8 +344,9 @@ internal fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () ->
                 } else {
                     if (selectable) {
                         Checkbox(checked = selected, onCheckedChange = { onSelectChange() },
-                            modifier = Modifier.align(Alignment.TopStart).padding(2.dp)
-                                .testTag("gallery-card-select-${item.id}"))
+                            modifier = Modifier.align(Alignment.TopStart).padding(2.dp).testTag("gallery-card-select-${item.id}"))
+                    } else if (isAnchor) {
+                        GalleryAnchorCardBadge(Modifier.align(Alignment.TopStart).padding(6.dp).testTag("gallery-card-anchor-${item.id}"))
                     }
                     Surface(onClick = onToggleFavorite, shape = RoundedCornerShape(50),
                         color = Color.Black.copy(alpha = if (item.favorite) .55f else .35f),
@@ -349,13 +374,9 @@ internal fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () ->
 
 @Composable
 private fun GalleryDetailDialog(
-    item: IllustrationEntity,
-    busy: Boolean,
-    viewModel: IllustrationCenterViewModel,
-    chapterTitles: Map<Int, String> = emptyMap(),
-    onToggleFavorite: () -> Unit = { viewModel.toggleGalleryFavorite(item) },
-    onDeleted: () -> Unit = {},
-    onDismiss: () -> Unit
+    item: IllustrationEntity, busy: Boolean, viewModel: IllustrationCenterViewModel,
+    chapterTitles: Map<Int, String> = emptyMap(), onToggleFavorite: () -> Unit = { viewModel.toggleGalleryFavorite(item) },
+    onSetAnchor: () -> Unit = {}, onDeleted: () -> Unit = {}, onDismiss: () -> Unit
 ) {
     var confirmRepaint by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -422,16 +443,13 @@ private fun GalleryDetailDialog(
                         ) { viewModel.setGalleryCover(item); onDismiss() }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DetailActionButton(
-                            label = stringResource(if (busy) R.string.i18n_cleanup_redrawing else R.string.i18n_cleanup_redraw_local),
-                            modifier = Modifier.weight(1f).testTag("gallery-detail-repaint")
-                        ) { if (!busy) confirmRepaint = true }
-                        DetailActionButton(
-                            label = stringResource(R.string.i18n_cleanup_delete),
-                            danger = true,
-                            modifier = Modifier.weight(1f).testTag("gallery-detail-delete")
-                        ) { confirmDelete = true }
+                        DetailActionButton(label = stringResource(if (busy) R.string.i18n_cleanup_redrawing else R.string.i18n_cleanup_redraw_local),
+                            modifier = Modifier.weight(1f).testTag("gallery-detail-repaint")) { if (!busy) confirmRepaint = true }
+                        DetailActionButton(label = stringResource(R.string.i18n_cleanup_delete), danger = true,
+                            modifier = Modifier.weight(1f).testTag("gallery-detail-delete")) { confirmDelete = true }
                     }
+                    DetailActionButton(label = stringResource(R.string.v141_anchor_gallery_action),
+                        modifier = Modifier.fillMaxWidth().testTag("gallery-detail-set-anchor")) { onSetAnchor() }
                 }
                 val cast = extractGalleryCastLabels(item)
                 if (cast.isNotEmpty()) {
