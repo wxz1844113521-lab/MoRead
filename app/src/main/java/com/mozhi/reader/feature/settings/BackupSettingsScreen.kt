@@ -55,8 +55,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.MainActivity
+import com.mozhi.reader.R
 import com.mozhi.reader.core.backup.BackupArchiveManager
 import com.mozhi.reader.core.backup.BackupManifest
 import com.mozhi.reader.core.backup.BackupMode
@@ -82,6 +84,9 @@ fun BackupSettingsScreen(
     var formDirty by remember { mutableStateOf(false) }
     var restoreCandidate by remember { mutableStateOf<RemoteBackup?>(null) }
     var restoreReady by remember { mutableStateOf<BackupManifest?>(null) }
+    var includeConfigSecrets by remember { mutableStateOf(false) }
+    var confirmShareSecrets by remember { mutableStateOf(false) }
+    var pendingConfigImport by remember { mutableStateOf<Pair<PersonalConfigPack, PersonalConfigSummary>?>(null) }
 
     LaunchedEffect(
         state.settings.webDavUrl,
@@ -99,6 +104,16 @@ fun BackupSettingsScreen(
     ) { uri -> uri?.let(viewModel::exportLocal) }
     val localImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::restoreLocal)
+    }
+    val configExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let { viewModel.exportPersonalConfig(it, includeConfigSecrets) } }
+    val configImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            viewModel.inspectPersonalConfig(it) { pack, summary ->
+                pendingConfigImport = pack to summary
+            }
+        }
     }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -151,6 +166,29 @@ fun BackupSettingsScreen(
                         "每日自动 WebDAV 备份使用轻量包（数据库、设置、封面与个性化资源）；完整备份还包含原始书籍、正文、媒体、插图和附件。API Key 与 WebDAV 密码不会写入备份。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                item {
+                    PersonalConfigBackupCard(
+                        enabled = !busy,
+                        includeSecrets = includeConfigSecrets,
+                        localSummary = state.localConfigSummary,
+                        status = state.configStatus,
+                        onIncludeSecretsChange = { includeConfigSecrets = it },
+                        onExport = {
+                            configExport.launch(PersonalConfigPackCodec.defaultFileName(includeConfigSecrets))
+                        },
+                        onShare = {
+                            if (includeConfigSecrets) {
+                                confirmShareSecrets = true
+                            } else {
+                                viewModel.prepareSharePersonalConfig(false) { file -> shareConfigFile(context, file) }
+                            }
+                        },
+                        onImport = {
+                            configImport.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                        },
+                        onDismissStatus = viewModel::clearConfigStatus
                     )
                 }
                 item {
@@ -238,6 +276,35 @@ fun BackupSettingsScreen(
             }
         )
     }
+    if (confirmShareSecrets) {
+        PersonalConfigShareSecretDialog(
+            onConfirm = {
+                confirmShareSecrets = false
+                viewModel.prepareSharePersonalConfig(true) { file -> shareConfigFile(context, file) }
+            },
+            onDismiss = { confirmShareSecrets = false }
+        )
+    }
+    pendingConfigImport?.let { (pack, summary) ->
+        PersonalConfigImportDialog(
+            summary = summary,
+            onConfirm = {
+                pendingConfigImport = null
+                viewModel.importPersonalConfig(pack)
+            },
+            onDismiss = { pendingConfigImport = null }
+        )
+    }
+}
+
+private fun shareConfigFile(context: Context, file: java.io.File) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "application/json"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.v140_config_share_title)))
 }
 
 @Composable
