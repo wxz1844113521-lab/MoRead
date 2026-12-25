@@ -5,7 +5,7 @@ import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImageChannelRotation
 import com.mozhi.reader.ai.media.ImageGenerationChannel
 import com.mozhi.reader.ai.media.ImageGenerationChannelResolver
-import com.mozhi.reader.ai.media.ImageGenerationClient
+import com.mozhi.reader.ai.client.ImageGenerationClient
 import com.mozhi.reader.ai.novel.GenerationDraft
 import com.mozhi.reader.ai.novel.NovelMarkDirector
 import com.mozhi.reader.ai.novel.NovelPendingOutfit
@@ -61,22 +61,46 @@ class VnPanelAndUnlockTest {
     fun wardrobeAggregatesDrawnAndTextOnlyOutfitsPerCharacter() {
         val ch0Marks = NovelMarksCodec.encode(
             NovelMarkResult(
-                outfits = listOf(NovelOutfitChange("林晚", "winter cloak", "素白冬氅")),
-                lines = mapOf(1 to listOf(NovelQuoteMark("林晚", "微笑"), NovelQuoteMark("林晚", "点头")))
+                lines = mapOf(1 to listOf(NovelQuoteMark("林晚", "微笑"), NovelQuoteMark("林晚", "点头"))),
+                places = emptyList(),
+                cast = emptyList(),
+                cg = null,
+                outfits = listOf(NovelOutfitChange("林晚", "winter cloak", "素白冬氅"))
             )
         )
         val ch2Marks = NovelMarksCodec.encode(
             NovelMarkResult(
+                lines = mapOf(1 to listOf(NovelQuoteMark("沈砚", "平静"))),
+                places = emptyList(),
+                cast = emptyList(),
+                cg = null,
                 outfits = listOf(
                     NovelOutfitChange("林晚", "crimson gown", "绯红礼服"),
                     NovelOutfitChange("沈砚", "ink robe", "玄墨常衫")
-                ),
-                lines = mapOf(1 to listOf(NovelQuoteMark("沈砚", "平静")))
+                )
             )
         )
         val entities = listOf(
-            ChapterStageMarkEntity(1L, 0, "rev", NovelMarkDirector.STATUS_DONE, ch0Marks, null, null, 1L),
-            ChapterStageMarkEntity(1L, 2, "rev", NovelMarkDirector.STATUS_DONE, ch2Marks, null, null, 2L)
+            ChapterStageMarkEntity(
+                bookId = 1L,
+                chapterIndex = 0,
+                sourceRevision = "rev",
+                status = NovelMarkDirector.STATUS_DONE,
+                error = null,
+                marksJson = ch0Marks,
+                cgIllustrationId = null,
+                updatedAt = 1L
+            ),
+            ChapterStageMarkEntity(
+                bookId = 1L,
+                chapterIndex = 2,
+                sourceRevision = "rev",
+                status = NovelMarkDirector.STATUS_DONE,
+                error = null,
+                marksJson = ch2Marks,
+                cgIllustrationId = null,
+                updatedAt = 2L
+            )
         )
         val sigCrimson = outfitSignature("linwan", "crimson gown")
         val baseSprite = StageArtAssetEntity(1L, NovelStageRepository.ASSET_SPRITE, "林晚", 10L, "white dress", 1L)

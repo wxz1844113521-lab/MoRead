@@ -52,6 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.media.LookSpec
+import com.mozhi.reader.ai.novel.CharacterWardrobeEntry
+import com.mozhi.reader.ai.novel.NovelPendingOutfit
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.database.entity.TtsVoiceEntity
 import com.mozhi.reader.core.illustration.vision.CharacterCardMeta
@@ -81,20 +83,28 @@ fun UnifiedCharacterDetailSheet(
     onImportReferenceUri: (Uri, onImported: (String) -> Unit) -> Unit = { _, _ -> },
     onResetStoryLook: (() -> Unit)? = null,
     onAddLook: (() -> Unit)? = null,
-    onDeleteLook: ((String) -> Unit)? = null
+    onDeleteLook: ((String) -> Unit)? = null,
+    wardrobeEntry: CharacterWardrobeEntry? = null,
+    wardrobeHandlingSignature: String? = null,
+    onSelectWardrobeOutfit: ((characterKey: String, signature: String?) -> Unit)? = null,
+    onDrawWardrobeOutfit: ((NovelPendingOutfit) -> Unit)? = null
 ) {
+    val wardrobe = rememberLiveWardrobeBinding(
+        card, wardrobeEntry, wardrobeHandlingSignature, onSelectWardrobeOutfit, onDrawWardrobeOutfit
+    )
     MoReadBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         UnifiedCharacterDetailContent(
             card, looks, gallery, chapterTitles, aiVoices, systemVoices, storyLook, busy, error,
-            onDismiss, onSave, onDelete, onPreviewVoice, onImportReferenceUri, onResetStoryLook, onAddLook, onDeleteLook
+            onDismiss, onSave, onDelete, onPreviewVoice, onImportReferenceUri, onResetStoryLook, onAddLook, onDeleteLook,
+            wardrobe.entry, wardrobe.handlingSignature, wardrobe.onSelectOutfit, wardrobe.onDrawOutfit
         )
     }
 }
 
-/** Compact paper-ink 4-section character detail view with top-right text Save action. */
+/** Compact paper-ink character detail view with top-right text Save action and embedded wardrobe. */
 @Composable
 fun UnifiedCharacterDetailContent(
     card: UnifiedCharacterCard?,
@@ -113,7 +123,11 @@ fun UnifiedCharacterDetailContent(
     onImportReferenceUri: (Uri, onImported: (String) -> Unit) -> Unit = { _, _ -> },
     onResetStoryLook: (() -> Unit)? = null,
     onAddLook: (() -> Unit)? = null,
-    onDeleteLook: ((String) -> Unit)? = null
+    onDeleteLook: ((String) -> Unit)? = null,
+    wardrobeEntry: CharacterWardrobeEntry? = null,
+    wardrobeHandlingSignature: String? = null,
+    onSelectWardrobeOutfit: ((characterKey: String, signature: String?) -> Unit)? = null,
+    onDrawWardrobeOutfit: ((NovelPendingOutfit) -> Unit)? = null
 ) {
     val isNew = card == null
     val stateKey = card?.characterKey ?: "__new__"
@@ -393,6 +407,18 @@ fun UnifiedCharacterDetailContent(
             )
         }
 
+        // Section 3.5: Book-wide Character Wardrobe (shared with Visual Novel & inline art)
+        if (card != null && !card.isNarrator) {
+            UnifiedCharacterWardrobeSection(
+                entry = wardrobeEntry ?: card.wardrobeEntry,
+                handlingSignature = wardrobeHandlingSignature,
+                busy = busy,
+                onSelectOutfit = onSelectWardrobeOutfit,
+                onDrawOutfit = onDrawWardrobeOutfit,
+                onPreviewImage = { path -> previewRefPath = path }
+            )
+        }
+
         // Section 4: Exclusive Voice (compact single-row entry + inline preview)
         PaperInkCard(title = stringResource(R.string.sw_detail_card_voice), showDivider = false) {
             Surface(
@@ -444,13 +470,12 @@ fun UnifiedCharacterDetailContent(
             ),
             selectedValue = genderCodeToInt(gender),
             onDismiss = { genderWheelOpen = false },
-            onConfirm = { value -> gender = genderIntToCode(value); genderWheelOpen = false }
+            onConfirm = { gender = genderIntToCode(it); genderWheelOpen = false }
         )
     }
     if (voicePickerOpen) {
         UnifiedVoicePickerSheet(
-            currentEngine = voiceEngine, currentVoiceId = voiceId,
-            aiVoices = aiVoices, systemVoices = systemVoices, onPreview = onPreviewVoice,
+            voiceEngine, voiceId, aiVoices, systemVoices, onPreviewVoice,
             onSelect = { engine, id -> voiceEngine = engine; voiceId = id },
             onDismiss = { voicePickerOpen = false }
         )
@@ -458,17 +483,14 @@ fun UnifiedCharacterDetailContent(
     if (refSourceDialogOpen) {
         ReferenceSourceChoiceDialog(
             onFromGallery = { refSourceDialogOpen = false; refGalleryOpen = true },
-            onFromAlbum = {
-                refSourceDialogOpen = false
-                albumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            },
+            onFromAlbum = { refSourceDialogOpen = false; albumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onDismiss = { refSourceDialogOpen = false }
         )
     }
     if (refGalleryOpen) {
         ReferenceGalleryPickerDialog(
-            gallery = gallery, selectedTokens = refIds,
-            onPick = { token -> refIds = (refIds + token).distinct().take(CharacterCardMeta.MAX_REFERENCE_IMAGES) },
+            gallery, refIds,
+            onPick = { refIds = (refIds + it).distinct().take(CharacterCardMeta.MAX_REFERENCE_IMAGES) },
             onDismiss = { refGalleryOpen = false }
         )
     }

@@ -10,18 +10,17 @@ import com.mozhi.reader.ai.audiobook.AudiobookRoleExtractor
 import com.mozhi.reader.ai.media.AiMediaGenerationService
 import com.mozhi.reader.ai.media.ImagePromptComposer
 import com.mozhi.reader.ai.media.LookSpec
+import com.mozhi.reader.ai.novel.CharacterWardrobeEntry
+import com.mozhi.reader.ai.novel.NovelPendingOutfit
+import com.mozhi.reader.ai.novel.NovelStageRepository
 import com.mozhi.reader.ai.novel.NovelWorkbenchRepository
 import com.mozhi.reader.core.database.MoReadDatabase
-import com.mozhi.reader.core.database.entity.AudiobookRoleEntity
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.database.entity.NovelWorkbenchCharacterEntity
 import com.mozhi.reader.core.database.entity.TtsVoiceEntity
 import com.mozhi.reader.core.illustration.vision.CharacterAppearanceSplitter
 import com.mozhi.reader.core.illustration.vision.CharacterCardMeta
-import com.mozhi.reader.core.illustration.vision.CharacterCardPack
-import com.mozhi.reader.core.illustration.vision.CharacterCardPackEntry
 import com.mozhi.reader.core.illustration.vision.StoryLookPatch
-import com.mozhi.reader.core.illustration.vision.splitAliasTokens
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.library.AudiobookEngine
 import com.mozhi.reader.core.library.AudiobookRepository
@@ -42,9 +41,12 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,6 +59,8 @@ data class UnifiedCharacterHubState(
     val aiVoices: List<TtsVoiceEntity> = emptyList(),
     val systemVoices: List<SystemTtsVoiceInfo> = emptyList(),
     val storyLooks: Map<String, StoryLookPatch> = emptyMap(),
+    val wardrobeEntries: List<CharacterWardrobeEntry> = emptyList(),
+    val wardrobeHandlingSignature: String? = null,
     val busy: Boolean = false,
     val notice: String? = null,
     val error: String? = null,
@@ -84,11 +88,13 @@ class UnifiedCharacterHubViewModel @Inject constructor(
     private val ttsSettingsStore: TtsSettingsStore,
     private val mediaService: AiMediaGenerationService,
     private val promptComposer: ImagePromptComposer,
+    private val novelStageRepository: NovelStageRepository,
     private val database: MoReadDatabase
 ) : ViewModel() {
     private val _state = MutableStateFlow(UnifiedCharacterHubState())
     val state = _state.asStateFlow()
     private var currentBookId: Long = -1L
+    private var wardrobeJob: Job? = null
     private val zhSummaryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val translatingKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -96,8 +102,34 @@ class UnifiedCharacterHubViewModel @Inject constructor(
         if (bookId <= 0L) return
         val changed = currentBookId != bookId
         currentBookId = bookId
-        if (changed) _state.update { it.copy(bookId = bookId, notice = null, error = null) }
+        if (changed) {
+            _state.update { it.copy(bookId = bookId, wardrobeEntries = emptyList(), wardrobeHandlingSignature = null, notice = null, error = null) }
+            observeWardrobe(bookId)
+        } else if (wardrobeJob?.isActive != true) {
+            observeWardrobe(bookId)
+        }
         refresh()
+    }
+
+    private fun observeWardrobe(bookId: Long) {
+        wardrobeJob?.cancel()
+        wardrobeJob = viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                novelStageRepository.observeStatus(bookId, 0)
+                    .map { it.wardrobeCharacters }
+                    .distinctUntilChanged()
+                    .collect { entries ->
+                        _state.update { s ->
+                            if (s.bookId != bookId) s else s.copy(
+                                wardrobeEntries = entries,
+                                cards = applyWardrobeToCards(s.cards, entries)
+                            )
+                        }
+                    }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+            }
+        }
     }
 
     fun refresh() {
@@ -124,8 +156,10 @@ class UnifiedCharacterHubViewModel @Inject constructor(
         val systemVoices = runCatching { systemTtsSpeaker.voices(settings.systemEnginePackage) }.getOrDefault(emptyList())
         val narrativeRoles = runCatching { runtime.characterAnalysis.document().rolesFor(bookId) }.getOrDefault(emptyMap())
         val storyLooks = runCatching { runtime.storyLooks.patchesForBook(bookId) }.getOrDefault(emptyMap())
+        val wardrobeEntries = runCatching { novelStageRepository.observeStatus(bookId, 0).first().wardrobeCharacters }
+            .getOrDefault(_state.value.wardrobeEntries.takeIf { _state.value.bookId == bookId }.orEmpty())
         val defaultEngine = if (settings.engineMode == TtsEngineMode.SYSTEM) AudiobookEngine.SYSTEM.name else AudiobookEngine.AI.name
-        val cards = buildUnifiedCharacterCards(
+        val baseCards = buildUnifiedCharacterCards(
             characters = entities,
             cardMetas = metas,
             looks = looks,
@@ -143,6 +177,7 @@ class UnifiedCharacterHubViewModel @Inject constructor(
             val cached = zhSummaryCache[summaryCacheKey(bookId, card.characterKey, raw)]
             if (cached != null) card.copy(localizedSummary = cached) else card
         }
+        val cards = applyWardrobeToCards(baseCards, wardrobeEntries)
         scheduleEnglishSummaryTranslations(bookId, cards)
         return _state.value.copy(
             bookId = bookId,
@@ -151,7 +186,8 @@ class UnifiedCharacterHubViewModel @Inject constructor(
             gallery = gallery,
             aiVoices = aiVoices,
             systemVoices = systemVoices,
-            storyLooks = storyLooks
+            storyLooks = storyLooks,
+            wardrobeEntries = wardrobeEntries
         )
     }
 
@@ -232,46 +268,7 @@ class UnifiedCharacterHubViewModel @Inject constructor(
         characterKey: String,
         draft: UnifiedCharacterDraft,
         isNarrator: Boolean
-    ) {
-        val roles = audiobookRepository.getRoles(bookId)
-        val matched = draft.audiobookRoleId?.let { id -> roles.firstOrNull { it.id == id } }
-            ?: matchAudiobookRole(characterKey, draft.name, draft.aliases, roles)
-        val engine = draft.voiceEngine.ifBlank { AudiobookEngine.AI.name }
-        if (matched != null) {
-            val updated = matched.copy(
-                name = draft.name.trim(),
-                aliases = draft.aliases.trim(),
-                gender = draft.gender,
-                engine = engine,
-                voiceId = draft.voiceId,
-                characterKey = if (isNarrator) matched.characterKey else characterKey
-            )
-            if (updated.engine != matched.engine || updated.voiceId != matched.voiceId) {
-                audiobookRepository.updateCasting(listOf(updated))
-            }
-            audiobookRepository.updateRole(updated)
-            if (!isNarrator && matched.characterKey != characterKey) {
-                audiobookRepository.bindRoleToCharacter(bookId, updated.id, characterKey)
-            }
-        } else if (!isNarrator) {
-            val created = audiobookRepository.addRole(
-                AudiobookRoleEntity(
-                    bookId = bookId,
-                    name = draft.name.trim(),
-                    aliases = draft.aliases.trim(),
-                    kind = AudiobookRoleKind.CHARACTER.name,
-                    gender = draft.gender,
-                    engine = engine,
-                    voiceId = draft.voiceId,
-                    color = "#5C6BC0",
-                    sortOrder = roles.size,
-                    source = "USER",
-                    characterKey = characterKey
-                )
-            )
-            audiobookRepository.bindRoleToCharacter(bookId, created.id, characterKey)
-        }
-    }
+    ) = syncCharacterVoiceBinding(bookId, characterKey, draft, isNarrator, audiobookRepository)
 
     fun deleteCard(card: UnifiedCharacterCard, onDone: () -> Unit = {}) {
         val bookId = currentBookId
@@ -374,66 +371,62 @@ class UnifiedCharacterHubViewModel @Inject constructor(
     }
 
     fun exportPack() {
-        val entries = _state.value.cards.filterNot { it.isNarrator }.map { it.toPackEntry() }
-        val json = CharacterCardPack.encode(CharacterCardPack(exportedAt = System.currentTimeMillis(), cards = entries))
-        _state.update { it.copy(exportedPackJson = json, notice = context.getString(R.string.sw_pack_exported, entries.size)) }
+        val (count, json) = encodeCharacterCardPack(_state.value.cards)
+        _state.update { it.copy(exportedPackJson = json, notice = context.getString(R.string.sw_pack_exported, count)) }
     }
 
     fun importPack(rawJson: String) {
         val bookId = currentBookId
         if (bookId <= 0L) return
         launchBusy {
-            val pack = CharacterCardPack.decode(rawJson.trim())
-            var added = 0
-            var updated = 0
-            val existingChars = workbench.dao.characters(bookId)
-            val now = System.currentTimeMillis()
-            pack.cards.filter { it.name.isNotBlank() }.forEach { entry ->
-                val cleanName = entry.name.trim()
-                val existing = existingChars.firstOrNull {
-                    it.characterKey == entry.characterKey || it.name.trim() == cleanName ||
-                        splitAliasTokens(it.aliases).contains(cleanName)
-                }
-                val key = existing?.characterKey ?: entry.characterKey.ifBlank { "import-${UUID.randomUUID()}" }
-                if (existing == null) added++ else updated++
-                val combined = CharacterAppearanceSplitter.combine(entry.permanentAppearance, entry.defaultOutfit, !entry.outfitCleared)
-                workbench.dao.saveCharacter(
-                    (existing ?: NovelWorkbenchCharacterEntity(
-                        bookId = bookId, characterKey = key, name = cleanName, sinceChapter = 0, updatedAt = now
-                    )).copy(
-                        name = cleanName, aliases = entry.aliases.ifBlank { existing?.aliases.orEmpty() },
-                        appearance = combined.ifBlank { existing?.appearance.orEmpty() },
-                        confirmed = true, appearanceLocked = entry.appearanceLocked, updatedAt = now
-                    )
-                )
-                runtime.characterCards.saveCard(
-                    bookId,
-                    CharacterCardMeta(key, entry.permanentAppearance, entry.defaultOutfit, entry.outfitCleared, entry.referenceIds, entry.gender, now)
-                )
-                if (entry.voiceId.isNotBlank()) {
-                    syncVoiceBinding(bookId, key, entry.toDraft(key, cleanName), isNarrator = false)
-                }
+            val counts = importCharacterCardPack(bookId, rawJson, workbench, runtime) { key, draft ->
+                syncVoiceBinding(bookId, key, draft, isNarrator = false)
             }
-            _state.value = loadSnapshot(bookId).copy(notice = context.getString(R.string.sw_pack_imported, added, updated))
+            _state.value = loadSnapshot(bookId).copy(notice = context.getString(R.string.sw_pack_imported, counts.added, counts.updated))
+        }
+    }
+
+    /** Switches a character's active outfit book-wide (pass BASE_OUTFIT_CHOICE for base sprite, null for auto timeline). */
+    fun selectWardrobeOutfit(characterKey: String, signature: String?) {
+        val bookId = currentBookId
+        if (bookId <= 0L || characterKey.isBlank()) return
+        _state.update { s ->
+            val updated = updateWardrobePreferredLocal(s.wardrobeEntries, characterKey, signature)
+            s.copy(wardrobeEntries = updated, cards = applyWardrobeToCards(s.cards, updated), error = null)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { persistWardrobeOutfitChoice(context, novelStageRepository, bookId, characterKey, signature) }
+                .onSuccess { notice -> _state.update { it.copy(notice = notice) } }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    _state.update { it.copy(error = err.message ?: err.javaClass.simpleName) }
+                }
+        }
+    }
+
+    /** Generates an undrawn wardrobe outfit sprite in the background and archives it into the wardrobe. */
+    fun drawWardrobeOutfit(pending: NovelPendingOutfit) {
+        val bookId = currentBookId
+        if (bookId <= 0L || _state.value.wardrobeHandlingSignature != null) return
+        _state.update { it.copy(wardrobeHandlingSignature = pending.signature, error = null, notice = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val outcome = executeWardrobeOutfitDraw(context, novelStageRepository, bookId, pending)
+                _state.value = loadSnapshot(bookId).copy(
+                    wardrobeHandlingSignature = null,
+                    notice = outcome.notice,
+                    error = outcome.error
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Exception) {
+                _state.update { it.copy(wardrobeHandlingSignature = null, error = err.message ?: err.javaClass.simpleName) }
+            }
         }
     }
 
     fun bindVoice(card: UnifiedCharacterCard, engine: String, voiceId: String) {
-        val draft = UnifiedCharacterDraft(
-            characterKey = card.characterKey,
-            name = card.name,
-            aliases = card.aliases,
-            gender = card.gender,
-            permanentAppearance = card.permanentAppearance,
-            defaultOutfit = card.defaultOutfit,
-            outfitCleared = card.outfitCleared,
-            appearanceLocked = card.appearanceLocked,
-            referenceIds = card.referenceIds,
-            voiceEngine = engine,
-            voiceId = voiceId,
-            audiobookRoleId = card.audiobookRoleId
-        )
-        saveCard(draft)
+        saveCard(card.toVoiceBindingDraft(engine, voiceId))
     }
 
     private fun summaryCacheKey(bookId: Long, key: String, raw: String): String =
@@ -486,6 +479,7 @@ class UnifiedCharacterHubViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        wardrobeJob?.cancel()
         systemTtsSpeaker.stop()
     }
 }

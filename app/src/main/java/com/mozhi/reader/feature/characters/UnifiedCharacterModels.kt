@@ -1,6 +1,7 @@
 package com.mozhi.reader.feature.characters
 
 import com.mozhi.reader.ai.media.LookSpec
+import com.mozhi.reader.ai.novel.CharacterWardrobeEntry
 import com.mozhi.reader.core.characteranalysis.CharacterRole
 import com.mozhi.reader.core.database.entity.AudiobookRoleEntity
 import com.mozhi.reader.core.database.entity.IllustrationEntity
@@ -41,8 +42,13 @@ data class UnifiedCharacterCard(
     val isNarrator: Boolean = false,
     val narrativeRole: CharacterRole? = null,
     val hasStoryLookDelta: Boolean = false,
-    val localizedSummary: String = ""
+    val localizedSummary: String = "",
+    val wardrobeEntry: CharacterWardrobeEntry? = null
 ) {
+    /** Total outfits recorded in this character's book-wide wardrobe (drawn + text-only). */
+    val wardrobeCount: Int
+        get() = wardrobeEntry?.items?.size ?: 0
+
     /** True when an AI character has no bound voice yet and should show a "Bind voice" CTA. */
     val isVoiceUnbound: Boolean
         get() = voiceId.isBlank() && voiceEngine != AudiobookEngine.SYSTEM.name

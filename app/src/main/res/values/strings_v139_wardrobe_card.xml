@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wc_card_wardrobe_count">衣柜 %1$d 套</string>
+    <string name="wc_section_title">角色衣柜</string>
+    <string name="wc_section_count">已画 %1$d / %2$d</string>
+    <string name="wc_reset_auto">恢复自动</string>
+    <string name="wc_empty">暂无装扮记录，整理章节后自动收录</string>
+    <string name="wc_base_title">基础常服</string>
+    <string name="wc_base_desc">默认基础立绘</string>
+    <string name="wc_chapter_label">第 %1$d 章</string>
+    <string name="wc_active_badge">当前穿着</string>
+    <string name="wc_wear_action">换穿</string>
+    <string name="wc_use_base">换回常服</string>
+    <string name="wc_undrawn_header">待绘装扮（%1$d）</string>
+    <string name="wc_draw_action">画这身</string>
+    <string name="wc_drawing_action">绘制中…</string>
+    <string name="wc_intimate_hint">亲密章节自动跳过衣柜常服，仅保留恒定容貌</string>
+    <string name="wc_outfit_switched_notice">已切换当前穿着，全书即时生效</string>
+    <string name="wc_outfit_reset_notice">已恢复随章节自动换装</string>
+    <string name="wc_outfit_draw_done">已收入角色衣柜</string>
+    <string name="wc_outfit_draw_empty">未生成新立绘，请检查当前章节或生图设置</string>
+    <string name="wc_thumb_preview_desc">查看服装立绘</string>
+</resources>
