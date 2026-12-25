@@ -40,12 +40,23 @@ data class ShotPacingSuggestion(
  * standing portraits.
  */
 class ShotPacingTracker(private val maxHistory: Int = 8) {
+    private val lock = Any()
     private val history = ArrayList<ShotPacingRecord>()
+    private var currentChapterKey: String? = null
 
-    fun recent(): List<ShotPacingRecord> = history.toList()
+    fun recent(): List<ShotPacingRecord> = synchronized(lock) { history.toList() }
 
-    fun reset() {
+    /** Clears recorded shot scales whenever the caller switches to a different chapter. */
+    fun ensureChapter(chapterKey: String) = synchronized(lock) {
+        if (currentChapterKey != chapterKey) {
+            history.clear()
+            currentChapterKey = chapterKey
+        }
+    }
+
+    fun reset() = synchronized(lock) {
         history.clear()
+        currentChapterKey = null
     }
 
     fun record(compositionText: String, explicitScale: ShotScale? = null): ShotPacingRecord? {
@@ -55,18 +66,22 @@ class ShotPacingTracker(private val maxHistory: Int = 8) {
             rawComposition = compositionText.trim(),
             isFrontStanding = ShotPacingPlanner.isFrontStandingPose(compositionText)
         )
-        history += entry
-        while (history.size > maxHistory.coerceAtLeast(1)) {
-            history.removeAt(0)
+        synchronized(lock) {
+            history += entry
+            while (history.size > maxHistory.coerceAtLeast(1)) {
+                history.removeAt(0)
+            }
         }
         return entry
     }
 
     fun recordScale(scale: ShotScale, rawComposition: String = "", isFrontStanding: Boolean = false): ShotPacingRecord {
         val entry = ShotPacingRecord(scale, rawComposition.trim(), isFrontStanding)
-        history += entry
-        while (history.size > maxHistory.coerceAtLeast(1)) {
-            history.removeAt(0)
+        synchronized(lock) {
+            history += entry
+            while (history.size > maxHistory.coerceAtLeast(1)) {
+                history.removeAt(0)
+            }
         }
         return entry
     }
@@ -75,15 +90,16 @@ class ShotPacingTracker(private val maxHistory: Int = 8) {
         hasMultipleCharacters: Boolean = false,
         explicitUserInstruction: String = ""
     ): ShotPacingSuggestion? = ShotPacingPlanner.suggestNext(
-        recent = history,
+        recent = recent(),
         hasMultipleCharacters = hasMultipleCharacters,
         explicitUserInstruction = explicitUserInstruction
     )
 
-    fun previousCompositionSummaries(limit: Int = 6): List<String> =
+    fun previousCompositionSummaries(limit: Int = 6): List<String> = synchronized(lock) {
         history.takeLast(limit.coerceAtLeast(1)).map { record ->
             ShotPacingPlanner.summarizeComposition(record.scale, record.rawComposition)
         }
+    }
 }
 
 /**

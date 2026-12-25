@@ -43,9 +43,10 @@ internal object StJsonRoleCallExpander {
             out.append(text, cursor, dollarIndex)
             val closeBrace = findMatchingCloseBrace(text, braceIndex)
             if (closeBrace < 0) {
-                // Unclosed macro: consume up to next line boundary (or EOF) so no braces/quotes leak.
+                // Unclosed macro: stop at the next `${` macro opener or line boundary so adjacent macros aren't swallowed.
                 val newline = text.indexOf('\n', braceIndex + 1)
-                val endIndex = if (newline < 0) text.length else newline
+                val nextMacro = findNextDollarOpenBrace(text, braceIndex + 1)
+                val endIndex = listOf(newline, nextMacro, text.length).filter { it >= 0 }.minOrNull() ?: text.length
                 val inner = text.substring(braceIndex + 1, endIndex)
                 val chunk = expandMalformedBody("{" + inner + "}", characters, outfits)
                 appendChunk(out, chunk)
@@ -128,7 +129,8 @@ internal object StJsonRoleCallExpander {
         characters: Map<String, String>,
         outfits: Map<String, String>
     ): String {
-        val pairs = fallbackPairRegex.findAll(body).associate { match ->
+        val normalized = normalizeChineseJsonPunctuation(body)
+        val pairs = fallbackPairRegex.findAll(normalized).associate { match ->
             match.groupValues[1].lowercase() to match.groupValues[2]
         }
         val parts = ArrayList<String>()
@@ -142,10 +144,16 @@ internal object StJsonRoleCallExpander {
         return ImagePromptQuality.mergeUniqueTags(*parts.filter(String::isNotBlank).toTypedArray())
     }
 
+    private fun normalizeChineseJsonPunctuation(raw: String): String = raw
+        .replace('“', '"').replace('”', '"')
+        .replace('‘', '\'').replace('’', '\'')
+        .replace('：', ':').replace('，', ',')
+
     private fun parseObject(jsonText: String): JsonObject? {
         val direct = runCatching { lenientJson.parseToJsonElement(jsonText) as? JsonObject }.getOrNull()
         if (direct != null) return direct
-        val cleaned = trailingCommaRegex.replace(jsonText, "$1")
+        val normalized = normalizeChineseJsonPunctuation(jsonText)
+        val cleaned = trailingCommaRegex.replace(normalized, "$1")
         val cleanedDirect = runCatching { lenientJson.parseToJsonElement(cleaned) as? JsonObject }.getOrNull()
         if (cleanedDirect != null) return cleanedDirect
         val singleQuoted = cleaned.replace(SINGLE_QUOTED_REGEX, "\"$1\"")
@@ -196,24 +204,28 @@ internal object StJsonRoleCallExpander {
 
     private fun nextNonSpaceIndex(text: String, fromIndex: Int): Int {
         var i = fromIndex
-        while (i < text.length && text[i] != '\n' && text[i].isWhitespace()) i++
+        while (i < text.length && text[i].isWhitespace()) i++
         return i
     }
 
     private fun findMatchingCloseBrace(text: String, openIndex: Int): Int {
         var depth = 0
-        var inString = false
+        var quoteChar: Char? = null
         var escaped = false
         var i = openIndex
         while (i < text.length) {
             val ch = text[i]
             if (escaped) {
                 escaped = false
-            } else if (ch == '\\' && inString) {
+            } else if (ch == '\\' && quoteChar != null) {
                 escaped = true
-            } else if (ch == '"') {
-                inString = !inString
-            } else if (!inString) {
+            } else if (quoteChar != null) {
+                if (ch == quoteChar || (quoteChar == '"' && ch == '”') || (quoteChar == '\'' && ch == '’')) {
+                    quoteChar = null
+                }
+            } else if (ch == '"' || ch == '\'' || ch == '“' || ch == '‘') {
+                quoteChar = when (ch) { '“' -> '"'; '‘' -> '\''; else -> ch }
+            } else {
                 if (ch == '{') depth++
                 if (ch == '}') {
                     depth--
@@ -244,7 +256,7 @@ internal object StJsonRoleCallExpander {
     }
 
     private val JSON_KEY_PREFIX_REGEX = Regex(
-        """["']?(?:name|angle|upperBody|lowerBody|upper_body|lower_body)["']?\s*[:：]""",
+        """(?<![A-Za-z0-9_])["']?(?:name|angle|upperBody|lowerBody|upper_body|lower_body)["']?\s*[:：]""",
         RegexOption.IGNORE_CASE
     )
     private val SINGLE_QUOTED_REGEX = Regex("""'([^'\\]*)'""")

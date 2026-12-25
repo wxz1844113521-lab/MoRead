@@ -137,21 +137,116 @@ internal object ImageClientSupport {
     fun clampNovelAiPrompt(text: String, maxChars: Int = 1_000): String {
         val clean = text.trim()
         if (clean.length <= maxChars) return clean
-        val cut = clean.lastIndexOf(',', maxChars).takeIf { it > maxChars / 2 } ?: maxChars
-        var truncated = clean.substring(0, cut).trim().trimEnd(',').trim()
-        // NovelAI weight blocks (`weight::...::`) use balanced pairs of `::`; closing an odd
-        // delimiter prevents weights from leaking across commas if truncated mid-group.
+        val safeMax = maxChars.coerceAtLeast(1)
+        val rawCut = clean.lastIndexOf(',', safeMax).takeIf { it > safeMax / 2 }
+            ?: findSafeNonSplittingCut(clean, safeMax)
+        var truncated = clean.substring(0, rawCut).trim().trimEnd(',').trim()
+        // If we had to fall back inside a single unclosed bracket/weight block without a comma,
+        // close or drop the incomplete delimiter so syntax never breaks mid-token.
         val delimiterCount = Regex("::").findAll(truncated).count()
         if (delimiterCount % 2 == 1) {
             val danglingOpener = Regex(""",?\s*-?\d+(?:\.\d+)?::$""")
             truncated = if (danglingOpener.containsMatchIn(truncated)) {
                 truncated.replace(danglingOpener, "").trimEnd(',', ' ')
             } else {
-                "$truncated::"
+                val body = truncated.trimEnd(',', ' ', ':')
+                if (body.isEmpty() || Regex("""^-?\d+(?:\.\d+)?$""").matches(body)) "" else "$body::"
             }
         }
-        return truncated
+        return closeOrDropUnbalancedWrappers(truncated)
     }
+
+    private fun findSafeNonSplittingCut(text: String, maxChars: Int): Int {
+        // Prefer the last comma before maxChars (even if <= maxChars/2) so tags stay intact.
+        val lastComma = text.lastIndexOf(',', maxChars)
+        if (lastComma > 0) return lastComma
+        // Avoid slicing inside `1.2::tag::`, `[artist]`, `{tag}`, or `(tag)`.
+        var i = 0
+        var lastSafeOutside = 0
+        var weighted = false
+        var paren = 0
+        var bracket = 0
+        var brace = 0
+        while (i < text.length && i <= maxChars) {
+            if (text.startsWith("::", i)) {
+                val opener = i > 0 && isWeightOpenerBefore(text, i)
+                if (!weighted && opener && hasClosingDoubleColon(text, i + 2)) {
+                    weighted = true
+                } else if (weighted) {
+                    weighted = false
+                    if (paren == 0 && bracket == 0 && brace == 0 && i + 2 <= maxChars) {
+                        lastSafeOutside = i + 2
+                    }
+                }
+                i += 2
+                continue
+            }
+            when (text[i]) {
+                '(' -> paren++
+                ')' -> if (paren > 0) paren--
+                '[' -> bracket++
+                ']' -> if (bracket > 0) bracket--
+                '{' -> brace++
+                '}' -> if (brace > 0) brace--
+            }
+            if (!weighted && paren == 0 && bracket == 0 && brace == 0 && text[i].isWhitespace()) {
+                lastSafeOutside = i
+            }
+            i++
+        }
+        if (lastSafeOutside > 0) return lastSafeOutside
+        // Single unbroken tag longer than maxChars: fall back to safe char cut not splitting `::`.
+        var cut = maxChars.coerceAtMost(text.length)
+        if (cut in 1 until text.length && text[cut - 1] == ':' && text[cut] == ':') cut--
+        return cut
+    }
+
+    private fun closeOrDropUnbalancedWrappers(raw: String): String {
+        var text = raw.trim().trimEnd(',').trim()
+        val pairs = listOf('[' to ']', '{' to '}', '(' to ')')
+        for ((open, close) in pairs) {
+            val openCount = text.count { it == open }
+            val closeCount = text.count { it == close }
+            if (openCount > closeCount) {
+                // If an incomplete wrapper sits at the end (no content closed), drop from its start if safe.
+                val missing = openCount - closeCount
+                val trailingStart = findTrailingUnclosedOpen(text, open, close)
+                val before = if (trailingStart > 0) text.substring(0, trailingStart).trimEnd(',', ' ') else ""
+                text = if (before.isNotEmpty() && text.substring(trailingStart).length <= 16) {
+                    before
+                } else {
+                    text + close.toString().repeat(missing)
+                }
+            }
+        }
+        return text.trim().trimEnd(',').trim()
+    }
+
+    private fun findTrailingUnclosedOpen(text: String, open: Char, close: Char): Int {
+        var depth = 0
+        val stack = ArrayDeque<Int>()
+        for (i in text.indices) {
+            when (text[i]) {
+                open -> { depth++; stack.addLast(i) }
+                close -> if (depth > 0) { depth--; if (stack.isNotEmpty()) stack.removeLast() }
+            }
+        }
+        return stack.firstOrNull() ?: -1
+    }
+
+    private fun isWeightOpenerBefore(text: String, colonIdx: Int): Boolean {
+        var start = colonIdx
+        while (start > 0 && (text[start - 1].isDigit() || text[start - 1] == '.' || text[start - 1] == '-')) {
+            start--
+        }
+        if (start == colonIdx) return false
+        val num = text.substring(start, colonIdx)
+        if (!Regex("""^-?\d+(?:\.\d+)?$""").matches(num)) return false
+        return start == 0 || text[start - 1] in charArrayOf(' ', '\t', '\n', '\r', ',', '，', ';')
+    }
+
+    private fun hasClosingDoubleColon(text: String, fromIndex: Int): Boolean =
+        text.indexOf("::", fromIndex) >= 0
 
     /** NovelAI 方言只吃英文 tags；中文直发会被中转以 400 "Han 字符" 拒绝。 */
     fun requireEnglishTags(prompt: String, fieldLabel: String = "提示词") {
@@ -173,7 +268,15 @@ internal object ImageClientSupport {
         var index = 0
         while (index < prompt.length) {
             if (prompt.startsWith("::", index)) {
-                weighted = !weighted
+                if (!weighted) {
+                    // Only enter weighted mode when a closing `::` actually exists downstream,
+                    // preventing a single stray `::` from swallowing every remaining tag.
+                    if (hasClosingDoubleColon(prompt, index + 2) && isWeightOpenerBefore(prompt, index)) {
+                        weighted = true
+                    }
+                } else {
+                    weighted = false
+                }
                 index += 2
                 continue
             }

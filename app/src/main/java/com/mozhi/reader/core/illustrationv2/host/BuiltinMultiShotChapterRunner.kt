@@ -192,7 +192,7 @@ internal object BuiltinMultiShotChapterRunner {
         val allCompiled = ArrayList<CompiledBuiltinShot>()
         var rollingSummary = previousChapterSummary.trim()
         val previousCompositions = ArrayList<String>()
-        val pacingTracker = ShotPacingTracker()
+        val pacingTracker = ShotPacingTracker().also { it.ensureChapter("$bookId:$chapterIndex") }
         var nextOrder = 0
         var lastAnchorStart = -1
         for ((index, floor) in floors.withIndex()) {

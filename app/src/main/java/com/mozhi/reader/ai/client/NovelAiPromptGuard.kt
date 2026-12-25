@@ -40,6 +40,21 @@ internal object NovelAiPromptGuard {
     fun cleanCharacterCaption(text: String): String =
         ONE_GIRL.replace(ONE_BOY.replace(text, "boy"), "girl")
 
+    /** Normalizes non-standard line breaks, repeated commas and stray leading/trailing separators. */
+    fun normalizePromptDelimiters(raw: String): String {
+        if (raw.isEmpty()) return ""
+        return raw
+            .replace("\r\n", ", ")
+            .replace('\r', ',')
+            .replace('\n', ',')
+            .replace(Regex("""[ \t]+"""), " ")
+            .replace(Regex("""\s*,\s*"""), ", ")
+            .replace(Regex("""(?:,\s*){2,}"""), ", ")
+            .trim()
+            .trim(',')
+            .trim()
+    }
+
     fun clampCenter(center: SlotCenter): SlotCenter = SlotCenter(
         x = if (center.x.isFinite()) center.x.coerceIn(MIN_CENTER, MAX_CENTER) else 0.5f,
         y = if (center.y.isFinite()) center.y.coerceIn(MIN_CENTER, MAX_CENTER) else 0.5f

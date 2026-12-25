@@ -158,19 +158,27 @@ internal fun ReaderArtSubPickerHost(
                 onAddCustomPreset = { name, instruction ->
                     scope.launch {
                         val updated = withContext(Dispatchers.IO) {
-                            runCatching { store.addCustom(kind, name, instruction) }
-                            runCatching { store.customPresets(kind) }.getOrDefault(customPresets)
+                            runCatching {
+                                val current = store.customPresets(kind)
+                                val check = validateCustomTweakPresetInput(name, instruction, current.map { it.name })
+                                if (check.isValid) {
+                                    store.addCustom(kind, check.name, check.instruction)
+                                }
+                                store.customPresets(kind)
+                            }.getOrNull()
                         }
-                        customPresets = updated
+                        if (updated != null) customPresets = updated
                     }
                 },
                 onDeleteCustomPreset = { id ->
                     scope.launch {
                         val updated = withContext(Dispatchers.IO) {
-                            runCatching { store.deleteCustom(id) }
-                            runCatching { store.customPresets(kind) }.getOrDefault(customPresets)
+                            runCatching {
+                                store.deleteCustom(id)
+                                store.customPresets(kind)
+                            }.getOrNull()
                         }
-                        customPresets = updated
+                        if (updated != null) customPresets = updated
                     }
                 }
             )

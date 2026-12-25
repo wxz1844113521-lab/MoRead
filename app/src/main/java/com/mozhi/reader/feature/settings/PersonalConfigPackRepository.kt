@@ -108,17 +108,18 @@ internal class PersonalConfigPackRepository(
         val pack = collect(includeSecrets)
         val dir = File(context.cacheDir, "export").apply { mkdirs() }
         val file = File(dir, PersonalConfigPackCodec.defaultFileName(includeSecrets))
-        file.writeText(PersonalConfigPackCodec.encode(pack, includeSecrets), Charsets.UTF_8)
+        AtomicFileStore.writeText(file, PersonalConfigPackCodec.encode(pack, includeSecrets))
         return file to PersonalConfigPackCodec.summarize(pack)
     }
 
-    suspend fun importMerge(incoming: PersonalConfigPack): PersonalConfigSummary {
+    suspend fun importMerge(rawIncoming: PersonalConfigPack): PersonalConfigSummary {
+        val incoming = PersonalConfigPackCodec.sanitize(rawIncoming, includeSecrets = rawIncoming.includesSecrets)
         incoming.stylePresets?.let { section ->
             val store = StylePresetStore(styleFile)
             section.presets.forEach { preset -> runCatching { store.savePreset(preset) } }
-            section.globalStyleId?.let { store.setGlobalStyle(it) }
+            section.globalStyleId?.takeIf(String::isNotBlank)?.let { runCatching { store.setGlobalStyle(it) } }
             section.bookStyleOverrides.forEach { (rawId, styleId) ->
-                rawId.toLongOrNull()?.let { store.setBookStyle(it, styleId) }
+                if (styleId.isNotBlank()) rawId.toLongOrNull()?.let { runCatching { store.setBookStyle(it, styleId) } }
             }
         }
         if (incoming.customTweakTags.isNotEmpty()) {
@@ -150,7 +151,7 @@ internal class PersonalConfigPackRepository(
             val existingByKey = ttsVoiceRepository.getVoices().associateBy {
                 it.providerHint.lowercase() to it.voiceId.lowercase()
             }
-            incoming.voices.forEach { entry ->
+            incoming.voices.filter { it.voiceId.isNotBlank() }.forEach { entry ->
                 val existing = existingByKey[entry.providerHint.lowercase() to entry.voiceId.lowercase()]
                 val entity = TtsVoiceEntity(
                     id = existing?.id ?: 0L,
@@ -171,7 +172,9 @@ internal class PersonalConfigPackRepository(
         }
         if (incoming.imagePresets.isNotEmpty()) {
             val prev = imageApiSettingsStore.current()
+            val savedIds = mutableSetOf<String>()
             incoming.imagePresets.forEach { entry ->
+                if (entry.id.isBlank() || entry.name.isBlank()) return@forEach
                 val p = entry.profile
                 val settings = prev.copy(
                     provider = entry.provider, baseUrl = p.baseUrl, model = p.model, size = p.size,
@@ -184,10 +187,14 @@ internal class PersonalConfigPackRepository(
                     linkedStylePresetId = p.linkedStylePresetId, linkedDirectorMode = p.linkedDirectorMode,
                     linkedStPresetId = p.linkedStPresetId, linkedDirectorPresetId = p.linkedDirectorPresetId
                 )
-                imageApiSettingsStore.saveNamedPreset(entry.name, presetId = entry.id, settings = settings)
+                runCatching {
+                    imageApiSettingsStore.saveNamedPreset(entry.name, presetId = entry.id, settings = settings)
+                    savedIds += entry.id
+                }
             }
-            val targetId = incoming.activeImagePresetId ?: prev.activePresetId
-            if (targetId != null) imageApiSettingsStore.applyPreset(targetId)
+            val targetId = incoming.activeImagePresetId?.takeIf { it in savedIds }
+                ?: prev.activePresetId?.takeIf { it.isNotBlank() }
+            if (targetId != null) runCatching { imageApiSettingsStore.applyPreset(targetId) }
             else imageApiSettingsStore.update { prev }
         }
         if (incoming.includesSecrets) {

@@ -72,17 +72,21 @@ private fun queueVisualSection(status: IllustrationAutomationTask.Status): Queue
 }
 
 internal fun queueTasks(tasks: List<IllustrationAutomationTask>): List<IllustrationAutomationTask> =
-    tasks.filter { it.status in QUEUE_STATUSES }
+    tasks.asSequence()
+        .filter { it.status in QUEUE_STATUSES && it.id.isNotBlank() }
+        .sortedByDescending { it.updatedAt }
+        .distinctBy { it.id }
         .sortedWith(compareBy({ queueGroup(it.status).ordinal }, { it.chapterIndex }, { -it.updatedAt }))
+        .toList()
 
 internal fun queueBadgeCount(tasks: List<IllustrationAutomationTask>): Int =
-    tasks.count { it.status in QUEUE_STATUSES }
+    queueTasks(tasks).size
 
 internal fun queueActiveCount(tasks: List<IllustrationAutomationTask>): Int =
-    tasks.count { it.status in QUEUE_STATUSES && queueGroup(it.status) == IllustrationQueueGroup.ACTIVE }
+    queueTasks(tasks).count { queueGroup(it.status) == IllustrationQueueGroup.ACTIVE }
 
 internal fun queueFailedCount(tasks: List<IllustrationAutomationTask>): Int =
-    tasks.count { it.status in QUEUE_STATUSES && queueGroup(it.status) == IllustrationQueueGroup.FAILED }
+    queueTasks(tasks).count { queueGroup(it.status) == IllustrationQueueGroup.FAILED }
 
 @StringRes
 internal fun queueStatusLabelRes(status: IllustrationAutomationTask.Status): Int = when (status) {

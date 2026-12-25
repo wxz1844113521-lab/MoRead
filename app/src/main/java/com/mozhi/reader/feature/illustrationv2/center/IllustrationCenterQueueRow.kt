@@ -14,6 +14,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,11 +103,16 @@ internal fun QueueTaskRow(
     val isDrawing = task.status == IllustrationAutomationTask.Status.GENERATING ||
         task.status == IllustrationAutomationTask.Status.ANALYZING
     val title = chapterTitles[task.chapterIndex]?.trim().orEmpty()
-    val chapterLabel = title.ifBlank { stringResource(R.string.v132_queue_chapter, task.chapterIndex + 1) }
+    val chapterLabel = title.ifBlank {
+        stringResource(R.string.v132_queue_chapter, (task.chapterIndex + 1).coerceAtLeast(1))
+    }
     val friendlyError = localizedAutomationError(task.error)
     val canCancel = task.status.isResumable() ||
         task.status == IllustrationAutomationTask.Status.FAILED ||
         task.status == IllustrationAutomationTask.Status.UNKNOWN_RESULT
+    // Deduplicates accidental double-taps within the same status snapshot while never locking across transitions.
+    var cancelTriggered by remember(task.id, task.status) { mutableStateOf(false) }
+    var retryTriggered by remember(task.id, task.status) { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
@@ -183,7 +192,13 @@ internal fun QueueTaskRow(
         ) {
             if (isFailed) {
                 TextButton(
-                    onClick = onRetry,
+                    onClick = {
+                        if (!retryTriggered) {
+                            retryTriggered = true
+                            onRetry()
+                        }
+                    },
+                    enabled = !retryTriggered,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier.height(32.dp).testTag("queue-task-retry-${task.id}")
                 ) {
@@ -197,7 +212,13 @@ internal fun QueueTaskRow(
             }
             if (canCancel) {
                 TextButton(
-                    onClick = onCancel,
+                    onClick = {
+                        if (!cancelTriggered) {
+                            cancelTriggered = true
+                            onCancel()
+                        }
+                    },
+                    enabled = !cancelTriggered,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier.height(32.dp).testTag("queue-task-cancel-${task.id}")
                 ) {

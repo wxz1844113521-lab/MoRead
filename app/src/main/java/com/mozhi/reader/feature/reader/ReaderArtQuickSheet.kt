@@ -97,11 +97,11 @@ internal fun ReaderArtQuickSheet(
     onOpenOutfitPicker: (() -> Unit)? = null,
     onOpenStylePicker: (() -> Unit)? = null
 ) {
-    var showPrompt by remember { mutableStateOf(false) }
-    var removeConfirm by remember { mutableStateOf<Boolean?>(null) }
-    var saveMenu by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
+    var showPrompt by remember(art?.id) { mutableStateOf(false) }
+    var removeConfirm by remember(art?.id) { mutableStateOf<Boolean?>(null) }
+    var saveMenu by remember(art?.id) { mutableStateOf(false) }
+    var saving by remember(art?.id) { mutableStateOf(false) }
+    var failed by remember(art?.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val export = rememberImageExportController(image.imagePath)
     val chapter = art?.chapterIndex?.plus(1) ?: (image.chapterIndex + 1)
@@ -247,7 +247,9 @@ internal fun ReaderArtQuickSheet(
                     val label = stringResource(option.labelRes)
                     val hint = stringResource(option.hintRes)
                     Surface(
+                        enabled = !redrawing,
                         onClick = {
+                            if (redrawing) return@Surface
                             val picker = when (option.labelRes) {
                                 R.string.i18n_cleanup_art_quick_composition -> onOpenCompositionPicker
                                 R.string.i18n_cleanup_art_quick_expression -> onOpenExpressionPicker
