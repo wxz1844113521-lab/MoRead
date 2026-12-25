@@ -9,8 +9,9 @@ import com.mozhi.reader.core.speech.NarrationStyle
  * and translates directions into each TTS provider's strongest prosody format.
  */
 object PerformanceDirector {
-    private val STYLE_PREFIX_REGEX = Regex("^\\[style:(NATURAL|THEATER)]\\s*", RegexOption.IGNORE_CASE)
-    private val BRACKET_TAG_STRIP = Regex("[\\[\\]()<>]")
+    private val STYLE_PREFIX_REGEX = Regex("^(?:\\s*\\[style:(NATURAL|THEATER)])+\\s*", RegexOption.IGNORE_CASE)
+    private val BRACKET_TAG_STRIP = Regex("[\\[\\]()<>【】（）《》「」『』\\r\\n]+")
+    private val MULTI_SPACE = Regex("\\s{2,}")
 
     /** Attaches the current delivery style into the direction string for cache keying and mapping. */
     fun encodeWithStyle(instruction: String?, style: NarrationStyle = ActiveNarrationStyle.current): String? {
@@ -109,7 +110,7 @@ object PerformanceDirector {
         }
     }
 
-    /** Ensures no accidental bracketed stage direction leaks inside the spoken novel text. */
+    /** Ensures no accidental style prefix or leading control tag leaks into spoken novel text. */
     fun sanitizeSpokenText(text: String): String =
         text.replace(STYLE_PREFIX_REGEX, "").trim()
 
@@ -153,7 +154,8 @@ object PerformanceDirector {
         }
     }
 
-    private fun cleanTag(raw: String): String = raw.replace(BRACKET_TAG_STRIP, " ").trim()
+    private fun cleanTag(raw: String): String =
+        raw.replace(BRACKET_TAG_STRIP, " ").replace(MULTI_SPACE, " ").trim()
 
     private fun String.containsAny(vararg keywords: String): Boolean = keywords.any(::contains)
 }

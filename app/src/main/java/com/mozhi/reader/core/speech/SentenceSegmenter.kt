@@ -24,6 +24,7 @@ object SentenceSegmenter {
     const val DEFAULT_MAX_CHARS = 96
 
     fun segment(body: String, maxChars: Int = DEFAULT_MAX_CHARS): List<SentenceSpan> {
+        require(maxChars > 0) { "maxChars 必须大于 0" }
         if (body.isEmpty()) return emptyList()
         val spans = ArrayList<SentenceSpan>()
         var lineStart = 0
@@ -91,6 +92,9 @@ object SentenceSegmenter {
         return if (index < 0) spans.size else index
     }
 
+    /** 判断清洗后文本是否含有真正可发音字符，过滤纯标点/分隔线（如「……」「———」「***」）。 */
+    fun hasSpeakableContent(text: String): Boolean = text.any { it.isLetterOrDigit() }
+
     /** 送进 TTS 引擎的文本：内联图占位符换成空格，再去首尾空白。 */
     fun speakableText(body: String, start: Int, end: Int): String {
         if (start >= end || start < 0 || end > body.length) return ""
@@ -147,6 +151,11 @@ object SentenceSegmenter {
                 k--
             }
             if (cut < 0) cut = windowEnd
+            if (cut < end && cut > cursor + 1 &&
+                body[cut - 1].isHighSurrogate() && body[cut].isLowSurrogate()
+            ) {
+                cut--
+            }
             emitTrimmed(body, cursor, cut, out)
             cursor = cut
         }

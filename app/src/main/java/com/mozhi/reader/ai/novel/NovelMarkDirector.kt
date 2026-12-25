@@ -272,7 +272,7 @@ class NovelMarkDirector @Inject constructor(
     }
 
     private fun NovelMarkResult.withCanonicalCast(): NovelMarkResult = copy(
-        cast = cast.distinctBy { NovelCastMarks.canonicalName(this, it.name) }
+        cast = NovelCastMarks.canonical(this)
     )
 
     private suspend fun saveMarks(bookId: Long, chapterIndex: Int, revision: String, marks: NovelMarkResult) {

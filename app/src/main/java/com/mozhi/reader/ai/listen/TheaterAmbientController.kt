@@ -61,6 +61,7 @@ class TheaterAmbientController @Inject constructor(
     private val sourceStates = java.util.concurrent.ConcurrentHashMap<AmbientSource, SourcePlayback>()
 
     private val running = AtomicBoolean(false)
+    private val synthGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     private var synthThread: Thread? = null
     @Volatile private var pendingSynthScene: TheaterAmbientScene? = null
     private var customPlayer: MediaPlayer? = null
@@ -130,10 +131,15 @@ class TheaterAmbientController @Inject constructor(
     }
 
     fun release() {
+        sourceStates.clear()
         listeningActive = false
+        playbackPaused = false
         speechSpeaking = false
+        chapterSuggestedScene = null
+        AmbientAudioCoordinator.release(AmbientOwner.THEATER)
         stopSynth()
         stopCustomPlayer(immediate = true)
+        mutableActiveScene.value = TheaterAmbientScene.OFF
     }
 
     private fun resolveEffectiveScene(): TheaterAmbientScene {
@@ -188,6 +194,7 @@ class TheaterAmbientController @Inject constructor(
 
     private fun ensureSynthStarted() {
         if (running.getAndSet(true)) return
+        val generation = synthGeneration.incrementAndGet()
         val thread = Thread({
             val synth = StageSynth(SAMPLE_RATE)
             var lastScene = TheaterAmbientScene.OFF
@@ -215,7 +222,7 @@ class TheaterAmbientController @Inject constructor(
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
             }.getOrNull() ?: run {
-                running.set(false)
+                if (synthGeneration.get() == generation) running.set(false)
                 return@Thread
             }
             val floatBuf = FloatArray(FRAMES_PER_BLOCK * 2)
@@ -223,7 +230,7 @@ class TheaterAmbientController @Inject constructor(
             var silentBlocks = 0
             try {
                 track.play()
-                while (running.get()) {
+                while (running.get() && synthGeneration.get() == generation) {
                     val requested = pendingSynthScene
                     if (requested != null && requested != lastScene) {
                         lastScene = requested
@@ -253,7 +260,7 @@ class TheaterAmbientController @Inject constructor(
             } finally {
                 runCatching { track.stop() }
                 runCatching { track.release() }
-                running.set(false)
+                if (synthGeneration.get() == generation) running.set(false)
             }
         }, "moread-theater-ambient").apply {
             isDaemon = true
@@ -264,6 +271,7 @@ class TheaterAmbientController @Inject constructor(
     }
 
     private fun stopSynth() {
+        synthGeneration.incrementAndGet()
         running.set(false)
         pendingSynthScene = TheaterAmbientScene.OFF
         synthThread = null
@@ -290,12 +298,31 @@ class TheaterAmbientController @Inject constructor(
                 setDataSource(path)
                 setVolume(0f, 0f)
                 setOnPreparedListener { ready ->
+                    if (!shouldStartPreparedCustomPlayer(
+                            isCurrentPlayer = customPlayer === ready,
+                            active = listeningActive,
+                            paused = playbackPaused,
+                            yieldedToStage = yieldedToStage
+                        )
+                    ) {
+                        ready.runCatching { release() }
+                        if (customPlayer === ready) {
+                            customPlayer = null
+                            playingCustomPath = ""
+                            currentCustomVolume = 0f
+                        }
+                        return@setOnPreparedListener
+                    }
                     ready.start()
                     fadeCustomTo(ready, targetGain, stopAfter = false)
                 }
                 setOnErrorListener { failed, _, _ ->
                     failed.release()
-                    if (customPlayer === failed) customPlayer = null
+                    if (customPlayer === failed) {
+                        customPlayer = null
+                        playingCustomPath = ""
+                        currentCustomVolume = 0f
+                    }
                     true
                 }
                 prepareAsync()
@@ -376,3 +403,11 @@ internal fun shouldSwitchCustomAudioTrack(
     playingPath: String,
     requestedPath: String
 ): Boolean = !hasPlayer || playingPath != requestedPath
+
+/** Pure policy: stale MediaPlayer prepare callbacks must never start ghost audio. */
+internal fun shouldStartPreparedCustomPlayer(
+    isCurrentPlayer: Boolean,
+    active: Boolean,
+    paused: Boolean,
+    yieldedToStage: Boolean
+): Boolean = isCurrentPlayer && active && !paused && !yieldedToStage

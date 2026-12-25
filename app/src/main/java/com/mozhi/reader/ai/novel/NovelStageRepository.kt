@@ -509,8 +509,10 @@ class NovelStageRepository @Inject constructor(
                             val canonical = directory.resolve(speaker, marks)
                             if (!seenCanonKeys.add(canonical.key)) continue
                             val resolvedPrompt = resolveSpritePrompt(marks, canonical.displayName, castProfiles) ?: continue
-                            val asset = findOutfitAsset(validAssetList, canonical, chapterIndex)
-                                ?: findBaseSpriteAsset(validAssetList, canonical)
+                            val asset = findOutfitAsset(
+                                validAssetList, canonical, chapterIndex,
+                                db.stageSettings.novelPreferredOutfits["$bookId:${canonical.key}"]
+                            ) ?: findBaseSpriteAsset(validAssetList, canonical)
                             val key = ArtRuntimeKey(ASSET_SPRITE, canonical.key)
                             sprites += when {
                                 asset != null -> NovelStageArtItem(
@@ -567,12 +569,12 @@ class NovelStageRepository @Inject constructor(
                 ) { speaker, m -> directory.resolve(speaker, m).key }
                 val pendingOutfits = collectPendingOutfitsSupport(
                     bookId, chapterIndex, db.marks, validAssetList, db.ignoredOutfits,
-                    findBaseSprite = { cast -> findBaseSpriteAsset(validAssetList, directory.resolve(cast.displayName)) },
+                    findBaseSprite = { cast -> findBaseSpriteForWardrobe(validAssetList, directory, cast) },
                     resolveCast = { name, m -> directory.resolve(name, m).toWardrobeKey() }
                 )
                 val wardrobeCharacters = buildCharacterWardrobe(
                     bookId, db.marks, validAssetList, validImages, db.stageSettings.novelPreferredOutfits, protagonistKeys,
-                    findBaseSprite = { cast -> findBaseSpriteAsset(validAssetList, directory.resolve(cast.displayName)) },
+                    findBaseSprite = { cast -> findBaseSpriteForWardrobe(validAssetList, directory, cast) },
                     resolveCast = { name, m -> directory.resolve(name, m).toWardrobeKey() }
                 )
 
@@ -1246,7 +1248,7 @@ class NovelStageRepository @Inject constructor(
                 ) { speaker, m -> directory.resolve(speaker, m).key }
                 val pendingHere = currentChapterUndrawnOutfits(
                     collectPendingOutfitsSupport(bookId, chapterIndex, listOf(entity), latestAssets, ignored,
-                        findBaseSprite = { cast -> findBaseSpriteAsset(latestAssets, directory.resolve(cast.displayName)) },
+                        findBaseSprite = { cast -> findBaseSpriteForWardrobe(latestAssets, directory, cast) },
                         resolveCast = { name, m -> directory.resolve(name, m).toWardrobeKey() }),
                     chapterIndex
                 )
@@ -1717,6 +1719,13 @@ class NovelStageRepository @Inject constructor(
         }
         CanonicalCastDirectory(merged)
     }
+
+    private fun findBaseSpriteForWardrobe(
+        assets: List<StageArtAssetEntity>,
+        directory: CanonicalCastDirectory,
+        cast: WardrobeCastKey
+    ): StageArtAssetEntity? = assets.firstOrNull { it.kind == ASSET_SPRITE && it.name == cast.key }
+        ?: findBaseSpriteAsset(assets, directory.resolve(cast.displayName))
 
     private fun findBaseSpriteAsset(assets: List<StageArtAssetEntity>, canonical: CanonicalCharacter): StageArtAssetEntity? =
         assets.firstOrNull { asset ->

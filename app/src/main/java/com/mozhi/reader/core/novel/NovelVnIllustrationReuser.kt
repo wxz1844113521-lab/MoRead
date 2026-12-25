@@ -111,7 +111,10 @@ object NovelVnIllustrationReuser {
         bookId: Long,
         chapterIndex: Int
     ): List<ChapterIllustrationAnchor> = images
-        .filter { it.bookId == bookId && it.chapterIndex == chapterIndex && it.imagePath.isNotBlank() && java.io.File(it.imagePath).isFile }
+        .filter {
+            it.bookId == bookId && it.chapterIndex == chapterIndex && it.imagePath.isNotBlank() &&
+                java.io.File(it.imagePath).let { f -> f.isFile && f.length() > 0L }
+        }
         .map { ChapterIllustrationAnchor(it.id, it.imagePath, it.charOffset, it.sourceText, it.createdAt) }
 
     private fun normalizeAnchors(illustrations: List<ChapterIllustrationAnchor>): List<ChapterIllustrationAnchor> =

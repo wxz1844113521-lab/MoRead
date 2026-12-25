@@ -19,6 +19,13 @@ object NovelMarksJson {
         val body = (text ?: "").replace(FENCE_START, "").replace(FENCE_END, "").trim()
         if (body.isEmpty()) return null
         runCatching { return json.parseToJsonElement(body) }
+        for (allowArray in booleanArrayOf(false, true)) {
+            for (balanced in balancedJsonCandidates(body, allowArray = allowArray)) {
+                val cleaned = balanced.replace(TRAILING_COMMA, "$1")
+                runCatching { return json.parseToJsonElement(cleaned) }
+                runCatching { return json.parseToJsonElement(innerQuotes(cleaned)) }
+            }
+        }
         val start = body.indexOfFirst { it == '[' || it == '{' }
         val end = maxOf(body.lastIndexOf('}'), body.lastIndexOf(']'))
         if (start < 0 || end <= start) return null
@@ -26,6 +33,52 @@ object NovelMarksJson {
         runCatching { return json.parseToJsonElement(candidate) }
         runCatching { return json.parseToJsonElement(innerQuotes(candidate)) }
         return null
+    }
+
+    /**
+     * 依次产出引号感知的平衡 JSON 候选片段，跳过外围的 `[说明]`、`{format}` 等杂文字。
+     */
+    fun balancedJsonCandidates(source: String, allowArray: Boolean = false): List<String> {
+        val candidates = mutableListOf<String>()
+        var idx = 0
+        while (idx < source.length) {
+            val open = source[idx]
+            val validStart = open == '{' || (allowArray && open == '[')
+            if (!validStart) {
+                idx++
+                continue
+            }
+            val stack = ArrayDeque<Char>()
+            stack.addLast(if (open == '{') '}' else ']')
+            var inString = false
+            var escaped = false
+            var j = idx + 1
+            while (j < source.length && stack.isNotEmpty()) {
+                val c = source[j]
+                if (inString) {
+                    when {
+                        escaped -> escaped = false
+                        c == '\\' -> escaped = true
+                        c == '"' -> inString = false
+                    }
+                } else {
+                    when (c) {
+                        '"' -> inString = true
+                        '{' -> stack.addLast('}')
+                        '[' -> stack.addLast(']')
+                        '}', ']' -> if (stack.last() == c) stack.removeLast() else break
+                    }
+                }
+                j++
+            }
+            if (stack.isEmpty() && !inString) {
+                candidates += source.substring(idx, j)
+                idx = j
+            } else {
+                idx++
+            }
+        }
+        return candidates
     }
 
     /**

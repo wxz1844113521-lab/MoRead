@@ -12,8 +12,8 @@ import com.mozhi.reader.core.library.AudiobookChapterState
 import com.mozhi.reader.core.library.AudiobookEngine
 import com.mozhi.reader.core.library.AudiobookRepository
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.core.speech.TtsPlaybackGuard
 import com.mozhi.reader.core.speech.TtsSettingsStore
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
@@ -205,7 +205,8 @@ class AudiobookProducer @Inject constructor(
                 throw cancelled
             } catch (error: Throwable) {
                 lastError = error
-                if (attempt < retryCount) delay(RETRY_BASE_DELAY_MS shl attempt)
+                if (!TtsPlaybackGuard.isRetryableTtsError(error)) break
+                if (attempt < retryCount) delay(TtsPlaybackGuard.retryDelayMillis(error, attempt, RETRY_BASE_DELAY_MS))
             }
         }
         throw lastError ?: IllegalStateException("语音合成失败")
@@ -225,7 +226,7 @@ class AudiobookProducer @Inject constructor(
         fun hasUsableAudio(segment: AudiobookSegmentEntity): Boolean = when {
             segment.audioPath == null -> false
             segment.audioPath.isEmpty() -> true
-            else -> File(segment.audioPath).isFile
+            else -> TtsPlaybackGuard.isPlayableAudioFile(segment.audioPath)
         }
     }
 }
