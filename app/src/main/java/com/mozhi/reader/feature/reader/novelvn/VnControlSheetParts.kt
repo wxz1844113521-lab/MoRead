@@ -30,15 +30,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.datastore.NovelArtMode
+import com.mozhi.reader.core.datastore.NovelOutfitPolicy
 import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.ui.components.MoReadSwitchRow
 import com.mozhi.reader.ui.components.MoReadWheelOption
 import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
 import com.mozhi.reader.ui.components.MoReadWheelSettingRow
 
-private enum class VnArtWheelTarget { BACKGROUND, SPRITE }
+private enum class VnArtWheelTarget { BACKGROUND, SPRITE, OUTFIT_POLICY }
 
-/** Collapsible paper-ink group for independent VN art generation switches. */
+/** Collapsible paper-ink group for independent VN art generation switches and outfit policy. */
 @Composable
 internal fun VnArtSwitchesAccordion(
     settings: StageSettings,
@@ -49,13 +50,15 @@ internal fun VnArtSwitchesAccordion(
     onCgChange: (Boolean) -> Unit,
     onMarkingChange: (Boolean) -> Unit,
     onPregenerateChange: (Boolean) -> Unit,
+    onOutfitPolicyChange: (NovelOutfitPolicy) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activePicker by remember { mutableStateOf<VnArtWheelTarget?>(null) }
     val bgShort = modeShortLabel(settings.novelBackgroundMode)
     val spriteShort = modeShortLabel(settings.novelSpriteMode)
     val cgShort = stringResource(if (settings.novelCg) R.string.vn_art_state_on else R.string.vn_art_state_off)
-    val summary = stringResource(R.string.vn_art_switches_summary, bgShort, spriteShort, cgShort)
+    val outfitShort = outfitPolicyShortLabel(settings.novelOutfitPolicy)
+    val summary = stringResource(R.string.vn_art_switches_summary, bgShort, spriteShort, cgShort, outfitShort)
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -130,6 +133,13 @@ internal fun VnArtSwitchesAccordion(
                         containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.testTag("vn-art-sprite-row")
                     )
+                    MoReadWheelSettingRow(
+                        title = stringResource(R.string.vn_outfit_policy_title),
+                        valueText = outfitPolicyFullLabel(settings.novelOutfitPolicy),
+                        onClick = { activePicker = VnArtWheelTarget.OUTFIT_POLICY },
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.testTag("vn-outfit-policy-row")
+                    )
                     MoReadSwitchRow(
                         title = stringResource(R.string.vn_art_cg_title),
                         subtitle = stringResource(R.string.vn_art_cg_hint),
@@ -154,16 +164,22 @@ internal fun VnArtSwitchesAccordion(
     }
 
     val modes = listOf(NovelArtMode.OFF, NovelArtMode.VISUAL_NOVEL_ONLY, NovelArtMode.ALWAYS)
-    val options = listOf(
+    val modeOptions = listOf(
         MoReadWheelOption(0, stringResource(R.string.vn_art_mode_off_full)),
         MoReadWheelOption(1, stringResource(R.string.vn_art_mode_vn_full)),
         MoReadWheelOption(2, stringResource(R.string.vn_art_mode_always_full))
+    )
+    val policies = listOf(NovelOutfitPolicy.MANUAL, NovelOutfitPolicy.PROTAGONIST_ONLY, NovelOutfitPolicy.ALL_AUTO)
+    val policyOptions = listOf(
+        MoReadWheelOption(0, stringResource(R.string.vn_outfit_policy_manual), stringResource(R.string.vn_outfit_policy_manual_desc)),
+        MoReadWheelOption(1, stringResource(R.string.vn_outfit_policy_protagonist), stringResource(R.string.vn_outfit_policy_protagonist_desc)),
+        MoReadWheelOption(2, stringResource(R.string.vn_outfit_policy_all), stringResource(R.string.vn_outfit_policy_all_desc))
     )
     val pickerHint = stringResource(R.string.vn_art_picker_hint)
     when (activePicker) {
         VnArtWheelTarget.BACKGROUND -> MoReadWheelPickerSheet(
             title = stringResource(R.string.vn_art_bg_title),
-            options = options,
+            options = modeOptions,
             selectedValue = modes.indexOf(settings.novelBackgroundMode).coerceAtLeast(0),
             hint = pickerHint,
             onDismiss = { activePicker = null },
@@ -174,13 +190,24 @@ internal fun VnArtSwitchesAccordion(
         )
         VnArtWheelTarget.SPRITE -> MoReadWheelPickerSheet(
             title = stringResource(R.string.vn_art_sprite_title),
-            options = options,
+            options = modeOptions,
             selectedValue = modes.indexOf(settings.novelSpriteMode).coerceAtLeast(0),
             hint = pickerHint,
             onDismiss = { activePicker = null },
             onConfirm = { index ->
                 activePicker = null
                 onSpriteModeChange(modes.getOrElse(index) { NovelArtMode.OFF })
+            }
+        )
+        VnArtWheelTarget.OUTFIT_POLICY -> MoReadWheelPickerSheet(
+            title = stringResource(R.string.vn_outfit_policy_title),
+            options = policyOptions,
+            selectedValue = policies.indexOf(settings.novelOutfitPolicy).coerceAtLeast(0),
+            hint = stringResource(R.string.vn_outfit_policy_picker_hint),
+            onDismiss = { activePicker = null },
+            onConfirm = { index ->
+                activePicker = null
+                onOutfitPolicyChange(policies.getOrElse(index) { NovelOutfitPolicy.MANUAL })
             }
         )
         null -> Unit
@@ -202,5 +229,23 @@ private fun modeFullLabel(mode: NovelArtMode): String = stringResource(
         NovelArtMode.OFF -> R.string.vn_art_mode_off_full
         NovelArtMode.VISUAL_NOVEL_ONLY -> R.string.vn_art_mode_vn_full
         NovelArtMode.ALWAYS -> R.string.vn_art_mode_always_full
+    }
+)
+
+@Composable
+private fun outfitPolicyShortLabel(policy: NovelOutfitPolicy): String = stringResource(
+    when (policy) {
+        NovelOutfitPolicy.MANUAL -> R.string.vn_outfit_policy_short_manual
+        NovelOutfitPolicy.PROTAGONIST_ONLY -> R.string.vn_outfit_policy_short_protagonist
+        NovelOutfitPolicy.ALL_AUTO -> R.string.vn_outfit_policy_short_all
+    }
+)
+
+@Composable
+private fun outfitPolicyFullLabel(policy: NovelOutfitPolicy): String = stringResource(
+    when (policy) {
+        NovelOutfitPolicy.MANUAL -> R.string.vn_outfit_policy_manual
+        NovelOutfitPolicy.PROTAGONIST_ONLY -> R.string.vn_outfit_policy_protagonist
+        NovelOutfitPolicy.ALL_AUTO -> R.string.vn_outfit_policy_all
     }
 )

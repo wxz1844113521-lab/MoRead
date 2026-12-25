@@ -4,22 +4,42 @@
     <string name="vn_panel_ai_services">AI services</string>
     <string name="vn_panel_image_api">Image API</string>
 
-    <string name="vn_outfit_entry_title">Pending outfits · %1$d</string>
-    <string name="vn_outfit_entry_summary_current">%1$d in this chapter · tap to review or keep all</string>
-    <string name="vn_outfit_entry_summary_other">From other chapters · tap to review or keep all</string>
-    <string name="vn_outfit_sheet_title">Pending outfits (%1$d)</string>
-    <string name="vn_outfit_sheet_subtitle">Current chapter appears first. Choose whether to generate new sprites.</string>
-    <string name="vn_outfit_ignore_all">Keep existing for all</string>
-    <string name="vn_outfit_ignore_all_done">Kept existing sprites and cleared %1$d reminders</string>
-    <string name="vn_outfit_chapter_current_badge">This ch.</string>
-    <string name="vn_outfit_chapter_label">Ch. %1$d</string>
-    <string name="vn_outfit_generate_new">Generate outfit</string>
-    <string name="vn_outfit_generating">Generating…</string>
-    <string name="vn_outfit_keep_existing">Keep existing</string>
-    <string name="vn_outfit_empty">No pending outfit reminders</string>
+    <string name="vn_chapter_outfit_section">New outfits this chapter</string>
+    <string name="vn_chapter_outfit_draw">Draw</string>
+    <string name="vn_chapter_outfit_drawing">Drawing…</string>
+
+    <string name="vn_wardrobe_entry_title">Character wardrobe</string>
+    <string name="vn_wardrobe_entry_summary">%1$d characters · %2$d drawn</string>
+    <string name="vn_wardrobe_entry_summary_with_notes">%1$d characters · %2$d drawn · %3$d noted</string>
+    <string name="vn_wardrobe_entry_empty">No outfits yet; collected automatically as chapters are analyzed</string>
+    <string name="vn_wardrobe_sheet_title">Character wardrobe</string>
+    <string name="vn_wardrobe_sheet_subtitle">All outfits across the book. Switch the preferred sprite or draw any outfit on demand.</string>
+    <string name="vn_wardrobe_empty">The wardrobe is empty. Analyzed chapters will archive character outfits here quietly.</string>
+    <string name="vn_wardrobe_protagonist_badge">Lead</string>
+    <string name="vn_wardrobe_char_count">%1$d / %2$d drawn</string>
+    <string name="vn_wardrobe_base_title">Default outfit</string>
+    <string name="vn_wardrobe_base_desc">Character base sprite</string>
+    <string name="vn_wardrobe_chapter_label">Ch. %1$d</string>
+    <string name="vn_wardrobe_active_badge">Preferred</string>
+    <string name="vn_wardrobe_set_preferred">Set active</string>
+    <string name="vn_wardrobe_use_base">Use default</string>
+    <string name="vn_wardrobe_reset_auto">Auto timeline</string>
+    <string name="vn_wardrobe_text_only">Not drawn · text note only</string>
+
+    <string name="vn_outfit_policy_title">Outfit policy</string>
+    <string name="vn_outfit_policy_manual">Manual on demand</string>
+    <string name="vn_outfit_policy_manual_desc">Archive quietly into the wardrobe and only show a gentle Draw button in the active chapter</string>
+    <string name="vn_outfit_policy_protagonist">Leads auto-draw</string>
+    <string name="vn_outfit_policy_protagonist_desc">Auto-draw protagonist outfit changes; archive supporting cast quietly</string>
+    <string name="vn_outfit_policy_all">Auto-draw all</string>
+    <string name="vn_outfit_policy_all_desc">Automatically generate every detected outfit change into the wardrobe</string>
+    <string name="vn_outfit_policy_short_manual">Manual</string>
+    <string name="vn_outfit_policy_short_protagonist">Leads auto</string>
+    <string name="vn_outfit_policy_short_all">All auto</string>
+    <string name="vn_outfit_policy_picker_hint">Scroll to choose outfit generation policy</string>
 
     <string name="vn_art_switches_title">Image generation switches</string>
-    <string name="vn_art_switches_summary">BG %1$s · Sprite %2$s · CG %3$s</string>
+    <string name="vn_art_switches_summary">BG %1$s · Sprite %2$s · CG %3$s · Outfits %4$s</string>
     <string name="vn_art_mode_off">Off</string>
     <string name="vn_art_mode_off_full">Off</string>
     <string name="vn_art_mode_vn">VN only</string>

@@ -16,7 +16,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +28,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.ai.novel.NovelPendingOutfit
 import com.mozhi.reader.ai.novel.NovelStageStatus
 import com.mozhi.reader.core.datastore.NovelArtMode
+import com.mozhi.reader.core.datastore.NovelOutfitPolicy
 import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.core.speech.NarrationStyle
 import com.mozhi.reader.feature.reader.NovelStageArtBoard
@@ -45,7 +45,6 @@ internal fun VnControlSheet(
     onCancelArt: () -> Unit,
     onRetryMark: () -> Unit,
     onConfirmOutfit: (NovelPendingOutfit) -> Unit,
-    onIgnoreOutfit: (NovelPendingOutfit) -> Unit,
     onBackgroundModeChange: (NovelArtMode) -> Unit,
     onSpriteModeChange: (NovelArtMode) -> Unit,
     onCgChange: (Boolean) -> Unit,
@@ -68,18 +67,16 @@ internal fun VnControlSheet(
     onNarrationStyleChange: ((NarrationStyle) -> Unit)? = null,
     ambientSummary: String? = null,
     onOpenAmbient: (() -> Unit)? = null,
-    onIgnoreAllOutfits: () -> Unit = {},
+    onOutfitPolicyChange: (NovelOutfitPolicy) -> Unit = {},
+    onSetPreferredOutfit: (characterKey: String, signature: String?) -> Unit = { _, _ -> },
     initiallyArtDetailsExpanded: Boolean = false,
     initiallySwitchesExpanded: Boolean = false
 ) {
     var showBatchDialog by remember { mutableStateOf(false) }
-    var showOutfitsSheet by remember { mutableStateOf(false) }
+    var showWardrobeSheet by remember { mutableStateOf(false) }
     var switchesExpanded by remember { mutableStateOf(initiallySwitchesExpanded) }
-    val outfits = status?.pendingOutfits.orEmpty()
-
-    LaunchedEffect(outfits.isEmpty()) {
-        if (outfits.isEmpty()) showOutfitsSheet = false
-    }
+    val chapterOutfits = status?.currentChapterOutfits.orEmpty()
+    val wardrobeEntries = status?.wardrobeCharacters.orEmpty()
 
     Column(
         Modifier
@@ -106,13 +103,18 @@ internal fun VnControlSheet(
             onOpenAmbient = onOpenAmbient
         )
 
-        if (outfits.isNotEmpty()) {
-            VnPendingOutfitsEntryRow(
-                outfits = outfits,
-                currentChapterIndex = state.chapterIndex,
-                onClick = { showOutfitsSheet = true }
-            )
-        }
+        // 本章新装扮：安静按需点画，无「沿用现有」按钮，翻章自动归档入衣柜。
+        VnChapterOutfitStrip(
+            outfits = chapterOutfits,
+            handlingSignature = state.handlingOutfitSignature,
+            onDrawOutfit = onConfirmOutfit
+        )
+
+        // 角色衣柜入口：全书已整理装扮与已画服装立绘集中管理。
+        VnWardrobeEntryRow(
+            entries = wardrobeEntries,
+            onClick = { showWardrobeSheet = true }
+        )
 
         NovelStageArtBoard(
             status = status,
@@ -142,7 +144,8 @@ internal fun VnControlSheet(
             onSpriteModeChange = onSpriteModeChange,
             onCgChange = onCgChange,
             onMarkingChange = onMarkingChange,
-            onPregenerateChange = onPregenerateChange
+            onPregenerateChange = onPregenerateChange,
+            onOutfitPolicyChange = onOutfitPolicyChange
         )
 
         HorizontalDivider()
@@ -159,18 +162,14 @@ internal fun VnControlSheet(
         }
     }
 
-    if (showOutfitsSheet) {
-        VnPendingOutfitsSheet(
-            outfits = outfits,
-            currentChapterIndex = state.chapterIndex,
+    if (showWardrobeSheet) {
+        VnCharacterWardrobeSheet(
+            entries = wardrobeEntries,
             handlingSignature = state.handlingOutfitSignature,
-            onDismiss = { showOutfitsSheet = false },
-            onConfirmOutfit = onConfirmOutfit,
-            onIgnoreOutfit = onIgnoreOutfit,
-            onIgnoreAllOutfits = {
-                showOutfitsSheet = false
-                onIgnoreAllOutfits()
-            }
+            onDismiss = { showWardrobeSheet = false },
+            onDrawOutfit = onConfirmOutfit,
+            onSelectPreferred = onSetPreferredOutfit,
+            onPreviewImage = onPreviewImage
         )
     }
 

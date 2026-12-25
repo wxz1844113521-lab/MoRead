@@ -4,14 +4,13 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.inspector.WindowInspector
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.unit.dp
+import com.mozhi.reader.ai.novel.CharacterWardrobeEntry
+import com.mozhi.reader.ai.novel.CharacterWardrobeItem
 import com.mozhi.reader.ai.novel.NovelMarkDirector
 import com.mozhi.reader.ai.novel.NovelPendingOutfit
 import com.mozhi.reader.ai.novel.NovelStageArtItem
@@ -19,12 +18,12 @@ import com.mozhi.reader.ai.novel.NovelStageArtState
 import com.mozhi.reader.ai.novel.NovelStageRepository
 import com.mozhi.reader.ai.novel.NovelStageStatus
 import com.mozhi.reader.core.datastore.NovelArtMode
+import com.mozhi.reader.core.datastore.NovelOutfitPolicy
 import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.core.speech.NarrationStyle
-import com.mozhi.reader.feature.reader.NovelStageArtBoard
 import com.mozhi.reader.feature.reader.novelvn.NovelVnUiState
+import com.mozhi.reader.feature.reader.novelvn.VnCharacterWardrobeContent
 import com.mozhi.reader.feature.reader.novelvn.VnControlSheet
-import com.mozhi.reader.feature.reader.novelvn.VnPendingOutfitsContent
 import com.mozhi.reader.ui.components.MoReadBackdrop
 import com.mozhi.reader.ui.theme.AppearanceSettings
 import com.mozhi.reader.ui.theme.MoReadTheme
@@ -80,12 +79,27 @@ class VnPanelSlimUiPreviewTest {
         }
     }
 
-    private fun sampleOutfits(): List<NovelPendingOutfit> = listOf(
-        NovelPendingOutfit("c1", "林晚", 2, "crimson dress", "绯红暗纹长裙，领口镶金线", "sig-1"),
-        NovelPendingOutfit("c2", "沈砚", 2, "rain cloak", "墨色蓑衣，肩头沾有细雨", "sig-2"),
-        NovelPendingOutfit("c3", "陆青", 0, "travel robe", "青灰游侠长衫，腰系玉佩", "sig-3"),
-        NovelPendingOutfit("c4", "顾宁", 1, "winter fur", "素白狐裘，袖口微绣梅纹", "sig-4"),
-        NovelPendingOutfit("c5", "苏婉", 4, "evening gown", "月白纱裙，发簪换成琉璃步摇", "sig-5")
+    private fun sampleWardrobe(): List<CharacterWardrobeEntry> = listOf(
+        CharacterWardrobeEntry(
+            characterKey = "c1",
+            characterName = "林晚",
+            isProtagonist = true,
+            preferredChoice = "sig-crimson",
+            items = listOf(
+                CharacterWardrobeItem(StageSettings.BASE_OUTFIT_CHOICE, "c1", "林晚", 0, "white robe", "", isDrawn = true, isBase = true),
+                CharacterWardrobeItem("sig-crimson", "c1", "林晚", 1, "crimson dress", "绯红暗纹长裙，领口镶金线", isDrawn = true, isPreferred = true),
+                CharacterWardrobeItem("sig-rain", "c1", "林晚", 2, "rain cloak", "墨青雨披，襟角沾有微雨", isDrawn = false)
+            )
+        ),
+        CharacterWardrobeEntry(
+            characterKey = "c2",
+            characterName = "沈砚",
+            isProtagonist = false,
+            items = listOf(
+                CharacterWardrobeItem(StageSettings.BASE_OUTFIT_CHOICE, "c2", "沈砚", 0, "ink robe", "", isDrawn = true, isBase = true),
+                CharacterWardrobeItem("sig-winter", "c2", "沈砚", 2, "winter fur", "玄色大氅，毛领沾着薄雪", isDrawn = false)
+            )
+        )
     )
 
     private fun sampleStatus(): NovelStageStatus = NovelStageStatus(
@@ -112,16 +126,20 @@ class VnPanelSlimUiPreviewTest {
             NovelStageArtItem(NovelStageRepository.ASSET_SPRITE, "顾宁", NovelStageArtState.GENERATED, defaultSize = "832x1216"),
             NovelStageArtItem(NovelStageRepository.ASSET_SPRITE, "苏婉", NovelStageArtState.FAILED, error = "429 请求过于频繁", defaultSize = "832x1216")
         ),
-        pendingOutfits = sampleOutfits()
+        currentChapterOutfits = listOf(
+            NovelPendingOutfit("c1", "林晚", 2, "rain cloak", "墨青雨披，襟角沾有微雨", "sig-rain")
+        ),
+        wardrobeCharacters = sampleWardrobe()
     )
 
-    private fun renderSlimControlSheet(dark: Boolean, name: String) {
+    private fun renderPanel(dark: Boolean, expandSwitches: Boolean, name: String) {
         val state = NovelVnUiState(loading = false, bookTitle = "雪夜长灯", chapterIndex = 2, chapterTitle = "第三章 · 雨棚夜谈")
         val settings = StageSettings(
             novelBackgroundMode = NovelArtMode.VISUAL_NOVEL_ONLY,
             novelSpriteMode = NovelArtMode.VISUAL_NOVEL_ONLY,
             novelCg = true,
-            novelMarking = true
+            novelMarking = true,
+            novelOutfitPolicy = NovelOutfitPolicy.MANUAL
         )
         themed(dark) {
             VnControlSheet(
@@ -130,7 +148,7 @@ class VnPanelSlimUiPreviewTest {
                 status = sampleStatus(),
                 billingSummary = "nai-diffusion-4-5-full · 832x1216 · 23步 · 实际费用未知，不能保证不扣费",
                 onRefreshArt = {}, onRetrySingleArt = { _, _, _, _ -> }, onRetryFailedArt = {},
-                onCancelArt = {}, onRetryMark = {}, onConfirmOutfit = {}, onIgnoreOutfit = {},
+                onCancelArt = {}, onRetryMark = {}, onConfirmOutfit = {},
                 onBackgroundModeChange = {}, onSpriteModeChange = {}, onCgChange = {},
                 onMarkingChange = {}, onPregenerateChange = {}, onBatchMark = { _, _, _ -> },
                 onStopBatch = {}, onOpenAiServices = {}, onOpenImageGenSettings = {},
@@ -138,52 +156,33 @@ class VnPanelSlimUiPreviewTest {
                 onAutoSpeedChange = {}, onFullscreenChange = {}, onMotionChange = {},
                 onEnsembleChange = {}, onTextSizeChange = {}, onVoiceFollowChange = {},
                 narrationStyle = NarrationStyle.THEATER, onNarrationStyleChange = {},
-                ambientSummary = "微雨 · 25%", onOpenAmbient = {}, onIgnoreAllOutfits = {}
+                ambientSummary = "微雨 · 25%", onOpenAmbient = {},
+                onOutfitPolicyChange = {}, onSetPreferredOutfit = { _, _ -> },
+                initiallySwitchesExpanded = expandSwitches
             )
         }
         capture(name)
     }
 
-    private fun renderExpandedArtBoard(dark: Boolean, name: String) {
+    private fun renderWardrobe(dark: Boolean, name: String) {
         themed(dark) {
-            Box(Modifier.fillMaxSize().padding(16.dp)) {
-                NovelStageArtBoard(
-                    status = sampleStatus(),
-                    marking = true,
-                    markingWorking = false,
-                    artWorking = false,
-                    markingModel = "gemini-2.5-flash",
-                    imageModel = "nai-diffusion-4-5-full",
-                    billingSummary = "832x1216 · 23步 · 实际费用未知，不能保证不扣费",
-                    onRefreshArt = {}, onRetrySingleArt = { _, _, _, _ -> }, onRetryFailedArt = {},
-                    onCancelArt = {}, onRetryMark = {}, onOpenBatchDialog = {}, onBatchStop = {},
-                    onOpenAiServices = {}, onOpenImageGenSettings = {}, initiallyExpanded = true
-                )
-            }
-        }
-        capture(name)
-    }
-
-    private fun renderPendingOutfitsSheet(dark: Boolean, name: String) {
-        themed(dark) {
-            VnPendingOutfitsContent(
-                outfits = sampleOutfits(),
-                currentChapterIndex = 2,
+            VnCharacterWardrobeContent(
+                entries = sampleWardrobe(),
                 handlingSignature = null,
-                onConfirmOutfit = {},
-                onIgnoreOutfit = {},
-                onIgnoreAllOutfits = {}
+                onDrawOutfit = {},
+                onSelectPreferred = { _, _ -> },
+                onPreviewImage = {}
             )
         }
         capture(name)
     }
 
-    @Test fun preview01VnPanelSlimLight() = renderSlimControlSheet(false, "01_vn_panel_slim_light")
-    @Test fun preview01VnPanelSlimDark() = renderSlimControlSheet(true, "01_vn_panel_slim_dark")
-    @Test fun preview02ArtBoardExpandedLight() = renderExpandedArtBoard(false, "02_vn_art_board_expanded_light")
-    @Test fun preview02ArtBoardExpandedDark() = renderExpandedArtBoard(true, "02_vn_art_board_expanded_dark")
-    @Test fun preview03PendingOutfitsSheetLight() = renderPendingOutfitsSheet(false, "03_vn_pending_outfits_sheet_light")
-    @Test fun preview03PendingOutfitsSheetDark() = renderPendingOutfitsSheet(true, "03_vn_pending_outfits_sheet_dark")
+    @Test fun preview01VnPanelWardrobeLight() = renderPanel(false, expandSwitches = false, "01_vn_panel_wardrobe_light")
+    @Test fun preview01VnPanelWardrobeDark() = renderPanel(true, expandSwitches = false, "01_vn_panel_wardrobe_dark")
+    @Test fun preview02VnSwitchesExpandedLight() = renderPanel(false, expandSwitches = true, "02_vn_switches_expanded_light")
+    @Test fun preview02VnSwitchesExpandedDark() = renderPanel(true, expandSwitches = true, "02_vn_switches_expanded_dark")
+    @Test fun preview03CharacterWardrobeLight() = renderWardrobe(false, "03_vn_character_wardrobe_light")
+    @Test fun preview03CharacterWardrobeDark() = renderWardrobe(true, "03_vn_character_wardrobe_dark")
 
     companion object {
         private val OUT_DIR = File("build/outputs/ui-preview/v139-swarm-vn")
@@ -195,9 +194,9 @@ class VnPanelSlimUiPreviewTest {
                 "<div class='card'><h3>${f.nameWithoutExtension}</h3><img src='${f.name}'/></div>"
             }
             File(OUT_DIR, "index.html").writeText(
-                "<!doctype html><html><head><meta charset='utf-8'><title>VN Panel Slim UI Preview</title>" +
+                "<!doctype html><html><head><meta charset='utf-8'><title>VN Panel & Wardrobe Preview</title>" +
                     "<style>body{font-family:system-ui;background:#f4f1ea;padding:24px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}.card{background:#fff;border-radius:14px;padding:12px;box-shadow:0 2px 10px rgba(0,0,0,.06)}img{width:100%;border-radius:8px}</style>" +
-                    "</head><body><h2>MoRead VN Panel Slim · Light & Dark Preview</h2><div class='grid'>$cards</div></body></html>"
+                    "</head><body><h2>MoRead VN Wardrobe & Policy · Light & Dark Preview</h2><div class='grid'>$cards</div></body></html>"
             )
         }
     }

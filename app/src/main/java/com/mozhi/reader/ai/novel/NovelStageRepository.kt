@@ -156,7 +156,9 @@ data class NovelStageStatus(
     val sprites: List<NovelStageArtItem> = emptyList(),
     val batchState: NovelStageBatchState? = null,
     val pendingOutfits: List<NovelPendingOutfit> = emptyList(),
-    val activeTaskLabel: String? = null
+    val activeTaskLabel: String? = null,
+    val currentChapterOutfits: List<NovelPendingOutfit> = emptyList(),
+    val wardrobeCharacters: List<CharacterWardrobeEntry> = emptyList()
 ) {
     val done: Boolean get() = status == NovelMarkDirector.STATUS_DONE && isCurrentRevision
 
@@ -559,13 +561,19 @@ class NovelStageRepository @Inject constructor(
                     }
                 }
 
-                val pendingOutfits = collectPendingOutfits(
-                    bookId = bookId,
-                    currentChapterIndex = chapterIndex,
-                    marksEntities = db.marks,
-                    validAssets = validAssetList,
-                    directory = directory,
-                    ignoredOutfits = db.ignoredOutfits
+                val protagonistKeys = detectProtagonistKeys(
+                    castProfiles.filter { it.isProtagonist }.mapTo(mutableSetOf()) { it.characterKey },
+                    db.marks
+                ) { speaker, m -> directory.resolve(speaker, m).key }
+                val pendingOutfits = collectPendingOutfitsSupport(
+                    bookId, chapterIndex, db.marks, validAssetList, db.ignoredOutfits,
+                    findBaseSprite = { cast -> findBaseSpriteAsset(validAssetList, directory.resolve(cast.displayName)) },
+                    resolveCast = { name, m -> directory.resolve(name, m).toWardrobeKey() }
+                )
+                val wardrobeCharacters = buildCharacterWardrobe(
+                    bookId, db.marks, validAssetList, validImages, db.stageSettings.novelPreferredOutfits, protagonistKeys,
+                    findBaseSprite = { cast -> findBaseSpriteAsset(validAssetList, directory.resolve(cast.displayName)) },
+                    resolveCast = { name, m -> directory.resolve(name, m).toWardrobeKey() }
                 )
 
                 val missing = backgrounds.count { it.state == NovelStageArtState.PENDING || it.state == NovelStageArtState.FAILED } +
@@ -586,7 +594,9 @@ class NovelStageRepository @Inject constructor(
                     sprites = sprites,
                     batchState = batch,
                     pendingOutfits = pendingOutfits,
-                    activeTaskLabel = runtime.activeTaskLabel
+                    activeTaskLabel = runtime.activeTaskLabel,
+                    currentChapterOutfits = currentChapterUndrawnOutfits(pendingOutfits, chapterIndex),
+                    wardrobeCharacters = wardrobeCharacters
                 )
             }
             .distinctUntilChanged().flowOn(Dispatchers.Default)
@@ -614,8 +624,9 @@ class NovelStageRepository @Inject constructor(
     fun observeVnChapterData(bookId: Long, chapterIndex: Int): Flow<NovelVnChapterData?> = combine(
         novelStageDao.observeMarks(bookId),
         chapterAssets(bookId, chapterIndex),
-        illustrations.observeForBook(bookId)
-    ) { marksList, assets, images ->
+        illustrations.observeForBook(bookId),
+        settingsRepository.stageSettings.map { it.normalized().novelPreferredOutfits }.distinctUntilChanged()
+    ) { marksList, assets, images, preferredOutfits ->
         val entity = marksList.firstOrNull { it.chapterIndex == chapterIndex && it.status == NovelMarkDirector.STATUS_DONE }
             ?: return@combine null
         val revision = runCatching { libraryRepository.bookTextRevision(bookId) }.getOrNull()
@@ -644,7 +655,7 @@ class NovelStageRepository @Inject constructor(
             marks.cast.map { it.name }
         for (speaker in allSpeakers.distinct()) {
             val canonical = directory.resolve(speaker, marks)
-            val chosenAsset = findOutfitAsset(validAssets, canonical, chapterIndex)
+            val chosenAsset = findOutfitAsset(validAssets, canonical, chapterIndex, preferredOutfits["$bookId:${canonical.key}"])
                 ?: findBaseSpriteAsset(validAssets, canonical)
                 ?: continue
             val image = validImages[chosenAsset.illustrationId] ?: continue
@@ -969,55 +980,43 @@ class NovelStageRepository @Inject constructor(
         return NovelStageArtRunResult(generated, failures)
     }
 
-    /** 用户确认「生成新服装立绘」后执行单次人物换装生图，绝不在整理阶段自动触发。 */
+    /** 用户确认「画这身」后执行单次人物换装生图，并收入角色衣柜。 */
     suspend fun confirmOutfitSprite(bookId: Long, pending: NovelPendingOutfit): NovelStageArtRunResult =
         withBookLock(LockKey.ART, bookId) {
-            val existing = resolvedArtListLocked(bookId)
-            if (hasOutfitVariant(existing, pending.signature)) {
-                return@withBookLock NovelStageArtRunResult(0, emptyList())
-            }
             val profiles = loadCastAppearanceProfiles(bookId)
             val allMarks = novelStageDao.getMarksBefore(bookId, Int.MAX_VALUE)
-            val directory = buildCastDirectory(bookId, allMarks, profiles)
-            val canonical = directory.resolve(pending.characterName)
-            val profile = profiles.firstOrNull {
-                TapVoiceRoleNames.matches(it.name, it.aliases, canonical.displayName) ||
-                    it.characterKey == canonical.key
-            }
-            val looksPart = canonical.looksPrompt.ifBlank { profile?.appearance.orEmpty() }
-            val prompt = listOf(looksPart, pending.outfit, SPRITE_SCENE)
-                .filter(String::isNotBlank)
-                .joinToString(", ")
-            val artKey = ArtRuntimeKey(ASSET_SPRITE_OUTFIT, pending.signature)
-            when (val outcome = generateArtTracked(
-                bookId = bookId,
-                artKey = artKey,
-                chapterIndex = null,
-                charOffset = null,
-                sourceText = "",
-                prompt = prompt,
-                size = SPRITE_SIZE,
-                castKeys = profile?.characterKey?.let(::listOf),
-                beforePaidRequest = { true }
-            )) {
-                is ArtGenerationOutcome.Generated -> {
-                    novelStageDao.saveAsset(
-                        StageArtAssetEntity(
-                            bookId = bookId,
-                            kind = ASSET_SPRITE_OUTFIT,
-                            name = "${pending.characterKey}@${pending.chapterIndex}#${pending.signature}",
-                            illustrationId = outcome.illustrationId,
-                            prompt = "${pending.chapterIndex}|${pending.signature}|${pending.outfit}",
-                            createdAt = System.currentTimeMillis()
-                        )
-                    )
-                    NovelStageArtRunResult(1, emptyList())
-                }
-                is ArtGenerationOutcome.Failed ->
-                    NovelStageArtRunResult(0, listOf("新服装立绘「${pending.characterName}」" to outcome.message))
-                ArtGenerationOutcome.Skipped -> NovelStageArtRunResult(0, emptyList())
-            }
+            confirmOutfitSpriteLocked(bookId, pending, profiles, buildCastDirectory(bookId, allMarks, profiles))
         }
+
+    private suspend fun confirmOutfitSpriteLocked(
+        bookId: Long,
+        pending: NovelPendingOutfit,
+        profiles: List<ProfileIndex>,
+        directory: CanonicalCastDirectory
+    ): NovelStageArtRunResult {
+        val existing = resolvedArtListLocked(bookId)
+        if (hasOutfitVariantAsset(existing, pending.signature)) return NovelStageArtRunResult(0, emptyList())
+        val canonical = directory.resolve(pending.characterName)
+        val profile = profiles.firstOrNull { TapVoiceRoleNames.matches(it.name, it.aliases, canonical.displayName) || it.characterKey == canonical.key }
+        val looksPart = canonical.looksPrompt.ifBlank { profile?.appearance.orEmpty() }
+        val prompt = listOf(looksPart, pending.outfit, SPRITE_SCENE).filter(String::isNotBlank).joinToString(", ")
+        return when (val outcome = generateArtTracked(bookId, ArtRuntimeKey(ASSET_SPRITE_OUTFIT, pending.signature),
+            null, null, "", prompt, size = SPRITE_SIZE, castKeys = profile?.characterKey?.let(::listOf), beforePaidRequest = { true })) {
+            is ArtGenerationOutcome.Generated -> {
+                novelStageDao.saveAsset(StageArtAssetEntity(bookId, ASSET_SPRITE_OUTFIT,
+                    "${pending.characterKey}@${pending.chapterIndex}#${pending.signature}", outcome.illustrationId,
+                    "${pending.chapterIndex}|${pending.signature}|${pending.outfit}", System.currentTimeMillis()))
+                NovelStageArtRunResult(1, emptyList())
+            }
+            is ArtGenerationOutcome.Failed -> NovelStageArtRunResult(0, listOf("新服装立绘「${pending.characterName}」" to outcome.message))
+            ArtGenerationOutcome.Skipped -> NovelStageArtRunResult(0, emptyList())
+        }
+    }
+
+    /** 在角色衣柜中设置某角色的优先立绘（传 null 恢复时间线自动，传 BASE_OUTFIT_CHOICE 强制常服）。 */
+    suspend fun setPreferredOutfit(bookId: Long, characterKey: String, signature: String?) {
+        settingsRepository.updateStageSettings { it.withPreferredOutfit(bookId, characterKey, signature) }
+    }
 
     /** 用户选择「沿用现有立绘」后记录忽略标记，后续不再对同一套服装重复提示。 */
     suspend fun ignoreOutfitChange(bookId: Long, pending: NovelPendingOutfit) {
@@ -1235,6 +1234,28 @@ class NovelStageRepository @Inject constructor(
                         failures += label to assetResult.message
                     }
                     AssetDrawResult.Skipped, null -> Unit
+                }
+            }
+            // 三档换装策略：MANUAL 静默收入衣柜；PROTAGONIST_ONLY 仅主角自动画；ALL_AUTO 全部自动画。
+            val spriteEnabled = settings.spriteEnabledFor(owner)
+            if (settings.novelOutfitPolicy != com.mozhi.reader.core.datastore.NovelOutfitPolicy.MANUAL && spriteEnabled) {
+                val ignored = settingsRepository.ignoredNovelOutfits.first()
+                val latestAssets = resolvedArtListLocked(bookId)
+                val protagonists = detectProtagonistKeys(
+                    profiles.filter { it.isProtagonist }.mapTo(mutableSetOf()) { it.characterKey }, allMarks
+                ) { speaker, m -> directory.resolve(speaker, m).key }
+                val pendingHere = currentChapterUndrawnOutfits(
+                    collectPendingOutfitsSupport(bookId, chapterIndex, listOf(entity), latestAssets, ignored,
+                        findBaseSprite = { cast -> findBaseSpriteAsset(latestAssets, directory.resolve(cast.displayName)) },
+                        resolveCast = { name, m -> directory.resolve(name, m).toWardrobeKey() }),
+                    chapterIndex
+                )
+                for (outfit in pendingHere) {
+                    if (urgent && !allowAnyChapter && !isCurrentChapter(bookId, chapterIndex)) break
+                    if (!shouldAutoDrawOutfit(settings.novelOutfitPolicy, spriteEnabled, outfit.characterKey in protagonists)) continue
+                    val res = confirmOutfitSpriteLocked(bookId, outfit, profiles, directory)
+                    generatedCount += res.generatedCount
+                    failures += res.failures
                 }
             }
         }
@@ -1513,7 +1534,8 @@ class NovelStageRepository @Inject constructor(
                 characterKey = person.identity,
                 name = person.name,
                 aliases = person.aliases.joinToString(","),
-                appearance = appearance
+                appearance = appearance,
+                isProtagonist = person.role == com.mozhi.reader.ai.knowledge.CharacterRole.PROTAGONIST
             )
         }
         for (look in looks) {
@@ -1534,7 +1556,8 @@ class NovelStageRepository @Inject constructor(
         val characterKey: String,
         val name: String,
         val aliases: String,
-        val appearance: String
+        val appearance: String,
+        val isProtagonist: Boolean = false
     )
 
     private fun resolveSpritePrompt(
@@ -1624,6 +1647,7 @@ class NovelStageRepository @Inject constructor(
         val baseOutfitPrompt: String
     ) {
         val aliasesCsv: String get() = aliases.joinToString(",")
+        fun toWardrobeKey(): WardrobeCastKey = WardrobeCastKey(key, displayName, baseOutfitPrompt)
     }
 
     private class CanonicalCastDirectory(private val entries: List<CanonicalCharacter>) {
@@ -1706,85 +1730,9 @@ class NovelStageRepository @Inject constructor(
     private fun findOutfitAsset(
         assets: List<StageArtAssetEntity>,
         canonical: CanonicalCharacter,
-        chapterIndex: Int
-    ): StageArtAssetEntity? {
-        val prefix = "${canonical.key}@"
-        return assets.filter { it.kind == ASSET_SPRITE_OUTFIT && it.name.startsWith(prefix) }
-            .mapNotNull { asset ->
-                val since = asset.prompt.substringBefore('|').toIntOrNull() ?: return@mapNotNull null
-                if (since <= chapterIndex) since to asset else null
-            }
-            .maxWithOrNull(compareBy<Pair<Int, StageArtAssetEntity>> { it.first }.thenBy { it.second.createdAt })
-            ?.second
-    }
-
-    private fun hasOutfitVariant(assets: List<StageArtAssetEntity>, signature: String): Boolean =
-        assets.any { it.kind == ASSET_SPRITE_OUTFIT && it.name.endsWith("#$signature") }
-
-    private fun collectPendingOutfits(
-        bookId: Long,
-        currentChapterIndex: Int,
-        marksEntities: List<ChapterStageMarkEntity>,
-        validAssets: List<StageArtAssetEntity>,
-        directory: CanonicalCastDirectory,
-        ignoredOutfits: Set<String>
-    ): List<NovelPendingOutfit> {
-        val result = mutableListOf<NovelPendingOutfit>()
-        val seenSignatures = mutableSetOf<String>()
-        val ordered = marksEntities
-            .filter { it.status == NovelMarkDirector.STATUS_DONE }
-            .sortedWith(
-                compareBy<ChapterStageMarkEntity> { if (it.chapterIndex == currentChapterIndex) 0 else 1 }
-                    .thenBy { kotlin.math.abs(it.chapterIndex - currentChapterIndex) }
-            )
-        for (entity in ordered) {
-            val marks = NovelMarksCodec.decode(entity.marksJson) ?: continue
-            for (change in marks.outfits) {
-                val canonical = directory.resolve(change.name, marks)
-                // 只对已经存在基础立绘的角色提示新服装选择；还没基础立绘的先画基础立绘即可。
-                val baseSprite = findBaseSpriteAsset(validAssets, canonical) ?: continue
-                if (sameOutfitDescription(canonical.baseOutfitPrompt, change.outfit) ||
-                    sameOutfitDescription(baseSprite.prompt, change.outfit)
-                ) continue
-                val signature = outfitSignature(canonical.key, change.outfit)
-                if (!seenSignatures.add(signature)) continue
-                if ("$bookId:$signature" in ignoredOutfits) continue
-                if (hasOutfitVariant(validAssets, signature)) continue
-                result += NovelPendingOutfit(
-                    characterKey = canonical.key,
-                    characterName = canonical.displayName,
-                    chapterIndex = entity.chapterIndex,
-                    outfit = change.outfit,
-                    summary = change.summary.ifBlank { change.outfit },
-                    signature = signature
-                )
-            }
-        }
-        return result
-    }
-
-    private fun sameOutfitDescription(basePromptOrOutfit: String, newOutfit: String): Boolean {
-        val baseTokens = normalizeOutfitTokens(basePromptOrOutfit)
-        val newTokens = normalizeOutfitTokens(newOutfit)
-        if (baseTokens.isEmpty() || newTokens.isEmpty()) return false
-        return newTokens.all { it in baseTokens }
-    }
-
-    private fun normalizeOutfitTokens(raw: String): Set<String> =
-        raw.lowercase()
-            .split(',', '，', ';')
-            .map { it.trim().replace('_', ' ') }
-            .filter { it.length >= 2 }
-            .toSet()
-
-    private fun outfitSignature(canonicalKey: String, outfit: String): String {
-        val normalized = normalizeOutfitTokens(outfit).sorted().joinToString(",")
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("$canonicalKey|$normalized".toByteArray())
-            .take(8)
-            .joinToString("") { "%02x".format(it) }
-        return digest
-    }
+        chapterIndex: Int,
+        preferredChoice: String? = null
+    ): StageArtAssetEntity? = resolvePreferredOutfitAsset(assets, canonical.key, chapterIndex, preferredChoice)
 
     private fun matchesCast(marks: NovelMarkResult, speaker: String): NovelCastMark? =
         marks.cast.firstOrNull { TapVoiceRoleNames.matches(it.name, it.aliases, speaker) }

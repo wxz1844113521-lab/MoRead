@@ -4,22 +4,42 @@
     <string name="vn_panel_ai_services">AI 服务分配</string>
     <string name="vn_panel_image_api">生图 API 设置</string>
 
-    <string name="vn_outfit_entry_title">待确认新服装 · %1$d 项</string>
-    <string name="vn_outfit_entry_summary_current">本章 %1$d 项，点击查看或一键沿用</string>
-    <string name="vn_outfit_entry_summary_other">来自其他章节，点击查看或一键沿用</string>
-    <string name="vn_outfit_sheet_title">待确认新服装（%1$d）</string>
-    <string name="vn_outfit_sheet_subtitle">本章变更优先置顶，由你决定是否生成新立绘</string>
-    <string name="vn_outfit_ignore_all">全部沿用现有立绘</string>
-    <string name="vn_outfit_ignore_all_done">已全部沿用现有立绘，清空 %1$d 项提醒</string>
-    <string name="vn_outfit_chapter_current_badge">本章</string>
-    <string name="vn_outfit_chapter_label">第 %1$d 章</string>
-    <string name="vn_outfit_generate_new">生成新服装立绘</string>
-    <string name="vn_outfit_generating">生成中…</string>
-    <string name="vn_outfit_keep_existing">沿用现有立绘</string>
-    <string name="vn_outfit_empty">当前没有待确认的新服装提醒</string>
+    <string name="vn_chapter_outfit_section">本章新装扮</string>
+    <string name="vn_chapter_outfit_draw">画这身</string>
+    <string name="vn_chapter_outfit_drawing">绘制中…</string>
+
+    <string name="vn_wardrobe_entry_title">角色衣柜</string>
+    <string name="vn_wardrobe_entry_summary">%1$d 位角色 · 已画 %2$d 套</string>
+    <string name="vn_wardrobe_entry_summary_with_notes">%1$d 位角色 · 已画 %2$d 套 · %3$d 套待画</string>
+    <string name="vn_wardrobe_entry_empty">暂无服装记录，整理章节后自动收录</string>
+    <string name="vn_wardrobe_sheet_title">角色衣柜</string>
+    <string name="vn_wardrobe_sheet_subtitle">收录全书已整理装扮，可随时切换当前优先立绘或按需补画</string>
+    <string name="vn_wardrobe_empty">衣柜还是空的，翻阅或整理章节后会自动收录角色装扮</string>
+    <string name="vn_wardrobe_protagonist_badge">主角</string>
+    <string name="vn_wardrobe_char_count">已画 %1$d / %2$d</string>
+    <string name="vn_wardrobe_base_title">基础常服</string>
+    <string name="vn_wardrobe_base_desc">角色默认基础立绘</string>
+    <string name="vn_wardrobe_chapter_label">第 %1$d 章</string>
+    <string name="vn_wardrobe_active_badge">当前优先</string>
+    <string name="vn_wardrobe_set_preferred">设为优先</string>
+    <string name="vn_wardrobe_use_base">恢复常服</string>
+    <string name="vn_wardrobe_reset_auto">恢复自动</string>
+    <string name="vn_wardrobe_text_only">未绘制 · 仅文字记录</string>
+
+    <string name="vn_outfit_policy_title">换装策略</string>
+    <string name="vn_outfit_policy_manual">手动按需</string>
+    <string name="vn_outfit_policy_manual_desc">静默收录进衣柜，仅本章安静露出「画这身」，不自动扣费</string>
+    <string name="vn_outfit_policy_protagonist">仅主角自动画</string>
+    <string name="vn_outfit_policy_protagonist_desc">主角换装自动生成并入柜，配角静默收录沿用现有立绘</string>
+    <string name="vn_outfit_policy_all">全部自动画</string>
+    <string name="vn_outfit_policy_all_desc">检测到换装即自动生成新立绘并收入衣柜</string>
+    <string name="vn_outfit_policy_short_manual">手动</string>
+    <string name="vn_outfit_policy_short_protagonist">主角自动</string>
+    <string name="vn_outfit_policy_short_all">全部自动</string>
+    <string name="vn_outfit_policy_picker_hint">滑动选择换装自动绘制范围</string>
 
     <string name="vn_art_switches_title">独立生图开关</string>
-    <string name="vn_art_switches_summary">背景 %1$s · 立绘 %2$s · CG %3$s</string>
+    <string name="vn_art_switches_summary">背景 %1$s · 立绘 %2$s · CG %3$s · 换装 %4$s</string>
     <string name="vn_art_mode_off">关</string>
     <string name="vn_art_mode_off_full">关闭</string>
     <string name="vn_art_mode_vn">仅 VN</string>

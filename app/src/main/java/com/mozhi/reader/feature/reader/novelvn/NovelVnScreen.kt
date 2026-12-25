@@ -282,12 +282,8 @@ fun NovelVnScreen(
                 onCancelArt = viewModel::cancelArt,
                 onRetryMark = viewModel::retryMark,
                 onConfirmOutfit = viewModel::confirmOutfit,
-                onIgnoreOutfit = viewModel::ignoreOutfit,
-                onIgnoreAllOutfits = {
-                    viewModel.ignoreAllOutfits { count ->
-                        context.getString(R.string.vn_outfit_ignore_all_done, count)
-                    }
-                },
+                onOutfitPolicyChange = viewModel::setOutfitPolicy,
+                onSetPreferredOutfit = viewModel::setPreferredOutfit,
                 onBackgroundModeChange = viewModel::setBackgroundMode,
                 onSpriteModeChange = viewModel::setSpriteMode,
                 onCgChange = viewModel::setCgEnabled,

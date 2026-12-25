@@ -10,21 +10,32 @@ import com.mozhi.reader.ai.novel.GenerationDraft
 import com.mozhi.reader.ai.novel.NovelMarkDirector
 import com.mozhi.reader.ai.novel.NovelPendingOutfit
 import com.mozhi.reader.ai.novel.NovelStageRepository
+import com.mozhi.reader.ai.novel.WardrobeCastKey
 import com.mozhi.reader.ai.novel.automaticGenerationPlan
+import com.mozhi.reader.ai.novel.buildCharacterWardrobe
+import com.mozhi.reader.ai.novel.currentChapterUndrawnOutfits
+import com.mozhi.reader.ai.novel.detectProtagonistKeys
+import com.mozhi.reader.ai.novel.outfitSignature
+import com.mozhi.reader.ai.novel.resolvePreferredOutfitAsset
+import com.mozhi.reader.ai.novel.shouldAutoDrawOutfit
+import com.mozhi.reader.core.database.entity.ChapterStageMarkEntity
+import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.database.entity.NovelWorkbenchTaskEntity
-import com.mozhi.reader.core.datastore.ReaderSettingsRepository
+import com.mozhi.reader.core.database.entity.StageArtAssetEntity
+import com.mozhi.reader.core.datastore.NovelOutfitPolicy
+import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageBillingRisk
 import com.mozhi.reader.core.media.ImageGenerationDispatchSettings
+import com.mozhi.reader.core.novel.NovelMarkResult
+import com.mozhi.reader.core.novel.NovelMarksCodec
+import com.mozhi.reader.core.novel.NovelOutfitChange
+import com.mozhi.reader.core.novel.NovelQuoteMark
 import com.mozhi.reader.feature.reader.sanitizeBillingSummaryForDisplay
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,51 +46,109 @@ import org.junit.Test
 class VnPanelAndUnlockTest {
 
     @Test
-    fun ignoreAllPendingOutfitsClearsAllUniqueSignatures() = runTest {
-        val settings = mockk<ReaderSettingsRepository>(relaxed = true)
-        val ignored = mutableListOf<Pair<Long, String>>()
-        coEvery { settings.ignoreNovelOutfit(any(), any()) } coAnswers {
-            ignored += firstArg<Long>() to secondArg<String>()
-        }
-        val scope = CoroutineScope(SupervisorJob())
-        val repo = NovelStageRepository(
-            markDirector = mockk<NovelMarkDirector>(relaxed = true),
-            novelStageDao = mockk(relaxed = true),
-            libraryRepository = mockk(relaxed = true),
-            audiobookRepository = mockk(relaxed = true),
-            illustrations = mockk(relaxed = true),
-            mediaGeneration = dagger.Lazy { mockk<com.mozhi.reader.ai.media.AiMediaGenerationService>(relaxed = true) },
-            settingsRepository = settings,
-            bookCharactersRepository = mockk(relaxed = true),
-            imageConsistencyRepository = mockk(relaxed = true),
-            imageApiSettings = mockk(relaxed = true),
-            applicationScope = scope
-        )
-
+    fun mainPanelOnlyShowsUndrawnOutfitsFromCurrentChapter() {
         val outfits = listOf(
-            NovelPendingOutfit("c1", "林晚", 2, "blue coat", "蓝色大衣", "sig-1"),
-            NovelPendingOutfit("c2", "沈砚", 1, "black cloak", "黑色斗篷", "sig-2"),
-            NovelPendingOutfit("c1", "林晚", 3, "blue coat", "蓝色大衣（重复）", "sig-1")
+            NovelPendingOutfit("c1", "林晚", 0, "travel robe", "旧章长衫", "sig-0"),
+            NovelPendingOutfit("c1", "林晚", 2, "crimson dress", "本章绯红长裙", "sig-2"),
+            NovelPendingOutfit("c2", "沈砚", 1, "rain cloak", "上一章蓑衣", "sig-1")
         )
-        val cleared = repo.ignoreAllPendingOutfits(42L, outfits)
-
-        assertEquals(2, cleared)
-        assertEquals(listOf(42L to "sig-1", 42L to "sig-2"), ignored)
-        coVerify(exactly = 1) { settings.ignoreNovelOutfit(42L, "sig-1") }
-        coVerify(exactly = 1) { settings.ignoreNovelOutfit(42L, "sig-2") }
-        scope.cancel()
+        val active = currentChapterUndrawnOutfits(outfits, currentChapterIndex = 2)
+        assertEquals(listOf("sig-2"), active.map { it.signature })
+        assertTrue(currentChapterUndrawnOutfits(outfits, currentChapterIndex = 3).isEmpty())
     }
 
     @Test
-    fun sortPendingOutfitsPrioritizesCurrentChapter() {
-        val outfits = listOf(
-            NovelPendingOutfit("a", "A", 0, "o0", "s0", "sig-0"),
-            NovelPendingOutfit("b", "B", 5, "o5", "s5", "sig-5"),
-            NovelPendingOutfit("c", "C", 2, "o2", "s2", "sig-2"),
-            NovelPendingOutfit("d", "D", 3, "o3", "s3", "sig-3")
+    fun wardrobeAggregatesDrawnAndTextOnlyOutfitsPerCharacter() {
+        val ch0Marks = NovelMarksCodec.encode(
+            NovelMarkResult(
+                outfits = listOf(NovelOutfitChange("林晚", "winter cloak", "素白冬氅")),
+                lines = mapOf(1 to listOf(NovelQuoteMark("林晚", "微笑"), NovelQuoteMark("林晚", "点头")))
+            )
         )
-        val ordered = sortPendingOutfitsForChapter(outfits, currentChapterIndex = 2)
-        assertEquals(listOf("sig-2", "sig-3", "sig-0", "sig-5"), ordered.map { it.signature })
+        val ch2Marks = NovelMarksCodec.encode(
+            NovelMarkResult(
+                outfits = listOf(
+                    NovelOutfitChange("林晚", "crimson gown", "绯红礼服"),
+                    NovelOutfitChange("沈砚", "ink robe", "玄墨常衫")
+                ),
+                lines = mapOf(1 to listOf(NovelQuoteMark("沈砚", "平静")))
+            )
+        )
+        val entities = listOf(
+            ChapterStageMarkEntity(1L, 0, "rev", NovelMarkDirector.STATUS_DONE, ch0Marks, null, null, 1L),
+            ChapterStageMarkEntity(1L, 2, "rev", NovelMarkDirector.STATUS_DONE, ch2Marks, null, null, 2L)
+        )
+        val sigCrimson = outfitSignature("linwan", "crimson gown")
+        val baseSprite = StageArtAssetEntity(1L, NovelStageRepository.ASSET_SPRITE, "林晚", 10L, "white dress", 1L)
+        val drawnOutfit = StageArtAssetEntity(
+            1L, NovelStageRepository.ASSET_SPRITE_OUTFIT, "linwan@2#$sigCrimson", 11L, "2|$sigCrimson|crimson gown", 2L
+        )
+        val images = mapOf(
+            10L to IllustrationEntity(id = 10L, bookId = 1L, imagePath = "/tmp/base.png", prompt = "base", createdAt = 1L),
+            11L to IllustrationEntity(id = 11L, bookId = 1L, imagePath = "/tmp/crimson.png", prompt = "crimson", createdAt = 2L)
+        )
+        val castMap = mapOf(
+            "林晚" to WardrobeCastKey("linwan", "林晚", "white dress"),
+            "沈砚" to WardrobeCastKey("shenyan", "沈砚", "grey shirt")
+        )
+        val protagonists = detectProtagonistKeys(emptySet(), entities) { speaker, _ -> castMap.getValue(speaker).key }
+        assertEquals(setOf("linwan"), protagonists)
+
+        val wardrobe = buildCharacterWardrobe(
+            bookId = 1L,
+            marksEntities = entities,
+            validAssets = listOf(baseSprite, drawnOutfit),
+            validImages = images,
+            preferredOutfits = mapOf("1:linwan" to sigCrimson),
+            protagonistKeys = protagonists,
+            findBaseSprite = { cast -> if (cast.key == "linwan") baseSprite else null },
+            resolveCast = { name, _ -> castMap.getValue(name) }
+        )
+
+        assertEquals(listOf("linwan", "shenyan"), wardrobe.map { it.characterKey })
+        val lead = wardrobe.first()
+        assertTrue(lead.isProtagonist)
+        assertEquals(2, lead.drawnCount) // base + crimson gown
+        assertEquals(1, lead.undrawnCount) // winter cloak text-only
+        assertTrue(lead.items.any { it.signature == sigCrimson && it.isPreferred && it.imagePath == "/tmp/crimson.png" })
+        assertTrue(lead.items.any { it.isBase && !it.isPreferred })
+        assertTrue(lead.items.any { !it.isDrawn && it.summary == "素白冬氅" })
+        val side = wardrobe.last()
+        assertEquals(0, side.drawnCount)
+        assertEquals(1, side.undrawnCount)
+    }
+
+    @Test
+    fun threeTierOutfitPolicyAndPreferredSpriteResolution() {
+        assertFalse(shouldAutoDrawOutfit(NovelOutfitPolicy.MANUAL, spriteEnabled = true, isProtagonist = true))
+        assertFalse(shouldAutoDrawOutfit(NovelOutfitPolicy.MANUAL, spriteEnabled = true, isProtagonist = false))
+        assertTrue(shouldAutoDrawOutfit(NovelOutfitPolicy.PROTAGONIST_ONLY, spriteEnabled = true, isProtagonist = true))
+        assertFalse(shouldAutoDrawOutfit(NovelOutfitPolicy.PROTAGONIST_ONLY, spriteEnabled = true, isProtagonist = false))
+        assertTrue(shouldAutoDrawOutfit(NovelOutfitPolicy.ALL_AUTO, spriteEnabled = true, isProtagonist = false))
+        assertFalse(shouldAutoDrawOutfit(NovelOutfitPolicy.ALL_AUTO, spriteEnabled = false, isProtagonist = true))
+
+        val ch1Asset = StageArtAssetEntity(1L, NovelStageRepository.ASSET_SPRITE_OUTFIT, "linwan@1#sig1", 11L, "1|sig1|o1", 10L)
+        val ch3Asset = StageArtAssetEntity(1L, NovelStageRepository.ASSET_SPRITE_OUTFIT, "linwan@3#sig3", 12L, "3|sig3|o3", 20L)
+        val all = listOf(ch1Asset, ch3Asset)
+        assertNull(resolvePreferredOutfitAsset(all, "linwan", 4, StageSettings.BASE_OUTFIT_CHOICE))
+        assertEquals(ch1Asset, resolvePreferredOutfitAsset(all, "linwan", 4, "sig1"))
+        assertEquals(ch3Asset, resolvePreferredOutfitAsset(all, "linwan", 4, null))
+        assertEquals(ch1Asset, resolvePreferredOutfitAsset(all, "linwan", 2, null))
+    }
+
+    @Test
+    fun stageSettingsPersistsOutfitPolicyAndPreferredMapWithLegacyDefaults() {
+        val legacy = StageSettings.decode("""{"novelCg":true,"revision":5}""")
+        assertEquals(NovelOutfitPolicy.MANUAL, legacy.novelOutfitPolicy)
+        assertTrue(legacy.novelPreferredOutfits.isEmpty())
+
+        val updated = legacy
+            .copy(novelOutfitPolicy = NovelOutfitPolicy.PROTAGONIST_ONLY)
+            .withPreferredOutfit(7L, "linwan", "sig-abc")
+        val decoded = StageSettings.decode(StageSettings.encode(updated))
+        assertEquals(NovelOutfitPolicy.PROTAGONIST_ONLY, decoded.novelOutfitPolicy)
+        assertEquals("sig-abc", decoded.preferredOutfitFor(7L, "linwan"))
+        assertNull(decoded.withPreferredOutfit(7L, "linwan", null).preferredOutfitFor(7L, "linwan"))
     }
 
     @Test
@@ -158,16 +227,10 @@ class VnPanelAndUnlockTest {
         )
 
         val snapshot = automaticGenerationPlan(
-            task = task,
-            draft = draft,
-            historical = null,
-            selected = null,
+            task = task, draft = draft, historical = null, selected = null,
             dispatch = ImageGenerationDispatchSettings(enabled = true),
-            resolver = resolver,
-            rotation = ImageChannelRotation(),
-            seedOffset = 0,
-            billingConfirmed = true,
-            text = { id -> "res:$id" }
+            resolver = resolver, rotation = ImageChannelRotation(),
+            seedOffset = 0, billingConfirmed = true, text = { id -> "res:$id" }
         )
 
         assertEquals(1, snapshot.channels.size)
@@ -211,16 +274,10 @@ class VnPanelAndUnlockTest {
 
         val failure = runCatching {
             automaticGenerationPlan(
-                task = task,
-                draft = draft,
-                historical = null,
-                selected = null,
+                task = task, draft = draft, historical = null, selected = null,
                 dispatch = ImageGenerationDispatchSettings(enabled = true),
-                resolver = resolver,
-                rotation = ImageChannelRotation(),
-                seedOffset = 0,
-                billingConfirmed = true,
-                text = { id -> "res:$id" }
+                resolver = resolver, rotation = ImageChannelRotation(),
+                seedOffset = 0, billingConfirmed = true, text = { id -> "res:$id" }
             )
         }.exceptionOrNull()
 
