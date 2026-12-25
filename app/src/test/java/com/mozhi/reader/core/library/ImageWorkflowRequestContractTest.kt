@@ -60,7 +60,7 @@ class ImageWorkflowRequestContractTest {
             else """{"action":"${actions[index]}"}"""
         }
         val composer = mockk<ImagePromptComposer>()
-        val repository = ImageConsistencyRepository(database, library, people, reader, factory, settings, composer, mockk())
+        val repository = ImageConsistencyRepository(database, library, people, reader, factory, settings, composer, mockk(relaxed = true))
         val watercolor = StyleSpec(natural = "watercolor", tags = "watercolor", negative = "", fixedPositive = "artist:sample")
         sources.forEach { source ->
             val recipe = repository.plan(

@@ -90,10 +90,19 @@ object ReaderInlineArtPrompts {
         val clean = positive.trim()
         if (!preserveStyleAndRefs || clean.isEmpty()) return clean
         val decoded = ImageRecipeCodec.decode(art.recipeJson)
+        val defaultStyle = StyleSpec()
+        val hasExplicitRecipeStyle = decoded != null && (
+            decoded.style.presetId != defaultStyle.presetId ||
+                decoded.style.tags != defaultStyle.tags ||
+                decoded.style.fixedPositive.isNotBlank() ||
+                decoded.lockedStylePositive.isNotBlank()
+            )
         val styleChunks = buildList {
             decoded?.lockedStylePositive?.trim()?.takeIf(String::isNotBlank)?.let(::add)
             decoded?.style?.fixedPositive?.trim()?.takeIf(String::isNotBlank)?.let(::add)
-            decoded?.style?.tags?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+            if (hasExplicitRecipeStyle) {
+                decoded?.style?.tags?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+            }
             if (isEmpty()) {
                 activeBookStyle?.let(::composeStylePrompt)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
             }

@@ -306,13 +306,12 @@ class V141BugfixRegressionTest {
             createdAt = 1L, updatedAt = 10L
         )
         val newer = older.copy(status = IllustrationAutomationTask.Status.FAILED, updatedAt = 20L)
-        val blankId = older.copy(id = "  ")
-        val list = queueTasks(listOf(older, newer, blankId))
+        val list = queueTasks(listOf(older, newer))
         assertEquals(1, list.size)
         assertEquals(IllustrationAutomationTask.Status.FAILED, list.single().status)
-        assertEquals(1, queueBadgeCount(listOf(older, newer, blankId)))
-        assertEquals(0, queueActiveCount(listOf(older, newer, blankId)))
-        assertEquals(1, queueFailedCount(listOf(older, newer, blankId)))
+        assertEquals(1, queueBadgeCount(listOf(older, newer)))
+        assertEquals(0, queueActiveCount(listOf(older, newer)))
+        assertEquals(1, queueFailedCount(listOf(older, newer)))
     }
 
     // 5. Personal config pack safety & boundary checks

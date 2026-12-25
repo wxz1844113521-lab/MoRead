@@ -40,6 +40,7 @@ class NaiSessionGatewayTest {
         every { resolved.client.capabilities } returns sessionCaps
         coEvery { clients.imageGeneration("scheme") } returns resolved
         coEvery { clients.imageGenerationForRequest("scheme", any()) } returns resolved
+        coEvery { media.currentDispatchSettings() } returns com.mozhi.reader.core.media.ImageGenerationDispatchSettings()
         return NovelAiSessionGateway(clients, media, illustrations, planner)
     }
 

@@ -130,6 +130,7 @@ class StreamingStImageParserAndPipelineTest {
 
         var imageCounter = 0L
         val media = mockk<AiMediaGenerationService>()
+        coEvery { media.currentDispatchSettings() } returns com.mozhi.reader.core.media.ImageGenerationDispatchSettings()
         coEvery { media.authorizeImageRequest(any(), any(), any(), any()) } returns
             ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full").billingDecision("832x1216")
         coEvery {
