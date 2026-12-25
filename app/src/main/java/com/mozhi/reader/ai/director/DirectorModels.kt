@@ -60,11 +60,11 @@ object DirectorPresets {
     const val NATURAL_ID = "builtin-natural"
 
     private const val VISUAL_DISTILLATION_EN =
-        "1. Visual distillation: keep only what is visible — subject, action, expression, clothing, props, camera framing, lighting and environment. Remove inner thoughts, dialogue, narration, abstract metaphors and plot exposition."
+        "1. Visual distillation: keep only what is visible — subject, action, expression, clothing, key props, scars/bloodstains, rain/snow wetness, spatial placement, camera framing, lighting direction and environment. Remove inner thoughts, dialogue, narration and plot exposition. Never render figurative metaphors literally (e.g. anger 'burning inside' is not fire; 'falling into an ice cave' is not an ice cavern). Never omit explicit handheld props, weapons, injuries or weather traces stated in the excerpt."
     private const val STATE_OVERRIDE_EN =
         "2. State override: temporary clothing, injuries/damage or scene details described in the CURRENT excerpt override the default appearance from the lorebook or character notes. More specific and later details win."
     private const val TAG_SYNTAX_EN =
-        "3. Model syntax: output ONLY lowercase English Danbooru tags separated by commas (e.g. 1girl, solo, white dress, moonlight). No Chinese characters, no sentences, no explanations, no markdown, no numbering, no quotes, no labels."
+        "3. Model syntax: use lowercase English Danbooru tags separated by commas as the backbone (e.g. 1girl, solo, white dress, moonlight), while allowing concise 3-6 word English visual phrases for specific actions or spatial interactions (e.g. leaning against rain-streaked window) and source#/target#/mutual# interaction tags. No Chinese characters, no full prose sentences, no explanations, no markdown, no numbering, no quotes, no labels."
     private const val NATURAL_SYNTAX_EN =
         "3. Model syntax: output 2-4 fluent English sentences describing the scene naturally (subject, appearance, action, expression, framing, lighting, environment). No Chinese characters, no dialogue, no explanations, no markdown, no bullet lists."
     private const val COMPOSITION_DIVERSITY_EN =
@@ -85,7 +85,7 @@ object DirectorPresets {
                 "Keep every character consistent with the locked character notes and lorebook entries. " +
                 "Return only the tag list.",
             prefill = "",
-            temperature = 0.7f,
+            temperature = 0.4f,
             qualityPrefix = DEFAULT_QUALITY_PREFIX,
             negativePrompt = DEFAULT_NEGATIVE,
             builtIn = true
@@ -101,7 +101,7 @@ object DirectorPresets {
                 "Keep every character consistent with the locked character notes and lorebook entries. " +
                 "Return only the description.",
             prefill = "A detailed illustration of ",
-            temperature = 0.7f,
+            temperature = 0.4f,
             qualityPrefix = "",
             negativePrompt = DEFAULT_NEGATIVE,
             builtIn = true
