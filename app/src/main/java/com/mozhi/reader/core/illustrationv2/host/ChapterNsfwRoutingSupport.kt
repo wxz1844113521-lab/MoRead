@@ -20,6 +20,11 @@ internal object ChapterNsfwRoutingSupport {
     private const val CHAPTER_NSFW_GUIDANCE =
         "NSFW 成人向无审查章节：忠实还原原文中的亲密动作、着装/褪衣与神态细节，不要回避或软化描述；不要为已脱衣/裸露角色强行补回日常服装。"
 
+    private val SFW_LEAK_LINE_REGEX = Regex(
+        """\b(?:nsfw|r-?18|explicit|nude|naked|nudity|topless|bottomless|nipples?|undressed|lingerie|intercourse|orgasm|erotic|lewd|moaning)\b|赤身裸体|一丝不挂|衣衫尽褪|衣衫半解|褪去衣衫|半裸|赤裸|交合|欢爱|云雨|春宵|高潮|泄身|娇喘|呻吟|香肩半露|酥胸半露|薄纱睡衣|蕾丝内衣|肚兜|私处|乳尖|乳头""",
+        RegexOption.IGNORE_CASE
+    )
+
     suspend fun resolveChapterNsfw(
         runtime: NovelAiIllustrationRuntime,
         body: String,
@@ -35,6 +40,7 @@ internal object ChapterNsfwRoutingSupport {
         bookId: Long,
         chapterIndex: Int
     ): Boolean {
+        if (chapterIndex < 0) return false
         val mode = runCatching { runtime.promptResolver.currentSettings().chapterNsfwMode }
             .getOrDefault(ChapterNsfwMode.OFF)
         return when (mode) {
@@ -47,6 +53,10 @@ internal object ChapterNsfwRoutingSupport {
             }
         }
     }
+
+    /** Ensures intimate/NSFW requests never silently fall back to a censored prompt model. */
+    fun enforceUncensoredModel(isNsfw: Boolean, requestedUseUncensored: Boolean): Boolean =
+        isNsfw || requestedUseUncensored
 
     /**
      * Keeps [preferredSchemeId] for SFW chapters; for NSFW chapters, automatically switches away from
@@ -75,13 +85,54 @@ internal object ChapterNsfwRoutingSupport {
 
     fun appendNsfwGuidance(instruction: String, isNsfw: Boolean): String {
         val base = instruction.trim()
-        if (!isNsfw) return base
+        if (!isNsfw) return stripNsfwGuidance(base)
         if (base.contains("NSFW 成人向")) return base
         return listOf(CHAPTER_NSFW_GUIDANCE, base).filter(String::isNotBlank).joinToString("\n")
     }
 
+    /** Removes residual chapter-level NSFW instructions when returning to an ordinary SFW chapter. */
+    fun stripNsfwGuidance(instruction: String): String {
+        if (instruction.isBlank()) return ""
+        return instruction.lineSequence()
+            .filterNot { it.contains("NSFW 成人向无审查章节") || it.contains("不要为已脱衣/裸露角色强行补回日常服装") }
+            .joinToString("\n")
+            .trim()
+    }
+
+    /** Drops intimate/explicit state lines from a previous chapter's `<ledger>` when entering an SFW chapter. */
+    fun sanitizeLedgerForSfw(ledger: String): String {
+        val raw = ledger.trim()
+        if (raw.isEmpty()) return ""
+        return raw.lineSequence()
+            .map(String::trim)
+            .filter { it.isNotEmpty() && !SFW_LEAK_LINE_REGEX.containsMatchIn(it) }
+            .joinToString("\n")
+            .trim()
+    }
+
+    /** Drops explicit previous-chapter tail context when flipping back from an NSFW chapter to an SFW chapter. */
+    fun sanitizePreviousTailForSfw(tail: String, prevChapterWasNsfw: Boolean): String {
+        val trimmed = tail.trim()
+        if (trimmed.isEmpty()) return ""
+        if (!prevChapterWasNsfw && !ChapterNsfwDetector.detect(trimmed).isNsfw) return trimmed
+        return trimmed.lineSequence()
+            .map(String::trim)
+            .filter { it.isNotEmpty() && !SFW_LEAK_LINE_REGEX.containsMatchIn(it) }
+            .joinToString("\n")
+            .trim()
+    }
+
     fun applyNsfwSnapshot(input: GenerationSessionInput, isNsfw: Boolean): GenerationSessionInput {
-        if (!isNsfw) return input
+        if (!isNsfw) {
+            val cleanedInstruction = stripNsfwGuidance(input.recipe.taskInstruction)
+            if (!input.recipe.nsfw && cleanedInstruction == input.recipe.taskInstruction) return input
+            return input.copy(
+                recipe = input.recipe.copy(
+                    nsfw = false,
+                    taskInstruction = cleanedInstruction
+                )
+            )
+        }
         val splitByKey = input.characterSnapshot.associateBy { it.key }
         val strippedCastRaw = input.characterSnapshot.mapNotNull { ch ->
             if (ch.outfitSplitActive) {
@@ -95,7 +146,7 @@ internal object ChapterNsfwRoutingSupport {
                 val cleanedAppearance = NsfwPromptSanitizer.stripWardrobeTokens(
                     ch.appearance,
                     tags = !ch.appearance.containsHan()
-                ).trim()
+                ).trim().ifBlank { ch.permanentAppearance.trim() }
                 if (cleanedAppearance.isBlank()) null else ch.copy(
                     appearance = cleanedAppearance,
                     wardrobe = ""
@@ -114,10 +165,11 @@ internal object ChapterNsfwRoutingSupport {
                     tags = cleanedTags
                 )
             } else {
+                val fallbackPermanent = snap?.permanentAppearance?.trim().orEmpty()
                 val cleanedNatural = NsfwPromptSanitizer.stripWardrobeTokens(
                     look.natural,
                     tags = !look.natural.containsHan()
-                ).trim()
+                ).trim().ifBlank { fallbackPermanent }
                 val cleanedTags = NsfwPromptSanitizer.stripWardrobeTokens(
                     look.tags,
                     tags = true
@@ -138,11 +190,19 @@ internal object ChapterNsfwRoutingSupport {
         }
         val keptReferenceIds = filteredReferences.mapTo(mutableSetOf()) { it.assetId }
         val filteredReferenceVersions = input.recipe.referenceVersions.filterKeys { it in keptReferenceIds }
+        val cleanedShot = input.recipe.shot.copy(
+            wardrobe = "",
+            characterSlots = input.recipe.shot.characterSlots.map { it.copy(wardrobe = "") }
+        )
         return input.copy(
             characterSnapshot = strippedCast,
             recipe = input.recipe.copy(
                 nsfw = true,
                 cast = strippedLooks,
+                shot = cleanedShot,
+                style = input.recipe.style.copy(
+                    negative = NsfwPromptSanitizer.sanitizeNegativePrompt(input.recipe.style.negative)
+                ),
                 references = filteredReferences,
                 referenceVersions = filteredReferenceVersions
             ),

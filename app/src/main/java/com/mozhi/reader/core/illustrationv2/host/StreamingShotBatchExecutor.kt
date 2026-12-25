@@ -1,5 +1,6 @@
 package com.mozhi.reader.core.illustrationv2.host
 
+import com.mozhi.reader.ai.director.MultiCharacterInteractionSupport
 import com.mozhi.reader.ai.illustrationv2.FrozenPrompt
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.ShotVersion
@@ -48,28 +49,62 @@ internal suspend fun processSingleStreamingShot(
             val shot = session.shots.first { it.id == shotId }
             val active = shot.activeVersionOrNull() ?: return@withLock null
             val frozen = active.frozenPrompt
-            if (!frozen.draft) return@withLock frozen
+            if (!frozen.draft && frozen.character.size < 2) return@withLock frozen
             val caps = runtime.clients.imageGeneration(session.input.schemeId).client.capabilities
-            val repaired = StPresetFrozenPrompt.repairDraftPrompt(
-                positive = frozen.positive,
-                negative = frozen.negative,
-                characters = frozen.character,
-                characterNegatives = frozen.characterNegativePrompts,
-                caps = caps
+            val repaired = if (frozen.draft) {
+                StPresetFrozenPrompt.repairDraftPrompt(
+                    positive = frozen.positive,
+                    negative = frozen.negative,
+                    characters = frozen.character,
+                    characterNegatives = frozen.characterNegativePrompts,
+                    caps = caps
+                )
+            } else {
+                StPresetFrozenPrompt.RepairedStPrompt(
+                    positive = frozen.positive,
+                    negative = frozen.negative,
+                    characters = frozen.character,
+                    characterNegatives = frozen.characterNegativePrompts,
+                    changed = false
+                )
+            }
+            val refinedCandidate = MultiCharacterInteractionSupport.refineShot(
+                positive = repaired.positive,
+                characters = repaired.characters,
+                centers = frozen.recipe.characterCenters.map { list ->
+                    list.firstOrNull()?.let { "${it.x},${it.y}" }.orEmpty()
+                },
+                characterNegatives = repaired.characterNegatives,
+                perCharacterPrompt = caps.perCharacterPrompt,
+                useTags = caps.tags,
+                multilingual = caps.multilingual,
+                isNsfw = session.input.recipe.nsfw
             )
-            val repairedPositive = repaired.positive
-            val repairedChars = repaired.characters
+            val useRefined = StPresetFrozenPrompt.stPromptBudgetError(
+                refinedCandidate.positive, repaired.negative, refinedCandidate.characters, caps
+            ) == null
+            val repairedPositive = if (useRefined) refinedCandidate.positive else repaired.positive
+            val repairedChars = if (useRefined) refinedCandidate.characters else repaired.characters
+            val repairedCharNegs = if (useRefined) refinedCandidate.characterNegatives else repaired.characterNegatives
+            val refinedWarnings = if (useRefined) refinedCandidate.warnings else emptyList()
+            val multiChanged = repairedPositive != frozen.positive ||
+                repairedChars != frozen.character ||
+                repairedCharNegs != frozen.characterNegativePrompts
+            if (!frozen.draft && !multiChanged) return@withLock frozen
             if (repairedPositive.isBlank() || repairedChars.any { it.isBlank() }) {
                 throw IllegalStateException("提示词清洗后为空，已停止该镜头并标记失败。")
             }
             StPresetFrozenPrompt.validate(
                 repairedPositive, repaired.negative, repairedChars, caps, allowNonTag = true
             )
+            val updatedCenters = if (!useRefined || refinedCandidate.centers.isEmpty()) emptyList()
+            else StPresetFrozenPrompt.parseCenters(refinedCandidate.centers)
             val updatedRecipe = frozen.recipe.copy(
                 promptOverride = repairedPositive,
                 style = frozen.recipe.style.copy(negative = repaired.negative),
                 frozenCharacterPrompts = repairedChars,
-                characterNegativePrompts = repaired.characterNegatives
+                characterCenters = if (updatedCenters.isNotEmpty()) updatedCenters else frozen.recipe.characterCenters,
+                characterNegativePrompts = repairedCharNegs
             )
             val updatedFp = sessionFingerprint(session.input)
             val repairedFrozen = frozen.copy(
@@ -78,7 +113,8 @@ internal suspend fun processSingleStreamingShot(
                 positive = repairedPositive,
                 negative = repaired.negative,
                 character = repairedChars,
-                characterNegativePrompts = repaired.characterNegatives,
+                characterNegativePrompts = repairedCharNegs,
+                warnings = (frozen.warnings + refinedWarnings).distinct(),
                 draft = false,
                 approvedInputFingerprint = updatedFp,
                 fingerprint = fingerprint(updatedFp + updatedRecipe.encode())

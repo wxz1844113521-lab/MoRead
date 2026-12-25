@@ -151,7 +151,8 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         overrides: SelectionDirectOverrides = SelectionDirectOverrides()
     ): SelectionDirectDraft = withContext(Dispatchers.IO) {
         require(passages.isNotEmpty()) { "请先选择正文选段。" }
-        if (overrides.isNsfw && overrides.useUncensoredModel) {
+        val enforceUncensored = ChapterNsfwRoutingSupport.enforceUncensoredModel(overrides.isNsfw, overrides.useUncensoredModel)
+        if (enforceUncensored && overrides.isNsfw) {
             promptResolver.resolveUncensoredClientOrNull()
                 ?: throw UncensoredModelUnavailableException()
         }
@@ -253,7 +254,7 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             characterNotes, window, selectionText, overriddenInput.recipe.taskInstruction
         )
         val scene = promptResolver.runWithContentFilterFallback(
-            isNsfw = overrides.isNsfw, role = ModelRole.IMAGE_PROMPT, preferUncensored = overrides.useUncensoredModel
+            isNsfw = overrides.isNsfw, role = ModelRole.IMAGE_PROMPT, preferUncensored = enforceUncensored
         ) { chat ->
             promptModelLabel = "${chat.provider.name} · ${chat.modelName}"
             val opts = chat.options.copy(
@@ -282,7 +283,7 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             promptResolver.runWithContentFilterFallback(
                 isNsfw = overrides.isNsfw,
                 role = ModelRole.IMAGE_PROMPT,
-                preferUncensored = overrides.useUncensoredModel
+                preferUncensored = enforceUncensored
             ) { chat ->
                 ChatStreamSupport.chatStreamingWithRetry(chat.client, rewriteMessages, chat.options.copy(reasoning = null))
             }
@@ -466,7 +467,9 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             excerpt, overrides.panelMode, characterNotes, overrides.extraInstruction, overrides.isNsfw, overrides.quickModifier
         )
         val raw = promptResolver.runWithContentFilterFallback(
-            isNsfw = overrides.isNsfw, role = ModelRole.IMAGE_PROMPT, preferUncensored = overrides.useUncensoredModel
+            isNsfw = overrides.isNsfw,
+            role = ModelRole.IMAGE_PROMPT,
+            preferUncensored = ChapterNsfwRoutingSupport.enforceUncensoredModel(overrides.isNsfw, overrides.useUncensoredModel)
         ) { chat -> ChatStreamSupport.chatStreamingWithRetry(chat.client, messages, chat.options.copy(reasoning = null)) }
         SelectionDirectComicSupport.parseChineseDraftReply(raw, overrides.panelMode)
     }.getOrElse { cancelled ->

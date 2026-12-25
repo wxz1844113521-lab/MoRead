@@ -17,7 +17,8 @@ object DirectorPromptBuilder {
         characterNotes: List<Pair<String, String>> = emptyList(),
         window: String = "",
         selection: String,
-        instruction: String = ""
+        instruction: String = "",
+        pacingGuidance: String = ""
     ): List<ChatMessage> = buildList {
         require(preset.systemPrompt.isNotBlank()) { "导演预设缺少系统指令，请重新选择预设。" }
         add(ChatMessage(ChatRole.SYSTEM, preset.systemPrompt))
@@ -39,6 +40,10 @@ object DirectorPromptBuilder {
             if (instruction.isNotBlank()) {
                 append("\n\n【补充画面要求】\n")
                 append(instruction.trim())
+            }
+            if (pacingGuidance.isNotBlank() && !ShotPacingPlanner.hasExplicitFraming(instruction)) {
+                append("\n\n【分镜节奏参考｜如正文或补充要求已指定构图则以之为准】\n")
+                append(pacingGuidance.trim())
             }
         }
         add(ChatMessage(ChatRole.USER, user))
