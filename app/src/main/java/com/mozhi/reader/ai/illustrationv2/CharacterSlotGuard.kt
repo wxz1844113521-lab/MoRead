@@ -25,6 +25,12 @@ data class GuardedCharacterSlots(
 object CharacterSlotGuard {
     private const val DEFAULT_CENTER = "0.5,0.5"
     private val COUNT_TAG_REGEX = Regex("""^(\d+)\s*(girl|girls|boy|boys|other|others)$""", RegexOption.IGNORE_CASE)
+    private val OTHER_COUNT_TAG_REGEX = Regex("""^(?:\d+\s*others?|multiple[ _]others)$""", RegexOption.IGNORE_CASE)
+    private val NATURAL_COUNT_TOKEN_REGEX = Regex("""\b(\d+)\s*(girl|girls|boy|boys)\b""", RegexOption.IGNORE_CASE)
+    private val NATURAL_COUNT_PHRASE_REGEX = Regex(
+        """\b\d+\s*(?:girls?|boys?)(?:\s*(?:,|and|&|\+)\s*\d+\s*(?:girls?|boys?))+\b""",
+        RegexOption.IGNORE_CASE
+    )
     private val NO_HUMANS_REGEX = Regex("""^no\s+humans?$""", RegexOption.IGNORE_CASE)
     private val SOLO_TAG_REGEX = Regex("""^solo$""", RegexOption.IGNORE_CASE)
     private val GIRL_HINT_REGEX = Regex("""\b(girl|girls|female|woman|women)\b""", RegexOption.IGNORE_CASE)
@@ -116,6 +122,7 @@ object CharacterSlotGuard {
         if (tags.isEmpty()) return positive to false
 
         val countTagIndices = ArrayList<Int>()
+        val otherCountIndices = ArrayList<Int>()
         var declaredPeople = 0
         var hasNoHumans = false
         var hasSolo = false
@@ -125,14 +132,28 @@ object CharacterSlotGuard {
             val clean = tag.trim()
             val match = COUNT_TAG_REGEX.matchEntire(clean)
             if (match != null) {
-                val count = match.groupValues[1].toIntOrNull() ?: 0
-                declaredPeople += count
-                countTagIndices += idx
-                if (firstDeclaredGender == null) {
-                    firstDeclaredGender = when (match.groupValues[2].lowercase()) {
-                        "girl", "girls" -> SlotGender.GIRL
-                        "boy", "boys" -> SlotGender.BOY
-                        else -> SlotGender.OTHER
+                val label = match.groupValues[2].lowercase()
+                if (label.startsWith("other")) {
+                    otherCountIndices += idx
+                } else {
+                    val count = match.groupValues[1].toIntOrNull() ?: 0
+                    declaredPeople += count
+                    countTagIndices += idx
+                    if (firstDeclaredGender == null) {
+                        firstDeclaredGender = if (label.startsWith("girl")) SlotGender.GIRL else SlotGender.BOY
+                    }
+                }
+            } else if (OTHER_COUNT_TAG_REGEX.matches(clean)) {
+                otherCountIndices += idx
+            } else if (NATURAL_COUNT_PHRASE_REGEX.containsMatchIn(clean)) {
+                val matches = NATURAL_COUNT_TOKEN_REGEX.findAll(clean).toList()
+                val sum = matches.sumOf { it.groupValues[1].toIntOrNull() ?: 0 }
+                if (sum > 0) {
+                    declaredPeople += sum
+                    countTagIndices += idx
+                    if (firstDeclaredGender == null) {
+                        val label = matches.first().groupValues[2].lowercase()
+                        firstDeclaredGender = if (label.startsWith("girl")) SlotGender.GIRL else SlotGender.BOY
                     }
                 }
             } else if (NO_HUMANS_REGEX.matches(clean)) {
@@ -144,19 +165,23 @@ object CharacterSlotGuard {
 
         val slotCount = slotPrompts.size
         if (slotCount == 0) {
-            if (countTagIndices.isEmpty()) return positive to false
+            if (countTagIndices.isEmpty() && otherCountIndices.isEmpty()) return positive to false
             val filtered = tags.filterIndexed { idx, tag ->
-                idx !in countTagIndices && !SOLO_TAG_REGEX.matches(tag.trim())
+                idx !in countTagIndices && idx !in otherCountIndices && !SOLO_TAG_REGEX.matches(tag.trim())
             }.toMutableList()
             if (!hasNoHumans) {
-                val insertAt = insertPositionAfterRating(filtered, countTagIndices.first())
+                val anchor = (countTagIndices + otherCountIndices).minOrNull() ?: 0
+                val insertAt = insertPositionAfterRating(filtered, anchor)
                 filtered.add(insertAt, "no humans")
             }
             return filtered.joinToString(", ") to true
         }
 
-        // Only rewrite when explicit headcount tags disagree with the effective slot count.
-        val conflict = (countTagIndices.isNotEmpty() && declaredPeople != slotCount) ||
+        val countMatchesSlots = countTagIndices.isNotEmpty() && declaredPeople == slotCount
+        // Only rewrite when explicit headcount tags disagree with the effective slot count,
+        // or contradictory `solo` / `no humans` / forbidden `other` count tags appear.
+        val conflict = (countTagIndices.isNotEmpty() && !countMatchesSlots) ||
+            otherCountIndices.isNotEmpty() ||
             (hasNoHumans && slotCount > 0) ||
             (hasSolo && slotCount > 1)
         if (!conflict) return positive to false
@@ -165,17 +190,18 @@ object CharacterSlotGuard {
             if (gender == SlotGender.OTHER && firstDeclaredGender != null) firstDeclaredGender!!
             else gender
         }
-        val replacementTags = formatCountTags(resolvedGenders)
+        val replacementTags = if (countMatchesSlots) emptyList() else formatCountTags(resolvedGenders)
         val filtered = ArrayList<String>(tags.size + replacementTags.size)
         var inserted = false
         val firstAnchor = countTagIndices.firstOrNull()
         tags.forEachIndexed { idx, tag ->
             val clean = tag.trim()
-            val drop = idx in countTagIndices ||
+            val drop = idx in otherCountIndices ||
+                (!countMatchesSlots && idx in countTagIndices) ||
                 NO_HUMANS_REGEX.matches(clean) ||
                 (slotCount > 1 && SOLO_TAG_REGEX.matches(clean))
             if (drop) {
-                if (!inserted && (idx == firstAnchor || firstAnchor == null)) {
+                if (!inserted && replacementTags.isNotEmpty() && (idx == firstAnchor || firstAnchor == null)) {
                     filtered.addAll(replacementTags)
                     inserted = true
                 }
@@ -183,7 +209,7 @@ object CharacterSlotGuard {
                 filtered += tag
             }
         }
-        if (!inserted) {
+        if (!inserted && replacementTags.isNotEmpty()) {
             val insertAt = insertPositionAfterRating(filtered, 0)
             filtered.addAll(insertAt, replacementTags)
         }
@@ -200,19 +226,17 @@ object CharacterSlotGuard {
     private fun formatCountTags(genders: List<SlotGender>): List<String> {
         var girls = 0
         var boys = 0
-        var others = 0
         for (gender in genders) {
             when (gender) {
                 SlotGender.GIRL -> girls++
                 SlotGender.BOY -> boys++
-                SlotGender.OTHER -> others++
+                SlotGender.OTHER -> Unit
             }
         }
-        val out = ArrayList<String>(3)
+        val out = ArrayList<String>(2)
         if (girls == 1) out += "1girl" else if (girls > 1) out += "${girls}girls"
         if (boys == 1) out += "1boy" else if (boys > 1) out += "${boys}boys"
-        if (others == 1) out += "1other" else if (others > 1) out += "${others}others"
-        return if (out.isEmpty()) listOf("no humans") else out
+        return out
     }
 
     private fun resolveGender(explicitGender: String, prompt: String): SlotGender {

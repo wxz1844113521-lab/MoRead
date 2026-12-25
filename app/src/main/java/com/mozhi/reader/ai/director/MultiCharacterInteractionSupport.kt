@@ -48,6 +48,12 @@ object MultiCharacterInteractionSupport {
     private val PLURAL_GIRL_REGEX = Regex("""^([2-9]|\d{2,})girls?$|^multiple[ _]girls$""", RegexOption.IGNORE_CASE)
     private val PLURAL_BOY_REGEX = Regex("""^([2-9]|\d{2,})boys?$|^multiple[ _]boys$""", RegexOption.IGNORE_CASE)
     private val PLURAL_OTHER_REGEX = Regex("""^([2-9]|\d{2,})others?$|^multiple[ _]others$""", RegexOption.IGNORE_CASE)
+    private val OTHER_COUNT_TAG_REGEX = Regex("""^(?:\d+\s*others?|multiple[ _]others)$""", RegexOption.IGNORE_CASE)
+    private val NATURAL_COUNT_TOKEN_REGEX = Regex("""\b(\d+)\s*(girls?|boys?)\b""", RegexOption.IGNORE_CASE)
+    private val NATURAL_COUNT_PHRASE_REGEX = Regex(
+        """\b\d+\s*(?:girls?|boys?)(?:\s*(?:,|and|&|\+)\s*\d+\s*(?:girls?|boys?))*\b""",
+        RegexOption.IGNORE_CASE
+    )
     private val WEIGHT_WRAPPER_REGEX = Regex("""^\s*(?:\d+(?:\.\d+)?\s*::\s*)?(.*?)(?:\s*::)?\s*$""")
     private val ACTION_TAG_PREFIX_REGEX = Regex("""^(?:source|target|mutual)#""", RegexOption.IGNORE_CASE)
     private val HAN_TOKEN_REGEX = Regex("""[\p{IsHan}]+""")
@@ -107,7 +113,14 @@ object MultiCharacterInteractionSupport {
             return RefinedMultiCharacterShot(normalizedSingle, cleanedChars, centers, characterNegatives, emptyList(), normalizedSingle != cleanedPositiveNames, false)
         }
 
-        val genders = if (profiles.isNotEmpty()) profiles.map { it.gender } else cleanedChars.map(::inferGenderFromSlot)
+        val genders = List(effectiveCount) { idx ->
+            val profileGender = profiles.getOrNull(idx)?.gender?.trim().orEmpty()
+            val hasKnownGender = profileGender.isNotEmpty() &&
+                !profileGender.equals("other", ignoreCase = true) &&
+                !profileGender.equals("unspecified", ignoreCase = true)
+            if (hasKnownGender) profileGender
+            else cleanedChars.getOrNull(idx)?.let(::inferGenderFromSlot).orEmpty()
+        }
         val normalizedBase = stripContradictoryCountTags(cleanedPositiveNames, effectiveCount, genders, useTags)
         val countChanged = normalizedBase != cleanedPositiveNames
         val separatedCenters = assignSeparatedCenters(cleanedChars.size.coerceAtLeast(effectiveCount), centers)
@@ -142,32 +155,39 @@ object MultiCharacterInteractionSupport {
         if (words.isEmpty()) return trimmed
 
         val cores = words.map { stripWeightWrapper(it).lowercase() }
+        val naturalPhraseTotal = cores.sumOf { core ->
+            if (NATURAL_COUNT_PHRASE_REGEX.containsMatchIn(core)) {
+                NATURAL_COUNT_TOKEN_REGEX.findAll(core).sumOf { m -> m.groupValues[1].toIntOrNull() ?: 0 }
+            } else 0
+        }
+        val hasConsistentNaturalPhrase = actualCharacterCount >= 2 && naturalPhraseTotal == actualCharacterCount
         val hasPluralGirl = cores.any { PLURAL_GIRL_REGEX.matches(it) }
         val hasPluralBoy = cores.any { PLURAL_BOY_REGEX.matches(it) }
         val hasPluralOther = cores.any { PLURAL_OTHER_REGEX.matches(it) }
-        val mixedSingular = listOf("1girl", "1boy", "1other").count { it in cores } >= 2
-        val isMulti = actualCharacterCount >= 2 || hasPluralGirl || hasPluralBoy || hasPluralOther || mixedSingular
+        val mixedSingular = listOf("1girl", "1boy").count { it in cores } >= 2
+        val isMulti = actualCharacterCount >= 2 || hasPluralGirl || hasPluralBoy || hasPluralOther || mixedSingular || naturalPhraseTotal >= 2
         val genderCounts = countGenders(genders)
 
         val filtered = words.filterIndexed { index, _ ->
             val core = cores[index]
             when {
+                OTHER_COUNT_TAG_REGEX.matches(core) -> false
                 isMulti && SOLO_TAG_REGEX.matches(core) -> false
+                hasConsistentNaturalPhrase -> true
                 hasPluralGirl && core == "1girl" -> false
                 hasPluralBoy && core == "1boy" -> false
                 hasPluralOther && core == "1other" -> false
                 actualCharacterCount >= 2 && SINGULAR_COUNT_REGEX.matches(core) && !hasPluralGirl && !hasPluralBoy && !hasPluralOther ->
-                    !((core == "1girl" && genderCounts.girls >= 2) || (core == "1boy" && genderCounts.boys >= 2) || (core == "1other" && genderCounts.others >= 2))
+                    !((core == "1girl" && genderCounts.girls >= 2) || (core == "1boy" && genderCounts.boys >= 2))
                 else -> true
             }
         }
 
-        if (actualCharacterCount >= 2 && genders.size >= 2) {
+        if (actualCharacterCount >= 2 && genders.size >= 2 && !hasConsistentNaturalPhrase) {
             val existingCores = filtered.map { stripWeightWrapper(it).lowercase() }.toSet()
             val missing = buildList {
                 appendMissingCount(this, genderCounts.girls, "1girl", "girls", PLURAL_GIRL_REGEX, existingCores)
                 appendMissingCount(this, genderCounts.boys, "1boy", "boys", PLURAL_BOY_REGEX, existingCores)
-                appendMissingCount(this, genderCounts.others, "1other", "others", PLURAL_OTHER_REGEX, existingCores)
             }
             if (missing.isNotEmpty()) {
                 return ImagePromptQuality.mergeUniqueTags(missing.joinToString(", "), filtered.joinToString(", "))

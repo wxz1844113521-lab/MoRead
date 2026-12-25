@@ -18,6 +18,17 @@ object NsfwPromptSanitizer {
         """\b(nsfw|r-?18|explicit|nude|naked|nudity|topless|bottomless|erotic|lewd|uncensored|18\+)\b""",
         RegexOption.IGNORE_CASE
     )
+    private val SFW_WEIGHTED_INNER_REGEX = Regex("""^\s*(\d+(?:\.\d+)?\s*::)(.*?)(::)\s*$""", RegexOption.DOT_MATCHES_ALL)
+    private val STANDALONE_SFW_REGEX = Regex("""^(?:rating\s*:\s*)?sfw$""", RegexOption.IGNORE_CASE)
+    private val POSITIVE_UC_POLLUTION_TAGS = setOf(
+        "clear face", "soft features", "gentle", "kind", "detailed face", "beautiful", "pretty",
+        "masterpiece", "best quality", "highres", "amazing quality", "very aesthetic", "absurdres",
+        "high quality", "detailed eyes", "detailed skin", "sharp focus", "handsome", "cute",
+        "lovely", "sweet", "warm smile", "gentle smile", "kind eyes", "soft smile",
+        "delicate features", "graceful", "elegant", "charming", "good anatomy", "perfect anatomy",
+        "fine details", "ultra detailed"
+    )
+    private val WHITESPACE_REGEX = Regex("""\s+""")
 
     private val WEIGHT_WRAPPER_REGEX = Regex("""^\s*(?:\d+(?:\.\d+)?\s*::\s*)?(.*?)(?:\s*::)?\s*$""")
 
@@ -81,6 +92,38 @@ object NsfwPromptSanitizer {
                     core.removePrefix("no ").trim() in NSFW_NEGATIVE_TOKENS
             }
             .joinToString(", ")
+    }
+
+    /** Strips conflicting standalone `sfw` tags for NSFW shots while keeping `nsfw` and weight blocks intact. */
+    fun stripConflictingSfwTags(prompt: String): String {
+        val raw = prompt.trim()
+        if (raw.isEmpty()) return ""
+        return promptWords(raw).mapNotNull { entry ->
+            val token = entry.value.trim()
+            if (token.isEmpty()) return@mapNotNull null
+            val weighted = SFW_WEIGHTED_INNER_REGEX.matchEntire(token)
+            if (weighted != null) {
+                val inner = weighted.groupValues[2].split(',')
+                    .map(String::trim)
+                    .filterNot { it.isEmpty() || isStandaloneSfw(it) }
+                if (inner.isEmpty()) null else "${weighted.groupValues[1]}${inner.joinToString(", ")}${weighted.groupValues[3]}"
+            } else {
+                token.takeUnless(::isStandaloneSfw)
+            }
+        }.joinToString(", ")
+    }
+
+    /** True when a `<uc>` segment is an obvious positive face/quality/personality tag that would harm generation. */
+    fun isPositiveUcPollution(segment: String): Boolean {
+        val core = stripWeightWrapper(segment)
+            .trim('(', ')', '[', ']', '{', '}', ' ')
+            .let { WHITESPACE_REGEX.replace(it, " ").lowercase() }
+        return core in POSITIVE_UC_POLLUTION_TAGS
+    }
+
+    private fun isStandaloneSfw(token: String): Boolean {
+        val core = stripWeightWrapper(token).trim('(', ')', '[', ']', '{', '}', ' ')
+        return STANDALONE_SFW_REGEX.matches(core)
     }
 
     private fun stripWeightWrapper(token: String): String {
