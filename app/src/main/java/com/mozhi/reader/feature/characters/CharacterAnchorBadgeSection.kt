@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,7 +53,10 @@ import java.io.File
 internal data class ResolvedAnchorBinding(
     val anchorPath: String?,
     val onLockAnchor: ((String) -> Unit)?,
-    val onClearAnchor: (() -> Unit)?
+    val onClearAnchor: (() -> Unit)?,
+    val onGenerateAnchor: (() -> Unit)? = null,
+    val generatorController: CharacterAnchorGenerationController? = null,
+    val onCommitted: ((key: String, name: String, path: String) -> Unit)? = null
 )
 
 internal fun loadValidAnchorPaths(context: Context, bookId: Long): Map<String, String> =
@@ -139,7 +144,36 @@ internal fun rememberLiveAnchorBinding(
     val liveClear = explicitOnClear ?: if (hubVm != null && card != null) {
         { hubVm.clearVisualAnchor(card.characterKey, card.name) }
     } else null
-    return ResolvedAnchorBinding(livePath, liveLock, liveClear)
+    val liveGenerate = if (hubVm != null && card != null && !card.isNarrator) {
+        { hubVm.openAnchorGenerator(card) }
+    } else null
+    val liveCommitted: ((String, String, String) -> Unit)? = if (hubVm != null) {
+        { key, name, path -> hubVm.onAnchorPortraitCommitted(key, name, path) }
+    } else null
+    return ResolvedAnchorBinding(livePath, liveLock, liveClear, liveGenerate, hubVm?.anchorGenerator, liveCommitted)
+}
+
+@Composable
+internal fun CharacterAnchorGeneratorDialogHost(
+    binding: ResolvedAnchorBinding,
+    card: UnifiedCharacterCard?
+) {
+    val controller = binding.generatorController ?: return
+    val genState = controller.state.collectAsStateWithLifecycle().value
+    if (!genState.visible || (card != null && genState.characterKey != card.characterKey)) return
+    CharacterAnchorGeneratorDialog(
+        state = genState,
+        onSelectFraming = controller::selectFraming,
+        onStartGeneration = controller::startGeneration,
+        onCancelGeneration = controller::cancelGeneration,
+        onSelectCandidate = controller::selectCandidate,
+        onConfirmSelection = {
+            controller.confirmSelection { dest ->
+                binding.onCommitted?.invoke(genState.characterKey, genState.characterName, dest.absolutePath)
+            }
+        },
+        onDismiss = controller::dismiss
+    )
 }
 
 /**
@@ -154,7 +188,8 @@ internal fun CharacterAnchorBadgeStrip(
     onLock: ((String) -> Unit)?,
     onClear: (() -> Unit)?,
     onPreviewImage: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onGenerate: (() -> Unit)? = null
 ) {
     val cleanAnchor = anchorPath?.takeIf(String::isNotBlank)
     val anchorFile = remember(cleanAnchor) { cleanAnchor?.let(::File) }
@@ -185,6 +220,7 @@ internal fun CharacterAnchorBadgeStrip(
         border = BorderStroke(if (isLocked) 1.dp else 0.5.dp, borderColor),
         modifier = modifier.fillMaxWidth().testTag("unified-anchor-strip")
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -331,6 +367,31 @@ internal fun CharacterAnchorBadgeStrip(
                     )
                 }
             }
+        }
+        if (onGenerate != null) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+            )
+            TextButton(
+                onClick = onGenerate,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth().height(32.dp).testTag("unified-anchor-generate-btn")
+            ) {
+                Icon(Icons.Outlined.AutoAwesome, null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = stringResource(
+                        if (isLocked) R.string.v142_anchor_action_regenerate
+                        else R.string.v142_anchor_action_generate
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
         }
     }
 }

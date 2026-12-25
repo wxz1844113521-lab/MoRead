@@ -93,6 +93,7 @@ class UnifiedCharacterHubViewModel @Inject constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow(UnifiedCharacterHubState())
     val state = _state.asStateFlow()
+    internal val anchorGenerator = CharacterAnchorGenerationController(context, runtime, viewModelScope)
     private var currentBookId: Long = -1L
     private var wardrobeJob: Job? = null
     private val zhSummaryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -252,18 +253,11 @@ class UnifiedCharacterHubViewModel @Inject constructor(
                     updatedAt = now
                 )
             )
-            syncVoiceBinding(bookId, resolvedKey, draft, isNarrator)
+            syncCharacterVoiceBinding(bookId, resolvedKey, draft, isNarrator, audiobookRepository)
             _state.value = loadSnapshot(bookId).copy(notice = context.getString(R.string.sw_char_saved_notice))
             withContext(Dispatchers.Main) { onDone() }
         }
     }
-
-    private suspend fun syncVoiceBinding(
-        bookId: Long,
-        characterKey: String,
-        draft: UnifiedCharacterDraft,
-        isNarrator: Boolean
-    ) = syncCharacterVoiceBinding(bookId, characterKey, draft, isNarrator, audiobookRepository)
 
     fun deleteCard(card: UnifiedCharacterCard, onDone: () -> Unit = {}) {
         val bookId = currentBookId
@@ -375,7 +369,7 @@ class UnifiedCharacterHubViewModel @Inject constructor(
         if (bookId <= 0L) return
         launchBusy {
             val counts = importCharacterCardPack(bookId, rawJson, workbench, runtime) { key, draft ->
-                syncVoiceBinding(bookId, key, draft, isNarrator = false)
+                syncCharacterVoiceBinding(bookId, key, draft, false, audiobookRepository)
             }
             _state.value = loadSnapshot(bookId).copy(notice = context.getString(R.string.sw_pack_imported, counts.added, counts.updated))
         }
@@ -441,8 +435,15 @@ class UnifiedCharacterHubViewModel @Inject constructor(
         }
     }
 
-    private fun summaryCacheKey(bookId: Long, key: String, raw: String): String =
-        "$bookId:$key:${raw.hashCode()}"
+    fun openAnchorGenerator(card: UnifiedCharacterCard) {
+        val bookId = currentBookId; if (bookId <= 0L || card.isNarrator) return
+        anchorGenerator.openForCharacter(bookId, card, _state.value.looks.filter { it.characterKey == card.characterKey }.maxByOrNull { it.sinceChapter })
+    }
+    fun onAnchorPortraitCommitted(characterKey: String, characterName: String, path: String) {
+        val msg = context.getString(R.string.v141_anchor_notice_locked, characterName.trim().ifBlank { characterKey })
+        _state.update { s -> s.copy(cards = s.cards.map { if (it.characterKey == characterKey) it.copy(visualAnchorPath = path) else it }, notice = msg, error = null) }
+    }
+    private fun summaryCacheKey(bookId: Long, key: String, raw: String): String = "$bookId:$key:${raw.hashCode()}"
 
     private fun scheduleEnglishSummaryTranslations(bookId: Long, cards: List<UnifiedCharacterCard>) {
         cards.forEach { card ->
@@ -491,7 +492,6 @@ class UnifiedCharacterHubViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        wardrobeJob?.cancel()
-        systemTtsSpeaker.stop()
+        wardrobeJob?.cancel(); anchorGenerator.onCleared(); systemTtsSpeaker.stop()
     }
 }
