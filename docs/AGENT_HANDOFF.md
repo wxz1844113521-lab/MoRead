@@ -1,6 +1,33 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-25 · 收官轮：紧凑角色名片 + 灵动听书 7 项修复 + SceneWeave 第三批全绿已发包）
+## 当前快照（2026-12-25 · 七大真机体验专项精修全绿已发包）
+
+- **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
+- **最新关键提交（`fork/main`）**：基线 `495faa0` → 七大精修主实现 `417a180` → `StageScreen` 声景参数透传修复 `c6fb80e` → 测试配方序列化修复 `baf0b8a` → 音色库双语外置与改图芯片紧凑化 `dc5b89f` → 硬编码基线收紧 `11e7d0a` → 3 个单测断言/参数对齐 `d6d98fc`（`[skip ci]`，对应最新 APK）→ 本次交接账本同步（`[skip ci]`）。
+- **云端验证与 APK 发布（全部全绿 `success`）**：
+  - 全量 UI 预览与硬编码棘轮：`run #51710472229`（`11e7d0a`，**11 套件 / 98/98 全过：0 失败 / 0 错误**）：含 `V139PolishUiPreviewTest`(12/12)、`HardcodedTextRatchetTest`(2/2) 及全部既有 `*Ui*PreviewTest`。
+  - 定向单测回归 + Performance APK 发布：`run #51714546306`（`d6d98fc`，attempt 1 **全绿 `success`**；**10 套件 / 53/53 全过：0 失败 / 0 错误**）：`MimoFishTtsClientTest`(10/10)、`MoonDockAuditFixesTest`(7/7)、`HardcodedTextRatchetTest`(2/2)、`CharacterCardSplitAndMigrationTest`(6/6)、`SceneWeaveBatch3LogicTest`(4/4)、`ReaderArtInlineEditTest`(6/6)、`ReaderInlineArtControllerTest`(5/5)、`V139PolishLogicTest`(7/7)、`VnScreenPlaybackTest`(1/1)、`VnStageUiTest`(5/5)。
+  - **最新预览包（`v1.39-preview`）**：`MoRead-v1.39-preview-performance.apk`（**28.70 MB / 30,098,027 字节**，更新于 `2026-12-25T03:23:16Z`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+- **本轮总交付（7 项专项精修，零 Room 表变更）**：
+  1. **视觉小说模式**：移除图片单击全屏，恢复左 28%/右翻页与长按/顶栏小图标看大图；底栏重排为 `隐框 · 自动 | 朗读 · 调教 | < >` 并加大安全边距与 ≥40dp 热区；清理左上角多余提示；开启自动+跟读时等待语音播完停顿半拍翻拍，并后台静默预加载后 1～2 句。
+  2. **统一环境声景 & MoonDock 四端打通**：协调 `StageSoundController` 与 `TheaterAmbientController` 互斥防双播；剧场补齐人声压低（ducking）与本地音频导入；VN 接入默认柔和声景，正文/听书默认关；四端共享演播风格/音色池/多版调教与语音缓存；正文点句浮条加轻「连读」，单句调教加默认折叠「改读音（仅影响朗读）」；核实 Fish `s3-pro` / `s3-pro-free` / `s2.1-pro` / `s2-pro` 全走自由提示通道并更新提示词。
+  3. **独立听书页瘦身**：收小封面与纵向段距，移除演播风格常驻灰说明，将演播风格与环境声景压为紧凑玻璃单行，390×844 下底部 `1.0× / 定时 / 多角色` 三胶囊完整显示无裁切。
+  4. **语音朗读设置页重设计**：保持「系统 TTS / AI TTS」简洁双态；云端连接收敛为摘要行点击进 `MoReadBottomSheet` 编辑；声音与剧场偏好排成整洁纸墨单行（原地试听、音色总数、演播风格、环境声景、语速/音量/音调滚轮、缓存清理）。
+  5. **音色库批量管理 + 试听升级**：右上角「管理」+ 长按多选，支持全选/反选/批量归类（11 类滚轮）/批量常用/批量删除（确认弹窗）；单活试听即时切换，默认自然中文小说对白，支持当前服务商/全部切换。
+  6. **插图体验两项修复**：原地微调改为中文大字编辑优先（老图自动翻译并缓存，英文收起在底部高级折叠栏）；除「换画风」外，`inlineRecipeFor` 严格保留原图画风预设、固定前缀、参数及角色参考图，精简改写提示词提速保画风。
+  7. **角色页面 4 处细节**：摘要自动去重；未绑定声线改为「绑声线」文字胶囊直开选择器；老英文摘要优先转中文展示；顶部已有建议条时去掉 `•••` 重复红点。
+- **门禁与预览核对**：
+  - `py -3 scripts/check_governance.py` PASS（2074 源码文件，0 违规；零 Room 表变更；`strings_v139_polish.xml` 中英 95/95 对齐；`TtsSettingsScreen.kt` 硬编码中文清零，`TtsVoiceLibraryScreen.kt` 41→37）。
+  - 12 张 `v139-polish` 亮/暗双主题渲染预览（含 `dc5b89f` 更新后的 `05_inline_art_zh_light/dark.png` 芯片一行对齐）均已逐张目视核对：零截断、零重叠。
+- **备注 / 下一步**：
+  - `baf0b8a`、`dc5b89f`、`11e7d0a`、`d6d98fc` 及本次快照经 GitHub REST API 直接提交至 `fork/main`；下次本机操作前建议先执行 `git fetch fork main && git reset --hard fork/main` 同步本地 HEAD。
+  - 可直接下载覆盖安装 `v1.39-preview` 预览包，真机重点体验：VN 翻页与底栏防误触、瘦身听书页底栏、TTS 新设置页、音色批管、中文原地微调（锁画风）、角色卡去重与绑声线。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-25 · 收官轮：紧凑角色名片 + 灵动听书 7 项修复 + SceneWeave 第三批全绿已发包）
 
 - **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。
 - **最新关键提交（`fork/main`）**：第二批交接基线 `0f9097c` → 收官轮主实现 `8e1c0a6` → `StageBacklogContent` 冗余导入修复 `56ba1b5` → 单测参数下标/mock/无障碍文案对齐 `69c8a3d`（`[skip ci]`）→ 首版交接同步 `e8c1a62`（`[skip ci]`，对应最新 APK）→ 本次发包账本同步（`[skip ci]`）。
