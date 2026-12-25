@@ -143,7 +143,7 @@ class V141TtsAndStageBugfixTest {
     @Test
     fun `长句与系统分片不会腰斩UTF16代理对且拒绝非正上限`() {
         val emoji = "\uD83D\uDE00" // 😀
-        val text = "甲乙丙$emoji丁戊己"
+        val text = "甲乙丙${emoji}丁戊己"
         val spans = SentenceSegmenter.segment(text, maxChars = 4)
         spans.forEach { span ->
             val chunk = text.substring(span.start, span.end)
