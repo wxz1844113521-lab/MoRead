@@ -70,6 +70,10 @@ object StPresetFrozenPrompt {
         val isNsfwShot = input.recipe.nsfw || NsfwPromptSanitizer.containsNsfwSignal(
             listOf(positive, image.sceneComposition, characters.joinToString(", ")).joinToString(", ")
         )
+        if (isNsfwShot) {
+            positive = NsfwPromptSanitizer.stripConflictingSfwTags(positive)
+            characters = characters.map(NsfwPromptSanitizer::stripConflictingSfwTags)
+        }
         val rawUcSlots = sortedCharacters.map { uc ->
             val sanitized = sanitizeUc(uc.uc, capabilities)
             if (isNsfwShot) NsfwPromptSanitizer.sanitizeNegativePrompt(sanitized) else sanitized
@@ -439,19 +443,15 @@ object StPresetFrozenPrompt {
     private fun stripCharacterPrefix(uc: String): String =
         uc.trim().replace(Regex("^第\\s*\\d+\\s*个?角色\\s*[:：]\\s*"), "").trim()
 
-    /** 非多语言模型下静默过滤模型抄进 `<uc>` 的中文占位词（如“路人屏蔽”），避免整张图失败。 */
+    /** 过滤中文占位词及明显正向人物/画质/性格污染词，避免误放进 `<uc>` 把人脸画糊。 */
     private fun sanitizeUc(uc: String, caps: ImageCapabilities): String {
-        if (caps.multilingual) return stripCharacterPrefix(uc)
-        val stripped = normalizeStPromptText(stripCharacterPrefix(uc), multilingual = false, tags = caps.tags)
+        val stripped = if (caps.multilingual) stripCharacterPrefix(uc)
+        else normalizeStPromptText(stripCharacterPrefix(uc), multilingual = false, tags = caps.tags)
         if (stripped.isEmpty()) return stripped
-        return stripped.split(',', '，', '\n')
-            .map(String::trim)
-            .filter { segment ->
-                segment.isNotEmpty() && segment.none {
-                    Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN
-                }
-            }
-            .joinToString(", ")
+        return stripped.split(',', '，', '\n').map(String::trim).filter { segment ->
+            segment.isNotEmpty() && !NsfwPromptSanitizer.isPositiveUcPollution(segment) &&
+                (caps.multilingual || segment.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN })
+        }.joinToString(", ")
     }
 
     private val CENTER = Regex("""(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)""")

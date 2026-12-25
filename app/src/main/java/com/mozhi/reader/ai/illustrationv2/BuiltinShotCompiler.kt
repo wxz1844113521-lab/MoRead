@@ -195,9 +195,12 @@ object BuiltinShotCompiler {
             } else if (comicPanelMode.isMultiPanel) {
                 add(ComicPanelPromptSupport.layoutSentenceFor(comicPanelMode))
             }
+            add(shot.scene)
+            add(shot.composition.shot)
+            add(shot.composition.camera)
             add(shot.interaction)
         }
-        val p3Parts = listOf(shot.scene, shot.composition.shot, shot.composition.camera, shot.composition.layout, shot.composition.lighting)
+        val p3Parts = listOf(shot.composition.layout, shot.composition.lighting)
         val cleanP0 = if (useTags) splitTags(p0Parts).joinToString(", ") else joinNatural(p0Parts)
         val cleanP3 = if (useTags) splitTags(p3Parts).joinToString(", ") else joinNatural(p3Parts)
         val budgetedPositive = NovelAiPromptBudgeter.budget(
@@ -375,8 +378,8 @@ object BuiltinShotCompiler {
             }
             if (plan.appearance.isNotBlank()) appearanceParts += plan.appearance
             if (!nude) {
-                if (usableBaseline(match.outfit)) outfitParts += match.outfit
                 if (plan.outfit.isNotBlank()) outfitParts += plan.outfit
+                else if (usableBaseline(match.outfit)) outfitParts += match.outfit
             } else if (plan.outfit.isNotBlank() && !sameTagSet(plan.outfit, match.outfit)) {
                 outfitParts += plan.outfit
             }
@@ -415,19 +418,17 @@ object BuiltinShotCompiler {
         if (genders.isEmpty()) return listOf("no humans")
         var girls = 0
         var boys = 0
-        var others = 0
         genders.forEach { gender ->
             when (genderKind(gender)) {
                 GenderKind.GIRL -> girls++
                 GenderKind.BOY -> boys++
-                GenderKind.OTHER -> others++
+                GenderKind.OTHER -> Unit
             }
         }
-        val tags = ArrayList<String>()
+        val tags = ArrayList<String>(2)
         if (girls == 1) tags += "1girl" else if (girls > 1) tags += "${girls}girls"
         if (boys == 1) tags += "1boy" else if (boys > 1) tags += "${boys}boys"
-        if (others == 1) tags += "1other" else if (others > 1) tags += "${others}others"
-        return if (tags.isEmpty()) listOf("no humans") else tags
+        return tags
     }
 
     private fun genderKind(raw: String): GenderKind {

@@ -19,6 +19,37 @@ import com.mozhi.reader.core.media.ImagePurpose
 object ReaderInlineArtPrompts {
     private val FULL_WIDTH_NOTE = Regex("（[^（）]*）")
     private val SPACES = Regex("[ \\t]+")
+    private val WEIGHT_WRAPPER_REGEX = Regex("""^\s*(?:\d+(?:\.\d+)?\s*::\s*)?(.*?)(?:\s*::)?\s*$""")
+    private val NO_HUMANS_TAG_REGEX = Regex("""^no\s+humans?$""", RegexOption.IGNORE_CASE)
+    private val SOLO_TAG_REGEX = Regex("""^solo(?:[ _]focus)?$""", RegexOption.IGNORE_CASE)
+    private val NATURAL_COUNT_TOKEN_REGEX = Regex("""\b(\d+)\s*(?:girls?|boys?)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Keeps [base]'s frozen character slots for same-scene tweaks, wardrobe swaps, and style swaps,
+     * while clearing stale slots when [newPositive] explicitly declares a conflicting headcount
+     * (e.g. `no humans`, `solo` with 2+ slots, or explicit count != `frozenCharacterPrompts.size`).
+     */
+    fun shouldKeepFrozenCharacterSlots(
+        base: ImageRecipe,
+        newPositive: String,
+        preserveStyleAndRefs: Boolean
+    ): Boolean {
+        if (!preserveStyleAndRefs || base.frozenCharacterPrompts.isEmpty()) return false
+        val slotCount = base.frozenCharacterPrompts.size
+        val positive = newPositive.trim()
+        if (positive.isEmpty()) return true
+        val tokens = splitTopLevelPromptTokens(positive)
+            .map { WEIGHT_WRAPPER_REGEX.matchEntire(it.trim())?.groupValues?.get(1)?.trim() ?: it.trim() }
+            .flatMap { it.split(',', '，', '\n') }
+            .map { it.trim('(', ')', '[', ']', '{', '}', ' ').lowercase() }
+            .filter(String::isNotEmpty)
+        if (tokens.any { NO_HUMANS_TAG_REGEX.matches(it) }) return false
+        if (slotCount > 1 && tokens.any { SOLO_TAG_REGEX.matches(it) }) return false
+        val declaredCount = tokens.sumOf { token ->
+            NATURAL_COUNT_TOKEN_REGEX.findAll(token).sumOf { match -> match.groupValues[1].toIntOrNull() ?: 0 }
+        }
+        return declaredCount == 0 || declaredCount == slotCount
+    }
 
     /** 剥离全角括号（…）备注（支持嵌套），保留换行并把每行空白与首尾残留逗号收紧。 */
     fun stripFullWidthNotes(text: String): String {
@@ -189,6 +220,7 @@ object ReaderInlineArtPrompts {
         val effectiveSize = if (panelMode.isMultiPanel) {
             ComicPanelPromptSupport.preferredCanvasSize(panelMode, base.size)
         } else base.size
+        val keepFrozenSlots = shouldKeepFrozenCharacterSlots(base, positive, preserveStyleAndRefs)
         return base.copy(
             style = if (preserveStyleAndRefs) {
                 base.style.copy(negative = negativeOverride ?: base.style.negative)
@@ -220,9 +252,9 @@ object ReaderInlineArtPrompts {
             editStrength = null,
             taskInstruction = "",
             useAdvancedRules = false,
-            frozenCharacterPrompts = if (preserveStyleAndRefs) base.frozenCharacterPrompts else emptyList(),
-            characterCenters = if (preserveStyleAndRefs) base.characterCenters else emptyList(),
-            characterNegativePrompts = if (preserveStyleAndRefs) base.characterNegativePrompts else emptyList(),
+            frozenCharacterPrompts = if (keepFrozenSlots) base.frozenCharacterPrompts else emptyList(),
+            characterCenters = if (keepFrozenSlots) base.characterCenters else emptyList(),
+            characterNegativePrompts = if (keepFrozenSlots) base.characterNegativePrompts else emptyList(),
             savedAudit = null,
             editSourceVersion = null,
             planStatus = ImagePlanStatus.READY,
@@ -323,6 +355,7 @@ object ReaderInlineArtPrompts {
             prompt = positive.ifBlank { art.prompt }
         )
         val mergedNegative = if (isNsfw) NsfwPromptSanitizer.sanitizeNegativePrompt(rawMergedNegative) else rawMergedNegative
+        val keepFrozenSlots = shouldKeepFrozenCharacterSlots(base, positive, preserveStyleAndRefs = true)
         val keptRefs = base.references.filter { it.kind == ReferenceKind.CHARACTER }
         val keptRefVersions = base.referenceVersions.filterKeys { key -> keptRefs.any { it.assetId == key } }
         return base.copy(
@@ -350,9 +383,9 @@ object ReaderInlineArtPrompts {
             editStrength = null,
             taskInstruction = "",
             useAdvancedRules = false,
-            frozenCharacterPrompts = base.frozenCharacterPrompts,
-            characterCenters = base.characterCenters,
-            characterNegativePrompts = base.characterNegativePrompts,
+            frozenCharacterPrompts = if (keepFrozenSlots) base.frozenCharacterPrompts else emptyList(),
+            characterCenters = if (keepFrozenSlots) base.characterCenters else emptyList(),
+            characterNegativePrompts = if (keepFrozenSlots) base.characterNegativePrompts else emptyList(),
             savedAudit = null,
             editSourceVersion = null,
             planStatus = ImagePlanStatus.READY,

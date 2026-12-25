@@ -1,13 +1,18 @@
 package com.mozhi.reader.core.illustrationv2.host
 
 import com.mozhi.reader.ai.director.MultiCharacterInteractionSupport
+import com.mozhi.reader.ai.director.MultiCharacterProfile
+import com.mozhi.reader.ai.illustrationv2.CharacterSnapshot
 import com.mozhi.reader.ai.illustrationv2.FrozenPrompt
+import com.mozhi.reader.ai.illustrationv2.PlannedShot
 import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.ShotVersion
 import com.mozhi.reader.ai.illustrationv2.fingerprint
 import com.mozhi.reader.ai.illustrationv2.generateSingleApprovedShot
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt
+import com.mozhi.reader.ai.stpreset.stImageForShot
+import com.mozhi.reader.core.illustration.vision.CharacterCardMeta
 import com.mozhi.reader.core.illustration.automation.ChapterImagePriorityGate
 import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
@@ -68,6 +73,20 @@ internal suspend fun processSingleStreamingShot(
                     changed = false
                 )
             }
+            val cardMetaByKey = runCatching { runtime.characterCards.cardsForBook(session.input.bookId) }
+                .getOrDefault(emptyMap())
+            val shotImageKeys = runCatching { stImageForShot(session.input, shot).characterKeys }
+                .getOrDefault(emptyList())
+            val selectionKeys = runCatching { frozen.recipe.hostSelections().map { it.characterKey } }
+                .getOrDefault(emptyList())
+            val multiProfiles = buildStreamingMultiCharacterProfiles(
+                slotCount = maxOf(repaired.characters.size, shotImageKeys.size, shot.characterKeys.size),
+                shotKeys = shotImageKeys.ifEmpty { shot.characterKeys },
+                cast = frozen.recipe.cast,
+                snapshots = session.input.characterSnapshot,
+                selectionKeys = selectionKeys,
+                cardMetaByKey = cardMetaByKey
+            )
             val refinedCandidate = MultiCharacterInteractionSupport.refineShot(
                 positive = repaired.positive,
                 characters = repaired.characters,
@@ -75,6 +94,7 @@ internal suspend fun processSingleStreamingShot(
                     list.firstOrNull()?.let { "${it.x},${it.y}" }.orEmpty()
                 },
                 characterNegatives = repaired.characterNegatives,
+                profiles = multiProfiles,
                 perCharacterPrompt = caps.perCharacterPrompt,
                 useTags = caps.tags,
                 multilingual = caps.multilingual,
@@ -258,5 +278,54 @@ private suspend fun markShotFailed(
     }
 }
 
-private fun com.mozhi.reader.ai.illustrationv2.PlannedShot.activeVersionOrNull() =
+private fun PlannedShot.activeVersionOrNull() =
     versions.firstOrNull { it.id == activeVersionId }
+
+internal fun buildStreamingMultiCharacterProfiles(
+    slotCount: Int,
+    shotKeys: List<String>,
+    cast: List<com.mozhi.reader.ai.media.LookSpec>,
+    snapshots: List<CharacterSnapshot>,
+    selectionKeys: List<String> = emptyList(),
+    cardMetaByKey: Map<String, CharacterCardMeta> = emptyMap()
+): List<MultiCharacterProfile> {
+    if (slotCount <= 0) return emptyList()
+    val castByKey = cast.associateBy { it.characterKey }
+    val snapshotByKey = snapshots.associateBy { it.key }
+    return (0 until slotCount).map { idx ->
+        val key = shotKeys.getOrNull(idx)?.trim().orEmpty()
+            .ifBlank { cast.getOrNull(idx)?.characterKey?.trim().orEmpty() }
+            .ifBlank { selectionKeys.getOrNull(idx)?.trim().orEmpty() }
+        val castLook = if (key.isNotEmpty()) castByKey[key] else cast.getOrNull(idx)
+        val snapshot = if (key.isNotEmpty()) snapshotByKey[key] else null
+        val cardGender = if (key.isNotEmpty()) cardMetaByKey[key]?.gender.orEmpty() else ""
+        val gender = resolveProfileGender(
+            cardGender = cardGender,
+            hints = listOfNotNull(castLook?.tags, castLook?.natural, snapshot?.appearance)
+        )
+        MultiCharacterProfile(
+            key = key,
+            name = castLook?.name?.ifBlank { snapshot?.name.orEmpty() }.orEmpty().ifBlank { snapshot?.name.orEmpty() },
+            gender = gender
+        )
+    }
+}
+
+private fun resolveProfileGender(cardGender: String, hints: List<String>): String {
+    val normalizedCard = cardGender.trim().uppercase()
+    when (normalizedCard) {
+        CharacterCardMeta.GENDER_FEMALE -> return "girl"
+        CharacterCardMeta.GENDER_MALE -> return "boy"
+    }
+    val combined = hints.joinToString(" ").lowercase()
+    val hasGirl = STREAMING_GIRL_HINT_REGEX.containsMatchIn(combined)
+    val hasBoy = STREAMING_BOY_HINT_REGEX.containsMatchIn(combined)
+    return when {
+        hasGirl && !hasBoy -> "girl"
+        hasBoy && !hasGirl -> "boy"
+        else -> ""
+    }
+}
+
+private val STREAMING_GIRL_HINT_REGEX = Regex("""\b(?:girl|girls|female|woman|women)\b|少女|女孩|女性|女子""")
+private val STREAMING_BOY_HINT_REGEX = Regex("""\b(?:boy|boys|male|man|men)\b|少年|男孩|男性|男子""")
