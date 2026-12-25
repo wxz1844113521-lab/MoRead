@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Stage voice floating overlay -->
+    <string name="stage_speech_tune">Tune</string>
+    <string name="stage_speech_change_voice">Voice</string>
+    <string name="stage_speech_follow">Follow</string>
+    <string name="stage_speech_follow_on">Stop</string>
+    <string name="stage_speech_stop">Stop</string>
+    <string name="stage_speech_cancel">Cancel</string>
+    <string name="stage_speech_narrator">Narrator</string>
+    <string name="stage_speech_synthesizing">Synthesizing…</string>
+    <string name="stage_speech_speaking">Speaking</string>
+    <string name="stage_speech_preparing">Preparing…</string>
+    <string name="stage_speech_version_tag">Take %1$d</string>
+    <string name="stage_speech_cd_open_tune">Long press to tune this line</string>
+
+    <!-- Stage sound tab quick controls -->
+    <string name="stage_sound_tts_speed">Reading speed</string>
+    <string name="stage_sound_tts_speed_hint">Shared with global speech speed for dialogue and narration</string>
+    <string name="stage_sound_tts_speed_value">%1$s×</string>
+    <string name="stage_sound_roles_title">Book character voices</string>
+    <string name="stage_sound_roles_subtitle">Manage cast and narrator voices without leaving Stage</string>
+    <string name="stage_sound_follow_hint">Streams live character voices and prefetches the next 2 beats even without an audiobook</string>
+</resources>

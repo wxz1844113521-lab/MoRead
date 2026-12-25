@@ -240,7 +240,10 @@ internal fun StageSettingsSheet(
     narrationStyle: com.mozhi.reader.core.speech.NarrationStyle? = null,
     onNarrationStyleChange: ((com.mozhi.reader.core.speech.NarrationStyle) -> Unit)? = null,
     customAudioName: String = "",
-    onImportLocalAmbient: ((android.net.Uri) -> Unit)? = null
+    onImportLocalAmbient: ((android.net.Uri) -> Unit)? = null,
+    ttsSettings: com.mozhi.reader.core.speech.TtsSettings? = null,
+    onTtsSpeedChange: ((Float) -> Unit)? = null,
+    onOpenAudiobookRoles: (() -> Unit)? = null
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     MoReadBottomSheet(onDismissRequest = onDismiss) {
@@ -276,7 +279,10 @@ internal fun StageSettingsSheet(
                     narrationStyle = narrationStyle,
                     onNarrationStyleChange = onNarrationStyleChange,
                     customAudioName = customAudioName,
-                    onImportLocalAmbient = onImportLocalAmbient
+                    onImportLocalAmbient = onImportLocalAmbient,
+                    ttsSettings = ttsSettings,
+                    onTtsSpeedChange = onTtsSpeedChange,
+                    onOpenAudiobookRoles = onOpenAudiobookRoles
                 )
             }
         }
@@ -593,13 +599,16 @@ private fun StageTabAtmosphere(settings: StageSettings, reduceMotion: Boolean, o
 
 /** 声景：总开关、环境声与配乐两档音量、提示音（不添加第二个氛围音轨开关）。 */
 @Composable
-private fun StageTabSound(
+internal fun StageTabSound(
     settings: StageSettings,
     onChange: ((StageSettings) -> StageSettings) -> Unit,
     narrationStyle: com.mozhi.reader.core.speech.NarrationStyle? = null,
     onNarrationStyleChange: ((com.mozhi.reader.core.speech.NarrationStyle) -> Unit)? = null,
     customAudioName: String = "",
-    onImportLocalAmbient: ((android.net.Uri) -> Unit)? = null
+    onImportLocalAmbient: ((android.net.Uri) -> Unit)? = null,
+    ttsSettings: com.mozhi.reader.core.speech.TtsSettings? = null,
+    onTtsSpeedChange: ((Float) -> Unit)? = null,
+    onOpenAudiobookRoles: (() -> Unit)? = null
 ) {
     val audioPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -628,12 +637,17 @@ private fun StageTabSound(
                 }
             )
         }
-        // 配音不归声景管：没开环境声与配乐，也可以只听有声书的配音。
+        // 配音不归声景管：没开环境声与配乐，也可以只听有声书或实时跟读配音。
         MoReadSwitchRow(
             title = stringResource(R.string.stage_settings_voice_over),
-            subtitle = stringResource(R.string.stage_settings_voice_over_hint),
+            subtitle = stringResource(R.string.stage_sound_follow_hint),
             checked = settings.voiceOver,
             onCheckedChange = { value -> onChange { it.copy(voiceOver = value) } }
+        )
+        StageSoundVoiceExtras(
+            ttsSettings = ttsSettings,
+            onTtsSpeedChange = onTtsSpeedChange,
+            onOpenAudiobookRoles = onOpenAudiobookRoles
         )
         MoReadSwitchRow(
             title = stringResource(R.string.stage_settings_speak_buttons),

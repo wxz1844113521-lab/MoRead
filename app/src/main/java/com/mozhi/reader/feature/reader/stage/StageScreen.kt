@@ -184,6 +184,7 @@ fun StageScreen(
     val speechState by speechViewModel.uiState.collectAsStateWithLifecycle()
     val settings by viewModel.stageSettings.collectAsStateWithLifecycle()
     val readerSettings by viewModel.readerSettings.collectAsStateWithLifecycle()
+    val ttsSettings by viewModel.ttsSettings.collectAsStateWithLifecycle()
     val portraits by viewModel.portraits.collectAsStateWithLifecycle()
     val palette = stagePalette(settings.theme, readerPalette(readerSettings, isDarkTheme()))
     val fonts = rememberStageFonts(readerSettings, settings.typeface, settings.brush)
@@ -200,12 +201,11 @@ fun StageScreen(
     val controls = remember { StageControls() }
     val sound = rememberStageSound()
     val voice = rememberStageVoice()
-    // 舞台里只允许一句在响：换句、换拍或退出都先停掉上一句。
+    val speechSession = rememberStageSpeechSession(voice, viewModel, speechViewModel)
     val speakingKey = remember(speechState.tapSpeak, speechState.isWorking, speechState.isPlaying) {
         speechState.tapSpeak?.takeIf { speechState.isWorking || speechState.isPlaying }
             ?.let { stageSpeakingKey(it.speaker, it.text) }
     }
-    LaunchedEffect(state.index, state.chapterGeneration) { speechViewModel.stopAudio() }
     LaunchedEffect(speechViewModel, context) {
         speechViewModel.events.collect { event ->
             when (event) {
@@ -222,10 +222,8 @@ fun StageScreen(
         imageWasWorking = speechState.isImageWorking
     }
     val exit: () -> Unit = {
-        controls.auto = false
-        controls.skipping = false
-        viewModel.flushProgress()
-        onExit(viewModel.exitRequest())
+        controls.auto = false; controls.skipping = false; speechSession.stopAll(clearFollow = true)
+        viewModel.flushProgress(); onExit(viewModel.exitRequest())
     }
     /** 舞台生图：按当前这一镜的原文取词，先停朗读免得叠音。 */
     val stageScope = rememberCoroutineScope()
@@ -237,7 +235,7 @@ fun StageScreen(
             controls.toast = context.getString(R.string.stage_image_empty)
             return@generateImage
         }
-        speechViewModel.stopAudio()
+        speechSession.stopAll(clearFollow = true)
         // 同一屏已经画过就直接复看，不必为同一段原文再付一次生成费用。
         val screenKey = "${source.chapterIndex}:${source.charOffset}:${source.selection.hashCode()}"
         // 同一屏正在画：只把面板打开看进度，不能重开一次请求再付一次费用。
@@ -275,28 +273,19 @@ fun StageScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> viewModel.onResumed()
-                Lifecycle.Event.ON_PAUSE -> {
-                    controls.auto = false
-                    controls.skipping = false
-                    viewModel.onPaused()
-                }
+                Lifecycle.Event.ON_PAUSE -> { controls.auto = false; controls.skipping = false; speechSession.stopAll(clearFollow = true); viewModel.onPaused() }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) viewModel.onResumed()
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            viewModel.onPaused()
-            speechViewModel.stopAudio()
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer); viewModel.onPaused(); speechSession.stopAll(clearFollow = true) }
     }
     BackHandler {
         when {
-            controls.guideOpen -> {
-                controls.guideOpen = false
-                viewModel.updateSettings { it.copy(guideSeen = true) }
-            }
+            controls.guideOpen -> { controls.guideOpen = false; viewModel.updateSettings { it.copy(guideSeen = true) } }
+            speechSession.voiceCatalog != null -> speechSession.voiceCatalog = null
+            speechSession.tuneRoles != null -> speechSession.tuneRoles = null
             controls.backlogOpen -> controls.backlogOpen = false
             controls.catalogOpen -> controls.catalogOpen = false
             controls.settingsOpen -> controls.settingsOpen = false
@@ -322,7 +311,7 @@ fun StageScreen(
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalStagePortraits provides if (settings.showPortraits) portraits else emptyMap()
             ) {
-                StageCharacterHost(viewModel, palette, onOpen = { controls.auto = false; controls.skipping = false; voice?.stop(); speechViewModel.stopAudio() },
+                StageCharacterHost(viewModel, palette, onOpen = { controls.auto = false; controls.skipping = false; speechSession.stopAll(clearFollow = true) },
                     onOpenAudiobookRoles = onOpenAudiobookRoles, onOpenIllustrationCenter = onOpenIllustrationCenter) {
                 StageStage(
                     chapter, state, settings, readerSettings, palette, fonts, reduceMotion, controls, viewModel, exit,
@@ -331,29 +320,14 @@ fun StageScreen(
                         viewModel.updateSettings { it.copy(sound = next) }
                         controls.toast = if (next) soundOn else soundOff
                     },
-                    onThunder = { delayMillis -> sound.thunder(delayMillis) },
-                    onTitleImpact = { sound.cue(StageSoundCue.INK_DROP) },
-                    onCue = sound::cue,
-                    voice = voice,
-                    speechState = speechState,
-                    speakingKey = speakingKey,
-                    onGenerateImage = generateStageImage,
-                    onRerollImage = speechViewModel::rerollImage, onRewrite = speechViewModel::previewImagePrompt,
+                    onThunder = { delayMillis -> sound.thunder(delayMillis) }, onTitleImpact = { sound.cue(StageSoundCue.INK_DROP) },
+                    onCue = sound::cue, voice = voice, speechState = speechState, speakingKey = speakingKey,
+                    onGenerateImage = generateStageImage, onRerollImage = speechViewModel::rerollImage, onRewrite = speechViewModel::previewImagePrompt,
                     onCancelImage = speechViewModel::cancelOperation, onKeepImage = speechViewModel::keepCurrentImage,
                     onRetryImage = speechViewModel::retryImage, onRegenerateImage = speechViewModel::regenerateImage,
-                    onSpeak = { beat ->
-                        val speaker = beat.speaker?.label
-                        val key = stageSpeakingKey(speaker, beat.text)
-                        if (speakingKey == key) speechViewModel.stopAudio()
-                        else {
-                            // 手动读这一句时先让出声道，免得和「配音跟读」叠在一起。
-                            voice?.stop()
-                            speechViewModel.speakSentence(
-                                viewModel.bookId, chapter.index, beat.text, speaker,
-                                speaker?.let(viewModel::characterKeyForSpeaker)
-                            )
-                        }
-                    },
+                    onSpeak = { beat -> speechSession.toggleSpeak(beat, chapter.index, speakingKey) { controls.auto = false; speechSession.liveFollowActive = false } },
+                    speechSession = speechSession, speechViewModel = speechViewModel, ttsSettings = ttsSettings,
+                    onOpenAudiobookRoles = { onOpenAudiobookRoles(viewModel.bookId, "") },
                     narrationStyle = theaterSettings.narrationStyle, onNarrationStyleChange = theaterViewModel::setNarrationStyle,
                     customAudioName = theaterSettings.ambientCustomAudioName,
                     onImportLocalAmbient = { uri -> theaterViewModel.importLocalAmbient(uri,
@@ -362,14 +336,7 @@ fun StageScreen(
                 )
             }
             }
-            StageSoundBinding(
-                sound = sound,
-                settings = settings,
-                chapter = chapter,
-                index = state.index,
-                speechActive = speakingKey != null || speechState.isPlaying,
-                customAudioPath = theaterSettings.ambientCustomAudioPath
-            )
+            StageSoundBinding(sound, settings, chapter, state.index, shouldDuckStageAmbience(voice.isPlaying, speakingKey != null || speechState.isPlaying), theaterSettings.ambientCustomAudioPath)
         }
         StageLightsUp()
     }
@@ -417,6 +384,10 @@ private fun BoxScope.StageStage(
     onCancelImage: () -> Unit = {}, onKeepImage: () -> Unit = {},
     onRetryImage: () -> Unit = {}, onRegenerateImage: () -> Unit = {},
     onSpeak: (StageBeat) -> Unit = {},
+    speechSession: StageSpeechSession? = null,
+    speechViewModel: ReaderSelectionMediaViewModel? = null,
+    ttsSettings: com.mozhi.reader.core.speech.TtsSettings? = null,
+    onOpenAudiobookRoles: (() -> Unit)? = null,
     narrationStyle: com.mozhi.reader.core.speech.NarrationStyle? = null,
     onNarrationStyleChange: ((com.mozhi.reader.core.speech.NarrationStyle) -> Unit)? = null,
     customAudioName: String = "", onImportLocalAmbient: ((android.net.Uri) -> Unit)? = null
@@ -460,13 +431,8 @@ private fun BoxScope.StageStage(
         }
     }
     val goBack: () -> Unit = {
-        controls.auto = false
-        controls.skipping = false
-        if (index > 0 || chapter.index > 0) {
-            controls.direction = -1
-            controls.nextInstant = true
-            viewModel.previous()
-        }
+        controls.auto = false; controls.skipping = false; speechSession?.stopAll(clearFollow = true)
+        if (index > 0 || chapter.index > 0) { controls.direction = -1; controls.nextInstant = true; viewModel.previous() }
     }
     // 刚打开全屏或刚呼出时先露一下工具栏，几秒不碰就淡出；弹层开着时不收。
     // 第一次收起时轻提示一次怎么叫回来，免得读者以为按钮没了。
@@ -569,38 +535,25 @@ private fun BoxScope.StageStage(
             viewModel.next()
         }
     }
-    // 配音跟读：一拍出现就放从这一拍开始的配音，翻走即停。快进、回看时不放——那是在找位置，不是在听。
-    val voiceClips = remember(chapter.voice, beat, settings.voiceOver) {
-        if (!settings.voiceOver || beat == null) emptyList() else com.mozhi.reader.core.stage.StageVoice.clipsFor(beat, chapter.voice)
-    }
-    var voiceDone by remember(beatKey) { mutableStateOf(voiceClips.isEmpty()) }
-    LaunchedEffect(beatKey, voiceClips, controls.skipping, controls.backlogOpen, controls.catalogOpen) {
-        if (voice == null || voiceClips.isEmpty() || controls.skipping || controls.backlogOpen || controls.catalogOpen) {
-            voiceDone = true
-            return@LaunchedEffect
-        }
-        try { voice.play(voiceClips) } finally { voice.stop(); voiceDone = true }
-    }
+    // 成品配音优先（不重复扣费）；连读或自动+配音跟读无成品时实时合成并预加载后两拍。
+    val speechBlocked = controls.backlogOpen || controls.catalogOpen || controls.settingsOpen || controls.imageOpen || controls.guideOpen || (speechSession?.modalOpen == true)
+    val (voiceDone, hasVoice) = if (speechSession != null && voice != null && speechViewModel != null) {
+        rememberStageVoiceDone(speechSession, voice, chapter, beat, index, beatKey, settings, controls.auto, controls.skipping, speechBlocked, speechState, viewModel, speechViewModel)
+    } else true to false
     val skipStopped = stringResource(R.string.stage_skip_stopped)
     val nextChapterToast = stringResource(R.string.stage_next_chapter_toast)
-    // 自动播放：揭示完成后按字数停留；有配音时等它念完再走。章末卡停一会儿接着下一章。
-    LaunchedEffect(beatKey, controls.auto, revealed, voiceDone, controls.backlogOpen, controls.catalogOpen, controls.settingsOpen) {
-        if (!controls.auto || !revealed || !voiceDone || controls.backlogOpen || controls.catalogOpen || controls.settingsOpen) return@LaunchedEffect
+    val followActive = controls.auto || (speechSession?.liveFollowActive == true)
+    LaunchedEffect(beatKey, followActive, revealed, voiceDone, speechBlocked) {
+        if (!shouldStageAutoAdvance(followActive, revealed, voiceDone, speechBlocked)) return@LaunchedEffect
         if (beat == null) {
             delay(2_000)
-            if (!controls.auto) return@LaunchedEffect
-            if (viewModel.hasNextChapter) {
-                controls.toast = nextChapterToast
-                viewModel.nextChapter()
-            } else {
-                controls.auto = false
-            }
+            if (!controls.auto && speechSession?.liveFollowActive != true) return@LaunchedEffect
+            if (viewModel.hasNextChapter) { controls.toast = nextChapterToast; viewModel.nextChapter() }
+            else { controls.auto = false; speechSession?.liveFollowActive = false }
         } else if (!beat.isSkipped()) {
-            // 念完配音之后只留一小口气，不再按字数整段地停。
-            delay(if (voiceClips.isEmpty()) StageReveal.autoHoldMillis(beat, settings.autoSpeed) else VOICE_TAIL_MS)
-            if (!controls.auto) return@LaunchedEffect
-            controls.direction = 1
-            viewModel.next()
+            delay(if (hasVoice) STAGE_VOICE_TAIL_PAUSE_MS else StageReveal.autoHoldMillis(beat, settings.autoSpeed))
+            if (!controls.auto && speechSession?.liveFollowActive != true) return@LaunchedEffect
+            controls.direction = 1; viewModel.next()
         }
     }
     // 快进：只快进到读过的地方，未读处停下。
@@ -675,22 +628,11 @@ private fun BoxScope.StageStage(
                 }
             }
             .stageGestures(
-                onAdvance = {
-                    controls.auto = false
-                    if (settings.fullscreen) controls.chromeShown = false
-                    advance()
-                },
+                onAdvance = { controls.auto = false; speechSession?.stopAll(clearFollow = true); if (settings.fullscreen) controls.chromeShown = false; advance() },
                 onPrevious = goBack,
-                onSwipeUp = {
-                    // 全屏演出先呼出工具栏，再上滑打开回看。
-                    if (settings.fullscreen && !controls.chromeShown) controls.chromeShown = true
-                    else { controls.auto = false; controls.backlogOpen = true }
-                },
+                onSwipeUp = { if (settings.fullscreen && !controls.chromeShown) controls.chromeShown = true else { controls.auto = false; speechSession?.stopAll(clearFollow = true); controls.backlogOpen = true } },
                 onExit = exit,
-                onSkipping = { skipping ->
-                    controls.auto = false
-                    controls.skipping = skipping
-                }
+                onSkipping = { skipping -> controls.auto = false; if (skipping) speechSession?.stopAll(clearFollow = true); controls.skipping = skipping }
             )
     ) {
         Column(
@@ -754,10 +696,9 @@ private fun BoxScope.StageStage(
                     when (shot.kind) {
                         StageShotKind.FLOW -> StageFlowPage(
                             shot, plan, beats, presentations, upTo, shotClock, still, settings, palette, fonts, names, typography, reduceMotion,
-                            cue = live && revealed && !controls.auto && !controls.skipping,
-                            onSpeak = onSpeak,
-                            speakingKey = speakingKey,
-                            onAdvance = advance
+                            cue = live && revealed && !followActive && !controls.skipping, onSpeak = onSpeak, speakingKey = speakingKey,
+                            onAdvance = { controls.auto = false; speechSession?.stopAll(clearFollow = true); advance() },
+                            onTune = { target -> speechSession?.openTune(target, chapter.index) { controls.auto = false; speechSession.liveFollowActive = false } }
                         )
                         StageShotKind.FIGURE -> StageViewport {
                             if (beats[shot.first].figure == StageFigure.LADDER) {
@@ -770,22 +711,13 @@ private fun BoxScope.StageStage(
                             StageContainerShot(chapter, presentations, shot, upTo, shotClock, still, palette, fonts, names, settings.showAsides, reduceMotion, settings.bookStyles)
                         }
                         StageShotKind.SOLO -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            StageSoloBeat(
-                                beat = beats[shot.first],
-                                presentation = presentations[shot.first],
-                                clock = shotClock,
-                                instant = still,
-                                key = "b:${state.chapterGeneration}:${shot.first}",
-                                palette = palette,
-                                fonts = fonts,
-                                names = names,
-                                settings = settings,
-                                typography = typography,
-                                reduceMotion = reduceMotion,
-                                titleArt = chapter.script.titleArt,
-                                titleInk = chapter.script.titleInk,
-                                onTitleImpact = onTitleImpact
-                            )
+                            val soloBeat = beats[shot.first]
+                            val soloKey = stageSpeakingKey(soloBeat.speaker?.label, soloBeat.text)
+                            StageLineVoiceWrapper(soloBeat, settings.speakButtons, speakingKey != null && speakingKey == soloKey, palette, onSpeak,
+                                { target -> speechSession?.openTune(target, chapter.index) { controls.auto = false; speechSession.liveFollowActive = false } },
+                                { controls.auto = false; speechSession?.stopAll(clearFollow = true); advance() }) {
+                                StageSoloBeat(soloBeat, presentations[shot.first], shotClock, still, "b:${state.chapterGeneration}:${shot.first}", palette, fonts, names, settings, typography, reduceMotion, chapter.script.titleArt, chapter.script.titleInk, onTitleImpact)
+                            }
                         }
                     }
                 } }
@@ -851,6 +783,7 @@ private fun BoxScope.StageStage(
         onCatalog = {
             controls.auto = false
             controls.skipping = false
+            speechSession?.stopAll(clearFollow = true)
             controls.catalogOpen = true
         },
         modifier = Modifier.graphicsLayer { alpha = chromeAlpha }
@@ -863,7 +796,7 @@ private fun BoxScope.StageStage(
         palette = palette,
         fonts = fonts,
         onSound = { onToggleSound() },
-        onBacklog = { controls.auto = false; controls.backlogOpen = true },
+        onBacklog = { controls.auto = false; speechSession?.stopAll(clearFollow = true); controls.backlogOpen = true },
         onImage = {
             val first = controls.imageFirst
             val last = controls.imageLast
@@ -873,60 +806,40 @@ private fun BoxScope.StageStage(
                 onGenerateImage(first, last)
             }
         },
-        onAuto = { controls.auto = !controls.auto; controls.skipping = false },
+        onAuto = { val next = !controls.auto; controls.auto = next; controls.skipping = false; if (!next) speechSession?.stopAll(clearFollow = true) },
         onSkip = {
-            controls.auto = false
-            when {
-                controls.skipping -> controls.skipping = false
-                index < state.skipLimit -> controls.skipping = true
-                else -> controls.toast = skipStopped
-            }
+            controls.auto = false; speechSession?.stopAll(clearFollow = true)
+            when { controls.skipping -> controls.skipping = false; index < state.skipLimit -> controls.skipping = true; else -> controls.toast = skipStopped }
         },
-        onMore = { controls.auto = false; controls.settingsOpen = true },
+        onMore = { controls.auto = false; speechSession?.stopAll(clearFollow = true); controls.settingsOpen = true },
         onTouched = { controls.chromeTouch++ },
         modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = chromeAlpha }
     )
+    if (speechSession != null && voice != null && speechViewModel != null) {
+        val overlayModel = rememberStageSpeechOverlayModel(speechSession, voice, speechState, beat)
+        if (overlayModel != null) StageSpeechOverlay(
+            visible = !speechBlocked, model = overlayModel, palette = palette, fonts = fonts,
+            onTune = { (speechSession.pendingBeat ?: beat)?.let { speechSession.openTune(it, chapter.index) { controls.auto = false; speechSession.liveFollowActive = false } } },
+            onChangeVoice = { speechSession.openVoicePicker(speechSession.pendingBeat ?: beat, chapter.index, speechState) { controls.auto = false; speechSession.liveFollowActive = false } },
+            onToggleFollow = { if (speechSession.liveFollowActive) { speechSession.stopAll(clearFollow = true); controls.auto = false } else { speechSession.liveFollowActive = true; controls.auto = true; controls.skipping = false } },
+            onStopOrCancel = { speechSession.stopOrCancel(speechState); controls.auto = false },
+            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(start = MoReadSpacing.l, end = MoReadSpacing.l, bottom = if (chromeAlpha > 0.01f) 92.dp else 20.dp)
+        )
+        StageSpeechModalHost(speechSession, speechState, speechViewModel)
+    }
     controls.toast?.let { message -> StageToast(message, palette, Modifier.align(Alignment.TopCenter)) }
     if (controls.backlogOpen) {
-        StageBacklogSheet(
-            chapter = chapter,
-            upTo = maxOf(index, state.skipLimit).coerceAtMost(beats.size - 1),
-            current = index,
-            palette = palette,
-            fonts = fonts,
-            onJump = { target ->
-                controls.backlogOpen = false
-                controls.direction = 1
-                controls.nextInstant = true
-                viewModel.jumpTo(target)
-            },
-            onDismiss = { controls.backlogOpen = false }
-        )
+        StageBacklogSheet(chapter, maxOf(index, state.skipLimit).coerceAtMost(beats.size - 1), index, palette, fonts,
+            onJump = { target -> controls.backlogOpen = false; speechSession?.stopAll(clearFollow = true); controls.direction = 1; controls.nextInstant = true; viewModel.jumpTo(target) },
+            onDismiss = { controls.backlogOpen = false })
     }
     if (controls.settingsOpen) {
-        StageSettingsSheet(
-            settings = settings, images = readerSettings.imageLibrary, reduceMotion = reduceMotion,
-            onChange = viewModel::updateSettings, onImportBackground = { backgroundPicker.launch("image/*") },
-            onDismiss = { controls.settingsOpen = false }, narrationStyle = narrationStyle,
-            onNarrationStyleChange = onNarrationStyleChange, customAudioName = customAudioName,
-            onImportLocalAmbient = onImportLocalAmbient
-        )
+        StageSettingsSheet(settings, readerSettings.imageLibrary, reduceMotion, viewModel::updateSettings, { backgroundPicker.launch("image/*") }, { controls.settingsOpen = false }, narrationStyle, onNarrationStyleChange, customAudioName, onImportLocalAmbient, ttsSettings, viewModel::setTtsSpeed, onOpenAudiobookRoles?.let { open -> { controls.settingsOpen = false; open() } })
     }
     if (controls.catalogOpen) {
-        StageCatalogSheet(
-            catalog = state.catalog,
-            current = chapter.index,
-            readThrough = state.readThroughChapter,
-            palette = palette,
-            fonts = fonts,
-            onJump = { target ->
-                controls.catalogOpen = false
-                controls.direction = 1
-                controls.nextInstant = true
-                viewModel.jumpChapter(target)
-            },
-            onDismiss = { controls.catalogOpen = false }
-        )
+        StageCatalogSheet(state.catalog, chapter.index, state.readThroughChapter, palette, fonts,
+            onJump = { target -> controls.catalogOpen = false; speechSession?.stopAll(clearFollow = true); controls.direction = 1; controls.nextInstant = true; viewModel.jumpChapter(target) },
+            onDismiss = { controls.catalogOpen = false })
     }
     if (controls.imageOpen) {
         StageImageSheet(
@@ -954,8 +867,6 @@ private fun BoxScope.StageStage(
     }
 }
 /** 自动跨过的拍：场景分隔，以及没有可显示图片的插图占位。 */
-/** 配音念完到下一拍之间的停顿。 */
-private const val VOICE_TAIL_MS = 350L
 private fun StageBeat.isSkipped(): Boolean = kind == BeatKind.BREAK || (kind == BeatKind.IMAGE && image == null)
 private fun StageBeat.isLine(): Boolean =
     containerId == null && overlayOn == null && (kind == BeatKind.NARRATION || kind == BeatKind.DIALOGUE || kind == BeatKind.THOUGHT)

@@ -4,6 +4,9 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -116,11 +119,13 @@ internal fun StageFlowPage(
     reduceMotion: Boolean,
     /** 当前拍已完整显示、在等点按：在它末尾亮一颗朱砂墨点。 */
     cue: Boolean = false,
-    /** 对白气泡上的朗读键：点哪句读哪句。 */
+    /** 对白/旁白/独白上的朗读键：点哪句读哪句。 */
     onSpeak: (StageBeat) -> Unit = {},
     /** 正在读的那一句（说话人 + 文本）；只让这一颗键起伏。 */
     speakingKey: String? = null,
-    onAdvance: () -> Unit = {}
+    onAdvance: () -> Unit = {},
+    /** 长按对白/旁白/独白句段唤起调教抽屉。 */
+    onTune: (StageBeat) -> Unit = {}
 ) {
     val upTo = minOf(current, shot.last)
     val blocks = remember(shot, upTo, plan) { flowBlocks(beats, plan, shot, upTo) }
@@ -147,12 +152,12 @@ internal fun StageFlowPage(
                 if (box != null) {
                     Column(Modifier.fillMaxWidth().stageBookBox(box, palette), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         for (block in members) key(block.first) {
-                            FlowBlockView(block, shot, plan, beats, presentations, current, upTo, clock, instant, settings, palette, fonts, names, typography, reduceMotion, single, cue, onSpeak, speakingKey, onAdvance)
+                            FlowBlockView(block, shot, plan, beats, presentations, current, upTo, clock, instant, settings, palette, fonts, names, typography, reduceMotion, single, cue, onSpeak, speakingKey, onAdvance, onTune)
                         }
                     }
                 } else {
                     for (block in members) key(block.first) {
-                        FlowBlockView(block, shot, plan, beats, presentations, current, upTo, clock, instant, settings, palette, fonts, names, typography, reduceMotion, single, cue, onSpeak, speakingKey, onAdvance)
+                        FlowBlockView(block, shot, plan, beats, presentations, current, upTo, clock, instant, settings, palette, fonts, names, typography, reduceMotion, single, cue, onSpeak, speakingKey, onAdvance, onTune)
                     }
                 }
             }
@@ -160,6 +165,7 @@ internal fun StageFlowPage(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FlowBlockView(
     block: FlowBlock,
@@ -181,7 +187,8 @@ private fun FlowBlockView(
     cue: Boolean,
     onSpeak: (StageBeat) -> Unit,
     speakingKey: String?,
-    onAdvance: () -> Unit = {}
+    onAdvance: () -> Unit = {},
+    onTune: (StageBeat) -> Unit = {}
 ) {
     val isCurrent = current in block.first..block.last
     val target = if (!settings.focusDim || single || isCurrent) 1f else if (block is ProseBlock) 0.72f else 0.78f
@@ -193,6 +200,9 @@ private fun FlowBlockView(
             is ProseBlock -> {
                 val shown = block.first..minOf(block.last, upTo)
                 val segments = shown.map { StageTextSegment(beats[it].text, presentations[it].spans) }
+                val targetBeat = beats[if (isCurrent) current.coerceIn(shown) else shown.last]
+                val canSpeak = settings.speakButtons && isSpeakableStageBeat(targetBeat)
+                val proseSpeaking = speakingKey != null && speakingKey == stageSpeakingKey(targetBeat.speaker?.label, targetBeat.text)
                 StageParagraphText(
                     segments = segments,
                     animate = if (animate) current - block.first else -1,
@@ -201,10 +211,20 @@ private fun FlowBlockView(
                     palette = palette,
                     reveal = settings.textReveal,
                     motion = StageTextMotion(presentations[current.coerceIn(shown)].expression.tremble, false, reduceMotion),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onAdvance,
+                            onLongClick = { onTune(targetBeat) }
+                        ),
                     fillWidth = true,
                     fonts = fonts,
-                    cue = cue && isCurrent
+                    cue = cue && isCurrent && !canSpeak,
+                    trailing = if (!canSpeak) null else { buttonModifier ->
+                        StageSpeakButton(proseSpeaking, palette, { onSpeak(targetBeat) }, buttonModifier)
+                    }
                 )
             }
             is BalloonBlock -> {
@@ -212,6 +232,7 @@ private fun FlowBlockView(
                 val previous = beats.getOrNull(block.index - 1)
                 val repeatName = previous?.speaker?.label != null && previous.speaker?.label == beat.speaker?.label &&
                     previous.kind == BeatKind.DIALOGUE && block.index - 1 >= shot.first
+                val canSpeak = isSpeakableStageBeat(beat)
                 StageBalloon(
                     beat = beat,
                     presentation = presentations[block.index],
@@ -228,12 +249,13 @@ private fun FlowBlockView(
                     reduceMotion = reduceMotion,
                     ink = ink,
                     cue = cue && isCurrent,
-                    // 旁白不显示；对白即使没认出说话人也要能读，音色会回落到旁白。
-                    onSpeak = if (beat.kind == BeatKind.DIALOGUE && settings.speakButtons) {
+                    // 支持对白与独白/心声朗读；未认出说话人时自动回落旁白音色。
+                    onSpeak = if (canSpeak && settings.speakButtons) {
                         { onSpeak(beat) }
                     } else null,
                     speaking = speakingKey != null && speakingKey == stageSpeakingKey(beat.speaker?.label, beat.text),
-                    onCharacterTap = onAdvance
+                    onCharacterTap = onAdvance,
+                    onTune = if (canSpeak) ({ onTune(beat) }) else null
                 )
             }
             is NoteBlock -> Text(

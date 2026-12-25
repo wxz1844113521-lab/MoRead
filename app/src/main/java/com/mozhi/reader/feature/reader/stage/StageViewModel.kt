@@ -46,6 +46,8 @@ import com.mozhi.reader.core.stage.StageKnownName
 import com.mozhi.reader.core.stage.StageScript
 import com.mozhi.reader.core.stage.StageScriptSegment
 import com.mozhi.reader.core.stage.StageSource
+import com.mozhi.reader.core.speech.TtsSettings
+import com.mozhi.reader.core.speech.TtsSettingsStore
 import com.mozhi.reader.core.text.ChineseTextConverter
 import com.mozhi.reader.feature.reader.ReaderLocateRequest
 import com.mozhi.reader.ui.requireBookId
@@ -146,6 +148,7 @@ class StageViewModel @Inject constructor(
     private val annotations: com.mozhi.reader.core.library.AnnotationRepository,
     private val novelStageRepository: NovelStageRepository,
     private val novelAiRuntime: NovelAiIllustrationRuntime,
+    private val ttsSettingsStore: TtsSettingsStore,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) : ViewModel() {
     val bookId: Long = savedStateHandle.requireBookId()
@@ -157,6 +160,8 @@ class StageViewModel @Inject constructor(
     val readerSettings: StateFlow<ReaderSettings> = settingsRepository.cachedSettings
     val stageSettings: StateFlow<StageSettings> = settingsRepository.stageSettings
         .stateIn(viewModelScope, SharingStarted.Eagerly, StageSettings())
+    val ttsSettings: StateFlow<TtsSettings> = ttsSettingsStore.settings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TtsSettings())
     val characterPeople = MutableStateFlow<List<com.mozhi.reader.ai.knowledge.BookCharacter>>(emptyList())
     val audiobookRoles = audiobookRepository.observeRoles(bookId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -760,6 +765,13 @@ class StageViewModel @Inject constructor(
     fun updateSettings(transform: (StageSettings) -> StageSettings) {
         viewModelScope.launch {
             settingsRepository.setStageSettings(transform(stageSettings.value).normalized())
+        }
+    }
+    fun setTtsSpeed(speed: Float) {
+        viewModelScope.launch {
+            ttsSettingsStore.update { current ->
+                applyStageTtsSpeed(current, com.mozhi.reader.ui.components.floatToHundredths(speed))
+            }
         }
     }
     override fun onCleared() {

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Stage voice floating overlay -->
+    <string name="stage_speech_tune">调教</string>
+    <string name="stage_speech_change_voice">换声线</string>
+    <string name="stage_speech_follow">连读</string>
+    <string name="stage_speech_follow_on">停连读</string>
+    <string name="stage_speech_stop">停止</string>
+    <string name="stage_speech_cancel">取消</string>
+    <string name="stage_speech_narrator">旁白</string>
+    <string name="stage_speech_synthesizing">正在合成…</string>
+    <string name="stage_speech_speaking">正在朗读</string>
+    <string name="stage_speech_preparing">准备朗读…</string>
+    <string name="stage_speech_version_tag">第 %1$d 版</string>
+    <string name="stage_speech_cd_open_tune">长按调教这一句</string>
+
+    <!-- Stage sound tab quick controls -->
+    <string name="stage_sound_tts_speed">朗读语速</string>
+    <string name="stage_sound_tts_speed_hint">与全局语音朗读共用，对白和旁白即时生效</string>
+    <string name="stage_sound_tts_speed_value">%1$s×</string>
+    <string name="stage_sound_roles_title">本书角色声线</string>
+    <string name="stage_sound_roles_subtitle">管理角色与旁白音色，无需退出剧场</string>
+    <string name="stage_sound_follow_hint">无成品配音时也会按角色音色实时合成并预加载后两拍</string>
+</resources>

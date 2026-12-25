@@ -6,7 +6,10 @@ import android.media.MediaPlayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -26,13 +29,20 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 internal class StageVoiceController(private val context: Context) {
     private var player: MediaPlayer? = null
     private var resumed = true
+    var isPlaying by mutableStateOf(false)
+        private set
 
     /** 依次放完 [clips]；被取消、退到后台或文件坏了就提前结束。 */
     suspend fun play(clips: List<StageVoiceClip>) {
-        for (clip in clips) {
-            if (!resumed) return
-            if (!File(clip.path).isFile) continue
-            if (!playOne(clip.path)) return
+        try {
+            for (clip in clips) {
+                if (!resumed) return
+                if (!File(clip.path).isFile) continue
+                isPlaying = true
+                if (!playOne(clip.path)) return
+            }
+        } finally {
+            isPlaying = false
         }
     }
 
@@ -46,6 +56,7 @@ internal class StageVoiceController(private val context: Context) {
     }
 
     fun stop() {
+        isPlaying = false
         player?.runCatching { stop() }
         player?.runCatching { release() }
         player = null
