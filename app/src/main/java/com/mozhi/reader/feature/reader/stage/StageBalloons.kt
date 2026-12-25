@@ -4,7 +4,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -118,7 +121,9 @@ internal fun StageBalloon(
     onSpeak: (() -> Unit)? = null,
     /** 正在读这一句：声波键染朱砂并起伏。 */
     speaking: Boolean = false,
-    onCharacterTap: () -> Unit = {}
+    onCharacterTap: () -> Unit = {},
+    /** 长按气泡直接调教这一句（可选）。 */
+    onTune: (() -> Unit)? = null
 ) {
     val form = remember(beat, presentation) { balloonForm(beat, presentation) }
     val align = when (side) {
@@ -154,7 +159,7 @@ internal fun StageBalloon(
             if (showAsides) beat.asideBefore?.let {
                 Text(it.text, style = caption, modifier = Modifier.widthIn(max = full * 0.88f).padding(horizontal = 10.dp).padding(bottom = 6.dp))
             }
-            BalloonBody(beat, presentation, form, side, animate, clock, reveal, palette, fonts, fontScale, reduceMotion, full * StagePlanner.BALLOON_WIDTH, ink, cue, onSpeak, speaking)
+            BalloonBody(beat, presentation, form, side, animate, clock, reveal, palette, fonts, fontScale, reduceMotion, full * StagePlanner.BALLOON_WIDTH, ink, cue, onSpeak, speaking, onCharacterTap, onTune)
             if (beat.continued) {
                 Text("···", color = palette.inkFaint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp))
             }
@@ -165,6 +170,7 @@ internal fun StageBalloon(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BalloonBody(
     beat: StageBeat,
@@ -182,7 +188,9 @@ private fun BalloonBody(
     ink: StageInk?,
     cue: Boolean,
     onSpeak: (() -> Unit)?,
-    speaking: Boolean
+    speaking: Boolean,
+    onTap: () -> Unit,
+    onTune: (() -> Unit)?
 ) {
     val known = beat.speaker?.takeIf { !it.unknown }
     // 说话人的颜色：主角朱砂，其他人各有一味颜料；认不出的人用淡墨。
@@ -314,6 +322,14 @@ private fun BalloonBody(
                     }
                 }
                 .padding(start = horizontal, end = horizontal, top = vertical, bottom = vertical + tail)
+                .then(
+                    if (onTune != null) Modifier.combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onTap,
+                        onLongClick = onTune
+                    ) else Modifier
+                )
         ) {
             StageParagraphText(
                 segments = listOf(StageTextSegment(beat.text, presentation?.spans ?: beat.spans)),
