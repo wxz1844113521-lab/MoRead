@@ -81,7 +81,11 @@ class MimoFishTtsClientTest {
             assertEquals("苏打", body["audio"]!!.jsonObject["voice"]!!.jsonPrimitive.content)
             assertEquals("mp3", body["audio"]!!.jsonObject["format"]!!.jsonPrimitive.content)
             assertFalse(body["audio"]!!.jsonObject.containsKey("optimize_text_preview"))
-            assertEquals(1, body["messages"]!!.jsonArray.size)
+            val messages = body["messages"]!!.jsonArray
+            assertEquals(2, messages.size)
+            assertEquals("user", messages[0].jsonObject["role"]!!.jsonPrimitive.content)
+            assertEquals("assistant", messages[1].jsonObject["role"]!!.jsonPrimitive.content)
+            assertEquals("你好", messages[1].jsonObject["content"]!!.jsonPrimitive.content)
             assertFalse(body["stream"]!!.jsonPrimitive.boolean)
             reply(it, """{"choices":[{"message":{"audio":{"data":"$encoded"}}}]}""")
         }
@@ -104,7 +108,7 @@ class MimoFishTtsClientTest {
             assertEquals("Bearer test-key", it.header("Authorization"))
             val body = body(it)
             assertEquals("fish-voice", body["reference_id"]!!.jsonPrimitive.content)
-            assertEquals("[happy][轻柔自然]你好", body["text"]!!.jsonPrimitive.content)
+            assertEquals("[happy][gentle, warm]你好", body["text"]!!.jsonPrimitive.content)
             assertFalse(body.containsKey("model"))
             assertFalse(body.containsKey("input"))
             assertFalse(body.containsKey("voice"))

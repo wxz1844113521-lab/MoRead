@@ -12,6 +12,9 @@ import com.mozhi.reader.ai.novel.NovelStageStatus
 import com.mozhi.reader.core.database.entity.ChapterEntity
 import com.mozhi.reader.core.datastore.StageSettings
 import com.mozhi.reader.core.novel.NovelVnBeat
+import com.mozhi.reader.core.speech.TheaterAmbientScene
+import com.mozhi.reader.core.speech.TheaterSettings
+import com.mozhi.reader.feature.listen.TheaterControlViewModel
 import com.mozhi.reader.feature.reader.ReaderSelectionMediaViewModel
 import com.mozhi.reader.ui.theme.MoReadTheme
 import io.mockk.*
@@ -43,6 +46,10 @@ class VnScreenPlaybackTest {
         val model = mockk<NovelVnViewModel>(relaxed = true)
         val media = mockk<ReaderSelectionMediaViewModel>(relaxed = true)
         every { media.uiState } returns MutableStateFlow(com.mozhi.reader.feature.reader.SelectionMediaUiState())
+        val theater = mockk<TheaterControlViewModel>(relaxed = true)
+        every { theater.settings } returns MutableStateFlow(TheaterSettings())
+        every { theater.activeAmbientScene } returns MutableStateFlow(TheaterAmbientScene.OFF)
+        every { theater.ambientStatus } returns MutableStateFlow<String?>(null)
         val chapter = ChapterEntity(bookId = 1, chapterIndex = 0, title = "Chapter", href = "", charCount = 30)
         val state = MutableStateFlow(NovelVnUiState(loading = false, chapters = listOf(chapter), chapterTitle = chapter.title,
             hasStageMarks = true, beats = (0..5).map { NovelVnBeat(it, 1, it * 5, it * 5 + 4, "line", null, "", "", "") }))
@@ -61,7 +68,7 @@ class VnScreenPlaybackTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides host) {
-                MoReadTheme { NovelVnScreen({}, viewModel = model, selectionMediaViewModel = media) }
+                MoReadTheme { NovelVnScreen({}, viewModel = model, selectionMediaViewModel = media, theaterViewModel = theater) }
             }
         }
         compose.runOnIdle { host.registry.currentState = Lifecycle.State.RESUMED }

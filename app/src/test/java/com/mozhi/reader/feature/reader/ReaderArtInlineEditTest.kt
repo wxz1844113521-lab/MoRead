@@ -131,7 +131,7 @@ class ReaderArtInlineEditTest {
         compose.onNodeWithTag("reader-art-inline-zh-description").performTextReplacement("雪夜里微笑的白发少女")
         compose.onNodeWithTag("reader-art-inline-zh-submit").performScrollTo().performClick()
         compose.runOnIdle {
-            assertEquals("雪夜里微笑的白发少女" to "", chineseSubmitted)
+            assertEquals("雪夜里微笑的白发少女" to "text, watermark, lowres", chineseSubmitted)
             assertEquals(1, dismissed)
         }
 
