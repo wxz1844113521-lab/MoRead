@@ -180,9 +180,8 @@ feature/settings/SettingsViewModel.kt	2
 feature/settings/SpeechCacheScreen.kt	25
 feature/settings/SpeechCacheViewModel.kt	4
 feature/settings/StorageDistributionChart.kt	11
-feature/settings/TtsSettingsScreen.kt	56
 feature/settings/TtsSettingsViewModel.kt	12
-feature/settings/TtsVoiceLibraryScreen.kt	41
+feature/settings/TtsVoiceLibraryScreen.kt	37
 feature/settings/UserMaskSettingsScreen.kt	22
 feature/settings/VoiceDesignScreen.kt	53
 feature/settings/VoiceDesignViewModel.kt	16
