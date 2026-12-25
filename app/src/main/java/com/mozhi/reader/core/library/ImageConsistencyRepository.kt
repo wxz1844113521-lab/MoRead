@@ -461,7 +461,7 @@ class ImageConsistencyRepository @Inject constructor(
                 macroResolved = macroResolved,
                 translatedToEnglish = converted,
                 characterTrackSupported = caps.perCharacterPrompt || (
-                    recipe.frozenCharacterPrompts.isNullOrEmpty() && recipe.characterPrompts.isEmpty() && recipe.cast.isEmpty()
+                    recipe.frozenCharacterPrompts.isNullOrEmpty() && characterPrompts.isEmpty() && recipe.cast.isEmpty() && recipe.evidence.none { it.source == "characterTrackSupported" && it.reason.contains("拍平") }
                 ),
                 referenceCount = refs.size
             ))

@@ -2,6 +2,7 @@ package com.mozhi.reader.ai.stpreset
 
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.StJsonRoleCallExpander
 import kotlin.random.Random
 
 /**

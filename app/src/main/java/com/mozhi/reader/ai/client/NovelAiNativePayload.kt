@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /** Builds native `/ai/generate-image` `parameters` object (extracted to keep client file small). */
 internal object NovelAiNativePayload {
     fun parameters(
-        request: com.mozhi.reader.ai.media.ImageRequest,
+        request: ImageRequest,
         width: Int,
         height: Int,
         budgetedPrompt: String,

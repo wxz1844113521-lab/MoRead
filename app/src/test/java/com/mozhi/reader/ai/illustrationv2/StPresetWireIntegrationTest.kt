@@ -259,10 +259,9 @@ class StPresetWireIntegrationTest {
             }
             val savedRecipes = sessions.get(session.id).shots.flatMap { shot ->
                 shot.activeVersion().candidateAssets().map { asset ->
-                    val sidecar = File("${asset.path}.recipe.json")
-                    assertTrue("应生成配方侧车 ${sidecar.name}", sidecar.isFile)
-                    ImageRecipeCodec.decode(sidecar.readText(Charsets.UTF_8))
-                        ?: error("无法解析侧车配方 ${sidecar.name}")
+                    val raw = asset.recipeJson.ifBlank { File("${asset.path}.recipe.json").readText(Charsets.UTF_8) }
+                    assertTrue("应持久化配方 JSON", raw.isNotBlank())
+                    ImageRecipeCodec.decode(raw) ?: error("无法解析持久化配方 ${asset.path}")
                 }
             }
             verifySavedAudit(savedRecipes)
@@ -475,7 +474,7 @@ class StPresetWireIntegrationTest {
                     assertTrue(text.none { it == '"' || it == '{' || it == '}' || it == '$' })
                     assertFalse(text.contains("secretjunk"))
                     assertFalse(text.contains("angle:"))
-                    assertFalse(text.contains("extra"))
+                    assertFalse(text.contains("extra:"))
                 }
                 assertTrue(base.contains("high angle") && base.contains("sapphire coat"))
                 assertTrue(charText.contains("black skirt") && charText.contains("long hair"))

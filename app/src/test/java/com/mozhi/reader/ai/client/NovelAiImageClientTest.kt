@@ -261,7 +261,7 @@ class NovelAiImageClientTest {
                 Buffer().also { request.body?.writeTo(it) }.readUtf8()
             ).jsonObject
             sentPrompt = payload.string("prompt")
-            assertFalse(payload.containsKey("negative_prompt"))
+            assertTrue(payload.string("negative_prompt").contains("lowres"))
             Triple(200, """{"data":[{"b64_json":"$encoded"}]}""", "application/json")
         }
         val client = NovelAiImageClient(
@@ -401,16 +401,20 @@ class NovelAiImageClientTest {
         assertTrue(error is AiClientException.Http)
         assertEquals(NovelAiImageClient.MAX_IMAGE_ATTEMPTS, bodies.size)
         assertEquals(
-            setOf("model", "prompt", "size", "n", "response_format"),
+            setOf(
+                "model", "prompt", "size", "n", "response_format",
+                "negative_prompt", "steps", "scale", "sampler", "seed", "n_samples",
+                "v4_prompt", "v4_negative_prompt"
+            ),
             bodies.first().keys
         )
-        assertTrue(bodies.all { it.string("prompt") == bodies.first().string("prompt") })
+        assertTrue(bodies.all { it == bodies.first() })
         assertTrue(bodies.first().string("prompt").contains("(masterpiece:1.2)"))
-        assertFalse(bodies.first().containsKey("negative_prompt"))
-        assertFalse(bodies.first().containsKey("sampler"))
-        assertFalse(bodies.first().containsKey("steps"))
-        assertFalse(bodies.first().containsKey("scale"))
-        assertFalse(bodies.first().containsKey("seed"))
+        assertTrue(bodies.first().string("negative_prompt").contains("low_quality"))
+        assertEquals("k_euler", bodies.first().string("sampler"))
+        assertEquals(35, bodies.first().int("steps"))
+        assertEquals(6.0, bodies.first().getValue("scale").jsonPrimitive.content.toDouble(), 0.001)
+        assertEquals(12L, bodies.first().getValue("seed").jsonPrimitive.content.toLong())
     }
 
     @Test

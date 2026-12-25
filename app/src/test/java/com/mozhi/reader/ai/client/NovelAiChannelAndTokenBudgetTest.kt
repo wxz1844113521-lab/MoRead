@@ -266,7 +266,7 @@ class NovelAiChannelAndTokenBudgetTest {
         assertEquals(400, (error as AiClientException.Http).code)
         val msg = error.message.orEmpty()
         assertTrue(msg.contains("token") && msg.contains("精简") && msg.contains("重试"))
-        assertNotNull(NovelAiTokenBudget.parseTokenLimitError(error.detail))
+        assertNotNull(NovelAiTokenBudget.parseTokenLimitError((error as AiClientException.Http).detail))
     }
 
     @Test fun tokenLimitErrorParserAndHttpMappingRecognizeRelay512Messages() {
