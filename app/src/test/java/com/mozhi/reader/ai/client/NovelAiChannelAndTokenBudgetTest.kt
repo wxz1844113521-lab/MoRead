@@ -285,7 +285,7 @@ class NovelAiChannelAndTokenBudgetTest {
     @Test fun sanitizeEnglishTagsStripsMacroResidueAndPreservesWeightBlocks() {
         val clean = ImageClientSupport.sanitizeEnglishTags(
             """masterpiece, ${'$'}{"angle":"high angle","upperBody":"white coat","unknownKey":"secretbar"}$,""" +
-                """ stray { brace } and "quote" and $tail$"""
+                """ stray { brace } and "quote" and ${'$'}tail${'$'}"""
         )
         assertTrue(clean.contains("masterpiece") && clean.contains("high angle") && clean.contains("white coat"))
         assertFalse(clean.contains("secretbar") || clean.contains("unknownKey") || clean.contains("angle:"))

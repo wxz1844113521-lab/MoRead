@@ -65,7 +65,7 @@ class StJsonRoleCallAndCharacterTrackTest {
     }
 
     @Test fun expandDollarPlaceholdersRunsJsonMacroBeforeDollarTokens() {
-        val text = """2girls, ${'$'}{"name":"沈砚","angle":"close up"}$, ${'$'}夜行衣$, $未命中$"""
+        val text = """2girls, ${'$'}{"name":"沈砚","angle":"close up"}$, ${'$'}夜行衣$, ${'$'}未命中${'$'}"""
         val out = StChatu8Compat.expandDollarPlaceholders(text, characters, outfits)
         assertNoMacroResidue(out)
         assertFalse(out.contains("未命中"))
