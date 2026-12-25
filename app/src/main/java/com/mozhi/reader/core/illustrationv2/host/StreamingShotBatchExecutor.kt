@@ -160,10 +160,12 @@ internal suspend fun processSingleStreamingShot(
                 callbackMutex.withLock { progress.imageRequestFinished(key) }
             },
             onImageGenerated = { expected, generated ->
-                IllustrationLiveProgressStore.updateCounts(
-                    liveBookId, liveChapterIndex, completedImages = generated, totalImages = expected
-                )
-                callbackMutex.withLock { progress.imageGenerated(sessionId, expected, generated) }
+                callbackMutex.withLock {
+                    IllustrationLiveProgressStore.updateCounts(
+                        liveBookId, liveChapterIndex, completedImages = generated, totalImages = expected
+                    )
+                    progress.imageGenerated(sessionId, expected, generated)
+                }
             },
             onShotCandidateReady = { readyId ->
                 if (autoAdopt) {

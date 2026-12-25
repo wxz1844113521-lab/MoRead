@@ -136,10 +136,14 @@ internal object ChapterNsfwRoutingSupport {
         val splitByKey = input.characterSnapshot.associateBy { it.key }
         val strippedCastRaw = input.characterSnapshot.mapNotNull { ch ->
             if (ch.outfitSplitActive) {
-                // Split mode: skip default outfit completely and keep permanent traits intact (no regex over-stripping).
+                // Split mode: skip default outfit completely and keep permanent traits intact;
+                // fall back to wardrobe-stripped appearance if permanentAppearance wasn't backfilled yet.
                 val permanent = ch.permanentAppearance.trim()
-                if (permanent.isBlank()) null else ch.copy(
-                    appearance = permanent,
+                val kept = permanent.ifBlank {
+                    NsfwPromptSanitizer.stripWardrobeTokens(ch.appearance, tags = !ch.appearance.containsHan()).trim()
+                }
+                if (kept.isBlank()) null else ch.copy(
+                    appearance = kept,
                     wardrobe = ""
                 )
             } else {
@@ -158,7 +162,9 @@ internal object ChapterNsfwRoutingSupport {
             if (input.characterSnapshot.isNotEmpty() && look.characterKey !in snapshotKeys) return@mapNotNull null
             val snap = splitByKey[look.characterKey]
             if (snap?.outfitSplitActive == true) {
-                val permanent = snap.permanentAppearance.trim()
+                val permanent = snap.permanentAppearance.trim().ifBlank {
+                    NsfwPromptSanitizer.stripWardrobeTokens(look.natural, tags = !look.natural.containsHan()).trim()
+                }
                 val cleanedTags = NsfwPromptSanitizer.stripWardrobeTokens(look.tags, tags = true).trim()
                 if (permanent.isBlank() && cleanedTags.isBlank()) null else look.copy(
                     natural = permanent,
@@ -198,6 +204,7 @@ internal object ChapterNsfwRoutingSupport {
             characterSnapshot = strippedCast,
             recipe = input.recipe.copy(
                 nsfw = true,
+                taskInstruction = appendNsfwGuidance(input.recipe.taskInstruction, true),
                 cast = strippedLooks,
                 shot = cleanedShot,
                 style = input.recipe.style.copy(

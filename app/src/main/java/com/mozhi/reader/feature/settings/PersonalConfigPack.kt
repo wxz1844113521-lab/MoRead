@@ -116,9 +116,20 @@ object PersonalConfigPackCodec {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true; prettyPrint = true }
     private val compactJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     private val secretKeyPattern = Regex(
-        "(api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|id[_-]?token|" +
-            "bearer|secret|password|passwd|authorization|private[_-]?key|credential|^token$|^pwd$)",
+        "(api[_-]?key|access[_-]?key|auth[_-]?key|client[_-]?key|secret[_-]?key|private[_-]?key|" +
+            "access[_-]?token|auth[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|" +
+            "user[_-]?token|bot[_-]?token|nai[_-]?token|hf[_-]?token|csrf[_-]?token|api[_-]?token|" +
+            "bearer|secret|password|passwd|authorization|credential|^(?:x[_-]?)?token$|^pwd$|^key$)",
         RegexOption.IGNORE_CASE
+    )
+    private val secretQueryParamNames = setOf(
+        "api_key", "apikey", "api-key", "key", "token", "access_token", "auth_token",
+        "auth", "secret", "password", "passwd", "pwd"
+    )
+    private val benignTokenFieldNames = setOf(
+        "maxtokens", "max_tokens", "prompttokens", "prompt_tokens",
+        "completiontokens", "completion_tokens", "totaltokens", "total_tokens",
+        "tokenbudget", "token_budget", "tokenlimit", "token_limit", "tokenizer"
     )
 
     fun defaultFileName(includeSecrets: Boolean, nowMillis: Long = System.currentTimeMillis()): String {
@@ -127,11 +138,36 @@ object PersonalConfigPackCodec {
         return "moread-config-$tag-$stamp.json"
     }
 
-    fun isSecretFieldName(name: String): Boolean = secretKeyPattern.containsMatchIn(name.trim())
+    fun isSecretFieldName(name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty()) return false
+        val lower = clean.lowercase(Locale.ROOT)
+        if (lower in benignTokenFieldNames) return false
+        if (secretKeyPattern.containsMatchIn(clean)) return true
+        return lower.endsWith("token") && lower != "tokenbudget"
+    }
+
+    /** Removes sensitive query parameters (e.g. `?api_key=...&token=...`) from base URLs. */
+    fun scrubUrlSecrets(rawUrl: String): String {
+        if (rawUrl.isBlank() || !rawUrl.contains('?')) return rawUrl
+        val hashIndex = rawUrl.indexOf('#')
+        val withoutFragment = if (hashIndex >= 0) rawUrl.substring(0, hashIndex) else rawUrl
+        val fragment = if (hashIndex >= 0) rawUrl.substring(hashIndex) else ""
+        val qIndex = withoutFragment.indexOf('?')
+        if (qIndex < 0) return rawUrl
+        val base = withoutFragment.substring(0, qIndex)
+        val query = withoutFragment.substring(qIndex + 1)
+        val kept = query.split('&').filter { part ->
+            if (part.isEmpty()) return@filter false
+            val paramName = part.substringBefore('=').trim().lowercase(Locale.ROOT)
+            paramName !in secretQueryParamNames
+        }
+        return if (kept.isEmpty()) "$base$fragment" else "$base?${kept.joinToString("&")}$fragment"
+    }
 
     /** Deeply removes secret fields inside arbitrary JSON blobs (voice extraJson, ComfyUI workflow, etc.). */
     fun scrubJsonSecrets(raw: String): String {
-        val trimmed = raw.trim()
+        val trimmed = raw.removePrefix("\uFEFF").trim()
         if (trimmed.isEmpty() || (!trimmed.startsWith("{") && !trimmed.startsWith("["))) return raw
         val parsed = runCatching { compactJson.parseToJsonElement(trimmed) }.getOrNull() ?: return raw
         return compactJson.encodeToString(JsonElement.serializer(), stripSecretKeys(parsed))
@@ -168,13 +204,22 @@ object PersonalConfigPackCodec {
             voice.copy(extraJson = scrubJsonSecrets(voice.extraJson))
         }
         val cleanedImagePresets = if (includeSecrets) pack.imagePresets else pack.imagePresets.map { preset ->
-            preset.copy(profile = preset.profile.copy(workflow = scrubJsonSecrets(preset.profile.workflow)))
+            preset.copy(
+                profile = preset.profile.copy(
+                    baseUrl = scrubUrlSecrets(preset.profile.baseUrl),
+                    workflow = scrubJsonSecrets(preset.profile.workflow)
+                )
+            )
+        }
+        val cleanedTtsPrefs = if (includeSecrets) pack.ttsPreferences else pack.ttsPreferences?.let { prefs ->
+            prefs.copy(aiBaseUrl = scrubUrlSecrets(prefs.aiBaseUrl))
         }
         return pack.copy(
             format = FORMAT_ID,
             schemaVersion = SCHEMA_VERSION,
             includesSecrets = includeSecrets && cleanedSecrets != null,
             voices = cleanedVoices,
+            ttsPreferences = cleanedTtsPrefs,
             imagePresets = cleanedImagePresets,
             apiSecrets = cleanedSecrets
         )
@@ -197,10 +242,12 @@ object PersonalConfigPackCodec {
     }
 
     fun decode(rawJson: String): PersonalConfigPack {
-        val trimmed = rawJson.trim()
+        val trimmed = rawJson.removePrefix("\uFEFF").trim()
         require(trimmed.isNotEmpty()) { "Config pack JSON is empty" }
         val decoded = runCatching {
-            json.decodeFromString(PersonalConfigPack.serializer(), trimmed)
+            val element = json.parseToJsonElement(trimmed)
+            require(element is JsonObject) { "Root element must be a JSON object" }
+            json.decodeFromJsonElement(PersonalConfigPack.serializer(), element)
         }.getOrElse { error ->
             throw IllegalArgumentException("Invalid config pack JSON: ${error.message ?: "parse error"}")
         }
@@ -208,7 +255,7 @@ object PersonalConfigPackCodec {
         require(decoded.schemaVersion in 1..SCHEMA_VERSION) {
             "Unsupported config pack schemaVersion: ${decoded.schemaVersion}"
         }
-        return decoded
+        return sanitize(decoded, includeSecrets = decoded.includesSecrets)
     }
 
     fun summarize(pack: PersonalConfigPack): PersonalConfigSummary = PersonalConfigSummary(
@@ -310,16 +357,19 @@ object PersonalConfigPackCodec {
         audiobookEnginePolicy = audiobookEnginePolicy
     )
 
+    private fun Float.safeCoerceIn(min: Float, max: Float, fallback: Float): Float =
+        if (isFinite()) coerceIn(min, max) else fallback
+
     fun PersonalTtsPreferences.applyTo(current: TtsSettings): TtsSettings = current.copy(
         engineMode = TtsEngineMode.entries.firstOrNull { it.name == engineMode } ?: current.engineMode,
         systemEnginePackage = systemEnginePackage,
         systemLanguageTag = systemLanguageTag,
         systemVoiceName = systemVoiceName,
-        systemRate = systemRate.coerceIn(0.5f, 2f),
-        systemPitch = systemPitch.coerceIn(0.5f, 2f),
+        systemRate = systemRate.safeCoerceIn(0.5f, 2f, current.systemRate),
+        systemPitch = systemPitch.safeCoerceIn(0.5f, 2f, current.systemPitch),
         aiVoiceId = aiVoiceId,
-        aiSpeed = aiSpeed.coerceIn(0.5f, 2f),
-        aiVolume = aiVolume.coerceIn(0f, 2f),
+        aiSpeed = aiSpeed.safeCoerceIn(0.5f, 2f, current.aiSpeed),
+        aiVolume = aiVolume.safeCoerceIn(0f, 2f, current.aiVolume),
         aiPitch = aiPitch.coerceIn(-12, 12),
         aiProvider = TtsApiProvider.entries.firstOrNull { it.name == aiProvider } ?: current.aiProvider,
         aiBaseUrl = aiBaseUrl,
@@ -333,7 +383,7 @@ object PersonalConfigPackCodec {
         synthesisConcurrency = synthesisConcurrency.coerceIn(1, 4),
         retryCount = retryCount.coerceIn(0, 5),
         prefetchCount = prefetchCount.coerceIn(0, 10),
-        systemVolumeCompensation = systemVolumeCompensation.coerceIn(0.25f, 2f),
+        systemVolumeCompensation = systemVolumeCompensation.safeCoerceIn(0.25f, 2f, current.systemVolumeCompensation),
         audiobookEnginePolicy = audiobookEnginePolicy
     )
 }

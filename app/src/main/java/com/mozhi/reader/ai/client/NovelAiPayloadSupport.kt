@@ -22,13 +22,25 @@ internal object NovelAiPayloadSupport {
         tagHintQt: Int?,
         characterNegativePrompts: List<String> = emptyList()
     ): LinkedHashMap<String, JsonElement> {
-        val hasCoords = characterCenters.any { it.isNotEmpty() }
+        val normalizedBase = NovelAiPromptGuard.normalizePromptDelimiters(prompt)
+        val normalizedNeg = NovelAiPromptGuard.normalizePromptDelimiters(negative)
+        // Drop blank character captions while keeping centers/negatives aligned to avoid native 400s.
+        val keptIndices = characterPrompts.indices.filter { characterPrompts[it].isNotBlank() }
+        val keptCharacters = keptIndices.map { characterPrompts[it].trim() }
+        val keptRawCenters = keptIndices.map { characterCenters.getOrNull(it).orEmpty() }
+        val keptNegatives = keptIndices.map { characterNegativePrompts.getOrElse(it) { "" }.trim() }
+        val hasCoords = keptRawCenters.any { it.isNotEmpty() }
+        val effectiveCenters = if (hasCoords && keptCharacters.isNotEmpty()) {
+            resolveSafeCenters(keptCharacters.size, keptRawCenters)
+        } else {
+            emptyList()
+        }
         val fields = linkedMapOf<String, JsonElement>(
             "params_version" to JsonPrimitive(paramsVersion)
         )
         if (tagHintQt != null) fields["tag_hint_qt"] = JsonPrimitive(tagHintQt)
         fun centersJson(index: Int): JsonArray = JsonArray(
-            characterCenters.getOrNull(index).orEmpty().map { pt ->
+            effectiveCenters.getOrNull(index).orEmpty().map { pt ->
                 val c = NovelAiPromptGuard.clampCenter(pt)
                 JsonObject(mapOf("x" to JsonPrimitive(c.x), "y" to JsonPrimitive(c.y)))
             }
@@ -37,8 +49,8 @@ internal object NovelAiPayloadSupport {
             mapOf(
                 "caption" to JsonObject(
                     mapOf(
-                        "base_caption" to JsonPrimitive(prompt),
-                        "char_captions" to JsonArray(characterPrompts.mapIndexed { index, character ->
+                        "base_caption" to JsonPrimitive(normalizedBase),
+                        "char_captions" to JsonArray(keptCharacters.mapIndexed { index, character ->
                             JsonObject(
                                 mapOf(
                                     "char_caption" to JsonPrimitive(character),
@@ -48,15 +60,15 @@ internal object NovelAiPayloadSupport {
                         })
                     )
                 ),
-                "use_coords" to JsonPrimitive(hasCoords),
+                "use_coords" to JsonPrimitive(hasCoords && keptCharacters.isNotEmpty()),
                 "use_order" to JsonPrimitive(true)
             )
         )
-        val charNegativeCaptions = if (characterPrompts.isNotEmpty() && characterNegativePrompts.any { it.isNotBlank() }) {
-            characterPrompts.indices.map { index ->
+        val charNegativeCaptions = if (keptCharacters.isNotEmpty() && keptNegatives.any { it.isNotBlank() }) {
+            keptCharacters.indices.map { index ->
                 JsonObject(
                     mapOf(
-                        "char_caption" to JsonPrimitive(characterNegativePrompts.getOrElse(index) { "" }),
+                        "char_caption" to JsonPrimitive(keptNegatives[index]),
                         "centers" to centersJson(index)
                     )
                 )
@@ -68,7 +80,7 @@ internal object NovelAiPayloadSupport {
             mapOf(
                 "caption" to JsonObject(
                     mapOf(
-                        "base_caption" to JsonPrimitive(negative),
+                        "base_caption" to JsonPrimitive(normalizedNeg),
                         "char_captions" to JsonArray(charNegativeCaptions)
                     )
                 ),
@@ -76,6 +88,37 @@ internal object NovelAiPayloadSupport {
             )
         )
         return fields
+    }
+
+    private fun resolveSafeCenters(count: Int, raw: List<List<SlotCenter>>): List<List<SlotCenter>> {
+        val defaults = ImagePromptQuality.defaultCentersFor(count)
+        val clamped = (0 until count).map { idx ->
+            raw.getOrNull(idx).orEmpty().map(NovelAiPromptGuard::clampCenter)
+        }
+        val anyMissing = clamped.any { it.isEmpty() }
+        val firstPoints = clamped.mapIndexed { idx, list ->
+            list.firstOrNull() ?: NovelAiPromptGuard.clampCenter(defaults.getOrElse(idx) { SlotCenter(0.5f, 0.5f) })
+        }
+        val hasDuplicate = count >= 2 && firstPoints.indices.any { i ->
+            (i + 1 until firstPoints.size).any { j ->
+                kotlin.math.abs(firstPoints[i].x - firstPoints[j].x) < 0.01f &&
+                    kotlin.math.abs(firstPoints[i].y - firstPoints[j].y) < 0.01f
+            }
+        }
+        return if (!anyMissing && !hasDuplicate) {
+            clamped
+        } else {
+            (0 until count).map { idx ->
+                val baseDefault = NovelAiPromptGuard.clampCenter(defaults.getOrElse(idx) { SlotCenter(0.5f, 0.5f) })
+                val existing = clamped[idx]
+                if (!hasDuplicate && existing.isNotEmpty()) {
+                    existing
+                } else {
+                    val keptY = existing.firstOrNull()?.y ?: baseDefault.y
+                    listOf(NovelAiPromptGuard.clampCenter(SlotCenter(baseDefault.x, keptY)))
+                }
+            }
+        }
     }
 
     fun vibeTransferFields(

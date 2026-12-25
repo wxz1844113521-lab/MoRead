@@ -283,7 +283,7 @@ object WardrobeInlineArtBridge {
         val nsfw = isIntimateOrNsfw(
             explicitNsfw = decoded?.nsfw == true,
             sourceText = art.sourceText,
-            prompt = art.prompt
+            prompt = listOf(art.prompt, positive).filter(String::isNotBlank).joinToString(", ")
         )
         val rawNegative = negativeOverride ?: decoded?.style?.negative.orEmpty()
         val effectiveNegative = if (nsfw) {
@@ -297,7 +297,7 @@ object WardrobeInlineArtBridge {
             negativeOverride = effectiveNegative,
             panelMode = panelMode,
             preserveStyleAndRefs = true
-        ).copy(nsfw = decoded?.nsfw == true)
+        ).copy(nsfw = nsfw)
     }
 
     /**
@@ -353,7 +353,7 @@ object WardrobeInlineArtBridge {
         val nsfw = isIntimateOrNsfw(
             explicitNsfw = recipe.nsfw,
             sourceText = sourceText,
-            prompt = recipe.promptOverride
+            prompt = listOf(recipe.promptOverride, recipe.shot.action).filter(String::isNotBlank).joinToString(", ")
         )
         if (nsfw) {
             return applyWardrobeToRecipe(recipe, emptyMap(), isNsfw = true, tags = tags)

@@ -379,7 +379,7 @@ class NovelAiImageClient(
         val (width, height) = parseNovelAiSize(size, maxPixelArea)
         val multilingual = capabilities.multilingual
         fun prepare(raw: String, label: String): String =
-            (if (multilingual) raw else ImageClientSupport.sanitizeEnglishTags(raw, label))
+            (if (multilingual) NovelAiPromptGuard.normalizePromptDelimiters(raw) else ImageClientSupport.sanitizeEnglishTags(raw, label))
                 .let(NovelAiPromptGuard::fixNumericWeightSpacing)
         val effectivePrompt = prepare(
             mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, request.prompt)), "提示词"

@@ -38,33 +38,35 @@ internal object NovelAiRelayPayload {
             .ifBlank { NovelAiImageClient.DEFAULT_SAMPLER }
         val effectiveSeed = (seed ?: random.nextInt(Int.MAX_VALUE)).toLong() and 0xffffffffL
 
+        val cleanPrompt = NovelAiPromptGuard.normalizePromptDelimiters(prompt)
+        val cleanNegative = NovelAiPromptGuard.normalizePromptDelimiters(negative)
         val fields = LinkedHashMap<String, JsonElement>()
         // Required compatibility keys (keep existing 5 keys unchanged for plain relays).
         fields["model"] = JsonPrimitive(model)
-        fields["prompt"] = JsonPrimitive(prompt)
+        fields["prompt"] = JsonPrimitive(cleanPrompt)
         fields["size"] = JsonPrimitive(size)
         fields["n"] = JsonPrimitive(1)
         fields["response_format"] = JsonPrimitive("b64_json")
 
         // Best-effort optional extensions: only written when non-empty / non-null.
-        if (negative.isNotBlank()) fields["negative_prompt"] = JsonPrimitive(negative)
+        if (cleanNegative.isNotBlank()) fields["negative_prompt"] = JsonPrimitive(cleanNegative)
         if (effectiveSteps > 0) fields["steps"] = JsonPrimitive(effectiveSteps)
         if (effectiveScale.isFinite()) fields["scale"] = JsonPrimitive(effectiveScale)
         if (effectiveSampler.isNotBlank()) fields["sampler"] = JsonPrimitive(effectiveSampler)
         fields["seed"] = JsonPrimitive(effectiveSeed)
         fields["n_samples"] = JsonPrimitive(1)
 
-        if (isV4FamilyModel(model) && prompt.isNotBlank()) {
+        if (isV4FamilyModel(model) && cleanPrompt.isNotBlank()) {
             val structured = NovelAiPayloadSupport.structuredPromptFields(
-                prompt = prompt,
-                negative = negative,
+                prompt = cleanPrompt,
+                negative = cleanNegative,
                 characterPrompts = emptyList(),
                 characterCenters = emptyList(),
                 paramsVersion = 3,
                 tagHintQt = null
             )
             (structured["v4_prompt"] as? JsonObject)?.let { fields["v4_prompt"] = it }
-            if (negative.isNotBlank()) {
+            if (cleanNegative.isNotBlank()) {
                 (structured["v4_negative_prompt"] as? JsonObject)?.let { fields["v4_negative_prompt"] = it }
             }
         }

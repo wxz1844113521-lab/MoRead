@@ -205,7 +205,10 @@ object MultiCharacterInteractionSupport {
     /** Assigns separated left/right/balanced horizontal anchors whenever coordinates are blank or collide. */
     fun assignSeparatedCenters(count: Int, existingCenters: List<String>): List<String> {
         if (count <= 0) return emptyList()
-        if (count == 1) return listOf(existingCenters.firstOrNull()?.takeIf(String::isNotBlank) ?: "0.5,0.5")
+        if (count == 1) {
+            val single = parseCenter(existingCenters.firstOrNull())
+            return listOf(single?.let(::formatCenter) ?: "0.5,0.5")
+        }
         val parsed = (0 until count).map { idx -> parseCenter(existingCenters.getOrNull(idx)) }
         val nonNull = parsed.filterNotNull()
         val hasCollision = nonNull.size < count || nonNull.indices.any { i ->
@@ -322,10 +325,23 @@ object MultiCharacterInteractionSupport {
         EYE_COLOR_REGEX.findAll(slot).forEach { add(it.value.lowercase().replace(Regex("""\s+"""), " ")) }
     }.distinct()
 
-    private fun inferGenderFromSlot(slot: String): String = when {
-        GIRL_HINT_REGEX.containsMatchIn(slot) -> "girl"
-        BOY_HINT_REGEX.containsMatchIn(slot) -> "boy"
-        else -> "other"
+    private val INTERACTION_TARGET_GENDER_REGEX = Regex(
+        """\b(?:looking|gazing|staring|smiling|whispering|talking|reaching|leaning|hugging|kissing|holding|touching|patting|facing)\s+(?:at|to|toward|towards|with|on|against)?\s*(?:a|the|another)?\s*(?:girl|girls|woman|women|female|boy|boys|man|men|male)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun inferGenderFromSlot(slot: String): String {
+        val stripped = INTERACTION_TARGET_GENDER_REGEX.replace(slot, " ")
+        val candidate = stripped.ifBlank { slot }
+        val girlMatch = GIRL_HINT_REGEX.find(candidate)
+        val boyMatch = BOY_HINT_REGEX.find(candidate)
+        return when {
+            girlMatch != null && boyMatch != null ->
+                if (boyMatch.range.first < girlMatch.range.first) "boy" else "girl"
+            girlMatch != null -> "girl"
+            boyMatch != null -> "boy"
+            else -> "other"
+        }
     }
 
     private data class GenderCounts(val girls: Int, val boys: Int, val others: Int)

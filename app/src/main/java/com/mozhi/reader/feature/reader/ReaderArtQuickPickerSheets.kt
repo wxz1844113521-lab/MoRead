@@ -81,6 +81,38 @@ private val defaultExpressionTags = listOf(
     DefaultTweakTagSpec(R.string.v139_quick_tweak_expr_tag_angry, R.string.v139_quick_tweak_expr_inst_angry)
 )
 
+internal const val MAX_CUSTOM_TWEAK_NAME_CHARS = 24
+internal const val MAX_CUSTOM_TWEAK_DESC_CHARS = 200
+internal const val MAX_CUSTOM_TWEAK_NOTE_CHARS = 300
+
+internal enum class CustomTweakInputError { EMPTY_NAME, NAME_TOO_LONG, DUPLICATE_NAME }
+
+internal data class CustomTweakInputValidation(
+    val name: String = "",
+    val instruction: String = "",
+    val error: CustomTweakInputError? = null
+) {
+    val isValid: Boolean get() = error == null
+}
+
+/** Validates and normalizes custom composition/expression preset input against empty, overlong and duplicate entries. */
+internal fun validateCustomTweakPresetInput(
+    rawName: String,
+    rawInstruction: String,
+    existingNames: Collection<String>
+): CustomTweakInputValidation {
+    val cleanName = rawName.trim()
+    if (cleanName.isEmpty()) return CustomTweakInputValidation(error = CustomTweakInputError.EMPTY_NAME)
+    if (cleanName.length > MAX_CUSTOM_TWEAK_NAME_CHARS) {
+        return CustomTweakInputValidation(error = CustomTweakInputError.NAME_TOO_LONG)
+    }
+    if (existingNames.any { it.trim().equals(cleanName, ignoreCase = true) }) {
+        return CustomTweakInputValidation(error = CustomTweakInputError.DUPLICATE_NAME)
+    }
+    val cleanInst = rawInstruction.trim().take(MAX_CUSTOM_TWEAK_DESC_CHARS).ifEmpty { cleanName }
+    return CustomTweakInputValidation(name = cleanName, instruction = cleanInst)
+}
+
 /** Paper-ink bottom sheet for one-tap art-style preset switching with an AI free-swap fallback. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -329,14 +361,16 @@ internal fun ReaderTweakTagPickerContent(
                 }
             }
             if (addFormExpanded) {
+                val existingNames = customPresets.map { it.name }
                 TweakInlineAddForm(
                     kind = kind, name = customName, description = customDesc, palette = palette, enabled = !busy,
-                    onNameChange = { customName = it }, onDescriptionChange = { customDesc = it },
+                    onNameChange = { customName = it.take(MAX_CUSTOM_TWEAK_NAME_CHARS) },
+                    onDescriptionChange = { customDesc = it.take(MAX_CUSTOM_TWEAK_DESC_CHARS) },
                     onCancel = { customName = ""; customDesc = ""; addFormExpanded = false },
                     onSave = {
-                        val cleanName = customName.trim()
-                        if (cleanName.isNotEmpty()) {
-                            onAddCustomPreset(cleanName, customDesc.trim().ifEmpty { cleanName })
+                        val check = validateCustomTweakPresetInput(customName, customDesc, existingNames)
+                        if (check.isValid) {
+                            onAddCustomPreset(check.name, check.instruction)
                             customName = ""; customDesc = ""; addFormExpanded = false
                         }
                     }
@@ -346,7 +380,7 @@ internal fun ReaderTweakTagPickerContent(
         HorizontalDivider(color = palette.glassBorder.copy(alpha = 0.6f))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = noteDraft, onValueChange = { noteDraft = it }, enabled = !busy, singleLine = true,
+                value = noteDraft, onValueChange = { noteDraft = it.take(MAX_CUSTOM_TWEAK_NOTE_CHARS) }, enabled = !busy, singleLine = true,
                 placeholder = { Text(stringResource(if (isComp) R.string.v139_quick_tweak_note_hint_comp else R.string.v139_quick_tweak_note_hint_expr), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { if (canSubmitNote) submitNote() }),
