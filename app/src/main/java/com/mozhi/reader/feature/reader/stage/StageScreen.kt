@@ -353,7 +353,12 @@ fun StageScreen(
                                 speaker?.let(viewModel::characterKeyForSpeaker)
                             )
                         }
-                    }
+                    },
+                    narrationStyle = theaterSettings.narrationStyle, onNarrationStyleChange = theaterViewModel::setNarrationStyle,
+                    customAudioName = theaterSettings.ambientCustomAudioName,
+                    onImportLocalAmbient = { uri -> theaterViewModel.importLocalAmbient(uri,
+                        { n -> context.getString(R.string.theater_ambient_import_local_done, n).also { controls.toast = it } },
+                        { e -> context.getString(R.string.theater_ambient_import_local_failed, e).also { controls.toast = it } }) }
                 )
             }
             }
@@ -411,7 +416,10 @@ private fun BoxScope.StageStage(
     onRewrite: suspend (String, String) -> String = { prompt, _ -> prompt },
     onCancelImage: () -> Unit = {}, onKeepImage: () -> Unit = {},
     onRetryImage: () -> Unit = {}, onRegenerateImage: () -> Unit = {},
-    onSpeak: (StageBeat) -> Unit = {}
+    onSpeak: (StageBeat) -> Unit = {},
+    narrationStyle: com.mozhi.reader.core.speech.NarrationStyle? = null,
+    onNarrationStyleChange: ((com.mozhi.reader.core.speech.NarrationStyle) -> Unit)? = null,
+    customAudioName: String = "", onImportLocalAmbient: ((android.net.Uri) -> Unit)? = null
 ) {
     val bookFonts = rememberBookFonts(chapter.fonts)
     val fonts = remember(baseFonts, bookFonts) { baseFonts.copy(book = bookFonts) }
@@ -897,22 +905,11 @@ private fun BoxScope.StageStage(
     }
     if (controls.settingsOpen) {
         StageSettingsSheet(
-            settings = settings,
-            images = readerSettings.imageLibrary,
-            reduceMotion = reduceMotion,
-            onChange = viewModel::updateSettings,
-            onImportBackground = { backgroundPicker.launch("image/*") },
-            onDismiss = { controls.settingsOpen = false },
-            narrationStyle = theaterSettings.narrationStyle,
-            onNarrationStyleChange = theaterViewModel::setNarrationStyle,
-            customAudioName = theaterSettings.ambientCustomAudioName,
-            onImportLocalAmbient = { uri ->
-                theaterViewModel.importLocalAmbient(
-                    uri = uri,
-                    successFormat = { name -> controls.toast = context.getString(R.string.theater_ambient_import_local_done, name); name },
-                    failureFormat = { err -> controls.toast = context.getString(R.string.theater_ambient_import_local_failed, err); err }
-                )
-            }
+            settings = settings, images = readerSettings.imageLibrary, reduceMotion = reduceMotion,
+            onChange = viewModel::updateSettings, onImportBackground = { backgroundPicker.launch("image/*") },
+            onDismiss = { controls.settingsOpen = false }, narrationStyle = narrationStyle,
+            onNarrationStyleChange = onNarrationStyleChange, customAudioName = customAudioName,
+            onImportLocalAmbient = onImportLocalAmbient
         )
     }
     if (controls.catalogOpen) {
