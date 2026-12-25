@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,18 +78,17 @@ internal fun IllustrationCenterGallerySection(
     val scope = rememberCoroutineScope()
     val favoritesStore = remember(context) { GalleryFavoritesStore.forContext(context) }
     val anchorStore = remember(context) { CharacterAnchorStore.forContext(context) }
+    val anchorVersion by CharacterAnchorStore.sharedVersionFlow.collectAsState()
     val (hubCards, refreshHubCards) = rememberGalleryAnchorHubCards(center.bookId)
     var favoriteOverrides by remember(center.bookId) { mutableStateOf<Map<Long, Boolean>>(emptyMap()) }
     var bookAnchors by remember(center.bookId) { mutableStateOf<Map<String, CharacterVisualAnchor>>(emptyMap()) }
-    var anchorTarget by remember { mutableStateOf<IllustrationEntity?>(null) }
-    var anchorNotice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    LaunchedEffect(center.bookId) {
+    var anchorTarget by remember { mutableStateOf<IllustrationEntity?>(null) }; var anchorNotice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    LaunchedEffect(center.bookId, anchorVersion) {
         favoriteOverrides = withContext(Dispatchers.IO) { favoritesStore.favoritesForBook(center.bookId) }
         bookAnchors = withContext(Dispatchers.IO) { anchorStore.anchorsForBook(center.bookId) }
     }
     val activeAnchorPaths = remember(bookAnchors) { activeAnchorNormalizedPaths(bookAnchors) }
-    var detailId by remember { mutableStateOf<Long?>(null) }
-    var filter by remember { mutableStateOf(GalleryFilterState()) }
+    var detailId by remember { mutableStateOf<Long?>(null) }; var filter by remember { mutableStateOf(GalleryFilterState()) }
     var manageMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingBatchDelete by remember { mutableStateOf(false) }
