@@ -1,0 +1,26 @@
+<resources>
+    <!-- V141: In-place art tweak & style lock -->
+    <string name="v141_inline_ai_tweak_label">一句话微调（保留原画风与人物）</string>
+    <string name="v141_inline_ai_tweak_placeholder">例如：表情改羞涩一点、镜头拉近半身、换成月夜光影…</string>
+    <string name="v141_inline_ai_tweak_submit">按指令微调</string>
+    <string name="v141_inline_redraw_queue_title">原地重画中（%1$d 张）</string>
+    <string name="v141_inline_redraw_cancel_all">停止全部重画与连画</string>
+    <string name="v141_inline_redraw_cancelled">已取消全部原地重画与后台连画</string>
+
+    <!-- V141: Create tab live automation banner -->
+    <string name="v141_create_live_planning">本章正在后台规划分镜…</string>
+    <string name="v141_create_live_planning_elapsed">本章正在后台规划分镜（已耗时 %1$d 秒）</string>
+    <string name="v141_create_live_drawing">本章正在后台绘制（%1$d/%2$d）</string>
+    <string name="v141_create_live_queued">本章已加入生图队列，等待开始…</string>
+    <string name="v141_create_live_hint">首张分镜就绪后会自动同步到下方卡片，也可直接查看队列或取消。</string>
+    <string name="v141_create_live_open_queue">查看队列</string>
+    <string name="v141_create_live_cancel">取消任务</string>
+
+    <!-- V141: Stage TTS wave button mode -->
+    <string name="v141_stage_speak_mode_title">小波浪朗读键</string>
+    <string name="v141_stage_speak_mode_dialogue_only">仅对话（默认）</string>
+    <string name="v141_stage_speak_mode_all">全部段落（含旁白）</string>
+    <string name="v141_stage_speak_mode_off">关闭</string>
+    <string name="v141_stage_speak_mode_short_dialogue">仅对话</string>
+    <string name="v141_stage_speak_mode_short_all">含旁白</string>
+</resources>

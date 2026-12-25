@@ -108,21 +108,7 @@ internal fun VnDialogueBox(
     val actionMutedInk = if (dark) Color.White.copy(alpha = 0.72f) else Color(0xFF3A352E).copy(alpha = 0.84f)
     val chevronEnabledInk = if (dark) Color.White.copy(alpha = 0.80f) else Color(0xFF1E1B17).copy(alpha = 0.86f)
     val chevronDisabledInk = if (dark) Color.White.copy(alpha = 0.24f) else Color(0xFF1E1B17).copy(alpha = 0.24f)
-    val scrimStops = if (dark) {
-        arrayOf(
-            0.0f to Color.Transparent,
-            0.18f to Color(0x880B1317),
-            0.50f to Color(0xCC0D161B),
-            1.0f to Color(0xF00A1115)
-        )
-    } else {
-        arrayOf(
-            0.0f to Color.Transparent,
-            0.18f to Color(0x88F5F1E8),
-            0.52f to Color(0xEEF5F1E8),
-            1.0f to Color(0xF7F5F1E8)
-        )
-    }
+    val panelSurface = if (dark) Color(0xF20B1317) else Color(0xFAF5F1E8)
 
     val styled = remember(visibleText, isNarration, quoteInk) {
         buildAnnotatedString {
@@ -148,14 +134,25 @@ internal fun VnDialogueBox(
         ).joinToString(" · ")
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(colorStops = scrimStops))
-            .padding(start = 24.dp, end = 22.dp, top = 24.dp, bottom = 20.dp)
             .testTag("vn-dialogue")
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        // Pure feather transition above the text panel so the gradient never washes out the top lines of text.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(20.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, panelSurface)))
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(panelSurface)
+                .padding(start = 24.dp, end = 22.dp, top = 12.dp, bottom = 20.dp)
+        ) {
+            Column(Modifier.fillMaxWidth()) {
             // Top nameplate row (restrained, zero bulky pill box)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -299,6 +296,7 @@ internal fun VnDialogueBox(
                     onClick = onNext
                 )
             }
+        }
         }
     }
 }

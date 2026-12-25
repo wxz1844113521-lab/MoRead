@@ -294,12 +294,7 @@ object BuiltinShotCompiler {
         requireEnglish: Boolean
     ): CompiledCharacter? {
         val normalizedName = normalizeCharacterName(plan.name)
-        val match = cast.firstOrNull { member ->
-            val castName = normalizeCharacterName(member.name)
-            (normalizedName.isNotBlank() && castName.equals(normalizedName, ignoreCase = true)) ||
-                (normalizedName.isNotBlank() && member.key.isNotBlank() && member.key.equals(normalizedName, ignoreCase = true)) ||
-                (normalizedName.isNotBlank() && member.aliases.any { normalizeCharacterName(it).equals(normalizedName, ignoreCase = true) })
-        }
+        val match = matchCastMember(normalizedName, cast)
         val hasContent = normalizedName.isNotBlank() || match != null || plan.appearance.isNotBlank() ||
             plan.outfit.isNotBlank() || plan.pose.isNotBlank() || plan.action.isNotBlank() ||
             plan.expression.isNotBlank() || plan.gaze.isNotBlank() || plan.tags.isNotEmpty()
@@ -405,6 +400,30 @@ object BuiltinShotCompiler {
     private fun formatTenth(value: Float): String {
         val tenths = (value * 10f).roundToInt().coerceIn(1, 9)
         return "${tenths / 10}.${tenths % 10}"
+    }
+
+    internal fun matchCastMember(
+        normalizedName: String,
+        cast: List<BuiltinCastMember>
+    ): BuiltinCastMember? {
+        if (normalizedName.isBlank() || cast.isEmpty()) return null
+        val exact = cast.firstOrNull { member ->
+            val castName = normalizeCharacterName(member.name)
+            castName.equals(normalizedName, ignoreCase = true) ||
+                (member.key.isNotBlank() && member.key.equals(normalizedName, ignoreCase = true)) ||
+                member.aliases.any { normalizeCharacterName(it).equals(normalizedName, ignoreCase = true) }
+        }
+        if (exact != null || normalizedName.length < 2) return exact
+        val fuzzy = cast.filter { member ->
+            val names = (listOf(member.name) + member.aliases)
+                .map(::normalizeCharacterName)
+                .filter { it.length >= 2 }
+            names.any { candidate ->
+                candidate.contains(normalizedName, ignoreCase = true) ||
+                    normalizedName.contains(candidate, ignoreCase = true)
+            }
+        }
+        return fuzzy.singleOrNull()
     }
 
     private fun shotSummary(shot: BuiltinPlannedShot): String =

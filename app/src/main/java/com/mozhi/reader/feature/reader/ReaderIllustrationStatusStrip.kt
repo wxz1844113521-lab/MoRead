@@ -142,7 +142,8 @@ internal fun ReaderIllustrationStatusStripHost(
     chapterTitles: Map<Int, String> = emptyMap(),
     bookId: Long = 0L,
     liveProgress: ChapterIllustrationLiveProgress? = null,
-    nowMsOverride: Long? = null
+    nowMsOverride: Long? = null,
+    inPlaceRedrawingCount: Int = if (inPlaceRedrawing) 1 else 0
 ) {
     val liveMap by IllustrationLiveProgressStore.state.collectAsStateWithLifecycle()
     val effectiveLive = liveProgress ?: if (bookId > 0L) liveMap[bookId to currentChapterIndex] else null
@@ -261,6 +262,7 @@ internal fun ReaderIllustrationStatusStripHost(
     if (showQueue) {
         ReaderIllustrationQueueSheet(
             tasks = tasks,
+            inPlaceRedrawingCount = inPlaceRedrawingCount,
             palette = palette,
             chapterTitles = chapterTitles,
             onDismiss = { showQueue = false },
@@ -281,6 +283,7 @@ internal fun ReaderIllustrationStatusStripHost(
 @Composable
 private fun ReaderIllustrationQueueSheet(
     tasks: List<IllustrationAutomationTask>,
+    inPlaceRedrawingCount: Int,
     palette: ReaderPalette,
     chapterTitles: Map<Int, String>,
     onDismiss: () -> Unit,
@@ -312,6 +315,14 @@ private fun ReaderIllustrationQueueSheet(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
             )
+            if (inPlaceRedrawingCount > 0) {
+                Text(
+                    stringResource(R.string.v141_inline_redraw_queue_title, inPlaceRedrawingCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.accent,
+                    modifier = Modifier.testTag("reader-illustration-status-inline-redraw")
+                )
+            }
             shown.forEach { task ->
                 val capsule = taskStatusCapsule(task)
                 val chapterName = chapterTitles[task.chapterIndex]?.trim()?.takeIf(String::isNotBlank)
@@ -376,7 +387,14 @@ private fun ReaderIllustrationQueueSheet(
             TextButton(
                 onClick = onStopAll,
                 modifier = Modifier.fillMaxWidth().testTag("reader-illustration-status-stop-all")
-            ) { Text(stringResource(R.string.reader_illustration_strip_stop_all)) }
+            ) {
+                Text(
+                    stringResource(
+                        if (inPlaceRedrawingCount > 0) R.string.v141_inline_redraw_cancel_all
+                        else R.string.reader_illustration_strip_stop_all
+                    )
+                )
+            }
         }
     }
 }
@@ -433,26 +451,16 @@ internal data class TaskStatusCapsule(
 )
 
 internal fun taskStatusCapsule(task: IllustrationAutomationTask): TaskStatusCapsule = when (task.status) {
-    IllustrationAutomationTask.Status.QUEUED ->
-        TaskStatusCapsule(R.string.reader_illustration_strip_status_queued, isQueued = true)
-    IllustrationAutomationTask.Status.ANALYZING ->
-        TaskStatusCapsule(R.string.reader_illustration_strip_status_analyzing)
-    IllustrationAutomationTask.Status.PLANNED ->
-        TaskStatusCapsule(R.string.reader_illustration_strip_status_planned)
-    IllustrationAutomationTask.Status.GENERATING ->
-        TaskStatusCapsule(R.string.reader_illustration_strip_capsule_drawing)
-    IllustrationAutomationTask.Status.WAITING_FOR_READER ->
-        TaskStatusCapsule(R.string.reader_illustration_strip_status_waiting, isQueued = true)
-    IllustrationAutomationTask.Status.PAUSED ->
-        TaskStatusCapsule(R.string.reader_illustration_strip_status_paused, isQueued = true)
-    IllustrationAutomationTask.Status.UNKNOWN_RESULT ->
-        TaskStatusCapsule(R.string.reader_illustration_strip_status_unknown, isError = true)
-    IllustrationAutomationTask.Status.FAILED ->
-        TaskStatusCapsule(R.string.reader_illustration_strip_status_failed, isError = true)
-    IllustrationAutomationTask.Status.CANCELLED ->
-        TaskStatusCapsule(R.string.reader_illustration_strip_status_cancelled, isQueued = true)
-    IllustrationAutomationTask.Status.COMPLETED ->
-        TaskStatusCapsule(R.string.reader_illustration_strip_status_planned)
+    IllustrationAutomationTask.Status.QUEUED -> TaskStatusCapsule(R.string.reader_illustration_strip_status_queued, isQueued = true)
+    IllustrationAutomationTask.Status.ANALYZING -> TaskStatusCapsule(R.string.reader_illustration_strip_status_analyzing)
+    IllustrationAutomationTask.Status.PLANNED -> TaskStatusCapsule(R.string.reader_illustration_strip_status_planned)
+    IllustrationAutomationTask.Status.GENERATING -> TaskStatusCapsule(R.string.reader_illustration_strip_capsule_drawing)
+    IllustrationAutomationTask.Status.WAITING_FOR_READER -> TaskStatusCapsule(R.string.reader_illustration_strip_status_waiting, isQueued = true)
+    IllustrationAutomationTask.Status.PAUSED -> TaskStatusCapsule(R.string.reader_illustration_strip_status_paused, isQueued = true)
+    IllustrationAutomationTask.Status.UNKNOWN_RESULT -> TaskStatusCapsule(R.string.reader_illustration_strip_status_unknown, isError = true)
+    IllustrationAutomationTask.Status.FAILED -> TaskStatusCapsule(R.string.reader_illustration_strip_status_failed, isError = true)
+    IllustrationAutomationTask.Status.CANCELLED -> TaskStatusCapsule(R.string.reader_illustration_strip_status_cancelled, isQueued = true)
+    IllustrationAutomationTask.Status.COMPLETED -> TaskStatusCapsule(R.string.reader_illustration_strip_status_planned)
 }
 
 @Composable

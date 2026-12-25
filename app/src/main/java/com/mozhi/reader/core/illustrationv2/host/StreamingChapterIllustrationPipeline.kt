@@ -171,23 +171,20 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                             }
                         }
                     } else {
+                        val streamCaps = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities }
+                            .getOrElse { com.mozhi.reader.ai.media.ImageCapabilities(tags = true, perCharacterPrompt = true) }
                         throttle.plan(effectivePlanningConcurrency) {
                             promptResolver.runWithContentFilterFallback(isNsfw = chapterNsfw, role = ModelRole.IMAGE_PROMPT) { chat ->
                                 BuiltinMultiShotChapterRunner.runStreaming(
-                                    runtime = runtime,
-                                    chat = chat,
-                                    bookId = task.bookId,
-                                    chapterIndex = task.chapterIndex,
-                                    selections = selections,
-                                    schemeId = schemeId,
-                                    instruction = "",
-                                    fullChapterAuthorized = true,
-                                    imageLimit = builtinLimit,
-                                    maxFloorChars = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS,
-                                    isNsfw = chapterNsfw
+                                    runtime = runtime, chat = chat, bookId = task.bookId, chapterIndex = task.chapterIndex,
+                                    selections = selections, schemeId = schemeId, instruction = "",
+                                    fullChapterAuthorized = true, imageLimit = builtinLimit,
+                                    maxFloorChars = ChapterFloorSplitter.DEFAULT_MAX_FLOOR_CHARS, isNsfw = chapterNsfw
                                 ) { compiled, loreHits, totalLimit ->
                                     emittedAny = true
-                                    val stImage = BuiltinMultiShotChapterRunner.toStDirectorImage(compiled)
+                                    val stImage = BuiltinMultiShotChapterRunner.toStDirectorImage(
+                                        compiled, streamCaps.perCharacterPrompt, streamCaps.tags, streamCaps.multilingual
+                                    )
                                     val proposal = ProposedShot(
                                         passageIds = listOf(compiled.passage.id),
                                         summary = compiled.summary,

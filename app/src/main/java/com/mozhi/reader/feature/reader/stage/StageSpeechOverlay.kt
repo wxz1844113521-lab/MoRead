@@ -84,7 +84,9 @@ internal fun StageSpeechOverlay(
     onToggleFollow: () -> Unit,
     onStopOrCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    autoDim: Boolean = true
+    autoDim: Boolean = true,
+    speakNarrationButtons: Boolean = false,
+    onToggleSpeakScope: (() -> Unit)? = null
 ) {
     var dimmed by remember { mutableStateOf(false) }
     var touchTick by remember { mutableIntStateOf(0) }
@@ -134,6 +136,14 @@ internal fun StageSpeechOverlay(
                 touchTick++
                 onStopOrCancel()
             },
+            speakNarrationButtons = speakNarrationButtons,
+            onToggleSpeakScope = onToggleSpeakScope?.let { toggle ->
+                {
+                    dimmed = false
+                    touchTick++
+                    toggle()
+                }
+            },
             modifier = Modifier.alpha(barAlpha)
         )
     }
@@ -150,7 +160,9 @@ internal fun StageSpeechOverlayCard(
     onChangeVoice: () -> Unit = {},
     onToggleFollow: () -> Unit = {},
     onStopOrCancel: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    speakNarrationButtons: Boolean = false,
+    onToggleSpeakScope: (() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(18.dp)
     val surfaceColor = palette.slip.copy(alpha = if (palette.isDark) 0.88f else 0.92f)
@@ -230,6 +242,27 @@ internal fun StageSpeechOverlayCard(
                             .clip(RoundedCornerShape(6.dp))
                             .background(palette.accentSoft)
                             .padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+                if (onToggleSpeakScope != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (speakNarrationButtons) R.string.v141_stage_speak_mode_short_all
+                            else R.string.v141_stage_speak_mode_short_dialogue
+                        ),
+                        color = palette.accent,
+                        fontFamily = fonts.body,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.04.em,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.accentSoft)
+                            .clickable(onClick = onToggleSpeakScope)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("stage-speech-scope-toggle")
                     )
                 }
                 if (model.statusLabel.isNotBlank()) {

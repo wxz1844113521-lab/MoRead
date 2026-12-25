@@ -20,13 +20,16 @@ import com.mozhi.reader.core.di.ApplicationScope
 import com.mozhi.reader.core.i18n.UiText
 import com.mozhi.reader.core.illustration.vision.InlineArtTweakKind
 import com.mozhi.reader.core.illustration.vision.StylePreset
+import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.core.illustration.vision.composeStyleNegative
 import com.mozhi.reader.core.illustration.vision.composeStylePrompt
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.usesNovelAiDialect
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -69,8 +72,10 @@ class ReaderInlineArtController @Inject constructor(
     private val jobs = ConcurrentHashMap<Long, Job>()
     private val zhDraftCache = ConcurrentHashMap<String, String>()
 
-    /** Returns cached Chinese description, or translates legacy English prompts once and caches the result. */
+    /** Returns persisted bilingual Chinese summary immediately, or translates legacy English prompts once. */
     suspend fun loadOrTranslateChineseDescription(art: IllustrationEntity): String {
+        val persistedSummary = ImageRecipeCodec.decode(art.recipeJson)?.chinesePromptSummary?.trim().orEmpty()
+        if (persistedSummary.isNotEmpty()) return persistedSummary
         val raw = art.prompt.trim()
         if (raw.isEmpty()) return ""
         if (raw.containsHan()) return raw
@@ -84,7 +89,27 @@ class ReaderInlineArtController @Inject constructor(
         return raw
     }
 
-    /** Submits a user-edited Chinese description: sends directly to V5 or translates silently for English models. */
+    /** Cancels all active in-place redraw jobs and immediately clears the redrawing status state. */
+    fun cancelAll(): Int {
+        val cancelledJobs = synchronized(jobs) {
+            val snapshot = jobs.values.toList()
+            jobs.clear()
+            snapshot
+        }
+        cancelledJobs.forEach { it.cancel() }
+        _inPlaceRedrawingIds.value = emptySet()
+        return cancelledJobs.size
+    }
+
+    /** Cancels a single active in-place redraw job by illustration ID. */
+    fun cancel(artId: Long): Boolean {
+        val removed = synchronized(jobs) { jobs.remove(artId) }
+        removed?.cancel()
+        _inPlaceRedrawingIds.update { it - artId }
+        return removed != null
+    }
+
+    /** Submits a user-edited Chinese description while strictly locking original art style unless swapping style. */
     fun editChineseInPlace(
         bookId: Long,
         art: IllustrationEntity,
@@ -96,7 +121,8 @@ class ReaderInlineArtController @Inject constructor(
         if (clean.isNotEmpty()) {
             zhDraftCache[ReaderInlineArtPrompts.chineseDraftCacheKey(art)] = clean
         }
-        performPromptEdit(bookId, art, clean, editedNegative, panelMode)
+        val preserveStyle = !ReaderInlineArtPrompts.isStyleChangeInstruction(clean)
+        performPromptEdit(bookId, art, clean, editedNegative, panelMode, preserveStyleAndRefs = preserveStyle, chineseSummary = clean)
     }
 
     fun redrawInPlace(bookId: Long, art: IllustrationEntity) = launchInPlace(art) {
@@ -194,19 +220,29 @@ class ReaderInlineArtController @Inject constructor(
         generateAndReplace(bookId, art, positive, negative.takeIf(String::isNotBlank))
     }
 
-    /** 「自己改」：剥离全角括号备注；非 V5 且含中文时先经 IMAGE_PROMPT 翻译为英文标签再出图。 */
+    /** 「自己改」：剥离全角括号备注；非 V5 且含中文时先经 IMAGE_PROMPT 翻译为英文标签再出图，默认硬锁原画风。 */
     internal suspend fun performPromptEdit(
         bookId: Long,
         art: IllustrationEntity,
         editedPositive: String,
         editedNegative: String,
-        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE,
+        preserveStyleAndRefs: Boolean = true,
+        chineseSummary: String? = null
     ) {
         val settings = settingsStore.current()
         val positive = normalizePrompt(editedPositive, settings, negative = false)
         if (positive.isBlank()) throw BlankInlinePromptException()
         val negative = normalizePrompt(editedNegative, settings, negative = true)
-        generateAndReplace(bookId, art, positive, negative.takeIf(String::isNotBlank), panelMode)
+        generateAndReplace(
+            bookId = bookId,
+            art = art,
+            positive = positive,
+            negative = negative.takeIf(String::isNotBlank),
+            panelMode = panelMode,
+            preserveStyleAndRefs = preserveStyleAndRefs,
+            chineseSummary = chineseSummary
+        )
     }
 
     /** 「AI 一句话改」：基于原提示词 + 原文语境 + 用户指令改写提示词后直接后台出图。 */
@@ -350,6 +386,12 @@ class ReaderInlineArtController @Inject constructor(
             novelAiV5 = ComicPanelPromptSupport.isNovelAiV5(settings)
         )
 
+    private fun activeBookStylePreset(bookId: Long): StylePreset? = runCatching {
+        val dir = context.filesDir ?: return null
+        val file = File(dir, "nai-vision/style-presets-v1.json")
+        if (!file.isFile) null else StylePresetStore(file).activeStyleForBook(bookId)
+    }.getOrNull()
+
     private suspend fun generateAndReplace(
         bookId: Long,
         art: IllustrationEntity,
@@ -357,14 +399,42 @@ class ReaderInlineArtController @Inject constructor(
         negative: String?,
         panelMode: ComicPanelMode = ComicPanelMode.SINGLE,
         preserveStyleAndRefs: Boolean = true,
-        wardrobeLockedSwap: Boolean = false
+        wardrobeLockedSwap: Boolean = false,
+        chineseSummary: String? = null
     ) {
         val settings = settingsStore.current()
-        val finalPositive = injectComicPrompt(positive, panelMode, settings)
-        val recipe = if (wardrobeLockedSwap) {
-            WardrobeInlineArtBridge.buildWardrobeSwapRecipe(art, finalPositive, negative, panelMode)
+        val activeStyle = if (preserveStyleAndRefs) activeBookStylePreset(bookId) else null
+        val styleLockedPositive = ReaderInlineArtPrompts.enforceLockedStylePrompt(
+            positive = positive,
+            art = art,
+            activeBookStyle = activeStyle,
+            preserveStyleAndRefs = preserveStyleAndRefs,
+            useTags = settings.usesNovelAiDialect()
+        )
+        val styleNegative = activeStyle?.let(::composeStyleNegative)?.trim().orEmpty()
+        val mergedNegative = if (preserveStyleAndRefs && styleNegative.isNotBlank()) {
+            val baseNeg = negative.orEmpty()
+            val merged = ImagePromptQuality.mergeUniqueTags(styleNegative, baseNeg)
+            val decoded = ImageRecipeCodec.decode(art.recipeJson)
+            val isNsfw = WardrobeInlineArtBridge.isIntimateOrNsfw(decoded?.nsfw == true, art.sourceText, styleLockedPositive)
+            (if (isNsfw) NsfwPromptSanitizer.sanitizeNegativePrompt(merged) else merged).takeIf(String::isNotBlank)
         } else {
-            ReaderInlineArtPrompts.inlineRecipeFor(art, finalPositive, negative, panelMode, preserveStyleAndRefs)
+            negative
+        }
+        val finalPositive = injectComicPrompt(styleLockedPositive, panelMode, settings)
+        val lockedStylePrefix = activeStyle?.let(::composeStylePrompt)?.trim()?.takeIf(String::isNotBlank)
+        val recipe = if (wardrobeLockedSwap) {
+            WardrobeInlineArtBridge.buildWardrobeSwapRecipe(art, finalPositive, mergedNegative, panelMode)
+        } else {
+            ReaderInlineArtPrompts.inlineRecipeFor(
+                art = art,
+                positive = finalPositive,
+                negativeOverride = mergedNegative,
+                panelMode = panelMode,
+                preserveStyleAndRefs = preserveStyleAndRefs,
+                chineseSummaryOverride = chineseSummary,
+                lockedStylePositiveOverride = lockedStylePrefix
+            )
         }
         generateAndReplaceWithRecipe(bookId, art, finalPositive, recipe)
     }

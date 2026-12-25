@@ -1053,9 +1053,13 @@ fun ReaderScreen(
                 illustrationDisplayMode != IllustrationDisplayMode.TEXT_ONLY && state.isContentReady,
             palette = palette,
             inPlaceRedrawing = inPlaceRedrawingIds.isNotEmpty(),
+            inPlaceRedrawingCount = inPlaceRedrawingIds.size,
             onRetryChapter = viewModel::retryIllustrationForChapter,
             onCancelTask = viewModel::cancelIllustrationAutomationTask,
-            onStopAll = viewModel::cancelAllIllustrationAutomationTasks,
+            onStopAll = {
+                inlineArtController.cancelAll()
+                viewModel.cancelAllIllustrationAutomationTasks()
+            },
             chapterTitles = stripChapterTitles,
             bookId = bookId
         )

@@ -86,7 +86,8 @@ fun IllustrationStoryboardFeed(
     onRetryShot: (String) -> Unit = {},
     onPrimaryAction: () -> Unit = {},
     onSaveInlinePrompt: (String, String) -> Unit = { _, _ -> },
-    onDeleteShot: (String) -> Unit = {}
+    onDeleteShot: (String) -> Unit = {},
+    liveHeader: (@Composable () -> Unit)? = null
 ) {
     Column(modifier = modifier.fillMaxSize().testTag("studio-storyboard-feed")) {
         Row(
@@ -188,7 +189,10 @@ fun IllustrationStoryboardFeed(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (shots.isEmpty()) {
+            if (liveHeader != null) {
+                item(key = "live-task-header") { liveHeader() }
+            }
+            if (shots.isEmpty() && liveHeader == null) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
