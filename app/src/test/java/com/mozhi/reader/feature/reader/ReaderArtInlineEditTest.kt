@@ -85,7 +85,7 @@ class ReaderArtInlineEditTest {
         )
         val art = IllustrationEntity(
             id = 1L, bookId = 2L, imagePath = "a.png", prompt = "1girl, snow",
-            recipeJson = ImageRecipeCodec.encode(baseRecipe), createdAt = 1L
+            recipeJson = ImageRecipeCodec.json.encodeToString(ImageRecipe.serializer(), baseRecipe), createdAt = 1L
         )
         val kept = ReaderInlineArtPrompts.inlineRecipeFor(art, "1girl, night", "lowres", preserveStyleAndRefs = true)
         assertEquals("1girl, night", kept.promptOverride)
