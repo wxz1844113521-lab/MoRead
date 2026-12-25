@@ -1,9 +1,9 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-25 · V141 七路分支零冲突合入本地 main，待推远端跑 CI）
+## 当前快照（2026-12-25 · V141 七路分支合入 + 6 项真机体验/一致性修复全绿已发包）
 
-- **主分支与远端**：`main`（本地 HEAD `f995ace`，本次交接提交后更新）跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。**本轮仅做本地合并与提交，未执行 `git push`、未打包 APK、未本地运行 Gradle/Java/Robolectric**。
-- **合入明细（全部 `--no-ff` 基于 `d9f506a` 零冲突合入，105 files changed, +6158 / -685，零 Room 表变更）**：
+- **主分支与远端**：`main`（`fork/main` HEAD `73a9d37`；本地 `main` 等价提交 `9be2a9d`，因本机瞬时 443 断连最后 3 文件经 GitHub MCP 推至 `fork/main`，下次本机操作前执行 `git fetch fork main && git reset --hard fork/main` 对齐）跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。零 Room 表结构/版本变更。
+- **合入与修复提交链路**：基于 `d9f506a` 零冲突合入 7 路分支（`105 files changed, +6158 / -685`）→ 编译修复 `e178186` → 单测字符串插值修复 `937a0c0` → 空配方默认 `StyleSpec` 防污染与单测 mock 对齐 `c1f1608` → `CharacterAnchorStore.forContext` 路径构造容错与 2 个单测 Key 池 stub 补齐 `73a9d37`（本地等价 `9be2a9d`）。
   1. `swarm/v141-audit-presets-importer`（`2f8fed3`）：ST 预设解析、角色自动分析安全与 EPUB/TXT 导入器加固 + `V141PresetsAndImporterBugfixTest`。
   2. `swarm/v141-audit-tts-stage`（`b2f32bf`）：云端 TTS、播放守卫、环境声景与舞台/VN 边界修复 + `V141TtsAndStageBugfixTest`。
   3. `swarm/v141-audit-image-channels`（`8955bab`）：非 NAI 生图渠道客户端、`Retry-After` 与预生成队列加固 + `V141ChannelsAndAutomationBugfixTest`。
@@ -11,14 +11,16 @@
   5. `swarm/v141-bug-hunt`（`60531b6`）：全链路生图、分镜 NSFW、快捷选单、队列与配置包 Bug 修复 + `V141BugfixRegressionTest`。
   6. `swarm/v141-create-speed-keypool`（`d78bcfb`）：智绘中心「创作」页秒开提速（顶栏与全目录解耦、并行 open、首次 ON_RESUME 防抖、画风预设按 bookId 缓存、`GenerationSessionStore` 快照缓存、`context` 与 `chapter+session` 并行 IO、进程内一次 `recover()`）+ `ImageKeyPoolCoordinator` 异常脱敏保型、401/402/403 冷却可恢复与最老试探、并发许可后二次校验 + `V141CreateTabSpeedAndKeyPoolTest`。
   7. `feat/v141-ux-consistency-redraw`（`16f4f91`）：① 重画硬锁画风前缀（`lockedStylePositive`）+ 双语中文摘要落库（`chinesePromptSummary`）+ 恢复「一句话微调」输入框；② 人物一致性（`BuiltinCharacterDnaSupport` 中文 DNA 自动转译缓存、无歧义简称/别名匹配、流式管线透传真实渠道能力）；③ `ReaderInlineArtController.cancelAll()/cancel(id)` 并接入「停止全部重画与连画」解决取消后 `重画中` 卡死；④ 创作页新增 `CreateTabLiveTaskBanner` 实时联动后台规划/生图进度；⑤ `VnDialogueBox` 顶部渐变带与正文底色分离不遮字；⑥ 舞台阅读 `StageSettings.speakNarrationButtons` 默认仅对话显示小波浪，设置与底部朗读条可切换「仅对话 / 含旁白 / 关闭」+ `strings_v141_ux_fixes.xml` 中英 19/19 对齐 + `V141ConsistencyRedrawAndUxTest`。
-- **本地验证结果**：
-  - `py -3 scripts/check_governance.py`：`PASS: MoRead governance (2144 source files)`（0 违规）。
-  - 冲突标记扫描：`CLEAN`（0 残留）；Room schema/Migration diff：0 变更。
-  - 双语 XML 键对齐：`strings_v141_anchor.xml`（26/26）、`strings_v141_ux_fixes.xml`（19/19）。
-  - 3 个自动合并文件（`BuiltinMultiShotChapterRunner.kt`、`IllustrationCenterCreateSection.kt`、`IllustrationCenterScreen.kt`）括号与导入检查：0 失衡、0 重复导入，均 ≤500 行。
-  - **未执行项 / 风险**：未跑 Gradle 编译、未跑 JVM/Robolectric 单测、未出 APK；7 路合并后跨分支交互需靠云端 CI 全量编译与单测验收。
-- **下一步**：确认推送至 `fork/main` 触发云端 CI 编译、全量单测（含新增 6 个 `V141*Test` 与 `CharacterAnchor*Test`）及 Performance APK 打包；CI 通过后再清理已合入的 7 个临时 worktree/分支。
-
+- **云端验证与 APK 发布**：
+  - **本轮定向回归 + Performance APK（全绿 `success`）**：`run #51779364946`（attempt 2，提交 `73a9d37`，attempt 1 因 Maven Central 对 `org.jetbrains.kotlin.plugin.compose.gradle.plugin:2.4.10` 瞬时 HEAD 失败后 `rerun-failed-jobs` 通过；`updated: 2026-12-25T12:11:00Z`）— **14 套件 / 94 测试：94 通过 / 0 失败 / 0 错误 / 0 跳过**：
+    - `V141BugfixRegressionTest`(12/12)、`V141ChannelsAndAutomationBugfixTest`(10/10)、`V141ConsistencyRedrawAndUxTest`(7/7)、`V141CreateTabSpeedAndKeyPoolTest`(7/7)、`V141PresetsAndImporterBugfixTest`(13/13)、`V141TtsAndStageBugfixTest`(11/11)
+    - `CharacterAnchorResolverTest`(7/7)、`V141CharacterAnchorUiPreviewTest`(6/6)、`HardcodedTextRatchetTest`(2/2)
+    - `ReaderArtInlineEditTest`(6/6)、`ReaderInlineArtControllerTest`(5/5)、`NaiSessionGatewayTest`(4/4)、`StreamingStImageParserAndPipelineTest`(3/3)、`ImageWorkflowRequestContractTest`(1/1)
+  - **产物**：`cloud-performance-apk`、`cloud-ui-preview`、`cloud-test-reports`。
+  - **最新预览包（`v1.39-preview`）**：`MoRead-v1.39-preview-performance.apk`（**29.04 MB / 30,455,279 字节**，更新于 `2026-12-25T12:10:55Z`，SHA-256 `1b2cbffa67a1351fef93e6971a08b412d602d8f12bbea79e05512b6c92ff25bf`）；下载直链 `https://github.com/wxz1844113521-lab/MoRead/releases/download/v1.39-preview/MoRead-v1.39-preview-performance.apk`。
+  - **全量单测摸底留痕**：`run #51770191825`（attempt 2，提交 `937a0c0`）共跑 4,572 个单测（**4,509 通过 / 63 失败 / 20 跳过**）；除本轮已修复的 V141 相关断言外，其余为基线 `d9f506a` 既有无关失败（未由本轮 7 分支引入）：4 个 `wardrobeOutfitPrompt` MockK 缺 stub（由合并前 `c9cadbd` 引入）、`NaiSessionRunnerTest`(6)、`MiniMaxSpeechPerformanceTest`(2)、`OpenAiMediaClientTest`(1)、`ImageRoutingIntegrationTest`(1)、`NovelWorkbenchRepositoryTest`(1)、`Wave1HostAndAutomationTest`(1) 及 ~41 个 Hilt/UI/视觉既有快照测试。
+- **本地门禁与清理**：`py -3 scripts/check_governance.py` `PASS: MoRead governance (2144 source files)`（0 违规）；冲突标记 0 残留；7 个已合入的干净临时 worktree 目录已移除（保留本地分支引用备查）。
+- **下一步**：① 本机网络恢复后执行 `git fetch fork main && git reset --hard fork/main` 对齐本地 HEAD；② 覆盖安装最新 `v1.39-preview` 性能包做真机验收（创作页秒开与进行中横幅、重画锁画风与一句话微调、人物定妆锁脸、取消重画不卡死、VN 底部渐变不挡字、舞台朗读小波浪默认仅对话）；③ 如需清零历史失败，建议单独开任务补齐 4 个 `wardrobeOutfitPrompt` stub 与 `NaiSessionRunnerTest` 等基线测试。
 ---
 
 ## 历史记录
