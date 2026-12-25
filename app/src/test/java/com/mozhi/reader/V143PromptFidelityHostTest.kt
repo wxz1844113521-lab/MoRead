@@ -285,7 +285,7 @@ class V143PromptFidelityHostTest {
 
         // Same-scene tweak without changing headcount keeps frozen slots intact.
         val sameScene = ReaderInlineArtPrompts.inlineRecipeFor(art, "smiling, soft sunlight, tea room", preserveStyleAndRefs = true)
-        assertEquals(3, sameScene.frozenCharacterPrompts.size)
+        assertEquals(3, sameScene.frozenCharacterPrompts?.size)
         assertEquals(3, sameScene.characterCenters.size)
         assertEquals(3, sameScene.characterNegativePrompts.size)
 
@@ -294,20 +294,20 @@ class V143PromptFidelityHostTest {
 
         // Wardrobe swap with matching count keeps slots; conflicting solo/no-humans clears stale slots.
         val wardrobeOk = WardrobeInlineArtBridge.buildWardrobeSwapRecipe(art, "1girl, 2boys, winter coats")
-        assertEquals(3, wardrobeOk.frozenCharacterPrompts.size)
+        assertEquals(3, wardrobeOk.frozenCharacterPrompts?.size)
 
         val conflictSolo = ReaderInlineArtPrompts.inlineRecipeFor(art, "1boy, solo, night street", preserveStyleAndRefs = true)
-        assertTrue(conflictSolo.frozenCharacterPrompts.isEmpty())
+        assertTrue(conflictSolo.frozenCharacterPrompts.orEmpty().isEmpty())
         assertTrue(conflictSolo.characterCenters.isEmpty())
         assertTrue(conflictSolo.characterNegativePrompts.isEmpty())
 
         val conflictNoHumans = ReaderInlineArtPrompts.inlineRecipeFor(art, "no humans, snowy peak", preserveStyleAndRefs = true)
-        assertTrue(conflictNoHumans.frozenCharacterPrompts.isEmpty())
+        assertTrue(conflictNoHumans.frozenCharacterPrompts.orEmpty().isEmpty())
         assertTrue(conflictNoHumans.characterCenters.isEmpty())
         assertTrue(conflictNoHumans.characterNegativePrompts.isEmpty())
 
         val conflictCount = ReaderInlineArtPrompts.inlineRecipeFor(art, "2girls, garden", preserveStyleAndRefs = true)
-        assertTrue(conflictCount.frozenCharacterPrompts.isEmpty())
+        assertTrue(conflictCount.frozenCharacterPrompts.orEmpty().isEmpty())
         assertTrue(conflictCount.characterCenters.isEmpty())
         assertTrue(conflictCount.characterNegativePrompts.isEmpty())
 
@@ -315,7 +315,7 @@ class V143PromptFidelityHostTest {
         val preset = com.mozhi.reader.core.illustration.vision.StylePreset(id = "oil", name = "油画", styleTags = "oil painting")
         val settings = ImageApiSettings(provider = ImageApiProvider.NOVELAI, model = "nai-diffusion-4-5-full")
         val styleKept = ReaderInlineArtPrompts.buildStylePresetSwapRecipe(art, preset, "oil painting, 1girl, 2boys", null, settings)
-        assertEquals(3, styleKept.frozenCharacterPrompts.size)
+        assertEquals(3, styleKept.frozenCharacterPrompts?.size)
         val stylePreserved = ReaderInlineArtPrompts.buildStylePresetSwapRecipe(art, preset, "oil painting, no humans, empty room", null, settings)
         assertEquals(threeSlotRecipe.frozenCharacterPrompts, stylePreserved.frozenCharacterPrompts)
         assertEquals(threeSlotRecipe.characterCenters, stylePreserved.characterCenters)

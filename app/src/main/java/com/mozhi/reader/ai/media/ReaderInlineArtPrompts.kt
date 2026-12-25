@@ -34,8 +34,9 @@ object ReaderInlineArtPrompts {
         newPositive: String,
         preserveStyleAndRefs: Boolean
     ): Boolean {
-        if (!preserveStyleAndRefs || base.frozenCharacterPrompts.isEmpty()) return false
-        val slotCount = base.frozenCharacterPrompts.size
+        val frozen = base.frozenCharacterPrompts.orEmpty()
+        if (!preserveStyleAndRefs || frozen.isEmpty()) return false
+        val slotCount = frozen.size
         val positive = newPositive.trim()
         if (positive.isEmpty()) return true
         val tokens = splitTopLevelPromptTokens(positive)
