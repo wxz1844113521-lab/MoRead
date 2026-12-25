@@ -129,6 +129,11 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         ) {
             val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
             val effectiveCooldown = effectivePreGenCooldownMillis(DEFAULT_IMAGE_COOLDOWN_MILLIS, preGenConfig, task.origin)
+            val streamingPlanningCompleted = AtomicBoolean(false)
+            val notifyStreamingPlanningDone: () -> Unit = {
+                streamingPlanningCompleted.set(true)
+                onPlanningCompleted()
+            }
             val streamedOutcome = try {
                 streamingPipeline.processChapter(
                     task = task,
@@ -136,16 +141,15 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                     progress = progress,
                     interShotCooldownMillis = effectiveCooldown,
                     interShotCooldown = interShotCooldownSleeper,
-                    onPlanningCompleted = onPlanningCompleted,
+                    onPlanningCompleted = notifyStreamingPlanningDone,
                     planningConcurrency = planningConcurrency
                 )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (missingUncensored: UncensoredModelUnavailableException) {
-                throw missingUncensored
             } catch (error: Exception) {
+                if (isNonFallbackAutomationError(error)) throw error
                 if (runtime.activeStDirectorPreset() != null) throw error
                 if (isTransientPlanningError(error)) throw error
+                // Do not re-plan/duplicate illustrations if streaming already emitted shots.
+                if (streamingPlanningCompleted.get()) throw error
                 // Builtin streaming failed before emitting shots: fall back via pickChapter below.
                 runCatching {
                     val chapter = runtime.context(task.bookId, task.chapterIndex, fullChapterAuthorized = true, includeSoftCharacters = true)
@@ -380,11 +384,8 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                     instruction = autoComicNote, fullChapterAuthorized = true, imageLimit = builtinLimit
                 )
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (missingUncensored: UncensoredModelUnavailableException) {
-            throw missingUncensored
         } catch (failure: Exception) {
+            if (isNonFallbackAutomationError(failure)) throw failure
             builtinFailure = failure
             null
         }
@@ -458,6 +459,15 @@ class NovelAiIllustrationAutomationProcessor private constructor(
 }
 
 internal const val DEFAULT_IMAGE_COOLDOWN_MILLIS = 0L
+
+internal fun isNonFallbackAutomationError(error: Throwable): Boolean =
+    error is CancellationException ||
+        error is IllustrationAutomationWorker.AutomationStoppedException ||
+        error is PreGenDailyLimitReachedException ||
+        error is UncensoredModelUnavailableException ||
+        error is com.mozhi.reader.ai.client.AiClientException.InvalidKey ||
+        error is com.mozhi.reader.ai.client.AiClientException.MissingKey ||
+        error is com.mozhi.reader.ai.client.AiClientException.NotConfigured
 
 internal fun illustrationDensityLimit(policy: IllustrationAutomationPolicy, chapterLength: Int): Int = when (policy.density) {
     com.mozhi.reader.core.illustration.automation.IllustrationDensity.MINIMAL -> 2

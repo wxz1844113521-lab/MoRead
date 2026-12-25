@@ -1,20 +1,18 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.ai.client.OpenAiImageResponseSupport.asJsonArrayOrNull
+import com.mozhi.reader.ai.client.OpenAiImageResponseSupport.asJsonObjectOrNull
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImagePromptQuality
 import com.mozhi.reader.ai.media.ModelFamily
 import java.util.Base64
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -47,6 +45,7 @@ class SdWebUiImageClient(
 
     override suspend fun generateImages(request: ImageRequest): List<GeneratedImage> {
         require(request.count in 1..4)
+        require(request.references.size <= capabilities.maxReferences) { "SD-WebUI 最多接受 1 张参考图" }
         return (0 until request.count).map { index ->
             currentCoroutineContext().ensureActive()
             generateOne(request, index)
@@ -64,10 +63,14 @@ class SdWebUiImageClient(
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
         val body = execute(httpClient, httpRequest)
-        val images = runCatching {
-            AiJson.parseToJsonElement(body).jsonObject["images"]?.jsonArray
-        }.getOrNull() ?: throw AiClientException.Malformed("无法解析 SD-WebUI 生图响应")
-        val first = images.firstOrNull()?.let { it as? JsonPrimitive }?.contentOrNull
+        val root = runCatching { AiJson.parseToJsonElement(body) }.getOrNull().asJsonObjectOrNull()
+            ?: throw AiClientException.Malformed("无法解析 SD-WebUI 生图响应")
+        val images = root["images"].asJsonArrayOrNull()
+            ?: throw AiClientException.Malformed(
+                extractErrorMessage(body) ?: "无法解析 SD-WebUI 生图响应"
+            )
+        val first = images.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
+            .firstOrNull()
             ?: throw AiClientException.Empty()
         return ImageClientSupport.decodeImage(first)
     }

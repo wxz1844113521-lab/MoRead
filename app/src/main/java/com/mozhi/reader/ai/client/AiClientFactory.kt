@@ -220,7 +220,7 @@ class AiClientFactory @Inject constructor(
                     "ComfyUI 生图当前暂未支持；请改用 OpenAI 兼容、NovelAI、SD-WebUI、Gemini 或 Grok"
                 )
             }
-            val savedKey = apiKeyStore.get(config.apiKeyAlias)
+            val savedKey = keyPoolStore().loadKeys(config.apiKeyAlias).firstOrNull()
             val apiKey = if (config.provider.requiresApiKey()) {
                 savedKey?.takeIf(String::isNotBlank)
                     ?: throw AiClientException.MissingKey("生图 API")
@@ -265,6 +265,11 @@ class AiClientFactory @Inject constructor(
         includeLegacyFixedPrompts: Boolean = false,
         fastFailOnRateLimit: Boolean = false
     ): ResolvedImageGeneration {
+        if (config.provider == ImageApiProvider.COMFYUI) {
+            throw AiClientException.Unsupported(
+                "ComfyUI 生图当前暂未支持；请改用 OpenAI 兼容、NovelAI、SD-WebUI、Gemini 或 Grok"
+            )
+        }
         if (config.provider == ImageApiProvider.NOVELAI ||
             isNovelAiDialectModel(config.model)) {
             return ResolvedImageGeneration(

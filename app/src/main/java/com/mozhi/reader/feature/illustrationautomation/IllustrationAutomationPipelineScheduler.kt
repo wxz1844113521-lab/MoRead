@@ -145,7 +145,7 @@ internal suspend fun runAutomationPipeline(
                         else isTaskFailed(event.taskId)
                     if (failureReason != null && event.origin == IllustrationAutomationTask.Origin.PREGENERATE) {
                         val threshold = circuitBreakerThreshold(bookId)
-                        if (threshold != null && threshold > 0 && failureTracker.onFailed()) {
+                        if (threshold != null && threshold > 0 && failureTracker.onFailed(threshold)) {
                             stopPregenerate = true
                             if (!circuitBreakerNotified) {
                                 circuitBreakerNotified = true
@@ -260,8 +260,13 @@ internal suspend fun runAutomationPipeline(
                             (!stopPregenerate || task.origin == IllustrationAutomationTask.Origin.CURRENT)
                     } ?: break
                     if (!tryReservePlanningSlot(planningLimit)) break
-                    val runnable = prepareTask(candidate)
-                    val enabled = isPolicyEnabled(runnable.bookId)
+                    val (runnable, enabled) = try {
+                        val prepared = prepareTask(candidate)
+                        prepared to isPolicyEnabled(prepared.bookId)
+                    } catch (error: Throwable) {
+                        releasePlanningSlot(notifyWake = false)
+                        throw error
+                    }
                     if (!enabled) {
                         releasePlanningSlot(notifyWake = false)
                         if (runnable.status == IllustrationAutomationTask.Status.QUEUED) {

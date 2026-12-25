@@ -1,16 +1,15 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.ai.client.OpenAiImageResponseSupport.asJsonArrayOrNull
+import com.mozhi.reader.ai.client.OpenAiImageResponseSupport.asJsonObjectOrNull
+import com.mozhi.reader.ai.client.OpenAiImageResponseSupport.asStringOrNull
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ModelFamily
 import java.util.Base64
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -57,7 +56,11 @@ class GrokImageClient(
     override suspend fun materializeImage(image: GeneratedImage): ByteArray {
         image.bytes?.takeIf(ByteArray::isNotEmpty)?.let { return it }
         val url = ImageClientSupport.requireSafeUrl(image.url.orEmpty())
-        return ImageClientSupport.download(httpClient, url, "Bearer $apiKey".takeIf { apiKey.isNotBlank() })
+        val baseUrl = base.toHttpUrlOrNull()
+        val sameOrigin = baseUrl != null && baseUrl.scheme == url.scheme &&
+            baseUrl.host == url.host && baseUrl.port == url.port
+        val authHeader = "Bearer $apiKey".takeIf { sameOrigin && apiKey.isNotBlank() }
+        return ImageClientSupport.download(httpClient, url, authHeader)
     }
 
     internal fun buildPayload(request: ImageRequest, hasReference: Boolean): JsonObject {
@@ -67,8 +70,13 @@ class GrokImageClient(
             "n" to JsonPrimitive(request.count),
             "response_format" to JsonPrimitive("b64_json")
         )
-        aspectRatio.trim().takeIf { it.isNotEmpty() && !it.equals("auto", true) }
-            ?.let { fields["aspect_ratio"] = JsonPrimitive(it) }
+        val derivedRatio = OpenAiImageResponseSupport.nearestAspectRatio(
+            request.size,
+            OpenAiImageResponseSupport.GROK_ASPECT_RATIOS
+        )
+        val effectiveRatio = derivedRatio
+            ?: aspectRatio.trim().takeIf { it.isNotEmpty() && !it.equals("auto", true) }
+        effectiveRatio?.let { fields["aspect_ratio"] = JsonPrimitive(it) }
         resolution.trim().takeIf(String::isNotEmpty)?.let { fields["resolution"] = JsonPrimitive(it) }
         request.references.firstOrNull()?.let { ref ->
             fields["image"] = JsonObject(
@@ -85,21 +93,24 @@ class GrokImageClient(
     }
 
     private fun parseResponse(body: String): List<GeneratedImage> {
-        val root = runCatching { AiJson.parseToJsonElement(body).jsonObject }
-            .getOrElse { throw AiClientException.Malformed("无法解析 Grok 生图响应") }
-        val data = root["data"]?.jsonArray
+        val root = runCatching { AiJson.parseToJsonElement(body) }.getOrNull().asJsonObjectOrNull()
+            ?: throw AiClientException.Malformed("无法解析 Grok 生图响应")
+        val data = root["data"].asJsonArrayOrNull()
             ?: throw AiClientException.Malformed(
-                root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+                root["error"].asJsonObjectOrNull()?.get("message").asStringOrNull()
+                    ?: extractErrorMessage(body)
                     ?: "Grok 响应里没有图片数据"
             )
         val images = data.mapNotNull { item ->
-            val obj = item as? JsonObject ?: return@mapNotNull null
-            val encoded = obj["b64_json"]?.jsonPrimitive?.contentOrNull
-            if (!encoded.isNullOrBlank()) {
-                ImageClientSupport.decodeImage(encoded)
-            } else {
-                obj["url"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
-                    ?.let { GeneratedImage(bytes = null, url = it, mediaType = null) }
+            val obj = item.asJsonObjectOrNull() ?: return@mapNotNull null
+            val encoded = obj["b64_json"].asStringOrNull()?.takeIf(String::isNotBlank)
+            val url = obj["url"].asStringOrNull()?.takeIf(String::isNotBlank)
+            when {
+                encoded != null -> OpenAiImageResponseSupport.decodeBase64OrDataUri(encoded)
+                url?.startsWith("data:", ignoreCase = true) == true ->
+                    OpenAiImageResponseSupport.decodeBase64OrDataUri(url)
+                url != null -> GeneratedImage(bytes = null, url = url, mediaType = null)
+                else -> null
             }
         }
         if (images.isEmpty()) throw AiClientException.Empty()
