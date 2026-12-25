@@ -103,4 +103,11 @@
     <!-- Character Card 4 Micro-polishes -->
     <string name="sw_char_bind_voice">Bind voice</string>
     <string name="sw_char_translating_summary">Preparing Chinese summary…</string>
+
+    <!-- Voice Library Empty & JSON Dialog -->
+    <string name="tts_voice_empty_title">No voices yet</string>
+    <string name="tts_voice_empty_hint">Use the top-right menu to import MiniMax, Gemini, or Fish voices, or add a provider voice ID manually.</string>
+    <string name="tts_voice_empty_import_minimax">Import MiniMax presets</string>
+    <string name="tts_voice_empty_add_manual">Add manually</string>
+    <string name="tts_voice_json_close">Close</string>
 </resources>

@@ -144,7 +144,7 @@ internal fun ReaderArtInlineEditSheet(
 
             // Quick tweak pills
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 inlineQuickTweaks.forEach { tweak ->
@@ -168,9 +168,10 @@ internal fun ReaderArtInlineEditSheet(
                     ) {
                         Text(
                             label,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }

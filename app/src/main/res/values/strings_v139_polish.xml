@@ -103,4 +103,11 @@
     <!-- Character Card 4 Micro-polishes -->
     <string name="sw_char_bind_voice">绑声线</string>
     <string name="sw_char_translating_summary">正在整理中文摘要…</string>
+
+    <!-- Voice Library Empty & JSON Dialog -->
+    <string name="tts_voice_empty_title">还没有音色</string>
+    <string name="tts_voice_empty_hint">右上角菜单可导入 MiniMax、Gemini 或 Fish 音色，也可手动添加服务商提供的音色 ID。</string>
+    <string name="tts_voice_empty_import_minimax">导入 MiniMax 预设</string>
+    <string name="tts_voice_empty_add_manual">手动添加</string>
+    <string name="tts_voice_json_close">关闭</string>
 </resources>

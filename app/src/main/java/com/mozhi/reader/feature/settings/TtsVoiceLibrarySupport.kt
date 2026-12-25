@@ -30,8 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.TtsVoiceEntity
 import com.mozhi.reader.ui.components.FrostedSurface
 import com.mozhi.reader.ui.theme.MoReadTokens
@@ -65,10 +67,10 @@ internal fun EmptyVoiceLibrary(onImportPresets: () -> Unit, onCreate: () -> Unit
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Text("还没有音色", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.tts_voice_empty_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "右上角菜单可导入 MiniMax、Gemini 或 Fish 音色，也可手动添加服务商提供的音色 ID。",
+                stringResource(R.string.tts_voice_empty_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -77,10 +79,10 @@ internal fun EmptyVoiceLibrary(onImportPresets: () -> Unit, onCreate: () -> Unit
                 Button(onClick = onImportPresets, shape = MoReadTokens.CapsuleShape) {
                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("导入 MiniMax 预设", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.tts_voice_empty_import_minimax), style = MaterialTheme.typography.labelLarge)
                 }
                 OutlinedButton(onClick = onCreate, shape = MoReadTokens.CapsuleShape) {
-                    Text("手动添加", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.tts_voice_empty_add_manual), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -110,7 +112,7 @@ internal fun VoiceJsonDialog(
             )
         },
         confirmButton = { TextButton(onClick = { onConfirm(text) }) { Text(confirmLabel) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.tts_voice_json_close)) } }
     )
 }
 
