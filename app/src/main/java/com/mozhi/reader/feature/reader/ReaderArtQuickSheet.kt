@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
@@ -24,7 +23,6 @@ import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -81,7 +79,6 @@ internal fun ReaderArtQuickSheet(
     art: IllustrationEntity?,
     palette: ReaderPalette,
     onDismiss: () -> Unit,
-    onOpenViewer: (() -> Unit)? = null,
     onQuickEdit: (String) -> Unit,
     onLocate: () -> Unit,
     onRemove: suspend (Boolean) -> Unit,
@@ -95,7 +92,10 @@ internal fun ReaderArtQuickSheet(
     onTranslatePrompt: (suspend (String) -> String)? = null,
     extraStylePrefixes: List<String> = emptyList(),
     chapterTitle: String = "",
-    onOpenOutfitPicker: (() -> Unit)? = null
+    onOpenCompositionPicker: (() -> Unit)? = null,
+    onOpenExpressionPicker: (() -> Unit)? = null,
+    onOpenOutfitPicker: (() -> Unit)? = null,
+    onOpenStylePicker: (() -> Unit)? = null
 ) {
     var showPrompt by remember { mutableStateOf(false) }
     var removeConfirm by remember { mutableStateOf<Boolean?>(null) }
@@ -248,10 +248,18 @@ internal fun ReaderArtQuickSheet(
                     val hint = stringResource(option.hintRes)
                     Surface(
                         onClick = {
-                            if (option.labelRes == R.string.i18n_cleanup_art_quick_outfit && onOpenOutfitPicker != null) {
-                                onOpenOutfitPicker()
+                            val picker = when (option.labelRes) {
+                                R.string.i18n_cleanup_art_quick_composition -> onOpenCompositionPicker
+                                R.string.i18n_cleanup_art_quick_expression -> onOpenExpressionPicker
+                                R.string.i18n_cleanup_art_quick_outfit -> onOpenOutfitPicker
+                                R.string.i18n_cleanup_art_quick_style -> onOpenStylePicker
+                                else -> null
+                            }
+                            if (picker != null) {
+                                picker()
                             } else {
-                                onDismiss(); onQuickEdit(hint)
+                                onDismiss()
+                                onQuickEdit(hint)
                             }
                         },
                         shape = RoundedCornerShape(999.dp),
@@ -275,24 +283,12 @@ internal fun ReaderArtQuickSheet(
                 }
             }
 
-            // High-frequency 4-cell toolbar:
-            // - Fullscreen mode (onOpenViewer == null): Prompt | Locate | Studio Polish | Save
-            // - Body mode (onOpenViewer != null): Fullscreen | Prompt | Studio Polish | Save
+            // Unified high-frequency 4-cell toolbar: Prompt | Locate | Studio Polish | Save.
             val hasPrompt = !art?.prompt.isNullOrBlank()
             Row(
                 Modifier.fillMaxWidth().padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (onOpenViewer != null) {
-                    CompactToolCell(
-                        icon = Icons.Outlined.ZoomIn,
-                        label = stringResource(R.string.reader_art_toolbar_fullscreen),
-                        tag = "reader-art-quick-viewer",
-                        palette = palette,
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenViewer
-                    )
-                }
                 if (hasPrompt) {
                     CompactToolCell(
                         icon = Icons.Outlined.Description,
@@ -303,16 +299,14 @@ internal fun ReaderArtQuickSheet(
                         onClick = { showPrompt = true }
                     )
                 }
-                if (onOpenViewer == null) {
-                    CompactToolCell(
-                        icon = Icons.Outlined.MyLocation,
-                        label = stringResource(R.string.v13911_art_toolbar_locate),
-                        tag = "reader-art-quick-locate",
-                        palette = palette,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onDismiss(); onLocate() }
-                    )
-                }
+                CompactToolCell(
+                    icon = Icons.Outlined.MyLocation,
+                    label = stringResource(R.string.v13911_art_toolbar_locate),
+                    tag = "reader-art-quick-locate",
+                    palette = palette,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onDismiss(); onLocate() }
+                )
                 onOpenStudioPolish?.let { polish ->
                     CompactToolCell(
                         icon = Icons.Outlined.AutoAwesome,
@@ -393,14 +387,6 @@ internal fun ReaderArtQuickSheet(
                             Icons.Outlined.Image,
                             { onDismiss(); cover() },
                             "reader-art-set-cover"
-                        )
-                    }
-                    if (onOpenViewer != null) {
-                        QuickActionRow(
-                            stringResource(R.string.i18n_cleanup_locate_in_text),
-                            Icons.AutoMirrored.Outlined.ArrowBack,
-                            { onDismiss(); onLocate() },
-                            "reader-art-quick-locate"
                         )
                     }
                 }

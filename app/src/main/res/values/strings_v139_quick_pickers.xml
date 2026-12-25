@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v139_quick_style_title">选择画风</string>
+    <string name="v139_quick_style_subtitle">保留人物容貌与构图，仅切换整体画风</string>
+    <string name="v139_quick_style_close">关闭</string>
+    <string name="v139_quick_style_busy">正在切换画风重绘…</string>
+    <string name="v139_quick_style_current">当前</string>
+    <string name="v139_quick_style_empty_title">还没有保存的画风预设</string>
+    <string name="v139_quick_style_empty_desc">可直接让 AI 自由换一种画风，或在智绘中心新建预设</string>
+    <string name="v139_quick_style_ai_free_title">AI 自由换一种</string>
+    <string name="v139_quick_style_ai_free_desc">由 AI 结合当前剧情自由尝试新画风</string>
+
+    <string name="v139_quick_tweak_comp_title">换构图</string>
+    <string name="v139_quick_tweak_comp_subtitle">点选镜头构图方向，保留原画风与人物容貌</string>
+    <string name="v139_quick_tweak_expr_title">换表情</string>
+    <string name="v139_quick_tweak_expr_subtitle">点选情绪表情方向，保留原画风与人物容貌</string>
+    <string name="v139_quick_tweak_close">关闭</string>
+    <string name="v139_quick_tweak_busy">正在原地微调重绘…</string>
+    <string name="v139_quick_tweak_add_custom">自定义</string>
+    <string name="v139_quick_tweak_delete_custom_cd">删除 %1$s</string>
+    <string name="v139_quick_tweak_custom_name_label">标签名称</string>
+    <string name="v139_quick_tweak_custom_name_hint_comp">如：背影剪影、窗框构图</string>
+    <string name="v139_quick_tweak_custom_name_hint_expr">如：似笑非笑、失神凝望</string>
+    <string name="v139_quick_tweak_custom_desc_label">具体描述（可选）</string>
+    <string name="v139_quick_tweak_custom_desc_hint_comp">如：从背后斜侧拍出人物剪影与环境层次</string>
+    <string name="v139_quick_tweak_custom_desc_hint_expr">如：嘴角微扬却眼神疏离，略带克制情绪</string>
+    <string name="v139_quick_tweak_custom_cancel">取消</string>
+    <string name="v139_quick_tweak_custom_save">保存</string>
+    <string name="v139_quick_tweak_note_hint_comp">一句话补充构图，如：雨中远景回眸</string>
+    <string name="v139_quick_tweak_note_hint_expr">一句话补充表情，如：眼眶微红强忍泪水</string>
+    <string name="v139_quick_tweak_note_submit_cd">按补充内容重绘</string>
+    <string name="v139_quick_tweak_free_roll">自由抽一版</string>
+    <string name="v139_quick_tweak_lock_hint">锁定原图画风与人物容貌，仅微调所选细节</string>
+
+    <string name="v139_quick_tweak_comp_tag_closeup">特写近景</string>
+    <string name="v139_quick_tweak_comp_inst_closeup">改为特写近景镜头，拉近焦距聚焦人物面部神情与细节质感，自然虚化背景。</string>
+    <string name="v139_quick_tweak_comp_tag_medium">半身中景</string>
+    <string name="v139_quick_tweak_comp_inst_medium">改为半身中景构图，完整呈现人物上半身姿态、手势与周围环境呼应。</string>
+    <string name="v139_quick_tweak_comp_tag_wide">全景远景</string>
+    <string name="v139_quick_tweak_comp_inst_wide">改为全景远景构图，拉远机位展现完整环境空间、纵深层次与人物比例关系。</string>
+    <string name="v139_quick_tweak_comp_tag_high_angle">俯视视角</string>
+    <string name="v139_quick_tweak_comp_inst_high_angle">改为高机位俯视视角，自上而下呈现人物与场景的空间格局和情绪张力。</string>
+    <string name="v139_quick_tweak_comp_tag_low_angle">仰视低角</string>
+    <string name="v139_quick_tweak_comp_inst_low_angle">改为低机位仰视视角，增强人物气场、建筑或天际线的纵深压迫感。</string>
+    <string name="v139_quick_tweak_comp_tag_backlight">侧逆光影</string>
+    <string name="v139_quick_tweak_comp_inst_backlight">改为侧逆光构图与轮廓光机位，强化人物边缘亮光、层次阴影与画面氛围。</string>
+
+    <string name="v139_quick_tweak_expr_tag_smile">温柔微笑</string>
+    <string name="v139_quick_tweak_expr_inst_smile">将人物表情调整为温柔克制的微笑，眉眼舒展柔和，神态自然亲近。</string>
+    <string name="v139_quick_tweak_expr_tag_cold">冷峻凝视</string>
+    <string name="v139_quick_tweak_expr_inst_cold">将人物表情调整为冷峻克制的凝视，眼神锐利沉静，唇线收紧不带笑意。</string>
+    <string name="v139_quick_tweak_expr_tag_startled">微惊动容</string>
+    <string name="v139_quick_tweak_expr_inst_startled">将人物表情调整为微惊动容，瞳孔微张、眉峰轻抬，流露骤然被触动的神情。</string>
+    <string name="v139_quick_tweak_expr_tag_tearful">含泪悲伤</string>
+    <string name="v139_quick_tweak_expr_inst_tearful">将人物表情调整为含泪悲伤，眼眶微红泛起泪光，眉宇轻蹙带着隐忍凄楚。</string>
+    <string name="v139_quick_tweak_expr_tag_shy">羞赧微红</string>
+    <string name="v139_quick_tweak_expr_inst_shy">将人物表情调整为羞赧微红，双颊染上淡淡红晕，视线略微闪躲含蓄娇羞。</string>
+    <string name="v139_quick_tweak_expr_tag_angry">怒意凛然</string>
+    <string name="v139_quick_tweak_expr_inst_angry">将人物表情调整为怒意凛然，双眉紧锁、目光凌厉压迫，透出强烈愤慨气势。</string>
+</resources>

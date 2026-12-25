@@ -215,7 +215,6 @@ class V13911UiPreviewTest {
                 ReaderArtQuickSheet(
                     image = pageImage, art = art, palette = palette,
                     onDismiss = {},
-                    onOpenViewer = if (fromViewer) null else ({}),
                     onQuickEdit = {}, onLocate = {}, onRemove = {},
                     onSetCover = {}, onRedrawInPlace = {}, onEditInPlace = {},
                     onOpenStudioPolish = {}, chapterTitle = "第 14 章 · 精通拳法"
@@ -294,7 +293,7 @@ class V13911UiPreviewTest {
             "01-pregen-cards-v13911" to "01 · 书籍详情「批量预画插图」入口卡（空闲/运行/日限/熔断）",
             "02-pregen-sheet-v13911" to "02 · 「批量预画」工作台底部抽屉",
             "03-art-sheet-fullscreen-v13911" to "03 · 全屏长按「插图操作」底部抽屉（四格：提示词/定位/精修/保存）",
-            "04-art-sheet-body-v13911" to "04 · 正文长按「插图操作」底部抽屉（四格：全屏/提示词/精修/保存）",
+            "04-art-sheet-body-v13911" to "04 · 正文长按「插图操作」底部抽屉（四格：提示词/定位/精修/保存）",
             "05-quick-panel-v13911" to "05 · 快捷面板（进行中/未完成分层带补画 + 去重连画 3/5 章）"
         )
         @JvmStatic @AfterClass fun writeHtmlGallery() {

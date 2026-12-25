@@ -277,7 +277,6 @@ class V1394UiRedesignPreviewTest {
                     art = art,
                     palette = palette,
                     onDismiss = {},
-                    onOpenViewer = null,
                     onQuickEdit = {},
                     onLocate = {},
                     onRemove = {},

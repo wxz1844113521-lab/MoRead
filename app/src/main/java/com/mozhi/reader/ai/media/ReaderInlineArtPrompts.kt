@@ -1,6 +1,13 @@
 package com.mozhi.reader.ai.media
 
 import com.mozhi.reader.ai.client.containsHan
+import com.mozhi.reader.core.database.entity.IllustrationEntity
+import com.mozhi.reader.core.illustration.vision.InlineArtTweakKind
+import com.mozhi.reader.core.illustration.vision.StylePreset
+import com.mozhi.reader.core.illustration.vision.composeStyleNegative
+import com.mozhi.reader.core.illustration.vision.composeStylePrompt
+import com.mozhi.reader.core.illustrationv2.host.stylePresetGenerationParameters
+import com.mozhi.reader.core.illustrationv2.host.stylePresetTargetSize
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImagePurpose
@@ -120,6 +127,129 @@ object ReaderInlineArtPrompts {
             generationChannelBound = if (preserveStyleAndRefs) base.generationChannelBound else false,
             generationChannelConfigHash = if (preserveStyleAndRefs) base.generationChannelConfigHash else "",
             evidence = if (preserveStyleAndRefs) base.evidence else emptyList(),
+            editStrength = null,
+            taskInstruction = "",
+            useAdvancedRules = false,
+            frozenCharacterPrompts = base.frozenCharacterPrompts,
+            characterCenters = base.characterCenters,
+            characterNegativePrompts = base.characterNegativePrompts,
+            savedAudit = null,
+            editSourceVersion = null,
+            planStatus = ImagePlanStatus.READY,
+            planFailureReason = "",
+            comicPanelCount = effectivePanelCount
+        )
+    }
+
+    /**
+     * Builds a locked partial-tweak instruction for composition or facial expression adjustments.
+     * Deliberately avoids style-swap trigger phrases so [isStyleChangeInstruction] remains false.
+     */
+    fun buildLockedPartialTweakInstruction(
+        kind: InlineArtTweakKind,
+        label: String,
+        instruction: String
+    ): String {
+        val cleanLabel = label.trim()
+        val cleanInstruction = instruction.trim().ifBlank { cleanLabel }
+        val target = when {
+            cleanInstruction.isBlank() && kind == InlineArtTweakKind.COMPOSITION -> "优化当前镜头机位与构图层次"
+            cleanInstruction.isBlank() -> "自然调整人物面部情绪与神态"
+            cleanLabel.isNotBlank() && !cleanInstruction.equals(cleanLabel, ignoreCase = true) ->
+                "「$cleanLabel」：$cleanInstruction"
+            else -> cleanInstruction
+        }
+        return when (kind) {
+            InlineArtTweakKind.COMPOSITION ->
+                "仅局部调整镜头构图与机位视角，目标：$target。" +
+                    "严格保持原有画风、画师词、笔触光影基调、角色恒定容貌（发型、发色、瞳色、五官体型）、" +
+                    "服装穿搭、人物神态、剧情动作与参考图一致性完全不变。"
+            InlineArtTweakKind.EXPRESSION ->
+                "仅局部调整人物面部表情与神态细节，目标：$target。" +
+                    "严格保持原有画风、画师词、笔触光影基调、镜头构图、动作姿态、角色恒定容貌（发型、发色、瞳色、五官体型）、" +
+                    "服装穿搭、场景背景与参考图一致性完全不变。"
+        }
+    }
+
+    /**
+     * Builds a prompt-revision instruction to switch an illustration's visual style to [preset]
+     * while preserving character identity, permanent appearance, core composition, and story action.
+     */
+    fun buildStylePresetSwapInstruction(preset: StylePreset): String {
+        val styleName = preset.name.trim().ifBlank { preset.id }
+        val stylePrompt = composeStylePrompt(preset)
+        return buildString {
+            append("切换画风为「").append(styleName).append("」。")
+            if (stylePrompt.isNotBlank()) {
+                append("目标画风与画师词：").append(stylePrompt).append("。")
+            }
+            append("请彻底移除原提示词中的旧画风词、旧画师标签与冲突渲染媒介词，并自然融入上述目标画风词。")
+            append("严格保留人物身份、角色恒定容貌（发型、发色、瞳色、五官体型）、核心构图、服装与剧情动作不变。")
+        }
+    }
+
+    /**
+     * Rebuilds an in-place redraw recipe for switching to [preset]:
+     * - Replaces style spec, generation params, and target canvas size from [preset];
+     * - Clears old style references (`ReferenceKind.STYLE`) and old channel bindings;
+     * - Strictly preserves character cast, character references (`ReferenceKind.CHARACTER`),
+     *   their reference versions, frozen character prompts, centers, and negative prompts.
+     */
+    fun buildStylePresetSwapRecipe(
+        art: IllustrationEntity,
+        preset: StylePreset,
+        positive: String,
+        negativeOverride: String?,
+        settings: ImageApiSettings,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+    ): ImageRecipe {
+        val decoded = ImageRecipeCodec.decode(art.recipeJson)
+        val base = decoded ?: ImageRecipe(
+            style = StyleSpec(presetId = "", natural = "", tags = "", negative = "", fixedPositive = ""),
+            purpose = ImagePurpose.INLINE
+        )
+        val stylePrompt = composeStylePrompt(preset)
+        val styleGen = stylePresetGenerationParameters(preset, settings)
+        val styleSize = stylePresetTargetSize(preset, settings)
+        val baseSize = styleSize ?: base.size
+        val effectiveSize = if (panelMode.isMultiPanel) {
+            ComicPanelPromptSupport.preferredCanvasSize(panelMode, baseSize)
+        } else baseSize
+        val effectivePanelCount = if (panelMode.isMultiPanel) panelMode.panelCount else decoded?.comicPanelCount ?: 1
+        val rawMergedNegative = ImagePromptQuality.mergeUniqueTags(
+            composeStyleNegative(preset),
+            negativeOverride ?: base.style.negative
+        )
+        val isNsfw = WardrobeInlineArtBridge.isIntimateOrNsfw(
+            explicitNsfw = decoded?.nsfw == true,
+            sourceText = art.sourceText,
+            prompt = positive.ifBlank { art.prompt }
+        )
+        val mergedNegative = if (isNsfw) NsfwPromptSanitizer.sanitizeNegativePrompt(rawMergedNegative) else rawMergedNegative
+        val keptRefs = base.references.filter { it.kind == ReferenceKind.CHARACTER }
+        val keptRefVersions = base.referenceVersions.filterKeys { key -> keptRefs.any { it.assetId == key } }
+        return base.copy(
+            style = base.style.copy(
+                presetId = preset.id, natural = stylePrompt, tags = stylePrompt, negative = mergedNegative,
+                seed = null, referenceIds = emptyList(), fixedPositive = "", generation = styleGen, size = styleSize
+            ),
+            cast = base.cast,
+            shot = base.shot,
+            references = keptRefs,
+            referenceVersions = keptRefVersions,
+            seed = null,
+            seedIsAutomatic = false,
+            size = effectiveSize,
+            backend = "",
+            promptOverride = positive,
+            generationChannelPresetId = null,
+            exactRequest = true,
+            generation = styleGen,
+            automaticRouting = false,
+            promptDialectTags = null,
+            generationChannelBound = false,
+            generationChannelConfigHash = "",
+            evidence = emptyList(),
             editStrength = null,
             taskInstruction = "",
             useAdvancedRules = false,

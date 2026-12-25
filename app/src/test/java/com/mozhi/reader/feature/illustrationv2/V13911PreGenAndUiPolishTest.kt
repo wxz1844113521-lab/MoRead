@@ -278,7 +278,7 @@ class V13911PreGenAndUiPolishTest {
                 ReaderArtQuickSheet(
                     image = img, art = art,
                     palette = readerPalette(ReaderTheme.PAPER, systemDark = false),
-                    onDismiss = {}, onOpenViewer = null,
+                    onDismiss = {},
                     onQuickEdit = {}, onLocate = {}, onRemove = {},
                     onSetCover = {}, onOpenStudioPolish = {}
                 )

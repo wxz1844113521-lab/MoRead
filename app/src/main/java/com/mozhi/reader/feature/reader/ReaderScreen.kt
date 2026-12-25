@@ -1733,7 +1733,6 @@ fun ReaderScreen(
             context = context,
             snackbarHostState = snackbarHostState,
             onDismiss = { artQuickSheet = null },
-            onOpenViewer = openIllustrationViewer,
             onOpenIllustration = onOpenIllustration,
             inlineController = inlineArtController,
             redrawingIds = inPlaceRedrawingIds,
@@ -1748,18 +1747,16 @@ fun ReaderScreen(
         )
     }
     inlineEditArt?.let { art ->
-        ReaderArtInlineEditSheet(
+        ReaderScreenInlineEditHost(
             art = art,
+            bookId = bookId,
             palette = palette,
-            busy = art.id in inPlaceRedrawingIds,
-            onDismiss = { inlineEditArt = null },
-            onSubmitManual = { positive, negative, panelMode ->
-                inlineArtController.editPromptInPlace(bookId, art, positive, negative, panelMode)
-                inlineEditArt = null
-            },
-            onSubmitAi = { instruction, panelMode -> inlineArtController.aiTweakInPlace(bookId, art, instruction, panelMode); inlineEditArt = null },
-            loadChineseDescription = inlineArtController::loadOrTranslateChineseDescription,
-            onSubmitChinese = { zh, neg, panelMode -> inlineArtController.editChineseInPlace(bookId, art, zh, neg, panelMode); inlineEditArt = null }
+            viewModel = viewModel,
+            inlineController = inlineArtController,
+            redrawingIds = inPlaceRedrawingIds,
+            scope = coroutineScope,
+            context = context,
+            onDismiss = { inlineEditArt = null }
         )
     }
     if (generatedImageVisible) {

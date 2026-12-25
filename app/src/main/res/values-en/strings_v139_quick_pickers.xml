@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v139_quick_style_title">Choose Art Style</string>
+    <string name="v139_quick_style_subtitle">Keeps face traits and composition; switches overall art style</string>
+    <string name="v139_quick_style_close">Close</string>
+    <string name="v139_quick_style_busy">Redrawing in new art style…</string>
+    <string name="v139_quick_style_current">Current</string>
+    <string name="v139_quick_style_empty_title">No art style presets yet</string>
+    <string name="v139_quick_style_empty_desc">Let AI try a new style below, or create presets in Studio</string>
+    <string name="v139_quick_style_ai_free_title">AI Free Style Swap</string>
+    <string name="v139_quick_style_ai_free_desc">Let AI explore a fresh art style for this scene</string>
+
+    <string name="v139_quick_tweak_comp_title">Swap Composition</string>
+    <string name="v139_quick_tweak_comp_subtitle">Pick a framing direction while keeping style and character face</string>
+    <string name="v139_quick_tweak_expr_title">Swap Expression</string>
+    <string name="v139_quick_tweak_expr_subtitle">Pick an expression direction while keeping style and character face</string>
+    <string name="v139_quick_tweak_close">Close</string>
+    <string name="v139_quick_tweak_busy">Redrawing in place…</string>
+    <string name="v139_quick_tweak_add_custom">Custom</string>
+    <string name="v139_quick_tweak_delete_custom_cd">Delete %1$s</string>
+    <string name="v139_quick_tweak_custom_name_label">Tag name</string>
+    <string name="v139_quick_tweak_custom_name_hint_comp">e.g. Backlit silhouette, Window frame</string>
+    <string name="v139_quick_tweak_custom_name_hint_expr">e.g. Faint smirk, Distant gaze</string>
+    <string name="v139_quick_tweak_custom_desc_label">Description (optional)</string>
+    <string name="v139_quick_tweak_custom_desc_hint_comp">e.g. Over-the-shoulder backlit silhouette with depth</string>
+    <string name="v139_quick_tweak_custom_desc_hint_expr">e.g. Subtle upturn of lips with distant restrained eyes</string>
+    <string name="v139_quick_tweak_custom_cancel">Cancel</string>
+    <string name="v139_quick_tweak_custom_save">Save</string>
+    <string name="v139_quick_tweak_note_hint_comp">Add a framing note, e.g. wide shot looking back in rain</string>
+    <string name="v139_quick_tweak_note_hint_expr">Add an expression note, e.g. misty eyes holding back tears</string>
+    <string name="v139_quick_tweak_note_submit_cd">Redraw with note</string>
+    <string name="v139_quick_tweak_free_roll">Free Roll</string>
+    <string name="v139_quick_tweak_lock_hint">Locks original art style and face traits; tweaks selected detail only</string>
+
+    <string name="v139_quick_tweak_comp_tag_closeup">Close-Up</string>
+    <string name="v139_quick_tweak_comp_inst_closeup">Switch to a tight close-up shot focusing on facial details and nuance with soft background bokeh.</string>
+    <string name="v139_quick_tweak_comp_tag_medium">Medium Shot</string>
+    <string name="v139_quick_tweak_comp_inst_medium">Switch to a waist-up medium shot balancing upper-body posture, gestures, and surrounding context.</string>
+    <string name="v139_quick_tweak_comp_tag_wide">Wide Shot</string>
+    <string name="v139_quick_tweak_comp_inst_wide">Switch to a wide establishing shot pulling back to reveal the full environment, depth, and scale.</string>
+    <string name="v139_quick_tweak_comp_tag_high_angle">High Angle</string>
+    <string name="v139_quick_tweak_comp_inst_high_angle">Switch to a high-angle top-down perspective emphasizing spatial layout and dramatic tension.</string>
+    <string name="v139_quick_tweak_comp_tag_low_angle">Low Angle</string>
+    <string name="v139_quick_tweak_comp_inst_low_angle">Switch to a low-angle upward perspective enhancing character presence and dramatic vertical depth.</string>
+    <string name="v139_quick_tweak_comp_tag_backlight">Side Backlight</string>
+    <string name="v139_quick_tweak_comp_inst_backlight">Switch to side-backlit framing with strong rim light, layered shadows, and atmospheric depth.</string>
+
+    <string name="v139_quick_tweak_expr_tag_smile">Gentle Smile</string>
+    <string name="v139_quick_tweak_expr_inst_smile">Change expression to a gentle, warm smile with relaxed brows and soft affectionate eyes.</string>
+    <string name="v139_quick_tweak_expr_tag_cold">Cold Gaze</string>
+    <string name="v139_quick_tweak_expr_inst_cold">Change expression to a cold, composed gaze with sharp calm eyes and a firm unsmiling mouth.</string>
+    <string name="v139_quick_tweak_expr_tag_startled">Startled</string>
+    <string name="v139_quick_tweak_expr_inst_startled">Change expression to subtle surprise and emotion with slightly widened eyes and raised brows.</string>
+    <string name="v139_quick_tweak_expr_tag_tearful">Tearful Sorrow</string>
+    <string name="v139_quick_tweak_expr_inst_tearful">Change expression to tearful sorrow with glistening reddened eyes and softly furrowed brows.</string>
+    <string name="v139_quick_tweak_expr_tag_shy">Shy Blush</string>
+    <string name="v139_quick_tweak_expr_inst_shy">Change expression to a shy blush with softly flushed cheeks and a slightly averted, bashful glance.</string>
+    <string name="v139_quick_tweak_expr_tag_angry">Fierce Anger</string>
+    <string name="v139_quick_tweak_expr_inst_angry">Change expression to fierce anger with tightly knitted brows, piercing glare, and intense resolve.</string>
+</resources>

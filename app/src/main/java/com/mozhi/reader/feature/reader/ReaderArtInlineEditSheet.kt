@@ -78,7 +78,12 @@ internal fun ReaderArtInlineEditSheet(
     onSubmitManual: (String, String, ComicPanelMode) -> Unit,
     onSubmitAi: (String, ComicPanelMode) -> Unit,
     loadChineseDescription: (suspend (IllustrationEntity) -> String)? = null,
-    onSubmitChinese: ((String, String, ComicPanelMode) -> Unit)? = null
+    onSubmitChinese: ((String, String, ComicPanelMode) -> Unit)? = null,
+    onQuickRefineDirect: ((ComicPanelMode) -> Unit)? = null,
+    onOpenCompositionPicker: ((ComicPanelMode) -> Unit)? = null,
+    onOpenExpressionPicker: ((ComicPanelMode) -> Unit)? = null,
+    onOpenOutfitPicker: ((ComicPanelMode) -> Unit)? = null,
+    onOpenStylePicker: ((ComicPanelMode) -> Unit)? = null
 ) {
     val initialPanelMode = remember(art.id) {
         ComicPanelMode.fromPanelCount(ImageRecipeCodec.decode(art.recipeJson)?.comicPanelCount ?: 1)
@@ -154,12 +159,31 @@ internal fun ReaderArtInlineEditSheet(
                     val active = quickInstruction == value
                     Surface(
                         onClick = {
-                            if (active) {
-                                quickInstruction = ""
-                                selectedQuickChangesStyle = false
-                            } else {
-                                quickInstruction = value
-                                selectedQuickChangesStyle = tweak.changesStyle
+                            when {
+                                tweak.labelRes == R.string.swarm_art_quick_refine && onQuickRefineDirect != null -> {
+                                    onQuickRefineDirect(panelMode)
+                                    onDismiss()
+                                }
+                                tweak.labelRes == R.string.reader_art_inline_quick_comp && onOpenCompositionPicker != null -> {
+                                    onOpenCompositionPicker(panelMode)
+                                }
+                                tweak.labelRes == R.string.reader_art_inline_quick_expr && onOpenExpressionPicker != null -> {
+                                    onOpenExpressionPicker(panelMode)
+                                }
+                                tweak.labelRes == R.string.reader_art_inline_quick_outfit && onOpenOutfitPicker != null -> {
+                                    onOpenOutfitPicker(panelMode)
+                                }
+                                tweak.labelRes == R.string.reader_art_inline_quick_style && onOpenStylePicker != null -> {
+                                    onOpenStylePicker(panelMode)
+                                }
+                                active -> {
+                                    quickInstruction = ""
+                                    selectedQuickChangesStyle = false
+                                }
+                                else -> {
+                                    quickInstruction = value
+                                    selectedQuickChangesStyle = tweak.changesStyle
+                                }
                             }
                         },
                         shape = RoundedCornerShape(999.dp),

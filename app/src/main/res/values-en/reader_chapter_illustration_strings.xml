@@ -74,7 +74,6 @@
     <string name="reader_art_open_studio_polish">Open studio for detailed edits</string>
     <string name="reader_art_quick_title">Illustration actions · Ch. %1$d</string>
     <string name="reader_art_quick_title_named">Illustration actions · %1$s</string>
-    <string name="reader_art_toolbar_fullscreen">Full view</string>
     <string name="reader_art_toolbar_save">Save</string>
     <string name="reader_art_more_actions">More actions</string>
     <string name="reader_illustration_strip_capsule_drawing">Drawing</string>

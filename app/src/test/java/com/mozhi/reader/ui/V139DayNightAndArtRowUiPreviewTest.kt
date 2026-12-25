@@ -341,7 +341,7 @@ class V139DayNightAndArtRowUiPreviewTest {
             Box(Modifier.fillMaxSize()) {
                 ReaderArtQuickSheet(
                     image = image, art = art, palette = readerPalette(dark), onDismiss = {},
-                    onOpenViewer = {}, onQuickEdit = {}, onLocate = {}, onRemove = { _ -> },
+                    onQuickEdit = {}, onLocate = {}, onRemove = { _ -> },
                     onRedrawInPlace = {}, onEditInPlace = {}, onOpenStudioPolish = {},
                     chapterTitle = "第十二章 · 山河夜色"
                 )

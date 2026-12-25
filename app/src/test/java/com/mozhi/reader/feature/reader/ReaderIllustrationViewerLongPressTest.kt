@@ -154,7 +154,6 @@ class ReaderIllustrationViewerLongPressTest {
                     art = art,
                     palette = readerPalette(ReaderTheme.PAPER, systemDark = false),
                     onDismiss = {},
-                    onOpenViewer = null,
                     onQuickEdit = {},
                     onLocate = {},
                     onRemove = {},
@@ -176,7 +175,7 @@ class ReaderIllustrationViewerLongPressTest {
         compose.onNodeWithTag("reader-art-quick-locate").assertIsDisplayed()
         compose.onNodeWithTag("reader-art-open-studio-polish").assertIsDisplayed()
         compose.onNodeWithTag("reader-art-compact-save").assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-quick-高还原精画").assertIsDisplayed()
+        compose.onNodeWithTag("reader-art-quick-精画").assertIsDisplayed()
         compose.onNodeWithTag("reader-art-quick-detach").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("reader-art-quick-delete").performScrollTo().assertIsDisplayed()
         // Low-frequency Share / Set Cover are folded inside "more".
@@ -186,9 +185,10 @@ class ReaderIllustrationViewerLongPressTest {
         compose.waitForIdle()
         compose.onNodeWithTag("reader-art-compact-share").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("reader-art-set-cover").performScrollTo().assertIsDisplayed()
+        assertEquals(1, compose.onAllNodesWithTag("reader-art-quick-locate").fetchSemanticsNodes().size)
     }
 
-    @Test fun quickSheetFromReaderBodyShowsFullscreenCell() {
+    @Test fun quickSheetFromReaderBodyHidesFullscreenCellAndShowsLocateInToolbar() {
         val art = sampleArt()
         val image = ReaderPageImage(
             imagePath = art.imagePath,
@@ -204,7 +204,6 @@ class ReaderIllustrationViewerLongPressTest {
                     art = art,
                     palette = readerPalette(ReaderTheme.PAPER, systemDark = false),
                     onDismiss = {},
-                    onOpenViewer = {},
                     onQuickEdit = {},
                     onLocate = {},
                     onRemove = {},
@@ -214,8 +213,9 @@ class ReaderIllustrationViewerLongPressTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("reader-art-quick-viewer").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithTag("reader-art-quick-viewer").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("reader-art-quick-prompt").assertIsDisplayed()
+        compose.onNodeWithTag("reader-art-quick-locate").assertIsDisplayed()
         compose.onNodeWithTag("reader-art-open-studio-polish").assertIsDisplayed()
         compose.onNodeWithTag("reader-art-compact-save").assertIsDisplayed()
     }
