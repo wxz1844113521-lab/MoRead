@@ -29,4 +29,30 @@
     <string name="v141_anchor_picker_nsfw_note">Intimate scenes lock facial identity only without adding everyday outfit words</string>
     <string name="v141_anchor_thumb_cd">Face-lock anchor thumbnail</string>
     <string name="v141_anchor_list_badge_cd">Face-lock anchor active</string>
+
+    <!-- One-tap character anchor portrait generation -->
+    <string name="v142_anchor_action_generate">Generate anchor portrait</string>
+    <string name="v142_anchor_action_regenerate">Regenerate anchor portrait</string>
+    <string name="v142_anchor_gen_title">Generate Anchor Portrait</string>
+    <string name="v142_anchor_gen_idle_hint">Uses permanent traits with story actions and crowd noise stripped, generating 2 clean front-facing candidates to compare.</string>
+    <string name="v142_anchor_gen_temp_note">Candidates stay in temp cache and unselected images are cleared automatically without cluttering the story gallery.</string>
+    <string name="v142_anchor_gen_start">Generate 2 candidates</string>
+    <string name="v142_anchor_gen_preparing">Preparing prompt and style…</string>
+    <string name="v142_anchor_gen_progress">Generating candidates (%1$d / %2$d)</string>
+    <string name="v142_anchor_gen_serial_hint">Generating sequentially on a single-lane channel; cancel anytime</string>
+    <string name="v142_anchor_gen_cancel">Cancel</string>
+    <string name="v142_anchor_gen_zh_fallback_note">No prompt translator available; fell back to Chinese appearance text</string>
+    <string name="v142_anchor_gen_regenerate">Regenerate</string>
+    <string name="v142_anchor_gen_confirm">Set as anchor</string>
+    <string name="v142_anchor_gen_saving">Saving…</string>
+    <string name="v142_anchor_gen_error_generic">Generation failed. Check your image channel settings and try again</string>
+    <string name="v142_anchor_gen_retry">Retry</string>
+    <string name="v142_anchor_gen_candidate_label">Option %1$d</string>
+    <string name="v142_anchor_cap_native">Active channel supports native character face-lock for best consistency.</string>
+    <string name="v142_anchor_cap_style_yield">This book also has a style reference; character face-lock takes priority and style reference will automatically yield.</string>
+    <string name="v142_anchor_cap_vibe">Active channel supports Vibe fallback only; anchor image will guide overall mood and palette.</string>
+    <string name="v142_anchor_cap_avatar_only">Relay/text-only channel does not support reference images; portrait is used as card avatar only.</string>
+    <string name="v142_anchor_framing_bust">Bust front view</string>
+    <string name="v142_anchor_framing_recommended">Recommended</string>
+    <string name="v142_anchor_framing_full_body">Full-body standing</string>
 </resources>

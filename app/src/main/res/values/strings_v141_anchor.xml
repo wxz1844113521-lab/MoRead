@@ -29,4 +29,30 @@
     <string name="v141_anchor_picker_nsfw_note">亲密场景仅锁脸部特征，绝不额外注入常服词</string>
     <string name="v141_anchor_thumb_cd">锁脸参考缩略图</string>
     <string name="v141_anchor_list_badge_cd">已锁脸参考锚点</string>
+
+    <!-- One-tap character anchor portrait generation -->
+    <string name="v142_anchor_action_generate">一键生成定妆图</string>
+    <string name="v142_anchor_action_regenerate">重新生成定妆图</string>
+    <string name="v142_anchor_gen_title">一键生成定妆参考图</string>
+    <string name="v142_anchor_gen_idle_hint">将自动提取角色恒定外貌并剥离剧情动作与多人干扰词，一次生成 2 张干净正脸候选供你对比选择。</string>
+    <string name="v142_anchor_gen_temp_note">候选图仅存于临时缓存，未选中的图会自动清理，不污染正文插图库。</string>
+    <string name="v142_anchor_gen_start">生成 2 张候选</string>
+    <string name="v142_anchor_gen_preparing">正在准备提示词与画风…</string>
+    <string name="v142_anchor_gen_progress">正在生成候选图（%1$d / %2$d）</string>
+    <string name="v142_anchor_gen_serial_hint">当前渠道按单并发顺序生成，可随时取消</string>
+    <string name="v142_anchor_gen_cancel">取消生成</string>
+    <string name="v142_anchor_gen_zh_fallback_note">未检测到可用翻译模型，已使用中文外貌描述生成</string>
+    <string name="v142_anchor_gen_regenerate">换一批</string>
+    <string name="v142_anchor_gen_confirm">设为定妆图</string>
+    <string name="v142_anchor_gen_saving">保存中…</string>
+    <string name="v142_anchor_gen_error_generic">生成失败，请检查生图渠道配置后重试</string>
+    <string name="v142_anchor_gen_retry">重试</string>
+    <string name="v142_anchor_gen_candidate_label">候选 %1$d</string>
+    <string name="v142_anchor_cap_native">当前渠道原生支持角色锁脸参考，生图一致性最佳。</string>
+    <string name="v142_anchor_cap_style_yield">当前书籍同时设置了风格参考图，出图时角色锁脸优先、风格参考将自动退让。</string>
+    <string name="v142_anchor_cap_vibe">当前渠道仅支持 Vibe 降级参考，将作为整体气质与配色参考辅助出图。</string>
+    <string name="v142_anchor_cap_avatar_only">当前中转/文本渠道不支持参考图，定妆图仅作角色卡头像与立绘展示。</string>
+    <string name="v142_anchor_framing_bust">半身正脸</string>
+    <string name="v142_anchor_framing_recommended">推荐锁脸</string>
+    <string name="v142_anchor_framing_full_body">全身立绘</string>
 </resources>

@@ -90,7 +90,8 @@ fun UnifiedCharacterDetailSheet(
     onDrawWardrobeOutfit: ((NovelPendingOutfit) -> Unit)? = null,
     visualAnchorPath: String? = null,
     onLockVisualAnchor: ((String) -> Unit)? = null,
-    onClearVisualAnchor: (() -> Unit)? = null
+    onClearVisualAnchor: (() -> Unit)? = null,
+    onGenerateVisualAnchor: (() -> Unit)? = null
 ) {
     val wardrobe = rememberLiveWardrobeBinding(card, wardrobeEntry, wardrobeHandlingSignature, onSelectWardrobeOutfit, onDrawWardrobeOutfit)
     val anchor = rememberLiveAnchorBinding(card, visualAnchorPath, onLockVisualAnchor, onClearVisualAnchor)
@@ -99,9 +100,10 @@ fun UnifiedCharacterDetailSheet(
             card, looks, gallery, chapterTitles, aiVoices, systemVoices, storyLook, busy, error,
             onDismiss, onSave, onDelete, onPreviewVoice, onImportReferenceUri, onResetStoryLook, onAddLook, onDeleteLook,
             wardrobe.entry, wardrobe.handlingSignature, wardrobe.onSelectOutfit, wardrobe.onDrawOutfit,
-            anchor.anchorPath, anchor.onLockAnchor, anchor.onClearAnchor
+            anchor.anchorPath, anchor.onLockAnchor, anchor.onClearAnchor, anchor.onGenerateAnchor
         )
     }
+    CharacterAnchorGeneratorDialogHost(binding = anchor, card = card)
 }
 
 /** Compact paper-ink character detail view with top-right text Save action and embedded wardrobe. */
@@ -130,7 +132,8 @@ fun UnifiedCharacterDetailContent(
     onDrawWardrobeOutfit: ((NovelPendingOutfit) -> Unit)? = null,
     visualAnchorPath: String? = null,
     onLockVisualAnchor: ((String) -> Unit)? = null,
-    onClearVisualAnchor: (() -> Unit)? = null
+    onClearVisualAnchor: (() -> Unit)? = null,
+    onGenerateVisualAnchor: (() -> Unit)? = null
 ) {
     val isNew = card == null
     val stateKey = card?.characterKey ?: "__new__"
@@ -246,7 +249,8 @@ fun UnifiedCharacterDetailContent(
                 }
                 CharacterAnchorBadgeStrip(
                     anchorPath = visualAnchorPath, candidatePath = anchorCandidate, enabled = !busy,
-                    onLock = onLockVisualAnchor, onClear = onClearVisualAnchor, onPreviewImage = { previewRefPath = it }
+                    onLock = onLockVisualAnchor, onClear = onClearVisualAnchor,
+                    onPreviewImage = { previewRefPath = it }, onGenerate = onGenerateVisualAnchor
                 )
             }
             ReferenceSlotRow(
