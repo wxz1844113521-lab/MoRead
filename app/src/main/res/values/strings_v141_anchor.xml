@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Character visual face-lock anchor -->
+    <string name="v141_anchor_badge_locked">已锁脸参考</string>
+    <string name="v141_anchor_section_title">视觉锚点</string>
+    <string name="v141_anchor_status_locked_desc">生图优先锁定此图的人脸、发色与瞳色</string>
+    <string name="v141_anchor_status_locked_nsfw_note">亲密场景仅锁脸，不带常服词</string>
+    <string name="v141_anchor_status_missing_desc">原锚点图片已清理，已自动回落到默认立绘</string>
+    <string name="v141_anchor_status_unlocked_desc">锁一张最满意的图，后续生图更稳不跑偏</string>
+    <string name="v141_anchor_status_empty_desc">暂无参考图，可在图库精选图中一键设为锁脸参考</string>
+    <string name="v141_anchor_action_lock_default">锁为默认参考</string>
+    <string name="v141_anchor_action_replace_current">更换为当前图</string>
+    <string name="v141_anchor_action_clear">取消锁脸</string>
+    <string name="v141_anchor_notice_locked">已锁定「%1$s」的视觉参考锚点</string>
+    <string name="v141_anchor_notice_cleared">已取消「%1$s」的锁脸参考</string>
+    <string name="v141_anchor_notice_cleared_generic">已取消锁脸参考</string>
+    <string name="v141_anchor_notice_file_missing">所选图片文件不存在，无法设为参考锚点</string>
+
+    <!-- Gallery one-tap set character anchor -->
+    <string name="v141_anchor_gallery_action">设为角色锁脸参考</string>
+    <string name="v141_anchor_gallery_badge">锚点</string>
+    <string name="v141_anchor_picker_title">设为角色锁脸参考</string>
+    <string name="v141_anchor_picker_subtitle">选定角色后，后续生图将优先以本图稳定人脸、发色与瞳色</string>
+    <string name="v141_anchor_picker_current_image">当前已锁本图</string>
+    <string name="v141_anchor_picker_has_other">已锁其他参考</string>
+    <string name="v141_anchor_picker_unlocked">未锁脸</string>
+    <string name="v141_anchor_picker_empty">暂无可选角色，请先在「角色」页新增角色</string>
+    <string name="v141_anchor_picker_cancel">取消</string>
+    <string name="v141_anchor_picker_nsfw_note">亲密场景仅锁脸部特征，绝不额外注入常服词</string>
+    <string name="v141_anchor_thumb_cd">锁脸参考缩略图</string>
+    <string name="v141_anchor_list_badge_cd">已锁脸参考锚点</string>
+</resources>

@@ -87,19 +87,19 @@ fun UnifiedCharacterDetailSheet(
     wardrobeEntry: CharacterWardrobeEntry? = null,
     wardrobeHandlingSignature: String? = null,
     onSelectWardrobeOutfit: ((characterKey: String, signature: String?) -> Unit)? = null,
-    onDrawWardrobeOutfit: ((NovelPendingOutfit) -> Unit)? = null
+    onDrawWardrobeOutfit: ((NovelPendingOutfit) -> Unit)? = null,
+    visualAnchorPath: String? = null,
+    onLockVisualAnchor: ((String) -> Unit)? = null,
+    onClearVisualAnchor: (() -> Unit)? = null
 ) {
-    val wardrobe = rememberLiveWardrobeBinding(
-        card, wardrobeEntry, wardrobeHandlingSignature, onSelectWardrobeOutfit, onDrawWardrobeOutfit
-    )
-    MoReadBottomSheet(
-        onDismissRequest = { if (!busy) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ) {
+    val wardrobe = rememberLiveWardrobeBinding(card, wardrobeEntry, wardrobeHandlingSignature, onSelectWardrobeOutfit, onDrawWardrobeOutfit)
+    val anchor = rememberLiveAnchorBinding(card, visualAnchorPath, onLockVisualAnchor, onClearVisualAnchor)
+    MoReadBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         UnifiedCharacterDetailContent(
             card, looks, gallery, chapterTitles, aiVoices, systemVoices, storyLook, busy, error,
             onDismiss, onSave, onDelete, onPreviewVoice, onImportReferenceUri, onResetStoryLook, onAddLook, onDeleteLook,
-            wardrobe.entry, wardrobe.handlingSignature, wardrobe.onSelectOutfit, wardrobe.onDrawOutfit
+            wardrobe.entry, wardrobe.handlingSignature, wardrobe.onSelectOutfit, wardrobe.onDrawOutfit,
+            anchor.anchorPath, anchor.onLockAnchor, anchor.onClearAnchor
         )
     }
 }
@@ -127,7 +127,10 @@ fun UnifiedCharacterDetailContent(
     wardrobeEntry: CharacterWardrobeEntry? = null,
     wardrobeHandlingSignature: String? = null,
     onSelectWardrobeOutfit: ((characterKey: String, signature: String?) -> Unit)? = null,
-    onDrawWardrobeOutfit: ((NovelPendingOutfit) -> Unit)? = null
+    onDrawWardrobeOutfit: ((NovelPendingOutfit) -> Unit)? = null,
+    visualAnchorPath: String? = null,
+    onLockVisualAnchor: ((String) -> Unit)? = null,
+    onClearVisualAnchor: (() -> Unit)? = null
 ) {
     val isNew = card == null
     val stateKey = card?.characterKey ?: "__new__"
@@ -237,6 +240,15 @@ fun UnifiedCharacterDetailContent(
 
         // Section 1: Identity & References (compact 3 slots + Name/Gender same row)
         PaperInkCard(title = stringResource(R.string.sw_detail_card_identity)) {
+            if (card != null && !card.isNarrator) {
+                val anchorCandidate = remember(refIds, gallery, card.primaryImagePath) {
+                    refIds.firstNotNullOfOrNull { resolveReferenceImagePath(it, gallery) } ?: card.primaryImagePath
+                }
+                CharacterAnchorBadgeStrip(
+                    anchorPath = visualAnchorPath, candidatePath = anchorCandidate, enabled = !busy,
+                    onLock = onLockVisualAnchor, onClear = onClearVisualAnchor, onPreviewImage = { previewRefPath = it }
+                )
+            }
             ReferenceSlotRow(
                 refIds = refIds,
                 gallery = gallery,
@@ -460,39 +472,18 @@ fun UnifiedCharacterDetailContent(
         Spacer(Modifier.height(6.dp))
     }
 
-    if (genderWheelOpen) {
-        MoReadWheelPickerSheet(
-            title = stringResource(R.string.sw_detail_gender_label),
-            options = listOf(
-                MoReadWheelOption(GENDER_VALUE_UNSPECIFIED, genderLabelUnspecified),
-                MoReadWheelOption(GENDER_VALUE_FEMALE, genderLabelFemale),
-                MoReadWheelOption(GENDER_VALUE_MALE, genderLabelMale)
-            ),
-            selectedValue = genderCodeToInt(gender),
-            onDismiss = { genderWheelOpen = false },
-            onConfirm = { gender = genderIntToCode(it); genderWheelOpen = false }
-        )
-    }
-    if (voicePickerOpen) {
-        UnifiedVoicePickerSheet(
-            voiceEngine, voiceId, aiVoices, systemVoices, onPreviewVoice,
-            onSelect = { engine, id -> voiceEngine = engine; voiceId = id },
-            onDismiss = { voicePickerOpen = false }
-        )
-    }
-    if (refSourceDialogOpen) {
-        ReferenceSourceChoiceDialog(
-            onFromGallery = { refSourceDialogOpen = false; refGalleryOpen = true },
-            onFromAlbum = { refSourceDialogOpen = false; albumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            onDismiss = { refSourceDialogOpen = false }
-        )
-    }
-    if (refGalleryOpen) {
-        ReferenceGalleryPickerDialog(
-            gallery, refIds,
-            onPick = { refIds = (refIds + it).distinct().take(CharacterCardMeta.MAX_REFERENCE_IMAGES) },
-            onDismiss = { refGalleryOpen = false }
-        )
-    }
+    if (genderWheelOpen) MoReadWheelPickerSheet(
+        title = stringResource(R.string.sw_detail_gender_label),
+        options = listOf(MoReadWheelOption(GENDER_VALUE_UNSPECIFIED, genderLabelUnspecified), MoReadWheelOption(GENDER_VALUE_FEMALE, genderLabelFemale), MoReadWheelOption(GENDER_VALUE_MALE, genderLabelMale)),
+        selectedValue = genderCodeToInt(gender), onDismiss = { genderWheelOpen = false },
+        onConfirm = { gender = genderIntToCode(it); genderWheelOpen = false }
+    )
+    if (voicePickerOpen) UnifiedVoicePickerSheet(voiceEngine, voiceId, aiVoices, systemVoices, onPreviewVoice, onSelect = { engine, id -> voiceEngine = engine; voiceId = id }, onDismiss = { voicePickerOpen = false })
+    if (refSourceDialogOpen) ReferenceSourceChoiceDialog(
+        onFromGallery = { refSourceDialogOpen = false; refGalleryOpen = true },
+        onFromAlbum = { refSourceDialogOpen = false; albumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onDismiss = { refSourceDialogOpen = false }
+    )
+    if (refGalleryOpen) ReferenceGalleryPickerDialog(gallery, refIds, onPick = { refIds = (refIds + it).distinct().take(CharacterCardMeta.MAX_REFERENCE_IMAGES) }, onDismiss = { refGalleryOpen = false })
     previewRefPath?.let { path -> ReferenceFullPreviewDialog(path) { previewRefPath = null } }
 }
