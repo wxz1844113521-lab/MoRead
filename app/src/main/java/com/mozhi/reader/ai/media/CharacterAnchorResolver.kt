@@ -183,8 +183,14 @@ class CharacterAnchorStore(private val file: File?) {
         const val DEFAULT_FIDELITY = 0.95f
         private const val DEFAULT_RELATIVE_PATH = "nai-vision/character-anchors-v1.json"
 
-        fun forContext(context: Context): CharacterAnchorStore =
-            CharacterAnchorStore(File(context.filesDir, DEFAULT_RELATIVE_PATH))
+        fun forContext(context: Context): CharacterAnchorStore {
+            val dir = runCatching { context.filesDir }.getOrNull()
+            return if (dir != null && runCatching { dir.path }.getOrNull() != null) {
+                CharacterAnchorStore(File(dir, DEFAULT_RELATIVE_PATH))
+            } else {
+                inMemory()
+            }
+        }
 
         fun forFile(file: File): CharacterAnchorStore = CharacterAnchorStore(file)
 

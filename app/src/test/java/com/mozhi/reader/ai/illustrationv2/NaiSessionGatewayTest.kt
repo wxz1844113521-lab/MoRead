@@ -41,6 +41,9 @@ class NaiSessionGatewayTest {
         coEvery { clients.imageGeneration("scheme") } returns resolved
         coEvery { clients.imageGenerationForRequest("scheme", any()) } returns resolved
         coEvery { media.currentDispatchSettings() } returns com.mozhi.reader.core.media.ImageGenerationDispatchSettings()
+        coEvery { media.currentImageConcurrency() } returns 1
+        every { media.imageSettingsStore() } returns mockk(relaxed = true)
+        coEvery { clients.resolveKeyPool(any()) } returns emptyList()
         return NovelAiSessionGateway(clients, media, illustrations, planner)
     }
 
