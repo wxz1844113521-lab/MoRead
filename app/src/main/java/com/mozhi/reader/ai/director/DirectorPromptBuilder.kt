@@ -33,7 +33,7 @@ object DirectorPromptBuilder {
                 characterNotes.filter { it.second.isNotBlank() }.joinToString("\n") { "${it.first}: ${it.second}" }))
         }
         val user = buildString {
-            append("【前文背景｜仅用于消解代词指代，不要直接入画】\n")
+            append("【前文背景｜用于消解代词指代，并继承当前仍在持续的地点、时间天气与人物衣着状态；不要重画前文已过去的动作】\n")
             append(window.ifBlank { "（无）" })
             append("\n\n【当前需绘制的核心选段】\n")
             append(selection.trim())

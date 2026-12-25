@@ -110,12 +110,12 @@ object BuiltinMultiShotPlanner {
         appendLine("Required schema:")
         if (useTags) {
             appendLine(
-                """{"images":[{"source":"verbatim quote from the excerpt","title":"short title","moment":"the depicted moment","rating":"sfw|nsfw","size":"832x1216|1216x832|1024x1024","scene":"English Danbooru tags for setting and mood","composition":{"shot":"framing","camera":"camera angle","layout":"layout","lighting":"lighting"},"interaction":"character interaction or empty","characters":[{"name":"name","registered":true,"gender":"girl|boy|other","appearance":"English appearance tags","pose":"pose tags","action":"action tags","expression":"expression tags","gaze":"gaze tags","outfit":"outfit tags","position":{"x":0.5,"y":0.5,"depth":"foreground|midground|background"},"tags":["extra English tags"]}]}]}"""
+                """{"images":[{"source":"verbatim quote from the excerpt","title":"short title","moment":"the depicted moment","rating":"sfw|nsfw","size":"832x1216|1216x832|1024x1024","scene":"English Danbooru tags for setting and mood","composition":{"shot":"framing","camera":"camera angle","layout":"layout","lighting":"lighting"},"interaction":"source#/target#/mutual# interaction or empty","characters":[{"name":"name","registered":true,"gender":"girl|boy|other","appearance":"English appearance tags","pose":"pose tags","action":"action tags or 3-6 word phrase","expression":"expression tags","gaze":"gaze tags","outfit":"outfit tags","position":{"x":0.5,"y":0.5,"depth":"foreground|midground|background"},"tags":["extra English tags"]}]}]}"""
             )
             appendLine("Rules:")
             appendLine("- Plan at most $limit images at distinct, visually rich story moments in reading order; fewer images are allowed for a short excerpt.")
             appendLine("- \"source\" must be a short verbatim phrase or sentence copied from the excerpt so the shot can be anchored; never paraphrase it.")
-            appendLine("- \"scene\", \"composition\", \"interaction\" and every character visual field must use concise lowercase English Danbooru-style tags; never use Chinese in visual fields.")
+            appendLine("- \"scene\", \"composition\", \"interaction\" and every character visual field must use concise lowercase English Danbooru-style tags; never use Chinese in visual fields. For specific story actions, handheld props, and spatial relations, concise 3-6 word English visual phrases (e.g., leaning against rain-streaked window) and NovelAI V4/V4.5 source# / target# / mutual# interaction tags are allowed alongside core tags.")
             appendLine("- Choose \"size\" by scene composition: \"832x1216\" portrait, \"1216x832\" landscape, or \"1024x1024\" square.")
             appendLine("- Prioritize dramatic plot peaks, physical actions, gaze interactions, and atmosphere shifts over static talking heads.")
             appendLine("- Vary framing and camera angles across shots (e.g., close-up, upper body, cowboy shot, wide shot, from below, from above, over-the-shoulder, side view, from behind, dutch angle); avoid default front-facing standing poses or \"looking at viewer\" unless the text explicitly describes confronting the viewer.")
@@ -124,7 +124,7 @@ object BuiltinMultiShotPlanner {
             } else {
                 appendLine("- Use \"nsfw\" only for explicit adult scenes; otherwise use \"sfw\".")
             }
-            appendLine("- For a character from the candidate cast list, set registered=true and keep the exact candidate name; if candidate appearance/outfit is non-English, translate it accurately into concise lowercase English Danbooru tags in \"appearance\"/\"outfit\".")
+            appendLine("- For a character from the candidate cast list, set registered=true and keep the exact candidate name; if candidate appearance/outfit is non-English, translate it accurately into concise lowercase English Danbooru tags in \"appearance\"/\"outfit\" unless overridden by the excerpt's current state.")
         } else {
             appendLine(
                 """{"images":[{"source":"verbatim quote from the excerpt","title":"short title","moment":"the depicted moment","rating":"sfw|nsfw","size":"","scene":"fluent English natural-language description of setting, atmosphere, and composition","composition":{"shot":"natural framing cue","camera":"camera perspective","layout":"spatial composition","lighting":"lighting mood"},"interaction":"natural description of how subjects interact or empty","characters":[{"name":"name","registered":true,"gender":"girl|boy|other","appearance":"fluent English description of hair, eyes, physique, and features","pose":"pose phrase","action":"action phrase","expression":"expression phrase","gaze":"gaze direction","outfit":"clothing description","position":{"x":0.5,"y":0.5,"depth":"foreground|midground|background"},"tags":["concise visual details"]}]}]}"""
@@ -138,8 +138,12 @@ object BuiltinMultiShotPlanner {
             if (isNsfw) {
                 appendLine("- Uncensored NSFW chapter mode: faithfully depict intimate or explicit moments from the excerpt without softening or restoring everyday clothing; set rating=\"nsfw\" for intimate shots.")
             }
-            appendLine("- For a character from the candidate cast list, set registered=true and keep the exact candidate name; express any non-English candidate appearance/outfit in natural English.")
+            appendLine("- For a character from the candidate cast list, set registered=true and keep the exact candidate name; express any non-English candidate appearance/outfit in natural English unless overridden by the excerpt's current state.")
         }
+        appendLine("- Visual distillation & literal metaphor guard: depict only visible facts (subjects, actions, expressions, clothing, key props, spatial placement, lighting, environment). Drop inner thoughts, dialogue content, and narration explanations; never render figurative metaphors or idioms literally (e.g., anger \"burning inside\" is not fire; \"falling into an ice cave\" is not an ice cavern).")
+        appendLine("- Explicit props and physical traces: handheld items, weapons/objects, scars or bloodstains, rain/snow wetness, and clear light-source directions stated in the excerpt must be included in \"scene\" or the matching character's \"action\"/\"tags\"; never omit them.")
+        appendLine("- State override: keep constant traits (hair color, eye color, facial features, physique) consistent with the candidate cast list, but temporary clothing, disheveled/wet clothes, injuries, or accessory changes described in the current excerpt must override the candidate's default \"outfit\" (use the default \"outfit\" only when the excerpt does not specify clothing).")
+        appendLine("- Multi-character ordering: in interactive shots, order \"characters\" with the actor/initiator first and the recipient or target being looked at/acted upon after, preventing reversed action direction.")
         appendLine("- For any other person set registered=false and describe their appearance directly. For scenery without people use an empty characters array.")
         appendLine("- Keep character appearances, outfits, props and world details consistent with the supplied visual settings; never contradict them.")
         appendLine("- Use at most 3 characters per image. Return no markdown fences and no text outside the JSON object.")
