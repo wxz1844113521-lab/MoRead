@@ -9,7 +9,10 @@ import com.mozhi.reader.ai.media.ComicPanelMode
 import com.mozhi.reader.ai.media.ComicPanelPromptSupport
 import com.mozhi.reader.ai.media.ImagePromptComposer
 import com.mozhi.reader.ai.media.ImageRecipeCodec
+import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.ai.media.ReaderInlineArtPrompts
+import com.mozhi.reader.ai.media.WardrobeInlineArtBridge
+import com.mozhi.reader.ai.novel.CharacterWardrobeItem
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.di.ApplicationScope
 import com.mozhi.reader.core.i18n.UiText
@@ -113,6 +116,16 @@ class ReaderInlineArtController @Inject constructor(
         performAiTweak(bookId, art, userInstruction, panelMode)
     }
 
+    /** Swaps an illustration's outfit to a chosen wardrobe item while strictly locking style and face refs. */
+    fun swapWardrobeOutfitInPlace(
+        bookId: Long,
+        art: IllustrationEntity,
+        item: CharacterWardrobeItem,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+    ) = launchInPlace(art) {
+        performWardrobeSwap(bookId, art, item, panelMode)
+    }
+
     private fun launchInPlace(art: IllustrationEntity, block: suspend () -> Unit) {
         val id = art.id
         synchronized(jobs) {
@@ -189,9 +202,55 @@ class ReaderInlineArtController @Inject constructor(
         )
         if (rewritten.isBlank()) throw BlankInlinePromptException()
         val preserveStyle = !ReaderInlineArtPrompts.isStyleChangeInstruction(userInstruction)
-        val savedNegative = ImageRecipeCodec.decode(art.recipeJson)?.style?.negative.orEmpty()
-        val negative = normalizePrompt(savedNegative, settings, negative = true)
+        val decoded = ImageRecipeCodec.decode(art.recipeJson)
+        val savedNegative = decoded?.style?.negative.orEmpty()
+        val isNsfw = WardrobeInlineArtBridge.isIntimateOrNsfw(
+            explicitNsfw = decoded?.nsfw == true,
+            sourceText = art.sourceText,
+            prompt = basePrompt
+        )
+        val normalizedNegative = normalizePrompt(savedNegative, settings, negative = true)
+        val negative = if (isNsfw) NsfwPromptSanitizer.sanitizeNegativePrompt(normalizedNegative) else normalizedNegative
         generateAndReplace(bookId, art, rewritten, negative.takeIf(String::isNotBlank), panelMode, preserveStyle)
+    }
+
+    /**
+     * One-tap wardrobe outfit swap: ALWAYS locks original style preset, `fixedPositive`, generation
+     * params, character/style references, and bound channel preset (`preserveStyleAndRefs = true`).
+     */
+    internal suspend fun performWardrobeSwap(
+        bookId: Long,
+        art: IllustrationEntity,
+        item: CharacterWardrobeItem,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+    ) {
+        val settings = settingsStore.current()
+        val basePrompt = art.prompt.trim()
+        if (basePrompt.isBlank()) throw BlankInlinePromptException()
+        val swapInstruction = WardrobeInlineArtBridge.buildWardrobeSwapInstruction(item)
+        val panelAdvice = if (panelMode.isMultiPanel) {
+            "\n" + ComicPanelPromptSupport.buildComicInstructionBlock(
+                mode = panelMode,
+                useTags = !settings.model.contains("gpt", ignoreCase = true)
+            )
+        } else ""
+        val advice = ReaderInlineArtPrompts.tweakAdvice(swapInstruction, art.sourceText) + panelAdvice
+        val rewritten = ReaderInlineArtPrompts.stripFullWidthNotes(
+            promptComposer.revise(basePrompt, advice, planSettings = settings)
+        )
+        if (rewritten.isBlank()) throw BlankInlinePromptException()
+        val decoded = ImageRecipeCodec.decode(art.recipeJson)
+        val savedNegative = decoded?.style?.negative.orEmpty()
+        val normalizedNegative = normalizePrompt(savedNegative, settings, negative = true)
+        generateAndReplace(
+            bookId = bookId,
+            art = art,
+            positive = rewritten,
+            negative = normalizedNegative.takeIf(String::isNotBlank),
+            panelMode = panelMode,
+            preserveStyleAndRefs = true,
+            wardrobeLockedSwap = true
+        )
     }
 
     internal suspend fun normalizePrompt(raw: String, settings: ImageApiSettings, negative: Boolean): String {
@@ -213,7 +272,8 @@ class ReaderInlineArtController @Inject constructor(
         positive: String,
         negative: String?,
         panelMode: ComicPanelMode = ComicPanelMode.SINGLE,
-        preserveStyleAndRefs: Boolean = true
+        preserveStyleAndRefs: Boolean = true,
+        wardrobeLockedSwap: Boolean = false
     ) {
         val settings = settingsStore.current()
         val finalPositive = ComicPanelPromptSupport.injectComicPromptStructure(
@@ -222,7 +282,11 @@ class ReaderInlineArtController @Inject constructor(
             useTags = !settings.model.contains("gpt", ignoreCase = true) && !settings.model.contains("gemini", ignoreCase = true),
             novelAiV5 = ComicPanelPromptSupport.isNovelAiV5(settings)
         )
-        val recipe = ReaderInlineArtPrompts.inlineRecipeFor(art, finalPositive, negative, panelMode, preserveStyleAndRefs)
+        val recipe = if (wardrobeLockedSwap) {
+            WardrobeInlineArtBridge.buildWardrobeSwapRecipe(art, finalPositive, negative, panelMode)
+        } else {
+            ReaderInlineArtPrompts.inlineRecipeFor(art, finalPositive, negative, panelMode, preserveStyleAndRefs)
+        }
         val candidate = media.generateIllustration(
             bookId = bookId,
             chapterIndex = art.chapterIndex,

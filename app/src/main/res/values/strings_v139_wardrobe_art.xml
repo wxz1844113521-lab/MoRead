@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wardrobe_picker_title">从衣柜换装</string>
+    <string name="wardrobe_picker_subtitle">锁定原图画风与人物容貌，仅替换所选穿搭</string>
+    <string name="wardrobe_picker_ai_free_title">AI 自由换一身</string>
+    <string name="wardrobe_picker_ai_free_desc">结合本段剧情自由更换服装与配饰</string>
+    <string name="wardrobe_picker_base_label">基础常服</string>
+    <string name="wardrobe_picker_base_desc">恢复角色设定中的默认穿搭</string>
+    <string name="wardrobe_picker_chapter_source">第 %1$d 章</string>
+    <string name="wardrobe_picker_undrawn_tag">未画立绘</string>
+    <string name="wardrobe_picker_current_tag">当前穿着</string>
+    <string name="wardrobe_picker_matched_tag">本图角色</string>
+    <string name="wardrobe_picker_busy">正在原地换装…</string>
+    <string name="wardrobe_picker_close">关闭</string>
+</resources>

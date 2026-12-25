@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wardrobe_picker_title">Swap from Wardrobe</string>
+    <string name="wardrobe_picker_subtitle">Locks original art style and face traits; replaces outfit only</string>
+    <string name="wardrobe_picker_ai_free_title">AI Free Outfit Swap</string>
+    <string name="wardrobe_picker_ai_free_desc">Freely change clothing and accessories from this passage</string>
+    <string name="wardrobe_picker_base_label">Default Outfit</string>
+    <string name="wardrobe_picker_base_desc">Restore the character\'s default outfit from profile</string>
+    <string name="wardrobe_picker_chapter_source">Ch. %1$d</string>
+    <string name="wardrobe_picker_undrawn_tag">Text only</string>
+    <string name="wardrobe_picker_current_tag">Current</string>
+    <string name="wardrobe_picker_matched_tag">In image</string>
+    <string name="wardrobe_picker_busy">Swapping outfit…</string>
+    <string name="wardrobe_picker_close">Close</string>
+</resources>
