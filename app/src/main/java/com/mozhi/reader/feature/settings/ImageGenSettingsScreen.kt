@@ -93,6 +93,14 @@ fun ImageGenSettingsScreen(
     val snackbar = remember { SnackbarHostState() }
     var directorImportTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { globalViewModel.load() }
+    LaunchedEffect(
+        state.settings.activePresetId,
+        state.settings.provider,
+        state.settings.model,
+        state.settings.novelAiNativeProtocol
+    ) {
+        globalViewModel.refreshChannelCapabilities()
+    }
     LaunchedEffect(state.message) {
         state.message?.takeIf(String::isNotBlank)?.let { snackbar.showSnackbar(it) }
     }
@@ -132,7 +140,8 @@ fun ImageGenSettingsScreen(
                     onSavePreset = globalViewModel::saveStylePreset,
                     onDuplicatePreset = globalViewModel::duplicateStylePreset,
                     onDeletePreset = globalViewModel::deleteStylePreset,
-                    onRestoreDefaults = globalViewModel::restoreDefaultStyles
+                    onRestoreDefaults = globalViewModel::restoreDefaultStyles,
+                    capabilities = global.activeChannelCapabilities
                 )
             },
             directorPage = {

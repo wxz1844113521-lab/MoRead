@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -42,13 +43,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.illustration.vision.StylePresetState
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
+import com.mozhi.reader.core.illustration.vision.VibeTransferStore
 import com.mozhi.reader.core.illustration.vision.composeStylePrompt
 import com.mozhi.reader.core.illustration.vision.effectivePixelSize
+import com.mozhi.reader.core.illustration.vision.vibeKey
 import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.ui.theme.isDarkTheme
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,6 +70,7 @@ internal fun StylePresetSection(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     currentDefaults: StylePresetSchemeDefaults? = null,
+    capabilities: ImageCapabilities? = null,
     onStyleChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -323,12 +329,23 @@ internal fun StylePresetSection(
     }
 
     editing?.let { preset ->
+        val hasStyleRefs by produceState(initialValue = false, bookId, preset.id) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    VibeTransferStore(File(context.filesDir, "nai-vision/vibe-transfer-v1.json"))
+                        .forBook(bookId)
+                        .any { it.enabled && it.vibeKey.isNotBlank() }
+                }.getOrDefault(false)
+            }
+        }
         StylePresetEditorSheet(
             initial = preset,
             isNew = editingIsNew,
             busy = busy,
             failed = failed,
             currentDefaults = currentDefaults,
+            capabilities = capabilities,
+            hasStyleRefs = hasStyleRefs,
             onDismiss = {
                 if (!busy) {
                     editing = null

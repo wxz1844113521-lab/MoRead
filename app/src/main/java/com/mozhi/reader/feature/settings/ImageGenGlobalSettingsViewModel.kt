@@ -7,6 +7,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.ai.director.DirectorPreset
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
+import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.core.characteranalysis.AutoAnalysisSettings
 import com.mozhi.reader.core.database.dao.AiProviderDao
@@ -58,7 +59,8 @@ data class ImageGenGlobalState(
     val availablePromptModels: List<PromptModelOption> = emptyList(),
     val imageConcurrency: Int = 1,
     val maxShotsPerChapter: Int = 0,
-    val planningConcurrency: Int = 1
+    val planningConcurrency: Int = 1,
+    val activeChannelCapabilities: ImageCapabilities? = null
 )
 
 private data class ImageGenGlobalSnapshot(
@@ -115,6 +117,9 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                     )
                 }.getOrNull()
             }
+            val capabilities = resolveAuditCapabilitiesSafely {
+                runtime.clients.imageGeneration().client.capabilities
+            }
             mutable.value = (snapshot?.let { loaded ->
                 mutable.value.copy(
                     configuredPolicy = loaded.policy,
@@ -132,7 +137,20 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                     maxShotsPerChapter = loaded.maxShotsPerChapter,
                     planningConcurrency = loaded.planningConcurrency
                 )
-            } ?: mutable.value).copy(loaded = true)
+            } ?: mutable.value).copy(
+                loaded = true,
+                activeChannelCapabilities = capabilities
+            )
+        }
+    }
+
+    /** Refreshes local channel capability metadata for live style-preset audit observability. */
+    fun refreshChannelCapabilities() {
+        viewModelScope.launch {
+            val capabilities = resolveAuditCapabilitiesSafely {
+                runtime.clients.imageGeneration().client.capabilities
+            }
+            mutable.value = mutable.value.copy(activeChannelCapabilities = capabilities)
         }
     }
 
