@@ -2,7 +2,6 @@ package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,16 +24,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,8 +41,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,11 +53,9 @@ import coil3.compose.AsyncImage
 import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import java.io.File
-
-private val CAST_TOKEN = Regex("\"([^\"]+)\"")
-
-private fun castLabels(item: IllustrationEntity): List<String> =
-    CAST_TOKEN.findAll(item.castKeys).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.toList()
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun IllustrationCenterGallerySection(
@@ -70,28 +70,55 @@ internal fun IllustrationCenterGallerySection(
         }
         return
     }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val favoritesStore = remember(context) { GalleryFavoritesStore.forContext(context) }
+    var favoriteOverrides by remember(center.bookId) { mutableStateOf<Map<Long, Boolean>>(emptyMap()) }
+    LaunchedEffect(center.bookId) {
+        favoriteOverrides = withContext(Dispatchers.IO) { favoritesStore.favoritesForBook(center.bookId) }
+    }
     var detailId by remember { mutableStateOf<Long?>(null) }
-    var selectedChapter by remember { mutableStateOf<Int?>(null) }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var selectedCast by remember { mutableStateOf<String?>(null) }
-    var chapterMenu by remember { mutableStateOf(false) }
-    var castMenu by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf(GalleryFilterState()) }
     var manageMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingBatchDelete by remember { mutableStateOf(false) }
+    var pendingStaleCleanup by remember { mutableStateOf(false) }
     var viewTab by rememberSaveable { mutableStateOf(GalleryViewTab.ALL) }
     val queueBadge = remember(center.automationTasks) { queueBadgeCount(center.automationTasks) }
-    val chapters = remember(center.gallery) {
-        center.gallery.mapNotNull { it.chapterIndex }.distinct().sorted()
+    val effectiveGallery = remember(center.gallery, favoriteOverrides) {
+        applyFavoriteOverrides(center.gallery, favoriteOverrides)
     }
-    val casts = remember(center.gallery) {
-        center.gallery.flatMap(::castLabels).distinct().take(12)
+    val chapters = remember(effectiveGallery) { collectGalleryChapters(effectiveGallery) }
+    val casts = remember(effectiveGallery) { collectGalleryCasts(effectiveGallery) }
+    val favoriteCount = remember(effectiveGallery) { effectiveGallery.count { it.favorite } }
+    val filtered = remember(effectiveGallery, filter) {
+        filterGalleryItems(effectiveGallery, filter)
     }
-    val filtered = remember(center.gallery, selectedChapter, favoritesOnly, selectedCast) {
-        center.gallery.filter { item ->
-            (selectedChapter == null || item.chapterIndex == selectedChapter) &&
-                (!favoritesOnly || item.favorite) &&
-                (selectedCast == null || selectedCast in castLabels(item))
+    val staleSummary = remember(center.gallery, favoriteOverrides) {
+        analyzeStaleGalleryImages(center.gallery, favoriteOverrides)
+    }
+    val toggleFavorite: (IllustrationEntity) -> Unit = { item ->
+        val nextFavorite = !item.favorite
+        favoriteOverrides = favoriteOverrides + (item.id to nextFavorite)
+        scope.launch {
+            withContext(Dispatchers.IO) { favoritesStore.setFavorite(center.bookId, item.id, nextFavorite) }
+        }
+        val raw = center.gallery.firstOrNull { it.id == item.id } ?: item
+        if (raw.favorite != nextFavorite) viewModel.toggleGalleryFavorite(raw)
+    }
+    val batchFavorite: (List<IllustrationEntity>, Boolean) -> Unit = { targets, favorite ->
+        val ids = targets.map { it.id }
+        favoriteOverrides = favoriteOverrides + ids.associateWith { favorite }
+        scope.launch {
+            withContext(Dispatchers.IO) { favoritesStore.setFavorites(center.bookId, ids, favorite) }
+        }
+        val rawTargets = center.gallery.filter { it.id in ids }
+        viewModel.batchSetGalleryFavorite(rawTargets, favorite)
+    }
+    val removeFavoritesFor: (Collection<Long>) -> Unit = { ids ->
+        favoriteOverrides = favoriteOverrides - ids.toSet()
+        scope.launch {
+            withContext(Dispatchers.IO) { favoritesStore.removeIds(center.bookId, ids) }
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -104,13 +131,13 @@ internal fun IllustrationCenterGallerySection(
             },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
         )
-        if (viewTab != GalleryViewTab.QUEUE) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        if (viewTab != GalleryViewTab.QUEUE) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(if (filtered.size == center.gallery.size) stringResource(R.string.i18n_cleanup_gallery_count, center.gallery.size)
-                else stringResource(R.string.i18n_cleanup_gallery_filtered_count, filtered.size, center.gallery.size),
+            Text(if (filtered.size == effectiveGallery.size) stringResource(R.string.i18n_cleanup_gallery_count, effectiveGallery.size)
+                else stringResource(R.string.i18n_cleanup_gallery_filtered_count, filtered.size, effectiveGallery.size),
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f))
-            if (center.gallery.isNotEmpty()) {
+            if (effectiveGallery.isNotEmpty()) {
                 TextButton(onClick = {
                     manageMode = !manageMode
                     selectedIds = emptySet()
@@ -135,67 +162,36 @@ internal fun IllustrationCenterGallerySection(
                 }
             }
         }
-        if (viewTab != GalleryViewTab.QUEUE && center.gallery.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                GalleryChip(stringResource(R.string.i18n_cleanup_all), selectedChapter == null && !favoritesOnly, "gallery-filter-all") {
-                    selectedChapter = null; favoritesOnly = false
-                }
-                GalleryChip(stringResource(R.string.i18n_cleanup_gallery_filter_favorites), favoritesOnly, "gallery-filter-favorite") { favoritesOnly = !favoritesOnly }
-                Box {
-                    GalleryChip(
-                        label = selectedChapter?.let { index ->
-                            chapterTitleLabel(center.chapterTitles[index]) ?: stringResource(R.string.i18n_cleanup_chapter_option, index + 1)
-                        } ?: stringResource(R.string.i18n_cleanup_all_chapters_option),
-                        selected = selectedChapter != null,
-                        tag = "gallery-filter-chapter-menu"
-                    ) { chapterMenu = true }
-                    DropdownMenu(expanded = chapterMenu, onDismissRequest = { chapterMenu = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.i18n_cleanup_all_chapters)) }, onClick = {
-                            selectedChapter = null; chapterMenu = false
-                        })
-                        chapters.forEach { chapter ->
-                            DropdownMenuItem(text = {
-                                Text(chapterTitleLabel(center.chapterTitles[chapter])
-                                    ?: stringResource(R.string.i18n_cleanup_chapter_number, chapter + 1))
-                            }, onClick = {
-                                selectedChapter = chapter; chapterMenu = false
-                            }, modifier = Modifier.testTag("gallery-filter-chapter-$chapter"))
-                        }
-                    }
-                }
-            }
-            if (casts.size > 1) {
-                Box {
-                    GalleryChip(label = selectedCast?.let { "$it ▾" } ?: stringResource(R.string.i18n_cleanup_all_characters_option),
-                        selected = selectedCast != null, tag = "gallery-cast-menu") { castMenu = true }
-                    DropdownMenu(expanded = castMenu, onDismissRequest = { castMenu = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.i18n_cleanup_all_characters)) }, onClick = {
-                            selectedCast = null; castMenu = false
-                        }, modifier = Modifier.testTag("gallery-cast-all"))
-                        casts.forEach { cast ->
-                            DropdownMenuItem(text = { Text(cast) }, onClick = {
-                                selectedCast = cast; castMenu = false
-                            }, modifier = Modifier.testTag("gallery-cast-$cast"))
-                        }
-                    }
-                }
+        if (viewTab != GalleryViewTab.QUEUE && effectiveGallery.isNotEmpty()) {
+            GalleryOrganizerFilterBar(
+                filter = filter,
+                chapters = chapters,
+                casts = casts,
+                chapterTitles = center.chapterTitles,
+                favoriteCount = favoriteCount,
+                onFilterChange = { filter = it },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+            if (!staleSummary.isEmpty) {
+                GalleryStaleCleanupBanner(
+                    summary = staleSummary,
+                    onRequestClean = { pendingStaleCleanup = true },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
             }
         }
         if (viewTab == GalleryViewTab.QUEUE) {
             IllustrationCenterQueueTab(center, viewModel, Modifier.fillMaxWidth().weight(1f))
-        } else if (filtered.isEmpty() && center.gallery.isEmpty()) {
+        } else if (filtered.isEmpty() && effectiveGallery.isEmpty()) {
             GalleryEmptyState(
                 onGoCreate = onGoCreate,
                 modifier = Modifier.fillMaxWidth().weight(1f).testTag("gallery-empty-state")
             )
         } else if (filtered.isEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.i18n_cleanup_gallery_empty_filtered),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-            }
+            GalleryOrganizerFilteredEmpty(
+                onReset = { filter = GalleryFilterState() },
+                modifier = Modifier.fillMaxWidth().weight(1f).testTag("gallery-filtered-empty")
+            )
         } else {
             if (viewTab == GalleryViewTab.CHAPTERS) {
                 GalleryChapterAlbum(filtered, center.chapterTitles, center.galleryBusyId, manageMode, selectedIds,
@@ -204,7 +200,7 @@ internal fun IllustrationCenterGallerySection(
                         else detailId = item.id
                     },
                     onSelectChange = { item -> selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
-                    onToggleFavorite = { item -> viewModel.toggleGalleryFavorite(item) },
+                    onToggleFavorite = toggleFavorite,
                     modifier = Modifier.fillMaxWidth().weight(1f))
             } else LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -222,11 +218,11 @@ internal fun IllustrationCenterGallerySection(
                         onSelectChange = {
                             selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id
                         },
-                        onToggleFavorite = { viewModel.toggleGalleryFavorite(item) })
+                        onToggleFavorite = { toggleFavorite(item) })
                 }
             }
             if (manageMode) {
-                val targets = center.gallery.filter { it.id in selectedIds }
+                val targets = effectiveGallery.filter { it.id in selectedIds }
                 Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding()
                         .padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -235,11 +231,11 @@ internal fun IllustrationCenterGallerySection(
                         Text(stringResource(R.string.i18n_cleanup_selected_count, selectedIds.size), style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.weight(1f))
                         TextButton(enabled = targets.isNotEmpty(), onClick = {
-                            viewModel.batchSetGalleryFavorite(targets, true); selectedIds = emptySet()
+                            batchFavorite(targets, true); selectedIds = emptySet()
                         }, contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.testTag("gallery-batch-favorite")) { Text(stringResource(R.string.i18n_cleanup_gallery_action_favorite)) }
                         TextButton(enabled = targets.isNotEmpty(), onClick = {
-                            viewModel.batchSetGalleryFavorite(targets, false); selectedIds = emptySet()
+                            batchFavorite(targets, false); selectedIds = emptySet()
                         }, contentPadding = PaddingValues(horizontal = 6.dp),
                             modifier = Modifier.testTag("gallery-batch-unfavorite")) { Text(stringResource(R.string.i18n_cleanup_gallery_action_unfavorite)) }
                         TextButton(enabled = targets.isNotEmpty(), onClick = { pendingBatchDelete = true },
@@ -252,6 +248,18 @@ internal fun IllustrationCenterGallerySection(
             }
         }
     }
+    if (pendingStaleCleanup && !staleSummary.isEmpty) {
+        GalleryStaleCleanupDialog(
+            summary = staleSummary,
+            onConfirm = {
+                val targets = staleSummary.candidates
+                pendingStaleCleanup = false
+                removeFavoritesFor(targets.map { it.id })
+                viewModel.batchDeleteGalleryItems(targets)
+            },
+            onDismiss = { pendingStaleCleanup = false }
+        )
+    }
     if (pendingBatchDelete) {
         val targets = center.gallery.filter { it.id in selectedIds }
         AlertDialog(onDismissRequest = { pendingBatchDelete = false },
@@ -259,6 +267,7 @@ internal fun IllustrationCenterGallerySection(
             text = { Text(stringResource(R.string.i18n_cleanup_gallery_delete_selected_message)) },
             confirmButton = {
                 TextButton(onClick = {
+                    removeFavoritesFor(targets.map { it.id })
                     viewModel.batchDeleteGalleryItems(targets)
                     pendingBatchDelete = false; selectedIds = emptySet(); manageMode = false
                 }, modifier = Modifier.testTag("gallery-batch-delete-confirm")) {
@@ -270,22 +279,12 @@ internal fun IllustrationCenterGallerySection(
             })
     }
     detailId?.let { id ->
-        val item = center.gallery.firstOrNull { it.id == id }
+        val item = effectiveGallery.firstOrNull { it.id == id }
         if (item != null) {
             GalleryDetailDialog(item, busy = center.galleryBusyId == id, viewModel = viewModel,
-                chapterTitles = center.chapterTitles, onDismiss = { detailId = null })
+                chapterTitles = center.chapterTitles, onToggleFavorite = { toggleFavorite(item) },
+                onDeleted = { removeFavoritesFor(listOf(id)) }, onDismiss = { detailId = null })
         }
-    }
-}
-
-@Composable
-private fun GalleryChip(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.testTag(tag)) {
-        Text(label, style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), maxLines = 1)
     }
 }
 
@@ -298,6 +297,9 @@ internal fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () ->
         ?: item.sourceText.replace(Regex("\\s+"), " ").trim().take(24).takeIf { it.isNotEmpty() }
         ?: item.prompt.replace(Regex("\\s+"), " ").trim().take(24).takeIf { it.isNotEmpty() }
         ?: stringResource(R.string.i18n_cleanup_label_illustration)
+    val starCd = stringResource(
+        if (item.favorite) R.string.v140_gallery_favorite_remove_cd else R.string.v140_gallery_favorite_add_cd
+    )
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(if (selected) 2.dp else 1.dp,
             if (selected) MaterialTheme.colorScheme.primary
@@ -324,6 +326,7 @@ internal fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () ->
                     Surface(onClick = onToggleFavorite, shape = RoundedCornerShape(50),
                         color = Color.Black.copy(alpha = if (item.favorite) .55f else .35f),
                         modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                            .semantics { contentDescription = starCd }
                             .testTag("gallery-card-favorite-${item.id}")) {
                         Text(if (item.favorite) "★" else "☆",
                             color = if (item.favorite) Color(0xFFFFC857) else Color.White,
@@ -350,6 +353,8 @@ private fun GalleryDetailDialog(
     busy: Boolean,
     viewModel: IllustrationCenterViewModel,
     chapterTitles: Map<Int, String> = emptyMap(),
+    onToggleFavorite: () -> Unit = { viewModel.toggleGalleryFavorite(item) },
+    onDeleted: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var confirmRepaint by remember { mutableStateOf(false) }
@@ -374,6 +379,7 @@ private fun GalleryDetailDialog(
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
+                    onDeleted()
                     viewModel.deleteGalleryItem(item)
                     onDismiss()
                 }) { Text(stringResource(R.string.i18n_cleanup_delete), color = MaterialTheme.colorScheme.error) }
@@ -409,7 +415,7 @@ private fun GalleryDetailDialog(
                             label = stringResource(if (item.favorite) R.string.i18n_cleanup_gallery_favorited_badge else R.string.i18n_cleanup_gallery_favorite_badge),
                             selected = item.favorite,
                             modifier = Modifier.weight(1f).testTag("gallery-detail-favorite")
-                        ) { viewModel.toggleGalleryFavorite(item) }
+                        ) { onToggleFavorite() }
                         DetailActionButton(
                             label = stringResource(R.string.i18n_cleanup_set_as_cover),
                             modifier = Modifier.weight(1f).testTag("gallery-detail-cover")
@@ -427,7 +433,7 @@ private fun GalleryDetailDialog(
                         ) { confirmDelete = true }
                     }
                 }
-                val cast = castLabels(item)
+                val cast = extractGalleryCastLabels(item)
                 if (cast.isNotEmpty()) {
                     Text(stringResource(R.string.i18n_cleanup_gallery_cast_line, cast.joinToString("、")), style = MaterialTheme.typography.bodySmall)
                 }

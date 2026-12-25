@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Gallery organizer, favorites album and unused-draft cleanup -->
+    <string name="v140_gallery_filter_all">全部</string>
+    <string name="v140_gallery_filter_favorites">精选</string>
+    <string name="v140_gallery_filter_favorites_count">精选 %1$d</string>
+    <string name="v140_gallery_filter_chapter">章节</string>
+    <string name="v140_gallery_filter_character">角色</string>
+    <string name="v140_gallery_filter_all_chapters">全部章节</string>
+    <string name="v140_gallery_filter_all_characters">全部角色</string>
+    <string name="v140_gallery_filter_reset_cd">清除筛选</string>
+    <string name="v140_gallery_filter_reset_action">重置筛选</string>
+    <string name="v140_gallery_filtered_empty_title">没有符合筛选条件的插图</string>
+    <string name="v140_gallery_filtered_empty_desc">尝试切换全部视图，或清除章节与角色筛选</string>
+    <string name="v140_gallery_favorite_add_cd">标星收入精选相册</string>
+    <string name="v140_gallery_favorite_remove_cd">取消标星</string>
+    <string name="v140_gallery_stale_summary">发现 %1$d 张未采用历史废图（约 %2$s）</string>
+    <string name="v140_gallery_stale_protected">已自动保护 %1$d 张当前版本 · %2$d 张精选图</string>
+    <string name="v140_gallery_stale_clean_action">清理未采用历史废图</string>
+    <string name="v140_gallery_stale_clean_short">清理废图</string>
+    <string name="v140_gallery_stale_dialog_title">清理未采用历史废图？</string>
+    <string name="v140_gallery_stale_dialog_body">将删除 %1$d 张已被新版本替换且未标星的历史旧图，预计释放约 %2$s 空间。\n\n已严格保护 %3$d 张当前生效版本与 %4$d 张已标星精选图，绝不会被删除。</string>
+    <string name="v140_gallery_stale_dialog_confirm">确认清理</string>
+    <string name="v140_gallery_stale_dialog_cancel">取消</string>
+
+    <!-- Personal config pack backup and migration -->
+    <string name="v140_config_card_title">我的配置包</string>
+    <string name="v140_config_card_subtitle">画风 / 构图表情标签 / 角色衣柜 / 音色与朗读 / 生图方案</string>
+    <string name="v140_config_summary_line">当前：%1$d 画风 · %2$d 标签 · %3$d 角色 · %4$d 音色 · %5$d 方案</string>
+    <string name="v140_config_include_secrets_title">包含 API 密钥</string>
+    <string name="v140_config_include_secrets_off_desc">默认不含，方便安全分享或云端备份</string>
+    <string name="v140_config_include_secrets_on_desc">注意：将写入已保存的 API 密钥，请妥善保管，切勿公开分享</string>
+    <string name="v140_config_export_action">导出配置</string>
+    <string name="v140_config_share_action">分享</string>
+    <string name="v140_config_import_action">导入还原</string>
+    <string name="v140_config_share_title">分享 MoRead 个人配置包</string>
+    <string name="v140_config_share_secret_title">确定分享包含密钥的配置包？</string>
+    <string name="v140_config_share_secret_body">当前已开启「包含 API 密钥」。通过其他应用发送可能泄露您的账户额度，建议关闭开关后再分享，或仅发送给本人信任设备。</string>
+    <string name="v140_config_share_secret_confirm">仍要分享</string>
+    <string name="v140_config_import_dialog_title">导入并合并配置包？</string>
+    <string name="v140_config_import_dialog_body">包含：%1$d 画风 · %2$d 自定义标签 · %3$d 角色卡 · %4$d 衣柜记录 · %5$d 音色 · %6$d 生图方案%7$s。\n%8$s\n将安全合并到本地，未包含的现有配置不会被覆盖或删除。</string>
+    <string name="v140_config_import_tts_included"> · 朗读偏好</string>
+    <string name="v140_config_import_secrets_included">含 %1$d 项 API 密钥（将补充合并到本地密钥库）</string>
+    <string name="v140_config_import_secrets_excluded">不含 API 密钥（已安全脱敏）</string>
+    <string name="v140_config_import_confirm">开始合并</string>
+    <string name="v140_config_cancel">取消</string>
+    <string name="v140_config_status_exported_safe">已安全导出配置包（不含任何 API 密钥）</string>
+    <string name="v140_config_status_exported_keys">已导出配置包（含 %1$d 项密钥，请妥善保管）</string>
+    <string name="v140_config_status_imported">已合并：%1$d 画风 · %2$d 标签 · %3$d 角色卡 · %4$d 音色 · %5$d 方案</string>
+    <string name="v140_config_status_imported_keys">已合并：%1$d 画风 · %2$d 标签 · %3$d 角色卡 · %4$d 音色 · %5$d 方案（补充 %6$d 项密钥）</string>
+    <string name="v140_config_status_failed">配置包操作失败：%1$s</string>
+    <string name="v140_config_status_dismiss">知道了</string>
+    <string name="v140_config_error_empty_file">所选配置文件为空或无法读取</string>
+</resources>

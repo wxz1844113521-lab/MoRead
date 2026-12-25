@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.mozhi.reader.R
 import com.mozhi.reader.core.backup.BackupManifest
 import com.mozhi.reader.core.backup.BackupMode
 import com.mozhi.reader.core.backup.BackupRepository
@@ -14,10 +15,16 @@ import com.mozhi.reader.core.backup.BackupSettingsStore
 import com.mozhi.reader.core.backup.RemoteBackup
 import com.mozhi.reader.core.backup.WebDavBackupScheduler
 import com.mozhi.reader.core.backup.WebDavBackupWorker
+import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.security.ApiKeyStore
+import com.mozhi.reader.core.speech.TtsSettingsStore
+import com.mozhi.reader.core.speech.TtsVoiceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,6 +32,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class BackupWorkUiState(
     val running: Boolean = false,
@@ -39,7 +47,9 @@ data class BackupSettingsUiState(
     val hasPassword: Boolean = false,
     val remoteBackups: List<RemoteBackup> = emptyList(),
     val working: Boolean = false,
-    val backupWork: BackupWorkUiState = BackupWorkUiState()
+    val backupWork: BackupWorkUiState = BackupWorkUiState(),
+    val localConfigSummary: PersonalConfigSummary? = null,
+    val configStatus: PersonalConfigStatusUi? = null
 )
 
 sealed interface BackupSettingsEvent {
@@ -51,19 +61,32 @@ sealed interface BackupSettingsEvent {
 class BackupSettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settingsStore: BackupSettingsStore,
-    private val repository: BackupRepository
+    private val repository: BackupRepository,
+    private val ttsSettingsStore: TtsSettingsStore,
+    private val ttsVoiceRepository: TtsVoiceRepository,
+    private val imageApiSettingsStore: ImageApiSettingsStore,
+    private val apiKeyStore: ApiKeyStore
 ) : ViewModel() {
     private val backups = MutableStateFlow<List<RemoteBackup>>(emptyList())
     private val working = MutableStateFlow(false)
     private val backupWork = MutableStateFlow(BackupWorkUiState())
     private val hasPassword = MutableStateFlow(settingsStore.hasPassword())
+    private val localConfigSummary = MutableStateFlow<PersonalConfigSummary?>(null)
+    private val configStatus = MutableStateFlow<PersonalConfigStatusUi?>(null)
     private val eventChannel = Channel<BackupSettingsEvent>(Channel.BUFFERED)
     private val workManager = WorkManager.getInstance(context)
+    private val configPackRepository = PersonalConfigPackRepository(
+        context = context,
+        ttsSettingsStore = ttsSettingsStore,
+        ttsVoiceRepository = ttsVoiceRepository,
+        imageApiSettingsStore = imageApiSettingsStore,
+        apiKeyStore = apiKeyStore
+    )
     private var handledWorkId: UUID? = null
     private val observedActiveWorkIds = mutableSetOf<UUID>()
     val events = eventChannel.receiveAsFlow()
 
-    val uiState = combine(
+    private val baseState = combine(
         settingsStore.settings,
         hasPassword,
         backups,
@@ -71,12 +94,156 @@ class BackupSettingsViewModel @Inject constructor(
         backupWork
     ) { settings, hasKey, remote, busy, work ->
         BackupSettingsUiState(settings, hasKey, remote, busy, work)
+    }
+
+    val uiState = combine(
+        baseState,
+        localConfigSummary,
+        configStatus
+    ) { base, summary, status ->
+        base.copy(localConfigSummary = summary, configStatus = status)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BackupSettingsUiState())
 
     init {
         viewModelScope.launch {
             workManager.getWorkInfosForUniqueWorkFlow(WebDavBackupWorker.UNIQUE_MANUAL_WORK)
                 .collect { infos -> observeBackupWork(infos.firstOrNull()) }
+        }
+        refreshLocalConfigSummary()
+    }
+
+    fun clearConfigStatus() {
+        configStatus.value = null
+    }
+
+    fun refreshLocalConfigSummary() {
+        viewModelScope.launch {
+            val summary = withContext(Dispatchers.IO) {
+                runCatching { PersonalConfigPackCodec.summarize(configPackRepository.collect(includeSecrets = false)) }
+                    .getOrNull()
+            }
+            if (summary != null) localConfigSummary.value = summary
+        }
+    }
+
+    fun exportPersonalConfig(uri: Uri, includeSecrets: Boolean) {
+        viewModelScope.launch {
+            if (working.value || backupWork.value.running) return@launch
+            working.value = true
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val pack = configPackRepository.collect(includeSecrets)
+                    val encoded = PersonalConfigPackCodec.encode(pack, includeSecrets)
+                    val output = context.contentResolver.openOutputStream(uri, "w")
+                        ?: error(context.getString(R.string.v140_config_error_empty_file))
+                    output.bufferedWriter(Charsets.UTF_8).use { it.write(encoded) }
+                    PersonalConfigPackCodec.summarize(pack)
+                }
+            }.onSuccess { summary ->
+                val message = if (summary.includesSecrets) {
+                    context.getString(R.string.v140_config_status_exported_keys, summary.secretCount)
+                } else {
+                    context.getString(R.string.v140_config_status_exported_safe)
+                }
+                configStatus.value = PersonalConfigStatusUi(message, isError = false)
+            }.onFailure { error ->
+                val reason = error.message ?: error.javaClass.simpleName
+                configStatus.value = PersonalConfigStatusUi(
+                    context.getString(R.string.v140_config_status_failed, reason),
+                    isError = true
+                )
+            }
+            working.value = false
+        }
+    }
+
+    fun prepareSharePersonalConfig(includeSecrets: Boolean, onReady: (File) -> Unit) {
+        viewModelScope.launch {
+            if (working.value || backupWork.value.running) return@launch
+            working.value = true
+            runCatching {
+                withContext(Dispatchers.IO) { configPackRepository.exportToShareFile(includeSecrets) }
+            }.onSuccess { (file, summary) ->
+                val message = if (summary.includesSecrets) {
+                    context.getString(R.string.v140_config_status_exported_keys, summary.secretCount)
+                } else {
+                    context.getString(R.string.v140_config_status_exported_safe)
+                }
+                configStatus.value = PersonalConfigStatusUi(message, isError = false)
+                onReady(file)
+            }.onFailure { error ->
+                val reason = error.message ?: error.javaClass.simpleName
+                configStatus.value = PersonalConfigStatusUi(
+                    context.getString(R.string.v140_config_status_failed, reason),
+                    isError = true
+                )
+            }
+            working.value = false
+        }
+    }
+
+    fun inspectPersonalConfig(uri: Uri, onPreview: (PersonalConfigPack, PersonalConfigSummary) -> Unit) {
+        viewModelScope.launch {
+            if (working.value || backupWork.value.running) return@launch
+            working.value = true
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: error(context.getString(R.string.v140_config_error_empty_file))
+                    val raw = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val pack = PersonalConfigPackCodec.decode(raw)
+                    pack to PersonalConfigPackCodec.summarize(pack)
+                }
+            }.onSuccess { (pack, summary) ->
+                onPreview(pack, summary)
+            }.onFailure { error ->
+                val reason = error.message ?: error.javaClass.simpleName
+                configStatus.value = PersonalConfigStatusUi(
+                    context.getString(R.string.v140_config_status_failed, reason),
+                    isError = true
+                )
+            }
+            working.value = false
+        }
+    }
+
+    fun importPersonalConfig(pack: PersonalConfigPack) {
+        viewModelScope.launch {
+            if (working.value || backupWork.value.running) return@launch
+            working.value = true
+            runCatching {
+                withContext(Dispatchers.IO) { configPackRepository.importMerge(pack) }
+            }.onSuccess { summary ->
+                val message = if (summary.includesSecrets && summary.secretCount > 0) {
+                    context.getString(
+                        R.string.v140_config_status_imported_keys,
+                        summary.styleCount,
+                        summary.tweakTagCount,
+                        summary.characterCardCount,
+                        summary.voiceCount,
+                        summary.imagePresetCount,
+                        summary.secretCount
+                    )
+                } else {
+                    context.getString(
+                        R.string.v140_config_status_imported,
+                        summary.styleCount,
+                        summary.tweakTagCount,
+                        summary.characterCardCount,
+                        summary.voiceCount,
+                        summary.imagePresetCount
+                    )
+                }
+                configStatus.value = PersonalConfigStatusUi(message, isError = false)
+                refreshLocalConfigSummary()
+            }.onFailure { error ->
+                val reason = error.message ?: error.javaClass.simpleName
+                configStatus.value = PersonalConfigStatusUi(
+                    context.getString(R.string.v140_config_status_failed, reason),
+                    isError = true
+                )
+            }
+            working.value = false
         }
     }
 

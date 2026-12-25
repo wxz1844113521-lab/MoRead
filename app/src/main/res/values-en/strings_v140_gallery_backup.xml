@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Gallery organizer, favorites album and unused-draft cleanup -->
+    <string name="v140_gallery_filter_all">All</string>
+    <string name="v140_gallery_filter_favorites">Starred</string>
+    <string name="v140_gallery_filter_favorites_count">Starred %1$d</string>
+    <string name="v140_gallery_filter_chapter">Chapter</string>
+    <string name="v140_gallery_filter_character">Character</string>
+    <string name="v140_gallery_filter_all_chapters">All chapters</string>
+    <string name="v140_gallery_filter_all_characters">All characters</string>
+    <string name="v140_gallery_filter_reset_cd">Clear filters</string>
+    <string name="v140_gallery_filter_reset_action">Reset filters</string>
+    <string name="v140_gallery_filtered_empty_title">No illustrations match these filters</string>
+    <string name="v140_gallery_filtered_empty_desc">Switch back to All or clear the chapter and character filters</string>
+    <string name="v140_gallery_favorite_add_cd">Star to add to Favorites album</string>
+    <string name="v140_gallery_favorite_remove_cd">Remove star</string>
+    <string name="v140_gallery_stale_summary">%1$d superseded draft(s) found (~%2$s)</string>
+    <string name="v140_gallery_stale_protected">Protecting %1$d active · %2$d starred</string>
+    <string name="v140_gallery_stale_clean_action">Clean unused drafts</string>
+    <string name="v140_gallery_stale_clean_short">Clean up</string>
+    <string name="v140_gallery_stale_dialog_title">Clean unused draft images?</string>
+    <string name="v140_gallery_stale_dialog_body">This will delete %1$d older unstarred draft(s) replaced by newer versions, freeing about %2$s.\n\n%3$d active version(s) and %4$d starred favorite(s) are strictly protected and will never be deleted.</string>
+    <string name="v140_gallery_stale_dialog_confirm">Delete drafts</string>
+    <string name="v140_gallery_stale_dialog_cancel">Cancel</string>
+
+    <!-- Personal config pack backup and migration -->
+    <string name="v140_config_card_title">My Config Pack</string>
+    <string name="v140_config_card_subtitle">Styles / Tweak tags / Wardrobe / Voices &amp; TTS / Image presets</string>
+    <string name="v140_config_summary_line">Local: %1$d styles · %2$d tags · %3$d cards · %4$d voices · %5$d presets</string>
+    <string name="v140_config_include_secrets_title">Include API keys</string>
+    <string name="v140_config_include_secrets_off_desc">Off by default; sanitized for safe sharing and backup</string>
+    <string name="v140_config_include_secrets_on_desc">Warning: saved API keys will be written. Keep private and do not share publicly</string>
+    <string name="v140_config_export_action">Export</string>
+    <string name="v140_config_share_action">Share</string>
+    <string name="v140_config_import_action">Import</string>
+    <string name="v140_config_share_title">Share MoRead config pack</string>
+    <string name="v140_config_share_secret_title">Share config pack with API keys?</string>
+    <string name="v140_config_share_secret_body">Include API keys is enabled. Sending via other apps may expose your credentials. Turn it off before sharing, or only send it to your own trusted device.</string>
+    <string name="v140_config_share_secret_confirm">Share anyway</string>
+    <string name="v140_config_import_dialog_title">Import and merge config pack?</string>
+    <string name="v140_config_import_dialog_body">Contains: %1$d styles · %2$d custom tags · %3$d cards · %4$d wardrobe entries · %5$d voices · %6$d image presets%7$s.\n%8$s\nMerges safely with local data; untouched settings will be preserved.</string>
+    <string name="v140_config_import_tts_included"> · TTS prefs</string>
+    <string name="v140_config_import_secrets_included">Includes %1$d API key(s) (merged into local keystore)</string>
+    <string name="v140_config_import_secrets_excluded">No API keys included (sanitized pack)</string>
+    <string name="v140_config_import_confirm">Merge now</string>
+    <string name="v140_config_cancel">Cancel</string>
+    <string name="v140_config_status_exported_safe">Config pack exported safely (no API keys included)</string>
+    <string name="v140_config_status_exported_keys">Config pack exported (%1$d key(s) included; keep private)</string>
+    <string name="v140_config_status_imported">Merged: %1$d styles · %2$d tags · %3$d cards · %4$d voices · %5$d presets</string>
+    <string name="v140_config_status_imported_keys">Merged: %1$d styles · %2$d tags · %3$d cards · %4$d voices · %5$d presets (%6$d key(s) merged)</string>
+    <string name="v140_config_status_failed">Config pack action failed: %1$s</string>
+    <string name="v140_config_status_dismiss">Dismiss</string>
+    <string name="v140_config_error_empty_file">Selected config file is empty or unreadable</string>
+</resources>
