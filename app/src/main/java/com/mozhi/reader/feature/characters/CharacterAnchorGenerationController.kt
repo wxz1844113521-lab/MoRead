@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import com.mozhi.reader.ai.client.ImageRequest
 import com.mozhi.reader.ai.client.ResolvedImageGeneration
+import com.mozhi.reader.ai.illustrationv2.BuiltinShotCompiler
 import com.mozhi.reader.ai.media.AnchorPortraitFraming
 import com.mozhi.reader.ai.media.CharacterAnchorPortraitPrompts
 import com.mozhi.reader.ai.media.CharacterAnchorStore
@@ -16,7 +17,6 @@ import com.mozhi.reader.core.illustration.vision.CharacterCardMeta
 import com.mozhi.reader.core.illustrationv2.host.BuiltinCharacterDnaSupport
 import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.illustrationv2.host.stylePresetGenerationParameters
-import com.mozhi.reader.core.illustrationv2.host.stylePresetTargetSize
 import com.mozhi.reader.core.media.ImageStorageQuality
 import com.mozhi.reader.core.media.ImageStorageTranscoder
 import java.io.File
@@ -26,14 +26,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 
 /** Three-state description of how the active image channel will consume a generated anchor image. */
@@ -203,6 +204,24 @@ object CharacterAnchorGenerationStorage {
         cleanupSessionDir(cacheDir, sessionId)
         dest
     }
+
+    /** Runs candidate tasks with partial-success tolerance while rethrowing [CancellationException]. */
+    internal suspend fun <T> runCandidatesWithPartialSuccess(
+        count: Int,
+        useSerial: Boolean,
+        block: suspend (Int) -> T
+    ): Pair<List<T>, Throwable?> {
+        suspend fun runSafe(idx: Int): Result<T> = try {
+            Result.success(block(idx))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (err: Throwable) {
+            Result.failure(err)
+        }
+        val results = if (useSerial) (0 until count).map { runSafe(it) }
+        else supervisorScope { (0 until count).map { idx -> async { runSafe(idx) } }.awaitAll() }
+        return results.mapNotNull { it.getOrNull() } to results.firstNotNullOfOrNull { it.exceptionOrNull() }
+    }
 }
 
 /**
@@ -221,12 +240,18 @@ class CharacterAnchorGenerationController(
     private var activeBookId: Long = -1L
     private var activeLook: LookSpec? = null
 
+    companion object {
+        // Dedicated IO scope so temp cleanup never blocks the main thread and survives onCleared().
+        private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
+
     fun openForCharacter(bookId: Long, card: UnifiedCharacterCard, look: LookSpec?) {
         if (bookId <= 0L || card.isNarrator) return
         cancelAndCleanupInternal()
         activeBookId = bookId
         activeLook = look
-        val hasAnchor = card.visualAnchorPath?.takeIf(String::isNotBlank)?.let { File(it).isFile } == true
+        val anchorPath = card.visualAnchorPath?.takeIf(String::isNotBlank)
+        val hasAnchor = anchorPath != null
         _state.value = AnchorGenerationUiState(
             visible = true,
             characterKey = card.characterKey,
@@ -237,8 +262,12 @@ class CharacterAnchorGenerationController(
             hasExistingAnchor = hasAnchor
         )
         scope.launch(Dispatchers.IO) {
+            val verifiedHasAnchor = anchorPath?.let { File(it).isFile } == true
             val assessment = evaluateActiveCapability(bookId)
-            _state.update { s -> if (!s.visible || s.characterKey != card.characterKey) s else s.copy(capability = assessment) }
+            _state.update { s ->
+                if (!s.visible || s.characterKey != card.characterKey) s
+                else s.copy(capability = assessment, hasExistingAnchor = verifiedHasAnchor)
+            }
         }
     }
 
@@ -274,8 +303,11 @@ class CharacterAnchorGenerationController(
                 val assessment = AnchorCapabilityAssessment.evaluate(caps, resolved.label, hasStyleRef)
                 val activePreset = runCatching { runtime.stylePresets.activeStyleForBook(bookId) }.getOrNull()
                 val look = buildEffectiveLook(snapshot, activeLook)
-                val targetSize = stylePresetTargetSize(activePreset, api)?.takeIf(String::isNotBlank)
-                    ?: api.effectiveSizeFor(snapshot.framing.sizeString).ifBlank { CharacterAnchorPortraitPrompts.DEFAULT_SIZE }
+                val targetSize = if (api.freeTierOnly) {
+                    BuiltinShotCompiler.alignNovelAiSize(snapshot.framing.sizeString, freeTierOnly = true)
+                } else {
+                    snapshot.framing.sizeString
+                }
                 val compiled = CharacterAnchorPortraitPrompts.compileWithTranslator(
                     look = look, framing = snapshot.framing, stylePreset = activePreset,
                     defaultOutfit = snapshot.defaultOutfit, gender = snapshot.gender,
@@ -289,8 +321,8 @@ class CharacterAnchorGenerationController(
                         usedSerialMode = useSerial, usedChineseFallback = compiled.usedChineseFallback)
                 }
                 val baseSeed = if (caps.seed) (System.currentTimeMillis() and 0x7FFF_FFFFL) else null
-                val produced = generateTwoCandidates(resolved, compiled, stylePresetGenerationParameters(activePreset, api), baseSeed, sessionId, useSerial)
-                if (produced.isEmpty()) throw IllegalStateException("No portrait candidate generated")
+                val (produced, firstError) = generateTwoCandidates(resolved, compiled, stylePresetGenerationParameters(activePreset, api), baseSeed, sessionId, useSerial)
+                if (produced.isEmpty()) throw firstError ?: IllegalStateException("No portrait candidate generated")
                 completedNormally = true
                 _state.update { it.copy(phase = AnchorGenerationPhase.READY, candidates = produced, selectedCandidateId = produced.firstOrNull()?.id, progressCompleted = produced.size) }
             } catch (cancelled: CancellationException) {
@@ -338,7 +370,7 @@ class CharacterAnchorGenerationController(
         baseSeed: Long?,
         sessionId: String,
         useSerial: Boolean
-    ): List<AnchorCandidate> {
+    ): Pair<List<AnchorCandidate>, Throwable?> {
         val count = CharacterAnchorGenerationStorage.CANDIDATE_COUNT
         val progress = AtomicInteger(0)
         suspend fun fetchOne(index: Int): AnchorCandidate {
@@ -356,8 +388,7 @@ class CharacterAnchorGenerationController(
             _state.update { s -> if (s.sessionId == sessionId) s.copy(progressCompleted = done) else s }
             return AnchorCandidate("$sessionId-$index", index, file.absolutePath, w, h, if (w > 0 && h > 0) "${w}×${h}" else compiled.size.replace('x', '×'))
         }
-        return if (useSerial) (0 until count).map { fetchOne(it) }
-        else coroutineScope { (0 until count).map { idx -> async { fetchOne(idx) } }.awaitAll() }
+        return CharacterAnchorGenerationStorage.runCandidatesWithPartialSuccess(count, useSerial, ::fetchOne)
     }
 
     private suspend fun evaluateActiveCapability(bookId: Long): AnchorCapabilityAssessment = try {
@@ -376,6 +407,8 @@ class CharacterAnchorGenerationController(
 
     private fun cancelAndCleanupInternal() {
         activeJob?.cancel(); activeJob = null
-        _state.value.sessionId?.takeIf(String::isNotBlank)?.let { CharacterAnchorGenerationStorage.cleanupSessionDir(context.cacheDir, it) }
+        val sessionId = _state.value.sessionId?.takeIf(String::isNotBlank) ?: return
+        val cacheDir = context.cacheDir
+        cleanupScope.launch { CharacterAnchorGenerationStorage.cleanupSessionDir(cacheDir, sessionId) }
     }
 }

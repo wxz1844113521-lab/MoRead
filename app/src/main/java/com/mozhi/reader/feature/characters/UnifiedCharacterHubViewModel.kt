@@ -8,6 +8,7 @@ import androidx.room.withTransaction
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.audiobook.AudiobookRoleExtractor
 import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.ai.media.CharacterAnchorStore
 import com.mozhi.reader.ai.media.ImagePromptComposer
 import com.mozhi.reader.ai.media.LookSpec
 import com.mozhi.reader.ai.novel.CharacterWardrobeEntry
@@ -45,6 +46,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -98,6 +100,16 @@ class UnifiedCharacterHubViewModel @Inject constructor(
     private var wardrobeJob: Job? = null
     private val zhSummaryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val translatingKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            CharacterAnchorStore.sharedVersionFlow.drop(1).collect {
+                val bookId = currentBookId; if (bookId <= 0L) return@collect
+                val paths = runCatching { loadValidAnchorPaths(context, bookId) }.getOrDefault(emptyMap())
+                _state.update { s -> if (s.bookId != bookId) s else s.copy(cards = applyAnchorsToCards(s.cards, paths)) }
+            }
+        }
+    }
 
     fun open(bookId: Long) {
         if (bookId <= 0L) return
@@ -474,24 +486,15 @@ class UnifiedCharacterHubViewModel @Inject constructor(
     fun dismissExportPack() { _state.update { it.copy(exportedPackJson = null) } }
     fun consumePreview() { _state.update { it.copy(previewPath = null) } }
     fun clearMessages() { _state.update { it.copy(notice = null, error = null) } }
-
     private fun launchBusy(block: suspend () -> Unit) {
         if (_state.value.busy) return
         _state.update { it.copy(busy = true, error = null, notice = null) }
         viewModelScope.launch(Dispatchers.IO) {
-            try {
-                block()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (err: Exception) {
-                _state.update { it.copy(error = err.message ?: err.javaClass.simpleName) }
-            } finally {
-                _state.update { it.copy(busy = false) }
-            }
+            try { block() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (err: Exception) { _state.update { it.copy(error = err.message ?: err.javaClass.simpleName) } }
+            finally { _state.update { it.copy(busy = false) } }
         }
     }
-
-    override fun onCleared() {
-        wardrobeJob?.cancel(); anchorGenerator.onCleared(); systemTtsSpeaker.stop()
-    }
+    override fun onCleared() { wardrobeJob?.cancel(); anchorGenerator.onCleared(); systemTtsSpeaker.stop() }
 }

@@ -79,7 +79,7 @@ internal fun CharacterAnchorGeneratorDialog(
         state.phase == AnchorGenerationPhase.SAVING
 
     MoReadBottomSheet(
-        onDismissRequest = { if (isBusy) onCancelGeneration(); onDismiss() },
+        onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
@@ -88,7 +88,7 @@ internal fun CharacterAnchorGeneratorDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { if (isBusy) onCancelGeneration(); onDismiss() }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Outlined.Close, stringResource(R.string.sw_action_close), modifier = Modifier.size(20.dp))
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {

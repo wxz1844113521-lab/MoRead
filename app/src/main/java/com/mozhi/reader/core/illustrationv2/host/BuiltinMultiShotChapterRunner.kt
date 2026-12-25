@@ -3,6 +3,7 @@ package com.mozhi.reader.core.illustrationv2.host
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ChatStreamSupport
+import com.mozhi.reader.ai.client.NovelAiPromptBudgeter
 import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.director.MultiCharacterInteractionSupport
@@ -23,6 +24,7 @@ import com.mozhi.reader.ai.illustrationv2.ProposedShot
 import com.mozhi.reader.ai.illustrationv2.StreamingMultiShotParser
 import com.mozhi.reader.ai.lorebook.ActiveLore
 import com.mozhi.reader.ai.lorebook.LoreMatcher
+import com.mozhi.reader.ai.media.ComicPanelMode
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
@@ -181,14 +183,16 @@ internal object BuiltinMultiShotChapterRunner {
         onShotCompiled: (suspend (CompiledBuiltinShot) -> Unit)? = null
     ): List<CompiledBuiltinShot> {
         val readableEnd = current.readableEnd
-        val capabilities = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities }
-            .getOrElse { ImageCapabilities(tags = true) }
+        val resolvedImage = runCatching { runtime.clients.imageGeneration(schemeId) }.getOrNull()
+        val capabilities = resolvedImage?.client?.capabilities ?: ImageCapabilities(tags = true)
+        val apiSettings = resolvedImage?.settings ?: runCatching { runtime.apiSettings.current() }.getOrNull()
+        val activeStyle = runCatching { runtime.stylePresets.activeStyleForBook(bookId) }.getOrNull()
+        val bookDefaultSize = apiSettings?.let { stylePresetTargetSize(activeStyle, it) }
+        val freeTierOnly = apiSettings?.usesSafeSizeLock() == true
+        val promptMaxChars = capabilities.maxPromptChars ?: NovelAiPromptBudgeter.DEFAULT_MAX_CHARS
+        val comicPanelMode = ComicPanelMode.SINGLE
         val cast = buildCast(runtime, bookId, current, selections, capabilities, isNsfw = isNsfw)
-        val floors = ChapterFloorSplitter.split(
-            body = current.body,
-            maxFloorChars = maxFloorChars,
-            readableEnd = readableEnd
-        )
+        val floors = ChapterFloorSplitter.split(body = current.body, maxFloorChars = maxFloorChars, readableEnd = readableEnd)
         if (floors.isEmpty()) return emptyList()
         val totalLimit = imageLimit.coerceIn(1, BuiltinMultiShotPlanner.MAX_IMAGES)
         val allCompiled = ArrayList<CompiledBuiltinShot>()
@@ -197,6 +201,14 @@ internal object BuiltinMultiShotChapterRunner {
         val pacingTracker = ShotPacingTracker().also { it.ensureChapter("$bookId:$chapterIndex") }
         var nextOrder = 0
         var lastAnchorStart = -1
+        // Keep stylePrefix empty here because styleAwareDirectorSnapshot() merges it into qualityPrefix downstream (StPresetFrozenPrompt.freeze).
+        fun compileFloorBatch(shots: List<BuiltinPlannedShot>) = BuiltinShotCompiler.compileWithCursor(
+            body = current.body, chapterIndex = chapterIndex, readableEnd = readableEnd, shots = shots, cast = cast,
+            stableAnchor = "", startOrder = nextOrder, useTags = capabilities.tags, requireEnglish = !capabilities.multilingual,
+            isNsfw = isNsfw, initialLastStart = lastAnchorStart, streamingOrder = true, comicPanelMode = comicPanelMode,
+            stylePrefix = "", bookDefaultSize = bookDefaultSize, preserveExactStylePrefix = false,
+            promptMaxChars = promptMaxChars, freeTierOnly = freeTierOnly
+        )
         for ((index, floor) in floors.withIndex()) {
             val remaining = totalLimit - allCompiled.size
             if (remaining <= 0) break
@@ -229,20 +241,7 @@ internal object BuiltinMultiShotChapterRunner {
                 idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS,
                 onShotClosed = if (onShotCompiled == null) null else { shot ->
                     if (floorAcceptedCount >= floorLimit || allCompiled.size >= totalLimit) return@requestFloorShots
-                    val compiledBatch = BuiltinShotCompiler.compileWithCursor(
-                        body = current.body,
-                        chapterIndex = chapterIndex,
-                        readableEnd = readableEnd,
-                        shots = listOf(shot),
-                        cast = cast,
-                        stableAnchor = "",
-                        startOrder = nextOrder,
-                        useTags = capabilities.tags,
-                        requireEnglish = !capabilities.multilingual,
-                        isNsfw = isNsfw,
-                        initialLastStart = lastAnchorStart,
-                        streamingOrder = true
-                    )
+                    val compiledBatch = compileFloorBatch(listOf(shot))
                     lastAnchorStart = compiledBatch.lastStart
                     val compiled = compiledBatch.shots.firstOrNull() ?: return@requestFloorShots
                     floorAcceptedCount++
@@ -254,39 +253,13 @@ internal object BuiltinMultiShotChapterRunner {
             if (onShotCompiled == null) {
                 val accepted = floorShots.take(floorLimit)
                 if (accepted.isNotEmpty()) {
-                    val compiledBatch = BuiltinShotCompiler.compileWithCursor(
-                        body = current.body,
-                        chapterIndex = chapterIndex,
-                        readableEnd = readableEnd,
-                        shots = accepted,
-                        cast = cast,
-                        stableAnchor = "",
-                        startOrder = nextOrder,
-                        useTags = capabilities.tags,
-                        requireEnglish = !capabilities.multilingual,
-                        isNsfw = isNsfw,
-                        initialLastStart = lastAnchorStart,
-                        streamingOrder = true
-                    )
+                    val compiledBatch = compileFloorBatch(accepted)
                     lastAnchorStart = compiledBatch.lastStart
                     nextOrder += compiledBatch.shots.size
                     allCompiled += compiledBatch.shots
                 }
             } else if (floorAcceptedCount == 0 && floorShots.isNotEmpty()) {
-                val compiledBatch = BuiltinShotCompiler.compileWithCursor(
-                    body = current.body,
-                    chapterIndex = chapterIndex,
-                    readableEnd = readableEnd,
-                    shots = floorShots.take(floorLimit),
-                    cast = cast,
-                    stableAnchor = "",
-                    startOrder = nextOrder,
-                    useTags = capabilities.tags,
-                    requireEnglish = !capabilities.multilingual,
-                    isNsfw = isNsfw,
-                    initialLastStart = lastAnchorStart,
-                    streamingOrder = true
-                )
+                val compiledBatch = compileFloorBatch(floorShots.take(floorLimit))
                 lastAnchorStart = compiledBatch.lastStart
                 for (shot in compiledBatch.shots) {
                     if (allCompiled.size >= totalLimit) break

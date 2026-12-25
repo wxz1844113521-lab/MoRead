@@ -12,6 +12,7 @@ import com.mozhi.reader.feature.characters.AnchorChannelCapability
 import com.mozhi.reader.feature.characters.CharacterAnchorGenerationStorage
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -251,5 +252,53 @@ class V142OneTapAnchorPortraitTest {
         assertFalse(sanitized.contains(' '))
         val cjkFallback = CharacterAnchorGenerationStorage.safeCharacterKey("林晚")
         assertTrue(cjkFallback.startsWith("char_"))
+    }
+
+    @Test
+    fun candidateGenerationRetainsSuccessfulCandidateOnPartialFailureAndRethrowsCancellation() = runBlocking {
+        // Concurrent: index 0 succeeds, index 1 fails -> keeps candidate 0.
+        val (parallelOk, parallelErr) = CharacterAnchorGenerationStorage.runCandidatesWithPartialSuccess(
+            count = 2,
+            useSerial = false
+        ) { idx ->
+            if (idx == 1) throw IllegalStateException("network timeout")
+            "candidate-$idx"
+        }
+        assertEquals(listOf("candidate-0"), parallelOk)
+        assertEquals("network timeout", parallelErr?.message)
+
+        // Serial: index 0 succeeds, index 1 fails -> keeps candidate 0.
+        val (serialOk, serialErr) = CharacterAnchorGenerationStorage.runCandidatesWithPartialSuccess(
+            count = 2,
+            useSerial = true
+        ) { idx ->
+            if (idx == 1) throw RuntimeException("server 502")
+            "candidate-$idx"
+        }
+        assertEquals(listOf("candidate-0"), serialOk)
+        assertEquals("server 502", serialErr?.message)
+
+        // All failed -> empty list with captured failure.
+        val (noneOk, allErr) = CharacterAnchorGenerationStorage.runCandidatesWithPartialSuccess(
+            count = 2,
+            useSerial = false
+        ) { idx -> throw IllegalStateException("fail-$idx") }
+        assertTrue(noneOk.isEmpty())
+        assertNotNull(allErr)
+
+        // Cancellation must propagate instead of being swallowed by partial-success handling.
+        var cancelledPropagated = false
+        try {
+            CharacterAnchorGenerationStorage.runCandidatesWithPartialSuccess(
+                count = 2,
+                useSerial = false
+            ) { idx ->
+                if (idx == 0) throw CancellationException("user cancelled")
+                "candidate-1"
+            }
+        } catch (_: CancellationException) {
+            cancelledPropagated = true
+        }
+        assertTrue(cancelledPropagated)
     }
 }

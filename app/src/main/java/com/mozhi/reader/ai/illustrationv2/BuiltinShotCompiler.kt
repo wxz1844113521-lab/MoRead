@@ -245,10 +245,18 @@ object BuiltinShotCompiler {
         defaultSize: String? = null,
         useTags: Boolean = true,
         requireEnglish: Boolean = true,
-        isNsfw: Boolean = false
+        isNsfw: Boolean = false,
+        comicPanelMode: ComicPanelMode = ComicPanelMode.SINGLE,
+        stylePrefix: String = "",
+        bookDefaultSize: String? = null,
+        preserveExactStylePrefix: Boolean = false,
+        promptMaxChars: Int = NovelAiPromptBudgeter.DEFAULT_MAX_CHARS,
+        freeTierOnly: Boolean = false
     ): List<CompiledBuiltinShot> = compileWithCursor(
         body, chapterIndex, readableEnd, shots, cast, stableAnchor, startOrder,
-        defaultRating, defaultSize, useTags, requireEnglish, isNsfw
+        defaultRating, defaultSize, useTags, requireEnglish, isNsfw,
+        comicPanelMode = comicPanelMode, stylePrefix = stylePrefix, bookDefaultSize = bookDefaultSize,
+        preserveExactStylePrefix = preserveExactStylePrefix, promptMaxChars = promptMaxChars, freeTierOnly = freeTierOnly
     ).shots
 
     fun compileWithCursor(
@@ -265,7 +273,13 @@ object BuiltinShotCompiler {
         requireEnglish: Boolean = true,
         isNsfw: Boolean = false,
         initialLastStart: Int = -1,
-        streamingOrder: Boolean = false
+        streamingOrder: Boolean = false,
+        comicPanelMode: ComicPanelMode = ComicPanelMode.SINGLE,
+        stylePrefix: String = "",
+        bookDefaultSize: String? = null,
+        preserveExactStylePrefix: Boolean = false,
+        promptMaxChars: Int = NovelAiPromptBudgeter.DEFAULT_MAX_CHARS,
+        freeTierOnly: Boolean = false
     ): CompiledBuiltinBatch {
         if (shots.isEmpty()) return CompiledBuiltinBatch(emptyList(), initialLastStart)
         val prompts = shots.map {
@@ -276,7 +290,13 @@ object BuiltinShotCompiler {
                 defaultSize = defaultSize,
                 useTags = useTags,
                 requireEnglish = requireEnglish,
-                isNsfw = isNsfw
+                isNsfw = isNsfw,
+                comicPanelMode = comicPanelMode,
+                stylePrefix = stylePrefix,
+                bookDefaultSize = bookDefaultSize,
+                preserveExactStylePrefix = preserveExactStylePrefix,
+                promptMaxChars = promptMaxChars,
+                freeTierOnly = freeTierOnly
             )
         }
         val images = prompts.mapIndexed { index, prompt ->

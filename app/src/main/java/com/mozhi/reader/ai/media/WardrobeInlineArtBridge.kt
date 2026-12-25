@@ -297,7 +297,7 @@ object WardrobeInlineArtBridge {
             negativeOverride = effectiveNegative,
             panelMode = panelMode,
             preserveStyleAndRefs = true
-        ).copy(nsfw = nsfw)
+        ).copy(nsfw = nsfw, wardrobeSwap = true)
     }
 
     /**

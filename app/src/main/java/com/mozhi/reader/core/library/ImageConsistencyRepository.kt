@@ -425,7 +425,7 @@ class ImageConsistencyRepository @Inject constructor(
         } else emptyList()
         val missingRefError = "参考图已移除，请重新选择参考图"
         val assets = settings.settings.first().imageLibrary.associateBy { it.id }
-        val anchorRes = CharacterAnchorResolver.applyToReferences(bookId, recipe, caps, CharacterAnchorStore.forContext(context), prompt)
+        val anchorRes = CharacterAnchorResolver.applyToReferences(bookId, recipe, caps, CharacterAnchorStore.forContext(context), prompt, wardrobeSwap = recipe.wardrobeSwap)
         val refs = anchorRes.references.mapNotNull { ref ->
             val path = anchorRes.anchorAssetPaths[ref.assetId] ?: assets[ref.assetId]?.filePath ?: error(missingRefError)
             val bytes = withContext(Dispatchers.IO) { runCatching { normalizedReference(File(path), caps.tags && ref.kind == ReferenceKind.CHARACTER) }.getOrNull() }

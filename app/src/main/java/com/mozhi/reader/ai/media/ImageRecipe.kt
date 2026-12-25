@@ -176,7 +176,9 @@ data class ImageRecipe(
     /** Preserved art-style / artist tag prefix captured at freeze time so redraws never lose style. */
     val lockedStylePositive: String = "",
     /** Bilingual Chinese description captured alongside English prompts so inline edit opens instantly. */
-    val chinesePromptSummary: String = ""
+    val chinesePromptSummary: String = "",
+    /** True when created for an in-place wardrobe swap so anchor resolution downweights to face-lock only. */
+    val wardrobeSwap: Boolean = false
 ) {
     fun encode(): String = ImageRecipeCodec.json.encodeToString(serializer(), this)
 }

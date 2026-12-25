@@ -15,7 +15,10 @@ import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImageEvidenceKind
 import com.mozhi.reader.ai.media.ImageGenerationEvidence
 import com.mozhi.reader.ai.media.ImageRecipe
+import com.mozhi.reader.ai.media.ImageRecipeCodec
 import com.mozhi.reader.ai.media.LookSpec
+import com.mozhi.reader.ai.media.WardrobeInlineArtBridge
+import com.mozhi.reader.core.database.entity.IllustrationEntity
 import java.io.File
 import java.nio.file.Files
 import org.junit.After
@@ -341,6 +344,121 @@ class V142QualityKernelTest {
         assertEquals(
             CharacterAnchorResolver.EVIDENCE_REASON_NSFW,
             CharacterAnchorResolver.appendEvidence(emptyList(), nsfw).single().reason
+        )
+    }
+
+    @Test
+    fun compileWithCursorForwardsComicPanelModeBookDefaultSizeAndFreeTierOnly() {
+        val body = "林晚站在雨夜天台上，回身望向灯火通明的城市。"
+        val cast = listOf(BuiltinCastMember("k1", "林晚", "silver hair, blue eyes", "white coat"))
+        val shotWithoutSize = BuiltinPlannedShot(
+            source = "林晚站在雨夜天台上",
+            scene = "rainy rooftop",
+            interaction = "looking back",
+            size = "",
+            characters = listOf(
+                BuiltinCharacterPlan(name = "林晚", gender = "girl", position = BuiltinCharacterPosition(0.5f, 0.5f))
+            )
+        )
+
+        val comicBatch = BuiltinShotCompiler.compileWithCursor(
+            body = body,
+            chapterIndex = 0,
+            readableEnd = body.length,
+            shots = listOf(shotWithoutSize),
+            cast = cast,
+            comicPanelMode = ComicPanelMode.FOUR_PANEL,
+            stylePrefix = "artist:test_style",
+            bookDefaultSize = "1152x896",
+            preserveExactStylePrefix = true,
+            promptMaxChars = 1000,
+            freeTierOnly = true
+        )
+        assertEquals(1, comicBatch.shots.size)
+        assertEquals("1024x1024", comicBatch.shots.single().size)
+        assertTrue(comicBatch.shots.single().positive.contains("4koma"))
+        assertTrue(comicBatch.shots.single().positive.startsWith("artist:test_style"))
+
+        val defaultSizeBatch = BuiltinShotCompiler.compileWithCursor(
+            body = body,
+            chapterIndex = 0,
+            readableEnd = body.length,
+            shots = listOf(shotWithoutSize),
+            cast = cast,
+            bookDefaultSize = "1536x1024",
+            freeTierOnly = true
+        )
+        assertEquals("1216x832", defaultSizeBatch.shots.single().size)
+        assertFalse(defaultSizeBatch.shots.single().positive.contains("4koma"))
+
+        val viaCompile = BuiltinShotCompiler.compile(
+            body = body,
+            chapterIndex = 0,
+            readableEnd = body.length,
+            shots = listOf(shotWithoutSize),
+            cast = cast,
+            bookDefaultSize = "1152x896",
+            freeTierOnly = true
+        )
+        assertEquals("1152x896", viaCompile.single().size)
+    }
+
+    @Test
+    fun wardrobeSwapRecipeFlagsAndTriggersAnchorResolverDownweight() {
+        val anchorImg = createImage("wardrobe_anchor.png")
+        val store = CharacterAnchorStore.inMemory()
+        store.setAnchor(
+            bookId = 31L,
+            characterKey = "linwan",
+            imagePath = anchorImg.absolutePath,
+            characterName = "林晚",
+            strength = 0.88f,
+            fidelity = 0.94f
+        )
+        val caps = ImageCapabilities(
+            maxReferences = 3,
+            maxCharacterReferences = 1,
+            vibe = true,
+            exclusiveCharacterAndStyle = true,
+            tags = true
+        )
+        val original = ImageRecipe(
+            cast = listOf(LookSpec(id = "l1", characterKey = "linwan", name = "林晚"))
+        )
+        assertFalse("Legacy recipe JSON defaults wardrobeSwap to false", ImageRecipeCodec.decode("{}")!!.wardrobeSwap)
+
+        val art = IllustrationEntity(
+            id = 99L,
+            bookId = 31L,
+            chapterIndex = 1,
+            sourceText = "茶室午后",
+            prompt = "1girl, silver hair, white dress",
+            imagePath = anchorImg.absolutePath,
+            recipeJson = original.encode(),
+            castKeys = """["linwan"]""",
+            createdAt = 1L
+        )
+        val swappedRecipe = WardrobeInlineArtBridge.buildWardrobeSwapRecipe(
+            art = art,
+            positive = "1girl, silver hair, crimson silk dress"
+        )
+        assertTrue(swappedRecipe.wardrobeSwap)
+        assertTrue(ImageRecipeCodec.decode(swappedRecipe.encode())!!.wardrobeSwap)
+
+        val resolved = CharacterAnchorResolver.applyToReferences(
+            bookId = 31L,
+            recipe = swappedRecipe,
+            capabilities = caps,
+            store = store,
+            prompt = "1girl, silver hair, crimson silk dress",
+            wardrobeSwap = swappedRecipe.wardrobeSwap
+        )
+        assertTrue(resolved.isFaceLockOnlyWardrobeSwap)
+        assertEquals(CharacterAnchorResolver.FACE_LOCK_MAX_STRENGTH, resolved.references.single().strength, 0.001f)
+        assertEquals(CharacterAnchorResolver.FACE_LOCK_MAX_FIDELITY, resolved.references.single().fidelity, 0.001f)
+        assertEquals(
+            CharacterAnchorResolver.EVIDENCE_REASON_WARDROBE_SWAP,
+            CharacterAnchorResolver.appendEvidence(emptyList(), resolved).single().reason
         )
     }
 }
