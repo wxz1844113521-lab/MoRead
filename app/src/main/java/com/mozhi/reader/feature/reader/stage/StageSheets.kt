@@ -649,7 +649,7 @@ internal fun StageTabSound(
             onTtsSpeedChange = onTtsSpeedChange,
             onOpenAudiobookRoles = onOpenAudiobookRoles
         )
-        com.mozhi.reader.ui.components.MoReadRow(
+        com.mozhi.reader.ui.components.MoReadWheelSettingRow(
             title = stringResource(R.string.v141_stage_speak_mode_title),
             subtitle = stringResource(R.string.stage_settings_speak_buttons_hint),
             valueText = stringResource(

@@ -114,7 +114,7 @@ class GeminiImageClient(
             val obj = part.asJsonObjectOrNull() ?: return@mapNotNull null
             val inline = obj["inlineData"].asJsonObjectOrNull() ?: obj["inline_data"].asJsonObjectOrNull()
             val data = inline?.get("data").asStringOrNull()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val mime = inline["mimeType"].asStringOrNull() ?: inline["mime_type"].asStringOrNull()
+            val mime = inline?.get("mimeType").asStringOrNull() ?: inline?.get("mime_type").asStringOrNull()
             ImageClientSupport.decodeImage(data, mime)
         }
         if (images.isNotEmpty()) return images

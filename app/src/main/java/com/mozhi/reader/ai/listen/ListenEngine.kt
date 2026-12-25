@@ -758,7 +758,7 @@ class ListenEngine @Inject constructor(
         settings: TtsSettings
     ): com.mozhi.reader.ai.media.CachedSpeech {
         var failure: Throwable? = null
-        repeat(settings.retryCount + 1) { attempt ->
+        for (attempt in 0..settings.retryCount) {
             try {
                 return mediaService.synthesizeSpeech(
                     bookId = bookId,
@@ -802,7 +802,7 @@ class ListenEngine @Inject constructor(
         val valid = TtsPlaybackGuard.isPlayableAudioFile(speech.path)
         if (!valid) { runCatching { File(speech.path).delete() }; playFile(synthesizeWithRetry(bookId, utterance, settings).path); return }
         try { playFile(speech.path) } catch (c: CancellationException) { throw c } catch (err: Throwable) {
-            if (!speech.cached) throw err
+            if (!speech.cacheHit) throw err
             runCatching { File(speech.path).delete() }
             playFile(synthesizeWithRetry(bookId, utterance, settings).path)
         }

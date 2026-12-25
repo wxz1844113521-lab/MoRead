@@ -189,7 +189,7 @@ class AudiobookProducer @Inject constructor(
         pitch: Int
     ): com.mozhi.reader.ai.media.CachedSpeech {
         var lastError: Throwable? = null
-        repeat(retryCount.coerceIn(0, 5) + 1) { attempt ->
+        for (attempt in 0..retryCount.coerceIn(0, 5)) {
             try {
                 return mediaService.synthesizeSpeech(
                     bookId = bookId,
