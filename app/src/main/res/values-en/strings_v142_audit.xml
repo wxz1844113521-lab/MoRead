@@ -1,0 +1,17 @@
+<resources>
+    <!-- V142: Style preset live audit banner -->
+    <string name="v142_audit_budget_meter">%1$d / %2$d · %3$d%%</string>
+    <string name="v142_audit_status_healthy">Syntax OK</string>
+    <string name="v142_audit_cap_char_lock">Character lock supported</string>
+    <string name="v142_audit_cap_char_lock_short">Lock ready</string>
+    <string name="v142_audit_cap_vibe_only">This channel supports Vibe style refs only, not character lock</string>
+    <string name="v142_audit_cap_vibe_only_short">Vibe only</string>
+    <string name="v142_audit_cap_no_refs">This channel does not support reference images or character lock</string>
+    <string name="v142_audit_cap_no_refs_short">Text only</string>
+    <string name="v142_audit_issue_prefix_too_long">Style prefix uses %1$d%% of safe budget (≤35%% recommended) and may crowd out shot actions</string>
+    <string name="v142_audit_issue_unbalanced_syntax">Unbalanced weight or bracket syntax (%1$s); please close the pair</string>
+    <string name="v142_audit_issue_duplicate_tags">Found %1$d duplicate tag(s): %2$s</string>
+    <string name="v142_audit_issue_exclusive_style_yield">Style reference images will automatically yield when character lock is enabled</string>
+    <string name="v142_audit_expand_all">Show all (%1$d)</string>
+    <string name="v142_audit_collapse">Collapse</string>
+</resources>

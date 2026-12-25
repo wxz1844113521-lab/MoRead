@@ -33,11 +33,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.illustration.vision.composeStylePrompt
 import com.mozhi.reader.core.illustration.vision.effectivePixelSize
 import com.mozhi.reader.core.illustration.vision.inferStylePresetName
 import com.mozhi.reader.core.illustration.vision.normalizeStylePixelSize
+import com.mozhi.reader.feature.settings.StylePresetAuditBanner
 import com.mozhi.reader.ui.components.MoReadBottomSheet
 
 private const val STYLE_SIZE_FOLLOW = "follow"
@@ -59,7 +61,9 @@ internal fun StylePresetEditorSheet(
     failed: Boolean,
     currentDefaults: StylePresetSchemeDefaults?,
     onDismiss: () -> Unit,
-    onSave: (StylePreset) -> Unit
+    onSave: (StylePreset) -> Unit,
+    capabilities: ImageCapabilities? = null,
+    hasStyleRefs: Boolean = false
 ) {
     MoReadBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
         StylePresetEditorContent(
@@ -69,7 +73,9 @@ internal fun StylePresetEditorSheet(
             failed = failed,
             currentDefaults = currentDefaults,
             onDismiss = onDismiss,
-            onSave = onSave
+            onSave = onSave,
+            capabilities = capabilities,
+            hasStyleRefs = hasStyleRefs
         )
     }
 }
@@ -83,7 +89,9 @@ internal fun StylePresetEditorContent(
     currentDefaults: StylePresetSchemeDefaults?,
     onDismiss: () -> Unit,
     onSave: (StylePreset) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    capabilities: ImageCapabilities? = null,
+    hasStyleRefs: Boolean = false
 ) {
     var artistText by remember(initial.id) { mutableStateOf(composeStylePrompt(initial)) }
     var name by remember(initial.id) { mutableStateOf(initial.name) }
@@ -161,6 +169,13 @@ internal fun StylePresetEditorContent(
                         lineHeight = 18.sp
                     ),
                     modifier = Modifier.fillMaxWidth().testTag("style-preset-field-artist")
+                )
+                StylePresetAuditBanner(
+                    fixedPositive = artistText,
+                    negative = negative,
+                    capabilities = capabilities,
+                    hasStyleRefs = hasStyleRefs,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 PaperInkInputField(
                     value = name,

@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,9 +42,11 @@ import com.mozhi.reader.ai.imports.StPresetImportRouter
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.lorebook.LoreScope
+import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
+import com.mozhi.reader.feature.settings.resolveAuditCapabilitiesSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -182,6 +185,13 @@ internal fun IllustrationCenterLoreSection(
     val presetSummary = "$directorSummary · $stSummary"
     val activeScheme = state.chapter?.schemes?.firstOrNull { it.id == state.schemeId }
         ?: state.chapter?.schemes?.firstOrNull()
+    val auditCapabilities by produceState<ImageCapabilities?>(initialValue = null, activeScheme?.id) {
+        val schemeId = activeScheme?.id
+        value = resolveAuditCapabilitiesSafely {
+            if (schemeId.isNullOrBlank()) viewModel.runtime.clients.imageGeneration().client.capabilities
+            else viewModel.runtime.clients.imageGeneration(schemeId).client.capabilities
+        }
+    }
     val presetDefaults = activeScheme?.let { scheme ->
         StylePresetSchemeDefaults(
             model = scheme.model,
@@ -220,6 +230,7 @@ internal fun IllustrationCenterLoreSection(
                 store = viewModel.runtime.stylePresets,
                 enabled = !state.busy,
                 currentDefaults = presetDefaults,
+                capabilities = auditCapabilities,
                 onStyleChanged = viewModel::reload
             )
         }

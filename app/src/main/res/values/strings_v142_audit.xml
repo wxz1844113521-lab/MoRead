@@ -1,0 +1,17 @@
+<resources>
+    <!-- V142: Style preset live audit banner -->
+    <string name="v142_audit_budget_meter">%1$d / %2$d · %3$d%%</string>
+    <string name="v142_audit_status_healthy">语法正常</string>
+    <string name="v142_audit_cap_char_lock">支持角色定妆锁脸</string>
+    <string name="v142_audit_cap_char_lock_short">支持锁脸</string>
+    <string name="v142_audit_cap_vibe_only">当前渠道仅支持风格参考（Vibe），不支持角色定妆锁脸</string>
+    <string name="v142_audit_cap_vibe_only_short">仅 Vibe</string>
+    <string name="v142_audit_cap_no_refs">当前中转/渠道不支持参考图与角色定妆锁脸</string>
+    <string name="v142_audit_cap_no_refs_short">无参考图</string>
+    <string name="v142_audit_issue_prefix_too_long">画风前缀占安全预算 %1$d%%（建议 ≤35%%），可能挤压正文动作描述</string>
+    <string name="v142_audit_issue_unbalanced_syntax">检测到权重或括号语法失衡（%1$s），请补齐成对符号</string>
+    <string name="v142_audit_issue_duplicate_tags">检测到 %1$d 处重复标签：%2$s</string>
+    <string name="v142_audit_issue_exclusive_style_yield">启用角色定妆锁脸时，风格参考图将自动退让</string>
+    <string name="v142_audit_expand_all">展开全部（%1$d）</string>
+    <string name="v142_audit_collapse">收起</string>
+</resources>

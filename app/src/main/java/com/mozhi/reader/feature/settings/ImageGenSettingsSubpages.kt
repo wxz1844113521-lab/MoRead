@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.illustration.vision.StylePresetState
 import com.mozhi.reader.core.illustration.vision.effectivePixelSize
@@ -62,7 +63,9 @@ internal fun GlobalStylePresetPageContent(
     onSavePreset: (StylePreset) -> Unit,
     onDuplicatePreset: (StylePreset) -> Unit,
     onDeletePreset: (String) -> Unit,
-    onRestoreDefaults: () -> Unit
+    onRestoreDefaults: () -> Unit,
+    capabilities: ImageCapabilities? = null,
+    hasStyleRefs: Boolean = false
 ) {
     var editing by remember { mutableStateOf<StylePreset?>(null) }
     var editingIsNew by remember { mutableStateOf(false) }
@@ -140,6 +143,8 @@ internal fun GlobalStylePresetPageContent(
             busy = busy,
             failed = noticeIsError && notice != null,
             currentDefaults = null,
+            capabilities = capabilities,
+            hasStyleRefs = hasStyleRefs,
             onDismiss = { if (!busy) editing = null },
             onSave = { updated ->
                 onSavePreset(updated)
