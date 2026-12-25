@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Visual Novel gesture & bottom bar polish -->
+    <string name="vn_view_artwork">查看大图</string>
+    <string name="vn_voice_follow_title">语音跟读翻拍</string>
+    <string name="vn_voice_follow_hint">开启自动时等待当前句语音播完再翻页，并后台预加载下两句</string>
+    <string name="vn_ambient_section_title">声音与演播</string>
+
+    <!-- Reader continuous read & pronunciation override -->
+    <string name="reader_speak_continuous_start">连读</string>
+    <string name="reader_speak_continuous_stop">停连读</string>
+    <string name="tune_pronunciation_toggle">改读音（仅影响朗读，不改原文）</string>
+    <string name="tune_pronunciation_placeholder">每条一行或逗号分隔，如：重=chong, 乐=yue</string>
+    <string name="tune_pronunciation_hint">仅喂给语音引擎，原书正文与字幕一字不动</string>
+
+    <!-- Unified Ambient & Stage -->
+    <string name="stage_sound_import_local">导入本地背景音</string>
+    <string name="stage_sound_import_local_empty">复用手机本地音频作为循环背景铺底</string>
+    <string name="stage_sound_ducking_hint">人声朗读时自动平滑压低背景音量</string>
+    <string name="reader_listening_theater_section">演播与声景</string>
+
+    <!-- Redesigned TTS Settings -->
+    <string name="tts_redesign_title">语音朗读</string>
+    <string name="tts_redesign_engine_system">系统 TTS</string>
+    <string name="tts_redesign_engine_ai">AI TTS</string>
+    <string name="tts_redesign_cloud_connection">云端语音连接</string>
+    <string name="tts_redesign_cloud_configured">已配置</string>
+    <string name="tts_redesign_cloud_missing_key">缺 API Key</string>
+    <string name="tts_redesign_cloud_unconfigured">待填写地址与模型</string>
+    <string name="tts_redesign_cloud_sheet_title">云端语音连接配置</string>
+    <string name="tts_redesign_cloud_sheet_hint">各服务商参数与密钥分别加密保存。</string>
+    <string name="tts_redesign_preferences_section">声音与剧场偏好</string>
+    <string name="tts_redesign_default_voice">默认音色</string>
+    <string name="tts_redesign_voice_system_default">跟随引擎默认</string>
+    <string name="tts_redesign_voice_preview_cd">试听默认音色</string>
+    <string name="tts_redesign_voice_library">音色库</string>
+    <string name="tts_redesign_voice_library_count">共 %1$d 个音色</string>
+    <string name="tts_redesign_speed">语速</string>
+    <string name="tts_redesign_volume">音量</string>
+    <string name="tts_redesign_pitch">音调</string>
+    <string name="tts_redesign_cache">语音缓存清理</string>
+    <string name="tts_redesign_cache_desc">查看占用并清理已合成语音文件</string>
+    <string name="tts_redesign_system_engine">本地引擎与语言</string>
+    <string name="tts_redesign_system_sheet_title">系统 TTS 引擎配置</string>
+    <string name="tts_redesign_system_default_engine">系统默认引擎</string>
+    <string name="tts_redesign_refresh_voices">刷新本地音色</string>
+    <string name="tts_redesign_refreshing_voices">正在读取音色…</string>
+    <string name="tts_redesign_preview">试听</string>
+    <string name="tts_redesign_previewing">试听中…</string>
+    <string name="tts_redesign_provider_label">服务商</string>
+    <string name="tts_redesign_base_url_label">Base URL</string>
+    <string name="tts_redesign_api_key_label">API Key</string>
+    <string name="tts_redesign_api_key_saved">已保存，重填可覆盖</string>
+    <string name="tts_redesign_api_key_unset">尚未保存</string>
+    <string name="tts_redesign_group_id_label">GroupId（可选）</string>
+    <string name="tts_redesign_model_label">模型</string>
+    <string name="tts_redesign_voice_id_label">音色 ID（可选）</string>
+    <string name="tts_redesign_lang_label">语言标签（可选）</string>
+    <string name="tts_redesign_lang_hint">BCP-47，如 zh-CN；留空用引擎默认</string>
+    <string name="tts_redesign_save">保存</string>
+    <string name="tts_redesign_done">完成</string>
+    <string name="tts_redesign_wheel_speed_value">%1$s×</string>
+    <string name="tts_redesign_wheel_volume_value">%1$d%%</string>
+    <string name="tts_redesign_wheel_pitch_value">%1$s</string>
+
+    <!-- Voice Library Batch Management -->
+    <string name="tts_voice_manage">管理</string>
+    <string name="tts_voice_selected_count">已选 %1$d 项</string>
+    <string name="tts_voice_select_all">全选</string>
+    <string name="tts_voice_invert_selection">反选</string>
+    <string name="tts_voice_manage_done">完成</string>
+    <string name="tts_voice_batch_category">归类</string>
+    <string name="tts_voice_batch_pin">标常用</string>
+    <string name="tts_voice_batch_unpin">取消常用</string>
+    <string name="tts_voice_batch_delete">删除</string>
+    <string name="tts_voice_batch_delete_title">删除所选 %1$d 个音色？</string>
+    <string name="tts_voice_batch_delete_body">只从音色库移除这些记录，不影响已合成的语音缓存。</string>
+    <string name="tts_voice_batch_categorized">已将 %1$d 个音色归类</string>
+    <string name="tts_voice_batch_pinned_done">已更新 %1$d 个音色的常用标记</string>
+    <string name="tts_voice_batch_deleted_done">已删除 %1$d 个音色</string>
+    <string name="tts_voice_provider_current">当前服务商</string>
+    <string name="tts_voice_provider_all">全部服务商</string>
+    <string name="tts_voice_preview_dialogue">“夜深了，你还在等她回来吗？”他放轻声音问道。</string>
+
+    <!-- Inline Art Chinese-first Edit -->
+    <string name="reader_art_inline_zh_label">中文画面描述</string>
+    <string name="reader_art_inline_zh_placeholder">直接用中文修改画面景别、人物动作、表情或光影…</string>
+    <string name="reader_art_inline_zh_translating">正在把原英文提示词翻译为中文…</string>
+    <string name="reader_art_inline_zh_submit">按此重画</string>
+    <string name="reader_art_inline_quick_fidelity">高还原精画</string>
+    <string name="reader_art_inline_quick_fidelity_inst">严格保持原有画风、人物容貌、参考图与构图，提升线条质感、光影层次与细节完成度。</string>
+    <string name="reader_art_inline_quick_comp">换构图</string>
+    <string name="reader_art_inline_quick_comp_inst">仅调整镜头机位与构图景别，严格保留原有画风、人物容貌与场景氛围。</string>
+    <string name="reader_art_inline_quick_expr">换表情</string>
+    <string name="reader_art_inline_quick_expr_inst">仅调整人物表情与眼神情绪，严格保留原有画风、服装、构图与背景。</string>
+    <string name="reader_art_inline_quick_outfit">换服装</string>
+    <string name="reader_art_inline_quick_outfit_inst">仅更换人物当前服装与配饰，严格保留原有画风、五官发色与整体构图。</string>
+    <string name="reader_art_inline_quick_style">换画风</string>
+    <string name="reader_art_inline_quick_style_inst">换画风：按当前激活的画风预设重新演绎画面表现方式，保留人物与剧情事件。</string>
+    <string name="reader_art_inline_advanced_en_toggle">高级 · 查看英文提示词</string>
+    <string name="reader_art_inline_style_locked_hint">已锁定原画风与角色参考图（点「换画风」可切换）</string>
+
+    <!-- Character Card 4 Micro-polishes -->
+    <string name="sw_char_bind_voice">绑声线</string>
+    <string name="sw_char_translating_summary">正在整理中文摘要…</string>
+</resources>

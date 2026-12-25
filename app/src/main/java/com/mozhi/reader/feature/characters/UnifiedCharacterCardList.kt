@@ -68,6 +68,7 @@ fun UnifiedCharacterHeader(
     onLockAll: (() -> Unit)? = null,
     onOpenOutfits: (() -> Unit)? = null,
     onOpenEnginePolicy: (() -> Unit)? = null,
+    showMoreRedDot: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -105,7 +106,7 @@ fun UnifiedCharacterHeader(
             ) {
                 Box {
                     Icon(Icons.Outlined.MoreHoriz, contentDescription = stringResource(R.string.sw_char_action_more))
-                    if (pendingAnalysisCount > 0) {
+                    if (showMoreRedDot && pendingAnalysisCount > 0) {
                         Box(
                             Modifier
                                 .size(7.dp)
@@ -189,18 +190,18 @@ fun UnifiedCharacterCardRow(
     card: UnifiedCharacterCard,
     onClick: () -> Unit,
     onPreviewVoice: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBindVoice: (() -> Unit)? = null
 ) {
     val permanentPreview = card.permanentAppearance.ifBlank { card.legacyAppearance }.trim()
-    val outfitPreview = when {
-        card.outfitCleared -> stringResource(R.string.sw_char_outfit_cleared_badge)
-        card.defaultOutfit.isNotBlank() -> card.defaultOutfit.trim()
-        else -> ""
-    }
-    val summaryText = listOf(permanentPreview, outfitPreview)
-        .filter(String::isNotBlank)
-        .joinToString(" · ")
-        .ifBlank { stringResource(R.string.sw_char_no_appearance) }
+    val outfitRaw = if (card.outfitCleared) "" else card.defaultOutfit.trim()
+    val clearedBadge = if (card.outfitCleared) stringResource(R.string.sw_char_outfit_cleared_badge) else ""
+    val summaryText = resolveReadableCharacterSummary(
+        permanent = permanentPreview,
+        outfit = outfitRaw,
+        localizedSummary = card.localizedSummary,
+        clearedBadge = clearedBadge
+    ).ifBlank { stringResource(R.string.sw_char_no_appearance) }
     val hasAppearance = permanentPreview.isNotBlank() || card.defaultOutfit.isNotBlank() || card.outfitCleared
     val metaLine = buildList {
         add(card.voiceLabel)
@@ -293,20 +294,39 @@ fun UnifiedCharacterCardRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Surface(
-                onClick = onPreviewVoice,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(0.5.dp, dividerColor),
-                modifier = Modifier.size(34.dp).testTag("unified-char-preview-${card.characterKey}")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.VolumeUp,
-                        contentDescription = stringResource(R.string.sw_char_preview_voice),
-                        tint = previewIconTint,
-                        modifier = Modifier.size(17.dp)
+            if (card.isVoiceUnbound) {
+                Surface(
+                    onClick = onBindVoice ?: onClick,
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isLightSurface) 0.85f else 0.72f),
+                    border = BorderStroke(0.5.dp, dividerColor),
+                    modifier = Modifier.testTag("unified-char-bind-voice-${card.characterKey}")
+                ) {
+                    Text(
+                        text = stringResource(R.string.sw_char_bind_voice),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
+                }
+            } else {
+                Surface(
+                    onClick = onPreviewVoice,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.5.dp, dividerColor),
+                    modifier = Modifier.size(34.dp).testTag("unified-char-preview-${card.characterKey}")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.VolumeUp,
+                            contentDescription = stringResource(R.string.sw_char_preview_voice),
+                            tint = previewIconTint,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
                 }
             }
         }

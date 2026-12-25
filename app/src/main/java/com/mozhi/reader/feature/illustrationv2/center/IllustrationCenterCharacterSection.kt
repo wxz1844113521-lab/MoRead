@@ -87,6 +87,7 @@ internal fun IllustrationCenterCharacterSection(
     }
 
     var detailCard by remember { mutableStateOf<UnifiedCharacterCard?>(null) }
+    var bindVoiceCard by remember { mutableStateOf<UnifiedCharacterCard?>(null) }
     var creatingNew by remember { mutableStateOf(false) }
     var outfitEdit by remember { mutableStateOf<CharacterEdit?>(null) }
     var lookEdit by remember { mutableStateOf<LookEdit?>(null) }
@@ -179,7 +180,8 @@ internal fun IllustrationCenterCharacterSection(
             UnifiedCharacterCardRow(
                 card = card,
                 onClick = { detailCard = card },
-                onPreviewVoice = { hubViewModel.previewVoice(card.voiceEngine, card.voiceId) }
+                onPreviewVoice = { hubViewModel.previewVoice(card.voiceEngine, card.voiceId) },
+                onBindVoice = { bindVoiceCard = card }
             )
         }
 
@@ -222,6 +224,20 @@ internal fun IllustrationCenterCharacterSection(
         }
     }
 
+    bindVoiceCard?.let { card ->
+        com.mozhi.reader.feature.characters.UnifiedVoicePickerSheet(
+            currentEngine = card.voiceEngine,
+            currentVoiceId = card.voiceId,
+            aiVoices = hubState.aiVoices,
+            systemVoices = hubState.systemVoices,
+            onPreview = hubViewModel::previewVoice,
+            onSelect = { engine, voiceId ->
+                bindVoiceCard = null
+                hubViewModel.bindVoice(card, engine, voiceId)
+            },
+            onDismiss = { bindVoiceCard = null }
+        )
+    }
     if (creatingNew || detailCard != null) {
         val current = if (creatingNew) null else detailCard
         UnifiedCharacterDetailSheet(

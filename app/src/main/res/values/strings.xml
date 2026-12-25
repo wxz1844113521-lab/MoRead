@@ -452,7 +452,7 @@
     <string name="tts_mimo_base_url_hint">小米 MiMo：https://api.xiaomimimo.com/v1</string>
     <string name="tts_fish_base_url_hint">Fish Studio：https://api.fish.audio/v1</string>
     <string name="tts_mimo_model_hint">如 mimo-v2.5-tts</string>
-    <string name="tts_fish_model_hint">如 s2.1-pro / s2-pro / s1</string>
+    <string name="tts_fish_model_hint">如 s3-pro / s3-pro-free / s2.1-pro / s2-pro / s1</string>
     <string name="tts_mimo_voice_hint">冰糖 / 茉莉 / 苏打 / 白桦 / Mia / Chloe / Milo / Dean；留空使用 mimo_default</string>
     <string name="tts_fish_voice_hint">填写 Fish 音色页面的模型 ID（reference_id）；留空由服务选择音色</string>
     <string name="tts_fish_controls_hint">支持语速和音量调节；音色可从 Fish 音色库获取。</string>

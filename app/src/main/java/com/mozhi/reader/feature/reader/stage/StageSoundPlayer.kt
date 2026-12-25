@@ -9,9 +9,11 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import com.mozhi.reader.core.speech.StageDuckingPolicy
 import com.mozhi.reader.core.stage.sound.StageSoundCue
 import com.mozhi.reader.core.stage.sound.StageSoundScene
 import com.mozhi.reader.core.stage.sound.StageSynth
+import java.io.File
 import java.util.concurrent.atomic.AtomicIntegerArray
 
 /** 生命周期与焦点只写控制状态，AudioTrack 和合成器始终由音频线程独占。 */
@@ -23,6 +25,8 @@ internal class StageSoundPlayer(context: Context) {
     @Volatile private var wanted = false
     @Volatile private var focused = false
     @Volatile private var duck = false
+    @Volatile private var speechActive = false
+    @Volatile private var customAudioPath = ""
     @Volatile private var released = false
     @Volatile private var playing = false
     @Volatile private var scene = StageSoundScene()
@@ -68,6 +72,13 @@ internal class StageSoundPlayer(context: Context) {
 
     fun setScene(scene: StageSoundScene) { this.scene = scene.copy(layers = scene.layers.toMap()) }
     fun setVolumes(ambience: Float, music: Float) { volumes = Volumes(ambience, music) }
+    fun setSpeechActive(active: Boolean) {
+        speechActive = active
+        synchronized(wake) { wake.notifyAll() }
+    }
+    fun setCustomAudioPath(path: String) {
+        customAudioPath = path.takeIf { it.isNotBlank() && File(it).isFile }.orEmpty()
+    }
     fun trigger(cue: StageSoundCue) {
         if (released) return
         // 饱和计数限制后台积压，调用方与渲染线程都不需要持有队列锁。
@@ -131,7 +142,7 @@ internal class StageSoundPlayer(context: Context) {
                     repeat(count) { synth.trigger(StageSoundCue.entries[i]) }
                 }
                 synth.render(buffer, FRAMES)
-                val target = if (wanted && focused) { if (duck) .3f else 1f } else 0f
+                val target = StageDuckingPolicy.targetGain(wanted, focused, duck, speechActive)
                 for (i in 0 until FRAMES) {
                     gain = when {
                         gain < target -> minOf(target, gain + gainStep)

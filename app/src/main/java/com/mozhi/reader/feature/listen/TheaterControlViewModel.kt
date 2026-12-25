@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.listen.TheaterAmbientController
 import com.mozhi.reader.core.speech.ActiveNarrationStyle
+import com.mozhi.reader.core.speech.AmbientSource
 import com.mozhi.reader.core.speech.NarrationStyle
 import com.mozhi.reader.core.speech.TheaterAmbientScene
 import com.mozhi.reader.core.speech.TheaterSettings
@@ -63,5 +64,13 @@ class TheaterControlViewModel @Inject constructor(
                 .onSuccess { name -> _ambientStatus.value = successFormat(name) }
                 .onFailure { error -> _ambientStatus.value = failureFormat(error.message ?: "unknown") }
         }
+    }
+
+    fun updateVnAmbient(active: Boolean, speaking: Boolean, paused: Boolean) {
+        ambientController.updateSourceContext(AmbientSource.VN, active, speaking, paused)
+    }
+
+    fun updateReaderAmbient(active: Boolean, speaking: Boolean, paused: Boolean) {
+        ambientController.updateSourceContext(AmbientSource.READER, active, speaking, paused)
     }
 }

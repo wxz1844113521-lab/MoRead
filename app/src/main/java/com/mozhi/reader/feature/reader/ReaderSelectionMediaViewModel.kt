@@ -16,6 +16,7 @@ import com.mozhi.reader.core.library.AudiobookEngine
 import com.mozhi.reader.core.library.AudiobookRepository
 import com.mozhi.reader.core.library.LibraryRepository
 import com.mozhi.reader.core.speech.ActiveNarrationStyle
+import com.mozhi.reader.core.speech.PronunciationOverride
 import com.mozhi.reader.core.speech.SegmentVoiceTake
 import com.mozhi.reader.core.speech.SegmentVoiceTakeStore
 import com.mozhi.reader.core.speech.SentenceSegmenter
@@ -434,11 +435,12 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         runCatching { audiobookRepository.getRoles(bookId) }.getOrDefault(emptyList())
 
     /** 原地调教当前点句：记住表演提示、同步写回匹配剧本句段，并在合成成功后追加配音候选版。 */
-    fun revoiceTapSentence(roleId: Long?, instruction: String) {
+    fun revoiceTapSentence(roleId: Long?, instruction: String, pronunciationOverride: String = "") {
         val state = lastTapSentence ?: return
         operationJob?.cancel()
         stopAudio()
         val cleanInstruction = instruction.trim().takeIf(String::isNotEmpty)
+        val ttsText = PronunciationOverride.apply(state.text, pronunciationOverride)
         val takeKey = SegmentVoiceTakeStore.tapKey(state.bookId, state.chapterIndex, state.text)
         operationJob = viewModelScope.launch {
             val roles = loadBookRoles(state.bookId)
@@ -462,7 +464,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             syncTapTuneToScriptSegment(audiobookRepository, library, state.bookId, state.chapterIndex, state.text, updated.roleId, cleanInstruction, null)
             val synthesizedPath = speakResolvedWithPath(
                 bookId = updated.bookId,
-                text = updated.text,
+                text = ttsText,
                 voiceId = nextVoiceId.takeIf(String::isNotBlank),
                 speed = null,
                 volume = null,
@@ -502,6 +504,26 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         lastTapSentence = state
         mutableState.value = mutableState.value.copy(tapSpeak = state)
         return state
+    }
+
+    /** Silently pre-synthesizes an upcoming sentence into the shared speech cache (AI mode only). */
+    fun prefetchSentence(bookId: Long, chapterIndex: Int, text: String, speaker: String?, characterKey: String? = null) {
+        val spoken = text.trim().take(MAX_TTS_CHARS).ifEmpty { return }
+        viewModelScope.launch {
+            prefetchTapLineToCache(bookId, chapterIndex, spoken, speaker, characterKey,
+                ttsSettingsStore, audiobookRepository, takeStore, theaterSettingsStore, mediaService)
+        }
+    }
+
+    /** Toggles in-reader continuous reading starting from the current tap sentence. */
+    fun toggleContinuousRead() {
+        val state = mutableState.value
+        if (state.hasReadingQueue) { if (state.readingPaused) resumeReading() else pauseReading(); return }
+        val tap = state.tapSpeak ?: lastTapSentence ?: return
+        viewModelScope.launch {
+            resolveTapLineOffset(library, tap.bookId, tap.chapterIndex, tap.text)
+                ?.let { startReading(tap.bookId, tap.chapterIndex, it) }
+        }
     }
 
     /** 刷新当前点句/舞台句的配音候选列表（不触发合成）。 */

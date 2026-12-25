@@ -8,6 +8,9 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.mozhi.reader.core.di.ApplicationScope
+import com.mozhi.reader.core.speech.AmbientAudioCoordinator
+import com.mozhi.reader.core.speech.AmbientOwner
+import com.mozhi.reader.core.speech.AmbientSource
 import com.mozhi.reader.core.speech.TheaterAmbientScene
 import com.mozhi.reader.core.speech.TheaterSettings
 import com.mozhi.reader.core.speech.TheaterSettingsStore
@@ -43,15 +46,19 @@ class TheaterAmbientController @Inject constructor(
     private val mutableActiveScene = MutableStateFlow(TheaterAmbientScene.OFF)
     val activeScene: StateFlow<TheaterAmbientScene> = mutableActiveScene.asStateFlow()
 
+    private data class SourcePlayback(val active: Boolean = false, val speaking: Boolean = false, val paused: Boolean = false)
+
     @Volatile private var currentSettings = TheaterSettings()
     @Volatile private var chapterSuggestedScene: TheaterAmbientScene? = null
     @Volatile private var speechSpeaking = false
     @Volatile private var playbackPaused = false
     @Volatile private var listeningActive = false
+    @Volatile private var yieldedToStage = false
     @Volatile private var targetGain = 0f
     @Volatile private var renderedScene = TheaterAmbientScene.OFF
     /** Tracks the audio path actually loaded in [customPlayer], never overwritten by settings flow. */
     @Volatile private var playingCustomPath = ""
+    private val sourceStates = java.util.concurrent.ConcurrentHashMap<AmbientSource, SourcePlayback>()
 
     private val running = AtomicBoolean(false)
     private var synthThread: Thread? = null
@@ -61,6 +68,10 @@ class TheaterAmbientController @Inject constructor(
     private var currentCustomVolume = 0f
 
     init {
+        AmbientAudioCoordinator.registerTheater {
+            yieldedToStage = true
+            recomputeOutput()
+        }
         appScope.launch {
             settingsStore.settings.collect { next ->
                 currentSettings = next
@@ -71,11 +82,26 @@ class TheaterAmbientController @Inject constructor(
 
     /** Called by [ListenEngine] when listen session starts, pauses, loses focus, speaks, or stops. */
     fun updatePlaybackContext(active: Boolean, speaking: Boolean, paused: Boolean = false) {
-        listeningActive = active
-        playbackPaused = paused
-        speechSpeaking = speaking && !paused
-        if (!active) {
+        updateSourceContext(AmbientSource.LISTEN, active, speaking, paused)
+    }
+
+    /** Unified context entry shared by Listen, Reader, and Visual Novel (never overlaps Stage). */
+    fun updateSourceContext(source: AmbientSource, active: Boolean, speaking: Boolean, paused: Boolean = false) {
+        if (active) {
+            yieldedToStage = false
+            sourceStates[source] = SourcePlayback(active = true, speaking = speaking, paused = paused)
+        } else {
+            sourceStates.remove(source)
+        }
+        val activeEntries = sourceStates.values.filter { it.active }
+        listeningActive = activeEntries.isNotEmpty()
+        playbackPaused = activeEntries.isNotEmpty() && activeEntries.all { it.paused }
+        speechSpeaking = activeEntries.any { it.speaking && !it.paused }
+        if (!listeningActive) {
             chapterSuggestedScene = null
+            AmbientAudioCoordinator.release(AmbientOwner.THEATER)
+        } else if (!playbackPaused && currentSettings.ambientScene != TheaterAmbientScene.OFF) {
+            AmbientAudioCoordinator.acquire(AmbientOwner.THEATER)
         }
         recomputeOutput()
     }
@@ -112,7 +138,7 @@ class TheaterAmbientController @Inject constructor(
 
     private fun resolveEffectiveScene(): TheaterAmbientScene {
         val settings = currentSettings
-        if (!listeningActive || playbackPaused || settings.ambientScene == TheaterAmbientScene.OFF) {
+        if (yieldedToStage || !listeningActive || playbackPaused || settings.ambientScene == TheaterAmbientScene.OFF) {
             return TheaterAmbientScene.OFF
         }
         if (settings.ambientScene == TheaterAmbientScene.LOCAL_CUSTOM) {

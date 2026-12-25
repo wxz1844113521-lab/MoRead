@@ -236,7 +236,11 @@ internal fun StageSettingsSheet(
     reduceMotion: Boolean,
     onChange: ((StageSettings) -> StageSettings) -> Unit,
     onImportBackground: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    narrationStyle: com.mozhi.reader.core.speech.NarrationStyle? = null,
+    onNarrationStyleChange: ((com.mozhi.reader.core.speech.NarrationStyle) -> Unit)? = null,
+    customAudioName: String = "",
+    onImportLocalAmbient: ((android.net.Uri) -> Unit)? = null
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     MoReadBottomSheet(onDismissRequest = onDismiss) {
@@ -266,7 +270,14 @@ internal fun StageSettingsSheet(
                     StageTabBackdrop(settings, images, onChange, onImportBackground)
                     StageTabAtmosphere(settings, reduceMotion, onChange)
                 }
-                else -> StageTabSound(settings, onChange)
+                else -> StageTabSound(
+                    settings = settings,
+                    onChange = onChange,
+                    narrationStyle = narrationStyle,
+                    onNarrationStyleChange = onNarrationStyleChange,
+                    customAudioName = customAudioName,
+                    onImportLocalAmbient = onImportLocalAmbient
+                )
             }
         }
     }
@@ -580,16 +591,43 @@ private fun StageTabAtmosphere(settings: StageSettings, reduceMotion: Boolean, o
     }
 }
 
-/** 声景：总开关、环境声与配乐两档音量、提示音。 */
+/** 声景：总开关、环境声与配乐两档音量、提示音（不添加第二个氛围音轨开关）。 */
 @Composable
-private fun StageTabSound(settings: StageSettings, onChange: ((StageSettings) -> StageSettings) -> Unit) {
+private fun StageTabSound(
+    settings: StageSettings,
+    onChange: ((StageSettings) -> StageSettings) -> Unit,
+    narrationStyle: com.mozhi.reader.core.speech.NarrationStyle? = null,
+    onNarrationStyleChange: ((com.mozhi.reader.core.speech.NarrationStyle) -> Unit)? = null,
+    customAudioName: String = "",
+    onImportLocalAmbient: ((android.net.Uri) -> Unit)? = null
+) {
+    val audioPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) onImportLocalAmbient?.invoke(uri) }
     MoReadSection {
         MoReadSwitchRow(
             title = stringResource(R.string.stage_settings_sound),
-            subtitle = stringResource(R.string.stage_settings_sound_hint),
+            subtitle = stringResource(R.string.stage_sound_ducking_hint),
             checked = settings.sound,
             onCheckedChange = { value -> onChange { it.copy(sound = value) } }
         )
+        if (narrationStyle != null && onNarrationStyleChange != null) {
+            com.mozhi.reader.ui.components.MoReadWheelSettingRow(
+                title = stringResource(R.string.theater_narration_style_label),
+                valueText = stringResource(
+                    if (narrationStyle == com.mozhi.reader.core.speech.NarrationStyle.THEATER)
+                        R.string.theater_narration_style_theater
+                    else R.string.theater_narration_style_natural
+                ),
+                onClick = {
+                    onNarrationStyleChange(
+                        if (narrationStyle == com.mozhi.reader.core.speech.NarrationStyle.NATURAL)
+                            com.mozhi.reader.core.speech.NarrationStyle.THEATER
+                        else com.mozhi.reader.core.speech.NarrationStyle.NATURAL
+                    )
+                }
+            )
+        }
         // 配音不归声景管：没开环境声与配乐，也可以只听有声书的配音。
         MoReadSwitchRow(
             title = stringResource(R.string.stage_settings_voice_over),
@@ -630,6 +668,13 @@ private fun StageTabSound(settings: StageSettings, onChange: ((StageSettings) ->
                 checked = settings.soundCues,
                 onCheckedChange = { value -> onChange { it.copy(soundCues = value) } }
             )
+            if (onImportLocalAmbient != null) {
+                com.mozhi.reader.ui.components.MoReadRow(
+                    title = stringResource(R.string.stage_sound_import_local),
+                    subtitle = customAudioName.ifBlank { stringResource(R.string.stage_sound_import_local_empty) },
+                    onClick = { audioPicker.launch(arrayOf("audio/*")) }
+                )
+            }
         }
     }
 }

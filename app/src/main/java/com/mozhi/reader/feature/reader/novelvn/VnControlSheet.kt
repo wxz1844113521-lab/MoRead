@@ -49,7 +49,12 @@ internal fun VnControlSheet(
     onFullscreenChange: (Boolean) -> Unit,
     onMotionChange: (Boolean) -> Unit,
     onEnsembleChange: (Boolean) -> Unit,
-    onTextSizeChange: (Float) -> Unit
+    onTextSizeChange: (Float) -> Unit,
+    onVoiceFollowChange: ((Boolean) -> Unit)? = null,
+    narrationStyle: com.mozhi.reader.core.speech.NarrationStyle? = null,
+    onNarrationStyleChange: ((com.mozhi.reader.core.speech.NarrationStyle) -> Unit)? = null,
+    ambientSummary: String? = null,
+    onOpenAmbient: (() -> Unit)? = null
 ) {
     var showBatchDialog by remember { mutableStateOf(false) }
 
@@ -63,7 +68,12 @@ internal fun VnControlSheet(
         Text("视觉小说控制面板", style = MaterialTheme.typography.titleMedium)
 
         VnPlaybackSettings(settings, onTypewriterChange, onTypingSpeedChange, onAutoSpeedChange,
-            onFullscreenChange, onMotionChange, onEnsembleChange, onTextSizeChange)
+            onFullscreenChange, onMotionChange, onEnsembleChange, onTextSizeChange,
+            onVoiceFollowChange = onVoiceFollowChange,
+            narrationStyle = narrationStyle,
+            onNarrationStyleChange = onNarrationStyleChange,
+            ambientSummary = ambientSummary,
+            onOpenAmbient = onOpenAmbient)
 
         // 待确认新服装变更（用户决定是否花额度生成）
         val outfits = status?.pendingOutfits.orEmpty()

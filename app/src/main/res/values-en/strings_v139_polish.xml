@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Visual Novel gesture & bottom bar polish -->
+    <string name="vn_view_artwork">View image</string>
+    <string name="vn_voice_follow_title">Voice-synced auto advance</string>
+    <string name="vn_voice_follow_hint">When Auto is on, wait for speech to finish and prefetch the next two lines</string>
+    <string name="vn_ambient_section_title">Audio &amp; delivery</string>
+
+    <!-- Reader continuous read & pronunciation override -->
+    <string name="reader_speak_continuous_start">Read on</string>
+    <string name="reader_speak_continuous_stop">Stop</string>
+    <string name="tune_pronunciation_toggle">Pronunciation fix (TTS only, keeps book text)</string>
+    <string name="tune_pronunciation_placeholder">One per line or comma-separated, e.g. lead=leed</string>
+    <string name="tune_pronunciation_hint">Sent only to the TTS engine; book text stays untouched</string>
+
+    <!-- Unified Ambient & Stage -->
+    <string name="stage_sound_import_local">Import local ambient audio</string>
+    <string name="stage_sound_import_local_empty">Loop an audio file from your phone as the background bed</string>
+    <string name="stage_sound_ducking_hint">Smoothly lowers background volume whenever speech plays</string>
+    <string name="reader_listening_theater_section">Delivery &amp; ambient</string>
+
+    <!-- Redesigned TTS Settings -->
+    <string name="tts_redesign_title">Speech &amp; Reading</string>
+    <string name="tts_redesign_engine_system">System TTS</string>
+    <string name="tts_redesign_engine_ai">AI TTS</string>
+    <string name="tts_redesign_cloud_connection">Cloud speech connection</string>
+    <string name="tts_redesign_cloud_configured">Ready</string>
+    <string name="tts_redesign_cloud_missing_key">API Key missing</string>
+    <string name="tts_redesign_cloud_unconfigured">Set URL &amp; model</string>
+    <string name="tts_redesign_cloud_sheet_title">Cloud speech settings</string>
+    <string name="tts_redesign_cloud_sheet_hint">Each provider profile and key is stored separately and encrypted.</string>
+    <string name="tts_redesign_preferences_section">Voice &amp; theater preferences</string>
+    <string name="tts_redesign_default_voice">Default voice</string>
+    <string name="tts_redesign_voice_system_default">Engine default</string>
+    <string name="tts_redesign_voice_preview_cd">Preview default voice</string>
+    <string name="tts_redesign_voice_library">Voice library</string>
+    <string name="tts_redesign_voice_library_count">%1$d voices</string>
+    <string name="tts_redesign_speed">Speed</string>
+    <string name="tts_redesign_volume">Volume</string>
+    <string name="tts_redesign_pitch">Pitch</string>
+    <string name="tts_redesign_cache">Speech cache</string>
+    <string name="tts_redesign_cache_desc">Inspect usage and clear synthesized audio files</string>
+    <string name="tts_redesign_system_engine">Local engine &amp; language</string>
+    <string name="tts_redesign_system_sheet_title">System TTS engine</string>
+    <string name="tts_redesign_system_default_engine">System default engine</string>
+    <string name="tts_redesign_refresh_voices">Refresh local voices</string>
+    <string name="tts_redesign_refreshing_voices">Loading voices…</string>
+    <string name="tts_redesign_preview">Preview</string>
+    <string name="tts_redesign_previewing">Playing…</string>
+    <string name="tts_redesign_provider_label">Provider</string>
+    <string name="tts_redesign_base_url_label">Base URL</string>
+    <string name="tts_redesign_api_key_label">API Key</string>
+    <string name="tts_redesign_api_key_saved">Saved; enter a new value to replace</string>
+    <string name="tts_redesign_api_key_unset">Not saved yet</string>
+    <string name="tts_redesign_group_id_label">GroupId (optional)</string>
+    <string name="tts_redesign_model_label">Model</string>
+    <string name="tts_redesign_voice_id_label">Voice ID (optional)</string>
+    <string name="tts_redesign_lang_label">Language tag (optional)</string>
+    <string name="tts_redesign_lang_hint">BCP-47, e.g. en-US; blank uses engine default</string>
+    <string name="tts_redesign_save">Save</string>
+    <string name="tts_redesign_done">Done</string>
+    <string name="tts_redesign_wheel_speed_value">%1$s×</string>
+    <string name="tts_redesign_wheel_volume_value">%1$d%%</string>
+    <string name="tts_redesign_wheel_pitch_value">%1$s</string>
+
+    <!-- Voice Library Batch Management -->
+    <string name="tts_voice_manage">Manage</string>
+    <string name="tts_voice_selected_count">%1$d selected</string>
+    <string name="tts_voice_select_all">Select all</string>
+    <string name="tts_voice_invert_selection">Invert</string>
+    <string name="tts_voice_manage_done">Done</string>
+    <string name="tts_voice_batch_category">Categorize</string>
+    <string name="tts_voice_batch_pin">Pin</string>
+    <string name="tts_voice_batch_unpin">Unpin</string>
+    <string name="tts_voice_batch_delete">Delete</string>
+    <string name="tts_voice_batch_delete_title">Delete %1$d selected voices?</string>
+    <string name="tts_voice_batch_delete_body">Removes them from the library without deleting cached audio files.</string>
+    <string name="tts_voice_batch_categorized">Categorized %1$d voices</string>
+    <string name="tts_voice_batch_pinned_done">Updated pin state for %1$d voices</string>
+    <string name="tts_voice_batch_deleted_done">Deleted %1$d voices</string>
+    <string name="tts_voice_provider_current">Current provider</string>
+    <string name="tts_voice_provider_all">All providers</string>
+    <string name="tts_voice_preview_dialogue">"It is late—are you still waiting for her?" he asked softly.</string>
+
+    <!-- Inline Art Chinese-first Edit -->
+    <string name="reader_art_inline_zh_label">Scene description</string>
+    <string name="reader_art_inline_zh_placeholder">Edit framing, pose, expression, or lighting directly in natural words…</string>
+    <string name="reader_art_inline_zh_translating">Translating existing English prompt into Chinese…</string>
+    <string name="reader_art_inline_zh_submit">Redraw with this</string>
+    <string name="reader_art_inline_quick_fidelity">High fidelity</string>
+    <string name="reader_art_inline_quick_fidelity_inst">Strictly preserve the original art style, character appearance, reference images, and framing while refining linework, lighting, and detail.</string>
+    <string name="reader_art_inline_quick_comp">Reframe</string>
+    <string name="reader_art_inline_quick_comp_inst">Change only the camera angle and framing; strictly preserve original art style, character appearance, and mood.</string>
+    <string name="reader_art_inline_quick_expr">Expression</string>
+    <string name="reader_art_inline_quick_expr_inst">Change only the character expression and gaze; strictly preserve original art style, outfit, framing, and background.</string>
+    <string name="reader_art_inline_quick_outfit">Outfit</string>
+    <string name="reader_art_inline_quick_outfit_inst">Change only the outfit and accessories; strictly preserve original art style, facial traits, hair, and framing.</string>
+    <string name="reader_art_inline_quick_style">Swap style</string>
+    <string name="reader_art_inline_quick_style_inst">Change art style: reinterpret the scene with the currently active style preset while keeping the characters and story event.</string>
+    <string name="reader_art_inline_advanced_en_toggle">Advanced · View English prompt</string>
+    <string name="reader_art_inline_style_locked_hint">Original style &amp; character refs locked (tap Swap style to switch)</string>
+
+    <!-- Character Card 4 Micro-polishes -->
+    <string name="sw_char_bind_voice">Bind voice</string>
+    <string name="sw_char_translating_summary">Preparing Chinese summary…</string>
+</resources>

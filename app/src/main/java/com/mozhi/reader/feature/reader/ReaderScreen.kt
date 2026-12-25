@@ -1297,6 +1297,7 @@ fun ReaderScreen(
                 screenState.closeBookDetails()
             }
         )
+        ReaderAmbientBinding(speaking = selectionMediaState.isPlaying || selectionMediaState.isWorking)
         ReaderSelectionMediaStatus(
             state = selectionMediaState,
             palette = palette,
@@ -1319,7 +1320,8 @@ fun ReaderScreen(
             },
             onOpenSpeakerCard = { speaker ->
                 onOpenAudiobookRoles(bookId, speaker)
-            }
+            },
+            onToggleContinuousRead = selectionMediaViewModel::toggleContinuousRead
         )
         ReaderTapSentenceOverlays(
             selectionMediaState = selectionMediaState,
@@ -1755,10 +1757,9 @@ fun ReaderScreen(
                 inlineArtController.editPromptInPlace(bookId, art, positive, negative, panelMode)
                 inlineEditArt = null
             },
-            onSubmitAi = { instruction, panelMode ->
-                inlineArtController.aiTweakInPlace(bookId, art, instruction, panelMode)
-                inlineEditArt = null
-            }
+            onSubmitAi = { instruction, panelMode -> inlineArtController.aiTweakInPlace(bookId, art, instruction, panelMode); inlineEditArt = null },
+            loadChineseDescription = inlineArtController::loadOrTranslateChineseDescription,
+            onSubmitChinese = { zh, neg, panelMode -> inlineArtController.editChineseInPlace(bookId, art, zh, neg, panelMode); inlineEditArt = null }
         )
     }
     if (generatedImageVisible) {

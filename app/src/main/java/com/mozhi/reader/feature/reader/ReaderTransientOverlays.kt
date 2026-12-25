@@ -54,7 +54,8 @@ internal fun BoxScope.ReaderSelectionMediaStatus(
     onCancel: () -> Unit,
     onChangeVoice: () -> Unit = {},
     onTuneSentence: () -> Unit = {},
-    onOpenSpeakerCard: (String) -> Unit = {}
+    onOpenSpeakerCard: (String) -> Unit = {},
+    onToggleContinuousRead: (() -> Unit)? = null
 ) {
     val status = state.status ?: return
     val tap = state.tapSpeak
@@ -114,6 +115,18 @@ internal fun BoxScope.ReaderSelectionMediaStatus(
                     )
                 }
             }
+            if (onToggleContinuousRead != null && (tap != null || state.hasReadingQueue)) {
+                val readingContinuously = state.hasReadingQueue && !state.readingPaused
+                TextButton(onClick = { dimmed = false; onToggleContinuousRead() }) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            if (readingContinuously) R.string.reader_speak_continuous_stop
+                            else R.string.reader_speak_continuous_start
+                        ),
+                        color = palette.accent
+                    )
+                }
+            }
             if (tap != null) {
                 TextButton(onClick = { dimmed = false; onTuneSentence() }) {
                     Text(androidx.compose.ui.res.stringResource(com.mozhi.reader.R.string.theater_tune_action),
@@ -157,6 +170,9 @@ internal fun ReaderTapSentenceOverlays(
                 onDismiss = onClearTuneRoles,
                 onRevoice = { roleId, instruction ->
                     selectionMediaViewModel.revoiceTapSentence(roleId, instruction)
+                },
+                onRevoiceWithPronunciation = { roleId, instruction, pronunciation ->
+                    selectionMediaViewModel.revoiceTapSentence(roleId, instruction, pronunciation)
                 },
                 onCancelRevoice = selectionMediaViewModel::cancelOperation,
                 allowSkipRole = false,

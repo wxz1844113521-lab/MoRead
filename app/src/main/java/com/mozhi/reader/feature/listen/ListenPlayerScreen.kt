@@ -14,6 +14,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,11 +22,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -255,36 +259,43 @@ fun ListenPlayerScreen(
                     CoverArtwork(book = book, playing = playing)
                 }
             }) { split ->
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+            val minViewportHeight = maxHeight
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .heightIn(min = minViewportHeight)
+                    .verticalScroll(rememberScrollState())
                     .then(if (split) Modifier else Modifier.statusBarsPadding())
                     .navigationBarsPadding()
                     .padding(horizontal = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = if (split) Arrangement.Center else Arrangement.Top
+                verticalArrangement = if (split) Arrangement.Center else Arrangement.SpaceBetween
             ) {
-                // ── 顶栏：收起 + 目录；避免与左上角返回正文的入口重复。
-                if (!split) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    GlassCircleButton(Icons.Outlined.ExpandMore, "收起播放页", onBack)
-                    Spacer(Modifier.weight(1f))
-                    GlassPill(
-                        icon = Icons.AutoMirrored.Outlined.MenuBook,
-                        label = "目录",
-                        onClick = { showChapters = true }
-                    )
-                }
+                    // ── 顶栏：收起 + 目录；避免与左上角返回正文的入口重复。
+                    if (!split) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GlassCircleButton(Icons.Outlined.ExpandMore, "收起播放页", onBack)
+                            Spacer(Modifier.weight(1f))
+                            GlassPill(
+                                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                                label = "目录",
+                                onClick = { showChapters = true }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(if (split) 0.dp else 14.dp))
 
-                }
-                if (!split) Spacer(Modifier.weight(0.6f))
+                    if (!split) CoverArtwork(book = book, playing = playing)
 
-                if (!split) CoverArtwork(book = book, playing = playing)
-
-                Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(14.dp))
 
                 Text(
                     text = current?.chapterTitle?.takeIf { it.isNotBlank() } ?: "正在准备听书",
@@ -351,10 +362,10 @@ fun ListenPlayerScreen(
                         color = roleColor.copy(alpha = 0.18f),
                         border = BorderStroke(1.dp, roleColor.copy(alpha = 0.55f)),
                         contentColor = roleColor,
-                        modifier = Modifier.padding(top = 12.dp)
+                        modifier = Modifier.padding(top = 8.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -371,8 +382,12 @@ fun ListenPlayerScreen(
                         }
                     }
                 }
+                }
 
-                if (split) Spacer(Modifier.height(40.dp)) else Spacer(Modifier.weight(1f))
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
 
                 // ── 本章进度
                 Slider(
@@ -405,7 +420,7 @@ fun ListenPlayerScreen(
                     )
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(8.dp))
 
                 // ── 五键传输控制
                 ListenTransportControls(
@@ -417,7 +432,7 @@ fun ListenPlayerScreen(
                     onNextChapter = viewModel::nextChapter
                 )
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
 
                 // ── 演播风格双态切换（自然 / 剧场）+ 本地氛围音轨单行入口
                 TheaterListenBottomRows(
@@ -427,11 +442,11 @@ fun ListenPlayerScreen(
                     onOpenAmbient = { showAmbient = true }
                 )
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
 
-                // ── 快捷胶囊排：倍速 / 定时 / 音色 / 调节
+                // ── 快捷胶囊排：倍速 / 定时 / 多角色（底部留足安全边距，绝不裁切）
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -456,6 +471,8 @@ fun ListenPlayerScreen(
                         }
                     )
                 }
+                }
+            }
             }
             }
         }
@@ -539,7 +556,8 @@ private fun CoverArtwork(book: BookEntity?, playing: Boolean) {
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
         shadowElevation = 0.dp,
         modifier = Modifier
-            .fillMaxWidth(0.66f)
+            .fillMaxWidth(0.48f)
+            .heightIn(max = 248.dp)
             .aspectRatio(0.72f)
             .scale(breath * settle)
     ) {

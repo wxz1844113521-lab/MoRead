@@ -459,7 +459,7 @@
     <string name="tts_mimo_base_url_hint">Xiaomi MiMo: https://api.xiaomimimo.com/v1</string>
     <string name="tts_fish_base_url_hint">Fish Studio: https://api.fish.audio/v1</string>
     <string name="tts_mimo_model_hint">For example, mimo-v2.5-tts</string>
-    <string name="tts_fish_model_hint">For example, s2.1-pro / s2-pro / s1</string>
+    <string name="tts_fish_model_hint">For example, s3-pro / s3-pro-free / s2.1-pro / s2-pro / s1</string>
     <string name="tts_mimo_voice_hint">Use a MiMo voice ID, such as Mia, Chloe, Milo, or Dean; leave blank for mimo_default</string>
     <string name="tts_fish_voice_hint">Enter the model ID (reference_id) from a Fish voice page; leave blank to let the service choose a voice</string>
     <string name="tts_fish_controls_hint">Supports speed and volume controls; voices are available in the Fish voice library.</string>

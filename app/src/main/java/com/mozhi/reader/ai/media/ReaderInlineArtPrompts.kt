@@ -40,27 +40,48 @@ object ReaderInlineArtPrompts {
         "Translate any Chinese into concise English image tags; keep every visual detail and output tags only."
     }
 
+    /** True only when the user explicitly requests changing the art style / preset. */
+    fun isStyleChangeInstruction(instruction: String): Boolean {
+        val text = instruction.trim().lowercase()
+        if (text.isEmpty()) return false
+        return listOf("换画风", "切换画风", "改画风", "更换画风", "换风格", "change style", "change art style", "swap style")
+            .any(text::contains)
+    }
+
+    /** Stable cache key for memoizing auto-translated Chinese descriptions of old English-only images. */
+    fun chineseDraftCacheKey(art: com.mozhi.reader.core.database.entity.IllustrationEntity): String =
+        "${art.id}:${art.prompt.trim().hashCode()}"
+
     fun tweakAdvice(userInstruction: String, sourceText: String): String {
         val instruction = userInstruction.trim().ifBlank {
-            "在保持人物与场景一致的前提下，换一个视角、构图或瞬间，让画面更有新鲜感。"
+            "在保持人物容貌与画风完全一致的前提下，微调构图视角或细节光影，提升完成度。"
         }
-        val context = sourceText.trim().take(400)
-        return if (context.isBlank()) {
-            "根据指令微调当前画面提示词：$instruction"
+        val styleRule = if (isStyleChangeInstruction(instruction)) {
+            "仅按要求调整画风表达，保留人物身份与核心剧情。"
         } else {
-            "根据原文语境与指令微调当前画面提示词。原文：$context\n指令：$instruction"
+            "重要：仅针对指定局部做精准轻量修改，严禁改写或丢弃原有画风基调、画风前缀、角色恒定容貌与质量标签；输出尽量精简。"
+        }
+        val context = sourceText.trim().take(280)
+        return if (context.isBlank()) {
+            "$styleRule\n修改指令：$instruction"
+        } else {
+            "$styleRule\n原文：$context\n修改指令：$instruction"
         }
     }
 
     /**
-     * 基于原图配方重建一份独立的「原地重画」配方：保留画风提示词与尺寸，清空旧渠道绑定、
-     * 参考图、人物槽与审计信息，让当前激活生图方案按 [positive] 直接出图。
+     * 基于原图配方重建一份「原地重画」配方：
+     * - [preserveStyleAndRefs] = true（默认，除「换画风」外全部快捷与手动微调）：
+     *   严格保留原图画风预设、固定画风前缀、画风参数、角色恒定容貌与主参考图以及画风渠道绑定！
+     * - [preserveStyleAndRefs] = false（仅「换画风」时使用）：
+     *   清空旧画风参考图、旧固定前缀与渠道绑定，让当前激活画风重新演绎。
      */
     fun inlineRecipeFor(
         art: com.mozhi.reader.core.database.entity.IllustrationEntity,
         positive: String,
         negativeOverride: String? = null,
-        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE,
+        preserveStyleAndRefs: Boolean = true
     ): ImageRecipe {
         val decoded = ImageRecipeCodec.decode(art.recipeJson)
         val base = decoded ?: ImageRecipe(
@@ -72,29 +93,33 @@ object ReaderInlineArtPrompts {
             ComicPanelPromptSupport.preferredCanvasSize(panelMode, base.size)
         } else base.size
         return base.copy(
-            style = base.style.copy(
-                referenceIds = emptyList(),
-                fixedPositive = "",
-                generation = null,
-                negative = negativeOverride ?: base.style.negative
-            ),
-            cast = emptyList(),
-            shot = ShotSpec(),
-            references = emptyList(),
+            style = if (preserveStyleAndRefs) {
+                base.style.copy(negative = negativeOverride ?: base.style.negative)
+            } else {
+                base.style.copy(
+                    referenceIds = emptyList(),
+                    fixedPositive = "",
+                    generation = null,
+                    negative = negativeOverride ?: base.style.negative
+                )
+            },
+            cast = if (preserveStyleAndRefs) base.cast else emptyList(),
+            shot = if (preserveStyleAndRefs) base.shot else ShotSpec(),
+            references = if (preserveStyleAndRefs) base.references else emptyList(),
             seed = null,
             seedIsAutomatic = false,
             size = effectiveSize,
-            backend = "",
+            backend = if (preserveStyleAndRefs) base.backend else "",
             promptOverride = positive,
-            generationChannelPresetId = null,
+            generationChannelPresetId = if (preserveStyleAndRefs) base.generationChannelPresetId else null,
             exactRequest = true,
-            generation = null,
-            referenceVersions = emptyMap(),
+            generation = if (preserveStyleAndRefs) base.generation else null,
+            referenceVersions = if (preserveStyleAndRefs) base.referenceVersions else emptyMap(),
             automaticRouting = false,
-            promptDialectTags = null,
-            generationChannelBound = false,
-            generationChannelConfigHash = "",
-            evidence = emptyList(),
+            promptDialectTags = if (preserveStyleAndRefs) base.promptDialectTags else null,
+            generationChannelBound = if (preserveStyleAndRefs) base.generationChannelBound else false,
+            generationChannelConfigHash = if (preserveStyleAndRefs) base.generationChannelConfigHash else "",
+            evidence = if (preserveStyleAndRefs) base.evidence else emptyList(),
             editStrength = null,
             taskInstruction = "",
             useAdvancedRules = false,

@@ -176,8 +176,10 @@ fun StageScreen(
     onOpenIllustrationCenter: (Long, String) -> Unit = { _, _ -> },
     viewModel: StageViewModel = hiltViewModel(),
     /** 复用阅读页的点句朗读：按「这句话是谁说的」解析音色、合成并播放。 */
-    speechViewModel: ReaderSelectionMediaViewModel = hiltViewModel()
+    speechViewModel: ReaderSelectionMediaViewModel = hiltViewModel(),
+    theaterViewModel: com.mozhi.reader.feature.listen.TheaterControlViewModel = hiltViewModel()
 ) {
+    val theaterSettings by theaterViewModel.settings.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val speechState by speechViewModel.uiState.collectAsStateWithLifecycle()
     val settings by viewModel.stageSettings.collectAsStateWithLifecycle()
@@ -355,7 +357,14 @@ fun StageScreen(
                 )
             }
             }
-            StageSoundBinding(sound, settings, chapter, state.index)
+            StageSoundBinding(
+                sound = sound,
+                settings = settings,
+                chapter = chapter,
+                index = state.index,
+                speechActive = speakingKey != null || speechState.isPlaying,
+                customAudioPath = theaterSettings.ambientCustomAudioPath
+            )
         }
         StageLightsUp()
     }
@@ -893,7 +902,17 @@ private fun BoxScope.StageStage(
             reduceMotion = reduceMotion,
             onChange = viewModel::updateSettings,
             onImportBackground = { backgroundPicker.launch("image/*") },
-            onDismiss = { controls.settingsOpen = false }
+            onDismiss = { controls.settingsOpen = false },
+            narrationStyle = theaterSettings.narrationStyle,
+            onNarrationStyleChange = theaterViewModel::setNarrationStyle,
+            customAudioName = theaterSettings.ambientCustomAudioName,
+            onImportLocalAmbient = { uri ->
+                theaterViewModel.importLocalAmbient(
+                    uri = uri,
+                    successFormat = { name -> controls.toast = context.getString(R.string.theater_ambient_import_local_done, name); name },
+                    failureFormat = { err -> controls.toast = context.getString(R.string.theater_ambient_import_local_failed, err); err }
+                )
+            }
         )
     }
     if (controls.catalogOpen) {

@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.datastore.StageSettings
+import com.mozhi.reader.core.speech.NarrationStyle
 import com.mozhi.reader.ui.components.MoReadSwitchRow
 import com.mozhi.reader.ui.components.MoReadWheelOption
 import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
@@ -37,7 +38,12 @@ internal fun VnPlaybackSettings(
     onFullscreenChange: (Boolean) -> Unit = {},
     onMotionChange: (Boolean) -> Unit = {},
     onEnsembleChange: (Boolean) -> Unit = {},
-    onTextSizeChange: (Float) -> Unit = {}
+    onTextSizeChange: (Float) -> Unit = {},
+    onVoiceFollowChange: ((Boolean) -> Unit)? = null,
+    narrationStyle: NarrationStyle? = null,
+    onNarrationStyleChange: ((NarrationStyle) -> Unit)? = null,
+    ambientSummary: String? = null,
+    onOpenAmbient: (() -> Unit)? = null
 ) {
     var activeWheel by remember { mutableStateOf<VnWheelKind?>(null) }
     val typingOptions = listOf(
@@ -105,6 +111,41 @@ internal fun VnPlaybackSettings(
             onClick = { activeWheel = VnWheelKind.AUTO_SPEED },
             modifier = Modifier.testTag("vn-auto-speed-row")
         )
+        if (onVoiceFollowChange != null) {
+            MoReadSwitchRow(
+                title = stringResource(R.string.vn_voice_follow_title),
+                subtitle = stringResource(R.string.vn_voice_follow_hint),
+                checked = settings.novelVoiceFollow,
+                onCheckedChange = onVoiceFollowChange
+            )
+        }
+        if (narrationStyle != null && onNarrationStyleChange != null) {
+            HorizontalDivider()
+            Text(
+                stringResource(R.string.vn_ambient_section_title),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            MoReadWheelSettingRow(
+                title = stringResource(R.string.theater_narration_style_label),
+                valueText = stringResource(
+                    if (narrationStyle == NarrationStyle.THEATER) R.string.theater_narration_style_theater
+                    else R.string.theater_narration_style_natural
+                ),
+                onClick = {
+                    onNarrationStyleChange(
+                        if (narrationStyle == NarrationStyle.NATURAL) NarrationStyle.THEATER else NarrationStyle.NATURAL
+                    )
+                }
+            )
+        }
+        if (ambientSummary != null && onOpenAmbient != null) {
+            MoReadWheelSettingRow(
+                title = stringResource(R.string.theater_ambient_row_label),
+                valueText = ambientSummary,
+                onClick = onOpenAmbient
+            )
+        }
     }
 
     val context = LocalContext.current

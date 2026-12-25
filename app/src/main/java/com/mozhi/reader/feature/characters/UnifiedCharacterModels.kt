@@ -40,8 +40,62 @@ data class UnifiedCharacterCard(
     val audiobookRoleId: Long?,
     val isNarrator: Boolean = false,
     val narrativeRole: CharacterRole? = null,
-    val hasStoryLookDelta: Boolean = false
-)
+    val hasStoryLookDelta: Boolean = false,
+    val localizedSummary: String = ""
+) {
+    /** True when an AI character has no bound voice yet and should show a "Bind voice" CTA. */
+    val isVoiceUnbound: Boolean
+        get() = voiceId.isBlank() && voiceEngine != AudiobookEngine.SYSTEM.name
+}
+
+/** Deduplicates permanent appearance and default outfit when identical or substring-overlapping. */
+fun dedupeCharacterSummary(permanent: String, outfit: String): String {
+    val a = permanent.trim()
+    val b = outfit.trim()
+    if (a.isEmpty()) return b
+    if (b.isEmpty()) return a
+    val normA = normalizeForSummaryDedupe(a)
+    val normB = normalizeForSummaryDedupe(b)
+    return when {
+        normA.isEmpty() -> b
+        normB.isEmpty() -> a
+        normA == normB -> if (a.length >= b.length) a else b
+        normA.contains(normB) -> a
+        normB.contains(normA) -> b
+        else -> "$a · $b"
+    }
+}
+
+private fun normalizeForSummaryDedupe(raw: String): String =
+    raw.lowercase().filter { it.isLetterOrDigit() }
+
+/** Returns true when appearance text contains Latin letters but zero CJK characters. */
+fun isEnglishOnlyAppearance(text: String): Boolean {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return false
+    var hasLatin = false
+    for (ch in trimmed) {
+        if (ch in '\u4E00'..'\u9FFF') return false
+        if (ch in 'a'..'z' || ch in 'A'..'Z') hasLatin = true
+    }
+    return hasLatin
+}
+
+/** Prefers cached Chinese summary when legacy character appearance only stores English tags. */
+fun resolveReadableCharacterSummary(
+    permanent: String,
+    outfit: String,
+    localizedSummary: String,
+    clearedBadge: String
+): String {
+    val outfitPart = if (outfit.isNotBlank()) outfit else clearedBadge
+    val combined = dedupeCharacterSummary(permanent, outfitPart)
+    if (combined.isBlank()) return ""
+    if (localizedSummary.isNotBlank() && isEnglishOnlyAppearance(combined)) {
+        return localizedSummary.trim()
+    }
+    return combined
+}
 
 /** Editable draft emitted from [UnifiedCharacterDetailSheet]. */
 data class UnifiedCharacterDraft(

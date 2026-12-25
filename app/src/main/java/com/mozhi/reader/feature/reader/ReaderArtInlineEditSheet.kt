@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,32 +37,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.media.ComicPanelMode
 import com.mozhi.reader.ai.media.ImageRecipeCodec
+import com.mozhi.reader.ai.media.ReaderInlineArtPrompts
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.ui.components.MoReadBottomSheet
 
-private enum class InlineEditTab { AI, MANUAL }
-
 private data class InlineQuickTweak(
     @StringRes val labelRes: Int,
-    @StringRes val instructionRes: Int
+    @StringRes val instructionRes: Int,
+    val changesStyle: Boolean = false
 )
 
 private val inlineQuickTweaks = listOf(
-    InlineQuickTweak(R.string.reader_art_inline_quick_closeup, R.string.reader_art_inline_quick_closeup_instruction),
-    InlineQuickTweak(R.string.reader_art_inline_quick_expression, R.string.reader_art_inline_quick_expression_instruction),
-    InlineQuickTweak(R.string.reader_art_inline_quick_lighting, R.string.reader_art_inline_quick_lighting_instruction),
-    InlineQuickTweak(R.string.reader_art_inline_quick_action, R.string.reader_art_inline_quick_action_instruction)
+    InlineQuickTweak(R.string.reader_art_inline_quick_fidelity, R.string.reader_art_inline_quick_fidelity_inst),
+    InlineQuickTweak(R.string.reader_art_inline_quick_comp, R.string.reader_art_inline_quick_comp_inst),
+    InlineQuickTweak(R.string.reader_art_inline_quick_expr, R.string.reader_art_inline_quick_expr_inst),
+    InlineQuickTweak(R.string.reader_art_inline_quick_outfit, R.string.reader_art_inline_quick_outfit_inst),
+    InlineQuickTweak(R.string.reader_art_inline_quick_style, R.string.reader_art_inline_quick_style_inst, changesStyle = true)
 )
 
-/** 阅读页「原地微调」纸页风弹层：双段 Tab 分开 AI 一句话改与手动编辑提示词。 */
+/**
+ * Chinese-first inline art edit sheet:
+ * - Hero large-text Chinese description editor (auto-translates legacy English prompts once).
+ * - Quick one-tap tweaks preserving original style & character refs (except explicit "Swap style").
+ * - Advanced English positive/negative prompt section collapsed by default at the bottom.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ReaderArtInlineEditSheet(
@@ -70,19 +76,35 @@ internal fun ReaderArtInlineEditSheet(
     busy: Boolean,
     onDismiss: () -> Unit,
     onSubmitManual: (String, String, ComicPanelMode) -> Unit,
-    onSubmitAi: (String, ComicPanelMode) -> Unit
+    onSubmitAi: (String, ComicPanelMode) -> Unit,
+    loadChineseDescription: (suspend (IllustrationEntity) -> String)? = null,
+    onSubmitChinese: ((String, String, ComicPanelMode) -> Unit)? = null
 ) {
     val initialPanelMode = remember(art.id) {
         ComicPanelMode.fromPanelCount(ImageRecipeCodec.decode(art.recipeJson)?.comicPanelCount ?: 1)
     }
     var panelMode by remember(art.id) { mutableStateOf(initialPanelMode) }
-    var tab by remember(art.id) { mutableStateOf(InlineEditTab.AI) }
-    var positive by remember(art.id) { mutableStateOf(art.prompt) }
+    var positiveEn by remember(art.id) { mutableStateOf(art.prompt) }
     var negative by remember(art.id) {
         mutableStateOf(ImageRecipeCodec.decode(art.recipeJson)?.style?.negative.orEmpty())
     }
-    var negativeExpanded by remember(art.id) { mutableStateOf(false) }
-    var instruction by remember(art.id) { mutableStateOf("") }
+    var chineseDraft by remember(art.id) {
+        mutableStateOf(if (art.prompt.containsHan()) art.prompt else "")
+    }
+    var translating by remember(art.id) { mutableStateOf(false) }
+    var quickInstruction by remember(art.id) { mutableStateOf("") }
+    var selectedQuickChangesStyle by remember(art.id) { mutableStateOf(false) }
+    var advancedExpanded by remember(art.id) { mutableStateOf(false) }
+
+    LaunchedEffect(art.id, loadChineseDescription) {
+        if (chineseDraft.isBlank() && loadChineseDescription != null && art.prompt.isNotBlank()) {
+            translating = true
+            val translated = runCatching { loadChineseDescription(art) }.getOrDefault(art.prompt)
+            if (chineseDraft.isBlank()) chineseDraft = translated
+            translating = false
+        }
+    }
+
     MoReadBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -91,8 +113,12 @@ internal fun ReaderArtInlineEditSheet(
         scrimColor = palette.scrim
     ) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 18.dp)
                 .testTag("reader-art-inline-edit-sheet"),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -115,230 +141,167 @@ internal fun ReaderArtInlineEditSheet(
                     modifier = Modifier.testTag("reader-art-inline-edit-busy")
                 )
             }
-            // Paper-ink segmented control with two tabs.
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = palette.onBackground.copy(alpha = .06f),
-                contentColor = palette.onBackground,
-                modifier = Modifier.fillMaxWidth()
+
+            // Quick tweak pills
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    Modifier.padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    InlineEditTabButton(
-                        label = stringResource(R.string.reader_art_inline_tab_ai),
-                        selected = tab == InlineEditTab.AI,
-                        tag = "reader-art-inline-tab-ai",
-                        palette = palette,
-                        modifier = Modifier.weight(1f)
-                    ) { tab = InlineEditTab.AI }
-                    InlineEditTabButton(
-                        label = stringResource(R.string.reader_art_inline_tab_manual),
-                        selected = tab == InlineEditTab.MANUAL,
-                        tag = "reader-art-inline-tab-manual",
-                        palette = palette,
-                        modifier = Modifier.weight(1f)
-                    ) { tab = InlineEditTab.MANUAL }
-                }
-            }
-            if (tab == InlineEditTab.AI) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    inlineQuickTweaks.forEach { tweak ->
-                        val label = stringResource(tweak.labelRes)
-                        val value = stringResource(tweak.instructionRes)
-                        val active = instruction == value
-                        Surface(
-                            onClick = { instruction = value },
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (active) palette.accentContainer else palette.onBackground.copy(alpha = .07f),
-                            contentColor = if (active) palette.accent else palette.onBackground,
-                            modifier = Modifier.testTag("reader-art-inline-quick-$label")
-                        ) {
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
+                inlineQuickTweaks.forEach { tweak ->
+                    val label = stringResource(tweak.labelRes)
+                    val value = stringResource(tweak.instructionRes)
+                    val active = quickInstruction == value
+                    Surface(
+                        onClick = {
+                            if (active) {
+                                quickInstruction = ""
+                                selectedQuickChangesStyle = false
+                            } else {
+                                quickInstruction = value
+                                selectedQuickChangesStyle = tweak.changesStyle
+                            }
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (active) palette.accentContainer else palette.onBackground.copy(alpha = .07f),
+                        contentColor = if (active) palette.accent else palette.onBackground,
+                        modifier = Modifier.testTag("reader-art-inline-quick-$label")
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
                     }
                 }
-                OutlinedTextField(
-                    instruction,
-                    { instruction = it },
-                    placeholder = {
-                        Text(
-                            stringResource(R.string.reader_art_inline_ai_placeholder),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    },
-                    minLines = 3,
-                    maxLines = 5,
-                    enabled = !busy,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = palette.onBackground.copy(alpha = .04f),
-                        unfocusedContainerColor = palette.onBackground.copy(alpha = .04f),
-                        disabledContainerColor = palette.onBackground.copy(alpha = .04f),
-                        focusedBorderColor = palette.accent.copy(alpha = .55f),
-                        unfocusedBorderColor = palette.onBackground.copy(alpha = .10f),
-                        disabledBorderColor = palette.onBackground.copy(alpha = .08f),
-                        focusedTextColor = palette.onBackground,
-                        unfocusedTextColor = palette.onBackground,
-                        disabledTextColor = palette.onBackground.copy(alpha = .55f),
-                        cursorColor = palette.accent,
-                        focusedPlaceholderColor = palette.onBackground.copy(alpha = .45f),
-                        unfocusedPlaceholderColor = palette.onBackground.copy(alpha = .45f),
-                        disabledPlaceholderColor = palette.onBackground.copy(alpha = .35f)
-                    ),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp)
-                        .testTag("reader-art-inline-instruction")
+            }
+
+            // Chinese-first primary description editor
+            OutlinedTextField(
+                value = chineseDraft,
+                onValueChange = { chineseDraft = it },
+                label = { Text(stringResource(R.string.reader_art_inline_zh_label)) },
+                placeholder = {
+                    Text(
+                        stringResource(
+                            if (translating) R.string.reader_art_inline_zh_translating
+                            else R.string.reader_art_inline_zh_placeholder
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
+                minLines = 4,
+                maxLines = 8,
+                enabled = !busy,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = palette.onBackground.copy(alpha = .04f),
+                    unfocusedContainerColor = palette.onBackground.copy(alpha = .04f),
+                    focusedBorderColor = palette.accent.copy(alpha = .58f),
+                    unfocusedBorderColor = palette.onBackground.copy(alpha = .12f),
+                    focusedTextColor = palette.onBackground,
+                    unfocusedTextColor = palette.onBackground,
+                    cursorColor = palette.accent
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 128.dp)
+                    .testTag("reader-art-inline-zh-description")
+            )
+
+            if (!selectedQuickChangesStyle && !ReaderInlineArtPrompts.isStyleChangeInstruction(chineseDraft)) {
+                Text(
+                    text = stringResource(R.string.reader_art_inline_style_locked_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted
                 )
-                ComicPanelSettingRow(
-                    mode = panelMode,
-                    onSelect = { panelMode = it },
-                    ink = palette.onBackground,
-                    muted = palette.muted,
-                    accent = palette.accent,
-                    surfaceColor = palette.onBackground.copy(alpha = 0.045f),
-                    borderColor = palette.onBackground.copy(alpha = 0.10f),
-                    pickerContainerColor = palette.glassStrong,
-                    testTag = "inline-edit-panel-format-row"
+            }
+
+            ComicPanelSettingRow(
+                mode = panelMode,
+                onSelect = { panelMode = it },
+                ink = palette.onBackground,
+                muted = palette.muted,
+                accent = palette.accent,
+                surfaceColor = palette.onBackground.copy(alpha = 0.045f),
+                borderColor = palette.onBackground.copy(alpha = 0.10f),
+                pickerContainerColor = palette.glassStrong,
+                testTag = "inline-edit-panel-format-row"
+            )
+
+            // Primary action: Redraw with Chinese edit or quick instruction
+            Button(
+                onClick = {
+                    val quick = quickInstruction.trim()
+                    val zh = chineseDraft.trim()
+                    when {
+                        quick.isNotEmpty() -> onSubmitAi(quick, panelMode)
+                        zh.isNotEmpty() && onSubmitChinese != null -> onSubmitChinese(zh, negative, panelMode)
+                        zh.isNotEmpty() -> onSubmitManual(zh, negative, panelMode)
+                        else -> onSubmitAi("", panelMode)
+                    }
+                    onDismiss()
+                },
+                enabled = !busy,
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.accent,
+                    contentColor = palette.onAccent,
+                    disabledContainerColor = palette.onBackground.copy(alpha = .12f),
+                    disabledContentColor = palette.muted
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("reader-art-inline-zh-submit")
+            ) {
+                Text(stringResource(R.string.reader_art_inline_zh_submit), fontWeight = FontWeight.SemiBold)
+            }
+
+            // Default-collapsed Advanced English prompt disclosure
+            Surface(
+                onClick = { advancedExpanded = !advancedExpanded },
+                color = Color.Transparent,
+                contentColor = palette.onBackground.copy(alpha = .75f),
+                modifier = Modifier.fillMaxWidth().testTag("reader-art-inline-advanced-toggle")
+            ) {
+                Text(
+                    text = (if (advancedExpanded) "▾ " else "▸ ") +
+                        stringResource(R.string.reader_art_inline_advanced_en_toggle),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(vertical = 8.dp)
                 )
-                Button(
-                    onClick = { onSubmitAi(instruction, panelMode); onDismiss() },
-                    enabled = !busy,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accent,
-                        contentColor = palette.onAccent,
-                        disabledContainerColor = palette.onBackground.copy(alpha = .12f),
-                        disabledContentColor = palette.muted
-                    ),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .testTag("reader-art-inline-ai-submit")
-                ) {
-                    Text(stringResource(R.string.reader_art_inline_ai_submit), fontWeight = FontWeight.SemiBold)
-                }
-            } else {
+            }
+            if (advancedExpanded) {
                 OutlinedTextField(
-                    positive,
-                    { positive = it },
+                    positiveEn,
+                    { positiveEn = it },
                     label = { Text(stringResource(R.string.reader_art_inline_positive_label)) },
                     minLines = 3,
                     maxLines = 6,
                     enabled = !busy,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.accent.copy(alpha = .65f),
-                        focusedLabelColor = palette.accent,
-                        cursorColor = palette.accent
-                    ),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("reader-art-inline-positive")
                 )
-                Text(
-                    stringResource(R.string.reader_art_inline_manual_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.onBackground.copy(alpha = .65f)
-                )
-                Surface(
-                    onClick = { negativeExpanded = !negativeExpanded },
-                    color = Color.Transparent,
-                    contentColor = palette.onBackground.copy(alpha = .75f),
-                    modifier = Modifier.fillMaxWidth().testTag("reader-art-inline-negative-toggle")
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            (if (negativeExpanded) "▾ " else "▸ ") +
-                                stringResource(R.string.reader_art_inline_negative_toggle),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-                if (negativeExpanded) {
-                    OutlinedTextField(
-                        negative,
-                        { negative = it },
-                        label = { Text(stringResource(R.string.reader_art_inline_negative_label)) },
-                        singleLine = true,
-                        enabled = !busy,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = palette.accent.copy(alpha = .65f),
-                            focusedLabelColor = palette.accent,
-                            cursorColor = palette.accent
-                        ),
-                        modifier = Modifier.fillMaxWidth().testTag("reader-art-inline-negative")
-                    )
-                }
-                ComicPanelSettingRow(
-                    mode = panelMode,
-                    onSelect = { panelMode = it },
-                    ink = palette.onBackground,
-                    muted = palette.muted,
-                    accent = palette.accent,
-                    surfaceColor = palette.onBackground.copy(alpha = 0.045f),
-                    borderColor = palette.onBackground.copy(alpha = 0.10f),
-                    pickerContainerColor = palette.glassStrong,
-                    testTag = "inline-edit-manual-panel-format-row"
+                OutlinedTextField(
+                    negative,
+                    { negative = it },
+                    label = { Text(stringResource(R.string.reader_art_inline_negative_label)) },
+                    singleLine = true,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("reader-art-inline-negative")
                 )
                 Button(
-                    onClick = { onSubmitManual(positive, negative, panelMode); onDismiss() },
-                    enabled = !busy && positive.isNotBlank(),
+                    onClick = { onSubmitManual(positiveEn, negative, panelMode); onDismiss() },
+                    enabled = !busy && positiveEn.isNotBlank(),
                     shape = RoundedCornerShape(999.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accent,
-                        contentColor = palette.onAccent,
-                        disabledContainerColor = palette.onBackground.copy(alpha = .12f),
-                        disabledContentColor = palette.muted
-                    ),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .testTag("reader-art-inline-manual-submit")
+                    modifier = Modifier.fillMaxWidth().testTag("reader-art-inline-manual-submit")
                 ) {
-                    Text(stringResource(R.string.reader_art_inline_manual_submit), fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.reader_art_inline_manual_submit))
                 }
             }
-            if (busy) {
-                Text(
-                    stringResource(R.string.reader_art_inline_working),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.onBackground.copy(alpha = .65f)
-                )
-            }
         }
-    }
-}
-
-@Composable
-private fun InlineEditTabButton(
-    label: String,
-    selected: Boolean,
-    tag: String,
-    palette: ReaderPalette,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        color = if (selected) palette.accentContainer else Color.Transparent,
-        contentColor = if (selected) palette.accent else palette.onBackground.copy(alpha = .7f),
-        modifier = modifier.testTag(tag).semantics { this.selected = selected }
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 9.dp)
-        )
     }
 }

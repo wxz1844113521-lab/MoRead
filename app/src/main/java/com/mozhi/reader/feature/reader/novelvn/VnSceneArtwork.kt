@@ -9,7 +9,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -34,7 +33,7 @@ internal fun VnSceneArtwork(
     BoxWithConstraints(modifier.background(Color(0xFF172329))) {
         Crossfade(beat?.backgroundPath, animationSpec = tween(if (motion) 550 else 0), label = "vn-background") { path ->
             if (!path.isNullOrBlank()) AsyncImage(File(path), null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clickable { onImageClick(path) })
+                modifier = Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF30484B), Color(0xFF15232E), Color(0xFF0E161B)))))
         }
         val wideLayout = maxWidth > maxHeight * 1.2f
@@ -111,6 +110,6 @@ private fun VnActorImage(actor: NovelVnActor, motion: Boolean, onImageClick: (St
         tween(if (motion) 260 else 0), label = "vn-expression") { bitmap ->
         if (bitmap != null) Image(bitmap, actor.name, contentScale = ContentScale.Fit,
             alignment = Alignment.BottomCenter, colorFilter = ColorFilter.colorMatrix(matrix),
-            modifier = Modifier.fillMaxSize().clickable { onImageClick(actor.spritePath) })
+            modifier = Modifier.fillMaxSize())
     }
 }

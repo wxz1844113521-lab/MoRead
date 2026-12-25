@@ -7,19 +7,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import com.mozhi.reader.ai.media.ImageRecipe
+import com.mozhi.reader.ai.media.ImageRecipeCodec
+import com.mozhi.reader.ai.media.LookSpec
 import com.mozhi.reader.ai.media.ReaderInlineArtPrompts
+import com.mozhi.reader.ai.media.ReferenceKind
+import com.mozhi.reader.ai.media.ReferenceSpec
+import com.mozhi.reader.ai.media.StyleSpec
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.media.ImageApiSettings
+import com.mozhi.reader.core.media.ImagePurpose
 import com.mozhi.reader.ui.theme.MoReadTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -59,96 +66,87 @@ class ReaderArtInlineEditTest {
         assertFalse(ReaderInlineArtPrompts.requiresTranslation(v45, "1girl, snow"))
     }
 
-    @Test fun inlineRecipeDropsChannelBindingAndUsesEditedPrompt() {
-        val art = IllustrationEntity(
-            id = 1L, bookId = 2L, imagePath = "a.png", prompt = "old",
-            recipeJson = "{}", createdAt = 1L
+    @Test fun inlineRecipePreservesStyleAndRefsByDefaultAndClearsOnStyleSwap() {
+        val baseRecipe = ImageRecipe(
+            style = StyleSpec(
+                presetId = "watercolor-01",
+                natural = "soft watercolor",
+                tags = "watercolor, delicate ink",
+                negative = "bad hands",
+                fixedPositive = "masterpiece, ink wash",
+                referenceIds = listOf("style-ref-1")
+            ),
+            purpose = ImagePurpose.INLINE,
+            cast = listOf(LookSpec(id = "look-1", characterKey = "lin", name = "Lin")),
+            references = listOf(ReferenceSpec(assetId = "char-ref-1", kind = ReferenceKind.CHARACTER, characterKey = "lin")),
+            generationChannelPresetId = "nai-v5-preset",
+            generationChannelBound = true,
+            generationChannelConfigHash = "hash-123"
         )
-        val recipe = ReaderInlineArtPrompts.inlineRecipeFor(art, "1girl, snow", "lowres")
-        assertEquals("1girl, snow", recipe.promptOverride)
-        assertEquals("lowres", recipe.style.negative)
-        assertTrue(recipe.exactRequest)
-        assertTrue(recipe.cast.isEmpty())
-        assertTrue(recipe.references.isEmpty())
-        assertFalse(recipe.automaticRouting)
-        assertEquals(null, recipe.generationChannelPresetId)
+        val art = IllustrationEntity(
+            id = 1L, bookId = 2L, imagePath = "a.png", prompt = "1girl, snow",
+            recipeJson = ImageRecipeCodec.encode(baseRecipe), createdAt = 1L
+        )
+        val kept = ReaderInlineArtPrompts.inlineRecipeFor(art, "1girl, night", "lowres", preserveStyleAndRefs = true)
+        assertEquals("1girl, night", kept.promptOverride)
+        assertEquals("lowres", kept.style.negative)
+        assertEquals(listOf("style-ref-1"), kept.style.referenceIds)
+        assertEquals("masterpiece, ink wash", kept.style.fixedPositive)
+        assertEquals(1, kept.cast.size)
+        assertEquals(1, kept.references.size)
+        assertEquals("nai-v5-preset", kept.generationChannelPresetId)
+        assertTrue(kept.generationChannelBound)
+        assertEquals("hash-123", kept.generationChannelConfigHash)
+
+        val swapped = ReaderInlineArtPrompts.inlineRecipeFor(art, "1girl, oil painting", "lowres", preserveStyleAndRefs = false)
+        assertTrue(swapped.style.referenceIds.isEmpty())
+        assertEquals("", swapped.style.fixedPositive)
+        assertTrue(swapped.cast.isEmpty())
+        assertTrue(swapped.references.isEmpty())
+        assertNull(swapped.generationChannelPresetId)
+        assertFalse(swapped.generationChannelBound)
     }
 
     private fun render(content: @Composable () -> Unit) {
         compose.setContent { MoReadTheme { Box(Modifier.fillMaxSize()) { content() } } }
     }
 
-    @Test fun sheetForwardsManualEditAndDismisses() {
-        var manual: Pair<String, String>? = null
+    @Test fun chineseFirstSheetLoadsDescriptionAndSubmitsChineseOrAdvancedManual() {
+        var chineseSubmitted: Pair<String, String>? = null
+        var manualSubmitted: Pair<String, String>? = null
         var dismissed = 0
         render {
             ReaderArtInlineEditSheet(
                 art = art(), palette = palette, busy = false,
                 onDismiss = { dismissed++ },
-                onSubmitManual = { positive, negative, _ -> manual = positive to negative },
-                onSubmitAi = { _, _ -> }
+                onSubmitManual = { positive, negative, _ -> manualSubmitted = positive to negative },
+                onSubmitAi = { _, _ -> },
+                loadChineseDescription = { "雪夜里的白发少女站在廊灯下" },
+                onSubmitChinese = { zh, neg, _ -> chineseSubmitted = zh to neg }
             )
         }
         compose.onNodeWithTag("reader-art-inline-edit-sheet").assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-inline-tab-ai").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag("reader-art-inline-zh-description").assertIsDisplayed()
         compose.onNodeWithTag("reader-art-inline-positive").assertDoesNotExist()
-        compose.onNodeWithTag("reader-art-inline-tab-manual").performClick()
+        compose.onNodeWithTag("reader-art-inline-zh-description").performTextReplacement("雪夜里微笑的白发少女")
+        compose.onNodeWithTag("reader-art-inline-zh-submit").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals("雪夜里微笑的白发少女" to "", chineseSubmitted)
+            assertEquals(1, dismissed)
+        }
+
+        // Expand advanced English prompt section
+        compose.onNodeWithTag("reader-art-inline-advanced-toggle").performScrollTo().performClick()
         compose.onNodeWithTag("reader-art-inline-positive").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-inline-negative").assertDoesNotExist()
-        compose.onNodeWithTag("reader-art-inline-positive").performTextReplacement("1girl, night rain （去备注）")
-        compose.onNodeWithTag("reader-art-inline-negative-toggle").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-art-inline-positive").performTextReplacement("1girl, night rain")
         compose.onNodeWithTag("reader-art-inline-negative").performScrollTo().performTextReplacement("lowres")
         compose.onNodeWithTag("reader-art-inline-manual-submit").performScrollTo().performClick()
         compose.runOnIdle {
-            assertEquals("1girl, night rain （去备注）" to "lowres", manual)
-            assertEquals(1, dismissed)
+            assertEquals("1girl, night rain" to "lowres", manualSubmitted)
         }
     }
 
-    @Test fun sheetSwitchesTabsWithoutSubmitting() {
-        var manual = 0
-        var ai = 0
-        render {
-            ReaderArtInlineEditSheet(
-                art = art(), palette = palette, busy = false,
-                onDismiss = {},
-                onSubmitManual = { _, _, _ -> manual++ },
-                onSubmitAi = { _, _ -> ai++ }
-            )
-        }
-        compose.onNodeWithTag("reader-art-inline-instruction").assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-inline-ai-submit").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-inline-tab-manual").performClick()
-        compose.onNodeWithTag("reader-art-inline-tab-manual").assertIsSelected()
-        compose.onNodeWithTag("reader-art-inline-manual-submit").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-inline-tab-ai").performClick()
-        compose.onNodeWithTag("reader-art-inline-tab-ai").assertIsSelected()
-        compose.runOnIdle {
-            assertEquals(0, manual)
-            assertEquals(0, ai)
-        }
-    }
-
-    @Test fun aiSubmitWorksWithoutFillingInstruction() {
-        var submitted: String? = null
-        var dismissed = 0
-        render {
-            ReaderArtInlineEditSheet(
-                art = art(), palette = palette, busy = false,
-                onDismiss = { dismissed++ },
-                onSubmitManual = { _, _, _ -> },
-                onSubmitAi = { text, _ -> submitted = text }
-            )
-        }
-        compose.onNodeWithTag("reader-art-inline-tab-ai").assertIsSelected()
-        compose.onNodeWithTag("reader-art-inline-ai-submit").performScrollTo().performClick()
-        compose.runOnIdle {
-            assertEquals("", submitted)
-            assertEquals(1, dismissed)
-        }
-    }
-
-    @Test fun sheetQuickChipFillsInstructionAndForwardsAiTweak() {
+    @Test fun sheetQuickChipForwardsAiTweak() {
         var submitted = ""
         var dismissed = 0
         render {
@@ -159,9 +157,8 @@ class ReaderArtInlineEditTest {
                 onSubmitAi = { text, _ -> submitted = text }
             )
         }
-        compose.onNodeWithTag("reader-art-inline-quick-换特写").performScrollTo().performClick()
-        compose.onNodeWithTag("reader-art-inline-instruction").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("reader-art-inline-ai-submit").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-art-inline-quick-换表情").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-art-inline-zh-submit").performScrollTo().performClick()
         compose.runOnIdle {
             assertTrue(submitted.isNotBlank())
             assertEquals(1, dismissed)

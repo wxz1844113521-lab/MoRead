@@ -3,6 +3,7 @@ package com.mozhi.reader.feature.reader
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.media.AiMediaGenerationService
 import com.mozhi.reader.ai.media.ComicPanelMode
 import com.mozhi.reader.ai.media.ComicPanelPromptSupport
@@ -57,6 +58,37 @@ class ReaderInlineArtController @Inject constructor(
     val messages: SharedFlow<UiText> = _messages.asSharedFlow()
 
     private val jobs = ConcurrentHashMap<Long, Job>()
+    private val zhDraftCache = ConcurrentHashMap<String, String>()
+
+    /** Returns cached Chinese description, or translates legacy English prompts once and caches the result. */
+    suspend fun loadOrTranslateChineseDescription(art: IllustrationEntity): String {
+        val raw = art.prompt.trim()
+        if (raw.isEmpty()) return ""
+        if (raw.containsHan()) return raw
+        val key = ReaderInlineArtPrompts.chineseDraftCacheKey(art)
+        zhDraftCache[key]?.let { return it }
+        val translated = runCatching { promptComposer.translateToChinese(raw) }.getOrNull()?.trim().orEmpty()
+        if (translated.isNotEmpty()) {
+            zhDraftCache[key] = translated
+            return translated
+        }
+        return raw
+    }
+
+    /** Submits a user-edited Chinese description: sends directly to V5 or translates silently for English models. */
+    fun editChineseInPlace(
+        bookId: Long,
+        art: IllustrationEntity,
+        chineseDescription: String,
+        editedNegative: String,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+    ) = launchInPlace(art) {
+        val clean = chineseDescription.trim()
+        if (clean.isNotEmpty()) {
+            zhDraftCache[ReaderInlineArtPrompts.chineseDraftCacheKey(art)] = clean
+        }
+        performPromptEdit(bookId, art, clean, editedNegative, panelMode)
+    }
 
     fun redrawInPlace(bookId: Long, art: IllustrationEntity) = launchInPlace(art) {
         performRedraw(bookId, art)
@@ -156,9 +188,10 @@ class ReaderInlineArtController @Inject constructor(
             promptComposer.revise(basePrompt, advice, planSettings = settings)
         )
         if (rewritten.isBlank()) throw BlankInlinePromptException()
+        val preserveStyle = !ReaderInlineArtPrompts.isStyleChangeInstruction(userInstruction)
         val savedNegative = ImageRecipeCodec.decode(art.recipeJson)?.style?.negative.orEmpty()
         val negative = normalizePrompt(savedNegative, settings, negative = true)
-        generateAndReplace(bookId, art, rewritten, negative.takeIf(String::isNotBlank), panelMode)
+        generateAndReplace(bookId, art, rewritten, negative.takeIf(String::isNotBlank), panelMode, preserveStyle)
     }
 
     internal suspend fun normalizePrompt(raw: String, settings: ImageApiSettings, negative: Boolean): String {
@@ -179,7 +212,8 @@ class ReaderInlineArtController @Inject constructor(
         art: IllustrationEntity,
         positive: String,
         negative: String?,
-        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE,
+        preserveStyleAndRefs: Boolean = true
     ) {
         val settings = settingsStore.current()
         val finalPositive = ComicPanelPromptSupport.injectComicPromptStructure(
@@ -188,7 +222,7 @@ class ReaderInlineArtController @Inject constructor(
             useTags = !settings.model.contains("gpt", ignoreCase = true) && !settings.model.contains("gemini", ignoreCase = true),
             novelAiV5 = ComicPanelPromptSupport.isNovelAiV5(settings)
         )
-        val recipe = ReaderInlineArtPrompts.inlineRecipeFor(art, finalPositive, negative, panelMode)
+        val recipe = ReaderInlineArtPrompts.inlineRecipeFor(art, finalPositive, negative, panelMode, preserveStyleAndRefs)
         val candidate = media.generateIllustration(
             bookId = bookId,
             chapterIndex = art.chapterIndex,

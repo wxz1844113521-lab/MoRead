@@ -115,6 +115,8 @@ data class StageSettings(
     val novelMotion: Boolean = true,
     val novelEnsemble: Boolean = true,
     val novelTextSize: Float = 18f,
+    /** 开启自动翻拍时等待当前句语音播完并预加载后续句。 */
+    val novelVoiceFollow: Boolean = false,
     /** 旁白默认合句；对白、心声与版式特写仍按原拍演出。 */
     val narrationRhythm: StageNarrationRhythm = StageNarrationRhythm.MERGE,
     /** 全屏演出：隐藏顶栏与底栏，全屏点按都走下一拍；上滑呼出工具栏，几秒不碰自己淡出。 */

@@ -14,10 +14,6 @@ import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -27,7 +23,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.datastore.StageSettings
-import com.mozhi.reader.feature.reader.stage.stageGestures
 
 internal val VnSage = Color(0xFFC1D9C5)
 internal val VnInk = Color(0xFF10201D)
@@ -43,33 +38,39 @@ internal fun VnReadingStage(
     isSpeaking: Boolean = false, versionLabel: String? = null, onTune: (() -> Unit)? = null
 ) {
     val beat = state.currentBeat
-    BoxWithConstraints(Modifier.fillMaxSize().testTag("vn-stage").stageGestures(
-        onAdvance = { if (chrome.dialogueVisible) onAdvance() else chrome.restoreDialogue() },
+    val previewableArtwork = beat?.cgPath?.takeIf(String::isNotBlank) ?: beat?.backgroundPath?.takeIf(String::isNotBlank)
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("vn-stage").vnStageGestures(
         onPrevious = { if (chrome.dialogueVisible) onPrevious() else chrome.restoreDialogue() },
+        onAdvance = { if (chrome.dialogueVisible) onAdvance() else chrome.restoreDialogue() },
+        onLongPressArtwork = {
+            if (chrome.dialogueVisible && previewableArtwork != null && !state.loading && !state.needsStartChoice) {
+                onCg(previewableArtwork)
+            }
+        },
         onSwipeUp = chrome::revealTools,
-        onExit = onHideDialogue,
-        onSkipping = { if (it) chrome.revealTools() }
+        onSwipeDown = onHideDialogue
     )) {
         val wideLayout = maxWidth > maxHeight * 1.2f
         val dialogueWidthFraction = if (wideLayout) .62f else 1f
         val dialogueMaxWidth = if (wideLayout) 720.dp else 860.dp
         val dialogueAlignment = if (wideLayout) Alignment.BottomEnd else Alignment.BottomCenter
-        var zoomPath by remember { mutableStateOf<String?>(null) }
-        VnSceneArtwork(beat, settings.novelEnsemble, motion, Modifier.fillMaxSize(), onImageClick = { zoomPath = it })
-        zoomPath?.let { path ->
-            com.mozhi.reader.feature.illustration.ImageZoomDialog(path) { zoomPath = null }
-        }
+        VnSceneArtwork(beat, settings.novelEnsemble, motion, Modifier.fillMaxSize())
         val panelHeight = maxHeight * if (wideLayout) .48f else .42f
         AnimatedVisibility(chrome.toolsVisible, Modifier.align(if (wideLayout) Alignment.TopEnd else Alignment.TopCenter)
             .widthIn(max = if (wideLayout) 520.dp else maxWidth).fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(8.dp).testTag("vn-tools"), enter = fadeIn(), exit = fadeOut()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(color = Color(0xD9162326), shape = RoundedCornerShape(28.dp), border = BorderStroke(.5.dp, Color.White.copy(alpha = .18f))) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onExit) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.vn_return_reader), tint = Color.White) }
                         Text(state.chapterTitle.ifBlank { state.bookTitle }, Modifier.weight(1f), color = Color.White,
                             style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (previewableArtwork != null && !state.loading && !state.needsStartChoice) {
+                            IconButton({ onCg(previewableArtwork) }, Modifier.testTag("vn-view-artwork")) {
+                                Icon(Icons.Outlined.Photo, stringResource(R.string.vn_view_artwork), tint = VnSage)
+                            }
+                        }
                         IconButton(onFullscreen, Modifier.testTag("vn-fullscreen")) {
                             Icon(if (settings.novelFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
                                 stringResource(if (settings.novelFullscreen) R.string.vn_leave_fullscreen else R.string.vn_enter_fullscreen), tint = VnSage)
@@ -82,20 +83,7 @@ internal fun VnReadingStage(
                 val location = listOf(beat?.place.orEmpty(), beat?.time.orEmpty()).filter(String::isNotBlank).joinToString(" · ")
                 if (location.isNotBlank()) VnSceneLabel(location)
                 if (state.readOnlyPreview) VnSceneLabel(stringResource(R.string.wb_preview_readonly))
-                if (state.positionEstimated) VnSceneLabel(stringResource(R.string.vn_position_estimated))
-                if (!state.hasStageMarks && beat != null) TextButton(onClick = onSettings,
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFE5C58B))) {
-                    Icon(Icons.Outlined.Info, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.vn_unmarked_hint), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
                 if (artNotice != null) TextButton(onClick = onSettings, colors = ButtonDefaults.textButtonColors(contentColor = VnSage)) { Text(artNotice) }
-                if (chrome.dialogueVisible && beat?.cgPath != null && !state.loading && !state.needsStartChoice) {
-                    FilledTonalButton({ onCg(beat.cgPath) }, Modifier.align(Alignment.End),
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xCC18282B), contentColor = VnSage)) {
-                        Icon(Icons.Outlined.Photo, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.vn_view_cg))
-                    }
-                }
             }
         }
         if (!chrome.toolsVisible) {
@@ -105,12 +93,6 @@ internal fun VnReadingStage(
                 FilledIconButton(chrome::revealTools, Modifier.size(48.dp).testTag("vn-reveal-tools"), shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0x9C152024), contentColor = VnSage)) {
                     Icon(Icons.Outlined.MoreHoriz, stringResource(R.string.vn_show_tools))
-                }
-                if (chrome.dialogueVisible && beat?.cgPath != null && !state.loading && !state.needsStartChoice) {
-                    FilledIconButton({ onCg(beat.cgPath) }, shape = CircleShape,
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC18282B), contentColor = VnSage)) {
-                        Icon(Icons.Outlined.Photo, stringResource(R.string.vn_view_cg))
-                    }
                 }
             }
         }

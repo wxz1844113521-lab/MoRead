@@ -13,6 +13,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import com.mozhi.reader.core.datastore.StageSettings
+import com.mozhi.reader.core.speech.AmbientAudioCoordinator
+import com.mozhi.reader.core.speech.AmbientOwner
 import com.mozhi.reader.core.stage.StageAtmosphere
 import com.mozhi.reader.core.stage.sound.StageSoundCue
 import com.mozhi.reader.core.stage.sound.StageSoundMatcher
@@ -28,20 +30,38 @@ internal class StageSoundController(private val context: Context) {
     private var enabled = false
     private var cues = true
     private var resumed = true
+    private var speechActive = false
+    private var yieldedToTheater = false
+    private var customAudioPath = ""
     private var scene = StageSoundScene()
     private var ambience = 0.7f
     private var music = 0.45f
     private val handler = Handler(Looper.getMainLooper())
 
-    fun configure(enabled: Boolean, cues: Boolean, ambience: Float, music: Float) {
+    init {
+        AmbientAudioCoordinator.registerStage {
+            yieldedToTheater = true
+            player?.stop()
+        }
+    }
+
+    fun configure(enabled: Boolean, cues: Boolean, ambience: Float, music: Float, customAudioPath: String = "") {
         this.cues = cues
         this.ambience = ambience
         this.music = music
+        this.customAudioPath = customAudioPath
         player?.setVolumes(ambience, music)
+        player?.setCustomAudioPath(customAudioPath)
         if (enabled != this.enabled) {
             this.enabled = enabled
+            if (enabled) yieldedToTheater = false
             refresh()
         }
+    }
+
+    fun setSpeechActive(speaking: Boolean) {
+        speechActive = speaking
+        player?.setSpeechActive(speaking)
     }
 
     fun setScene(next: StageSoundScene) {
@@ -51,11 +71,13 @@ internal class StageSoundController(private val context: Context) {
 
     fun onResume() {
         resumed = true
+        if (enabled) yieldedToTheater = false
         refresh()
     }
 
     fun onPause() {
         resumed = false
+        AmbientAudioCoordinator.release(AmbientOwner.STAGE)
         refresh()
     }
 
@@ -70,6 +92,8 @@ internal class StageSoundController(private val context: Context) {
 
     fun release() {
         handler.removeCallbacksAndMessages(null)
+        AmbientAudioCoordinator.registerStage(null)
+        AmbientAudioCoordinator.release(AmbientOwner.STAGE)
         // 播放器释放要等音频线程写完最后一块（最多一秒多），放到后台线程，退出演出不卡主线程。
         val p = player ?: return
         player = null
@@ -77,12 +101,16 @@ internal class StageSoundController(private val context: Context) {
     }
 
     private fun refresh() {
-        if (enabled && resumed) {
+        if (enabled && resumed && !yieldedToTheater) {
+            AmbientAudioCoordinator.acquire(AmbientOwner.STAGE)
             val p = player ?: StageSoundPlayer(context).also { player = it }
             p.setVolumes(ambience, music)
+            p.setSpeechActive(speechActive)
+            p.setCustomAudioPath(customAudioPath)
             p.setScene(scene)
             p.start()
         } else {
+            AmbientAudioCoordinator.release(AmbientOwner.STAGE)
             player?.stop()
         }
     }
@@ -112,9 +140,19 @@ internal fun rememberStageSound(): StageSoundController {
 
 /** 设置与场景 → 声音：开关、音量随设置；环境声与配乐随当前拍所在的场景（不前瞻，与布景同一份场景）。 */
 @Composable
-internal fun StageSoundBinding(sound: StageSoundController, settings: StageSettings, chapter: StageChapter, index: Int) {
-    LaunchedEffect(sound, settings.sound, settings.soundCues, settings.ambienceVolume, settings.musicVolume) {
-        sound.configure(settings.sound, settings.soundCues, settings.ambienceVolume, settings.musicVolume)
+internal fun StageSoundBinding(
+    sound: StageSoundController,
+    settings: StageSettings,
+    chapter: StageChapter,
+    index: Int,
+    speechActive: Boolean = false,
+    customAudioPath: String = ""
+) {
+    LaunchedEffect(sound, settings.sound, settings.soundCues, settings.ambienceVolume, settings.musicVolume, customAudioPath) {
+        sound.configure(settings.sound, settings.soundCues, settings.ambienceVolume, settings.musicVolume, customAudioPath)
+    }
+    LaunchedEffect(sound, speechActive) {
+        sound.setSpeechActive(speechActive)
     }
     val scene = remember(chapter.script, index) { StageAtmosphere.sceneAt(chapter.script.scenes, index) }
     val soundScene = remember(scene, chapter.script.era) { StageSoundMatcher.of(scene, chapter.script.era) }

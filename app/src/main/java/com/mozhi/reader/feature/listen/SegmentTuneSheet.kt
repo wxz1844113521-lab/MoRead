@@ -76,7 +76,9 @@ fun SegmentTuneSheet(
     takes: List<SegmentVoiceTake> = emptyList(),
     adoptedTakeIndex: Int = takes.lastIndex,
     onPreviewTake: (SegmentVoiceTake) -> Unit = {},
-    onAdoptTake: (Int, SegmentVoiceTake) -> Unit = { _, _ -> }
+    onAdoptTake: (Int, SegmentVoiceTake) -> Unit = { _, _ -> },
+    initialPronunciationOverride: String = "",
+    onRevoiceWithPronunciation: ((roleId: Long?, instruction: String, pronunciation: String) -> Unit)? = null
 ) {
     MoReadBottomSheet(
         onDismissRequest = {
@@ -98,7 +100,9 @@ fun SegmentTuneSheet(
             takes = takes,
             adoptedTakeIndex = adoptedTakeIndex,
             onPreviewTake = onPreviewTake,
-            onAdoptTake = onAdoptTake
+            onAdoptTake = onAdoptTake,
+            initialPronunciationOverride = initialPronunciationOverride,
+            onRevoiceWithPronunciation = onRevoiceWithPronunciation
         )
     }
 }
@@ -118,10 +122,14 @@ fun SegmentTuneContent(
     takes: List<SegmentVoiceTake> = emptyList(),
     adoptedTakeIndex: Int = takes.lastIndex,
     onPreviewTake: (SegmentVoiceTake) -> Unit = {},
-    onAdoptTake: (Int, SegmentVoiceTake) -> Unit = { _, _ -> }
+    onAdoptTake: (Int, SegmentVoiceTake) -> Unit = { _, _ -> },
+    initialPronunciationOverride: String = "",
+    onRevoiceWithPronunciation: ((roleId: Long?, instruction: String, pronunciation: String) -> Unit)? = null
 ) {
     var selectedRoleId by remember(originalText, initialRoleId) { mutableStateOf(initialRoleId) }
     var instruction by remember(originalText, initialInstruction) { mutableStateOf(initialInstruction) }
+    var pronunciation by remember(originalText, initialPronunciationOverride) { mutableStateOf(initialPronunciationOverride) }
+    var pronunciationExpanded by remember(originalText) { mutableStateOf(initialPronunciationOverride.isNotBlank()) }
     var showSpeakerWheel by remember { mutableStateOf(false) }
     var viewingTakeIndex by remember(originalText, takes.size, adoptedTakeIndex) {
         mutableIntStateOf(adoptedTakeIndex.coerceIn(0, (takes.size - 1).coerceAtLeast(0)))
@@ -268,6 +276,34 @@ fun SegmentTuneContent(
             )
         }
 
+        // Default-collapsed pronunciation override (TTS only, never mutates book text)
+        Surface(
+            onClick = { pronunciationExpanded = !pronunciationExpanded },
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = (if (pronunciationExpanded) "▾ " else "▸ ") + stringResource(R.string.tune_pronunciation_toggle),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+            )
+        }
+        if (pronunciationExpanded) {
+            OutlinedTextField(
+                value = pronunciation,
+                onValueChange = { if (!isWorking) pronunciation = it },
+                placeholder = { Text(stringResource(R.string.tune_pronunciation_placeholder)) },
+                supportingText = { Text(stringResource(R.string.tune_pronunciation_hint)) },
+                minLines = 1,
+                maxLines = 3,
+                enabled = !isWorking,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         if (isWorking) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -298,7 +334,15 @@ fun SegmentTuneContent(
             }
         } else {
             Button(
-                onClick = { onRevoice(selectedRoleId, instruction.trim()) },
+                onClick = {
+                    val trimmedInst = instruction.trim()
+                    val trimmedPron = pronunciation.trim()
+                    if (onRevoiceWithPronunciation != null) {
+                        onRevoiceWithPronunciation(selectedRoleId, trimmedInst, trimmedPron)
+                    } else {
+                        onRevoice(selectedRoleId, trimmedInst)
+                    }
+                },
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(vertical = 12.dp),
                 modifier = Modifier.fillMaxWidth()

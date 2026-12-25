@@ -44,26 +44,26 @@ fun TheaterListenBottomRows(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Single-line dual toggle for Natural / Theater delivery style.
+        // Single-line compact glass toggle for Natural / Theater delivery style.
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF1A1918).copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF1A1918).copy(alpha = 0.82f),
+            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = stringResource(R.string.theater_narration_style_label),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFF3F1EC).copy(alpha = 0.86f),
+                    color = Color(0xFFF3F1EC).copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -71,7 +71,7 @@ fun TheaterListenBottomRows(
                 Surface(
                     shape = CircleShape,
                     color = Color.White.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f))
                 ) {
                     Row(
                         modifier = Modifier.padding(2.dp),
@@ -91,20 +91,6 @@ fun TheaterListenBottomRows(
                 }
             }
         }
-        Text(
-            text = stringResource(
-                if (settings.narrationStyle == NarrationStyle.NATURAL) {
-                    R.string.theater_narration_style_natural_desc
-                } else {
-                    R.string.theater_narration_style_theater_desc
-                }
-            ) + " · " + stringResource(R.string.theater_narration_style_hint),
-            style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFFF3F1EC).copy(alpha = 0.54f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
 
         // Single-line collapsed ambient bed entry ("Off" or "Light rain · 25%").
         val ambientText = theaterAmbientSummary(settings, activeAmbientScene)
@@ -112,10 +98,10 @@ fun TheaterListenBottomRows(
             settings.ambientScene != TheaterAmbientScene.OFF
         Surface(
             onClick = onOpenAmbient,
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF1A1918).copy(alpha = 0.88f),
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF1A1918).copy(alpha = 0.82f),
             border = BorderStroke(
-                1.dp,
+                0.8.dp,
                 if (ambientOn) Color(0xFFE0C48A).copy(alpha = 0.42f)
                 else Color.White.copy(alpha = 0.14f)
             ),
@@ -124,7 +110,7 @@ fun TheaterListenBottomRows(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -178,7 +164,7 @@ private fun StyleToggleSegment(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
         )
     }
 }

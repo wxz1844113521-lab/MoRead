@@ -313,12 +313,15 @@ class NovelVnViewModel @Inject constructor(
         return null
     }
 
-    fun currentSpeakable(): Pair<String, String?>? {
-        val beat = mutableState.value.currentBeat ?: return null
-        val text = beat.text.trim()
-        if (text.isEmpty()) return null
-        return text to beat.speaker
-    }
+    fun currentSpeakable(): Pair<String, String?>? =
+        mutableState.value.currentBeat?.let { b -> b.text.trim().takeIf(String::isNotEmpty)?.to(b.speaker) }
+
+    fun upcomingSpeakables(count: Int = 2): List<Pair<String, String?>> =
+        com.mozhi.reader.core.novel.VnAutoAdvancePolicy
+            .prefetchIndices(mutableState.value.currentBeatIndex, mutableState.value.beats.size, count)
+            .mapNotNull { idx ->
+                mutableState.value.beats.getOrNull(idx)?.let { b -> b.text.trim().takeIf(String::isNotEmpty)?.to(b.speaker) }
+            }
 
     fun retryMark() {
         if (isPreview) return
@@ -508,6 +511,7 @@ class NovelVnViewModel @Inject constructor(
     fun setMotion(enabled: Boolean) { updateStageSettings { it.copy(novelMotion = enabled) } }
     fun setEnsemble(enabled: Boolean) { updateStageSettings { it.copy(novelEnsemble = enabled) } }
     fun setTextSize(size: Float) { updateStageSettings { it.copy(novelTextSize = size).normalized() } }
+    fun setVoiceFollow(enabled: Boolean) { updateStageSettings { it.copy(novelVoiceFollow = enabled) } }
 
     fun setTypingSpeed(speed: Float) {
         updateStageSettings { it.copy(typingSpeed = speed).normalized() }

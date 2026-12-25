@@ -39,8 +39,12 @@ import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.res.stringResource
+import com.mozhi.reader.core.speech.filterVoicesForProvider
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -110,6 +114,8 @@ data class TtsVoiceLibraryUiState(
     val selectedTag: String? = null,
     val pinnedOnly: Boolean = false,
     val genderFilter: String? = null,
+    val showAllProviders: Boolean = false,
+    val activeProviderName: String = "",
     val previewingVoiceId: Long? = null,
     /** 听书当前用的 AI 音色 ID，用来在列表上标出「默认」。 */
     val defaultVoiceId: String = "",
@@ -121,6 +127,7 @@ private data class VoiceFilters(
     val selectedTag: String?,
     val pinnedOnly: Boolean,
     val genderFilter: String?,
+    val showAllProviders: Boolean,
     val previewingVoiceId: Long?,
     val message: UiText?
 )
@@ -137,6 +144,7 @@ class TtsVoiceLibraryViewModel @Inject constructor(
     private val selectedTag = MutableStateFlow<String?>(null)
     private val pinnedOnly = MutableStateFlow(false)
     private val genderFilter = MutableStateFlow<String?>(null)
+    private val showAllProviders = MutableStateFlow(false)
     private val previewingVoiceId = MutableStateFlow<Long?>(null)
     private val message = MutableStateFlow<UiText?>(null)
     private var player: MediaPlayer? = null
@@ -145,10 +153,10 @@ class TtsVoiceLibraryViewModel @Inject constructor(
         search,
         selectedTag,
         pinnedOnly,
-        genderFilter,
+        combine(genderFilter, showAllProviders) { g, all -> g to all },
         combine(previewingVoiceId, message) { previewing, note -> previewing to note }
-    ) { query, tag, onlyPinned, gender, (previewing, note) ->
-        VoiceFilters(query, tag, onlyPinned, gender, previewing, note)
+    ) { query, tag, onlyPinned, (gender, allProviders), (previewing, note) ->
+        VoiceFilters(query, tag, onlyPinned, gender, allProviders, previewing, note)
     }
 
     val uiState = combine(
@@ -156,9 +164,11 @@ class TtsVoiceLibraryViewModel @Inject constructor(
         filters,
         settingsStore.settings
     ) { voices, filter, settings ->
+        val providerScoped = if (filter.showAllProviders) voices
+        else filterVoicesForProvider(voices, settings.aiProvider.name)
         val normalized = filter.search.trim()
         val filterArchetype = filter.selectedTag?.let(VoiceArchetype::fromTagKey)
-        val filtered = voices.filter { voice ->
+        val filtered = providerScoped.filter { voice ->
             (!filter.pinnedOnly || voice.pinned) &&
                 (filter.genderFilter == null || voice.gender == filter.genderFilter) &&
                 (filter.selectedTag == null ||
@@ -175,6 +185,8 @@ class TtsVoiceLibraryViewModel @Inject constructor(
             selectedTag = filter.selectedTag,
             pinnedOnly = filter.pinnedOnly,
             genderFilter = filter.genderFilter,
+            showAllProviders = filter.showAllProviders,
+            activeProviderName = settings.aiProvider.name,
             previewingVoiceId = filter.previewingVoiceId,
             defaultVoiceId = settings.aiVoiceId,
             message = filter.message
@@ -185,7 +197,37 @@ class TtsVoiceLibraryViewModel @Inject constructor(
     fun setTag(value: String?) { selectedTag.value = value }
     fun setPinnedOnly(value: Boolean) { pinnedOnly.value = value }
     fun setGenderFilter(value: String?) { genderFilter.value = value }
+    fun setShowAllProviders(showAll: Boolean) { showAllProviders.value = showAll }
     fun dismissMessage() { message.value = null }
+
+    fun batchAssignArchetype(ids: Set<Long>, archetype: VoiceArchetype?) = viewModelScope.launch {
+        if (ids.isEmpty()) return@launch
+        val targets = repository.getVoices().filter { it.id in ids }
+        targets.forEach { voice ->
+            val updatedTags = VoiceArchetype.applyToTags(voice.tags, archetype)
+            val updatedGender = when (archetype?.gender) {
+                "MALE" -> "MALE"
+                "FEMALE" -> "FEMALE"
+                else -> voice.gender
+            }
+            repository.save(voice.copy(tags = updatedTags, gender = updatedGender))
+        }
+        message.value = UiText.of(R.string.tts_voice_batch_categorized, targets.size)
+    }
+
+    fun batchSetPinned(ids: Set<Long>, pinned: Boolean) = viewModelScope.launch {
+        if (ids.isEmpty()) return@launch
+        val targets = repository.getVoices().filter { it.id in ids }
+        targets.forEach { repository.save(it.copy(pinned = pinned)) }
+        message.value = UiText.of(R.string.tts_voice_batch_pinned_done, targets.size)
+    }
+
+    fun batchDelete(ids: Set<Long>) = viewModelScope.launch {
+        if (ids.isEmpty()) return@launch
+        val targets = repository.getVoices().filter { it.id in ids }
+        targets.forEach { repository.delete(it) }
+        message.value = UiText.of(R.string.tts_voice_batch_deleted_done, targets.size)
+    }
 
     fun revealCreatedVoice(name: String) {
         search.value = name
@@ -267,8 +309,11 @@ class TtsVoiceLibraryViewModel @Inject constructor(
     }
 
     fun preview(voice: TtsVoiceEntity) {
+        val wasSame = previewingVoiceId.value == voice.id
         player?.release()
         player = null
+        previewingVoiceId.value = null
+        if (wasSame) return
         viewModelScope.launch {
             previewingVoiceId.value = voice.id
             try {
@@ -278,18 +323,19 @@ class TtsVoiceLibraryViewModel @Inject constructor(
                     text = PREVIEW_TEXT,
                     voiceId = voice.voiceId
                 ).path
+                if (previewingVoiceId.value != voice.id) return@launch
                 player = MediaPlayer().apply {
                     setDataSource(path)
                     setOnPreparedListener { it.start() }
                     setOnCompletionListener {
                         it.release()
-                        player = null
-                        previewingVoiceId.value = null
+                        if (player === it) player = null
+                        if (previewingVoiceId.value == voice.id) previewingVoiceId.value = null
                     }
                     setOnErrorListener { failed, _, _ ->
                         failed.release()
-                        player = null
-                        previewingVoiceId.value = null
+                        if (player === failed) player = null
+                        if (previewingVoiceId.value == voice.id) previewingVoiceId.value = null
                         message.value = UiText.of(R.string.tts_voice_preview_failed)
                         true
                     }
@@ -297,7 +343,7 @@ class TtsVoiceLibraryViewModel @Inject constructor(
                 }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
-                previewingVoiceId.value = null
+                if (previewingVoiceId.value == voice.id) previewingVoiceId.value = null
                 message.value = error.message?.let(UiText::raw) ?: UiText.of(R.string.tts_voice_preview_failed_config)
             }
         }
@@ -308,7 +354,7 @@ class TtsVoiceLibraryViewModel @Inject constructor(
     }
 
     private companion object {
-        const val PREVIEW_TEXT = "你好，这是墨知音色库的试听声音。"
+        const val PREVIEW_TEXT = "“夜深了，你还在等她回来吗？”他放轻声音问道。"
     }
 }
 
@@ -334,14 +380,29 @@ fun TtsVoiceLibraryScreen(
     var showImport by remember { mutableStateOf(false) }
     var exportText by remember { mutableStateOf<String?>(null) }
     var topMenu by remember { mutableStateOf(false) }
+    var managing by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var showBatchDelete by remember { mutableStateOf(false) }
+    var showBatchArchetype by remember { mutableStateOf(false) }
+
+    val selectedVoices = state.voices.filter { it.id in selectedIds }
+    val willBatchPin = batchShouldPin(selectedVoices.map { it.pinned })
 
     MoReadBackdrop {
+        Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            Row(
+            if (managing) {
+                VoiceBatchTopBar(
+                    selectedCount = selectedIds.size,
+                    onSelectAll = { selectedIds = state.voices.map { it.id }.toSet() },
+                    onInvert = { selectedIds = invertVoiceSelection(state.voices.map { it.id }.toSet(), selectedIds) },
+                    onDone = { managing = false; selectedIds = emptySet() }
+                )
+            } else Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -363,6 +424,11 @@ fun TtsVoiceLibraryScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (state.totalCount > 0) {
+                    TextButton(onClick = { managing = true; selectedIds = emptySet() }) {
+                        Text(stringResource(R.string.tts_voice_manage), fontWeight = FontWeight.Medium)
+                    }
                 }
                 FrostedSurface(shape = CircleShape, shadowElevation = 5.dp) {
                     IconButton(
@@ -493,6 +559,20 @@ fun TtsVoiceLibraryScreen(
                         )
                     }
                     item {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = !state.showAllProviders,
+                                onClick = { viewModel.setShowAllProviders(false) },
+                                shape = SegmentedButtonDefaults.itemShape(0, 2)
+                            ) { Text(stringResource(R.string.tts_voice_provider_current)) }
+                            SegmentedButton(
+                                selected = state.showAllProviders,
+                                onClick = { viewModel.setShowAllProviders(true) },
+                                shape = SegmentedButtonDefaults.itemShape(1, 2)
+                            ) { Text(stringResource(R.string.tts_voice_provider_all)) }
+                        }
+                    }
+                    item {
                         VoicePoolFilterRow(
                             pinnedOnly = state.pinnedOnly,
                             genderFilter = state.genderFilter,
@@ -522,6 +602,16 @@ fun TtsVoiceLibraryScreen(
                             isDefault = voice.voiceId == state.defaultVoiceId &&
                                 state.defaultVoiceId.isNotBlank(),
                             previewing = state.previewingVoiceId == voice.id,
+                            managing = managing,
+                            selected = voice.id in selectedIds,
+                            onToggleSelect = {
+                                selectedIds = if (voice.id in selectedIds) selectedIds - voice.id
+                                else selectedIds + voice.id
+                            },
+                            onEnterManage = {
+                                managing = true
+                                selectedIds = setOf(voice.id)
+                            },
                             onPreview = { viewModel.preview(voice) },
                             onSetDefault = { viewModel.setAsDefault(voice) },
                             onTogglePinned = { viewModel.togglePinned(voice) },
@@ -547,9 +637,47 @@ fun TtsVoiceLibraryScreen(
                         }
                     }
                 }
-                item { Spacer(Modifier.navigationBarsPadding()) }
+                item { Spacer(Modifier.height(if (managing) 76.dp else 0.dp).navigationBarsPadding()) }
             }
         }
+        if (managing) {
+            VoiceBatchBottomBar(
+                selectedCount = selectedIds.size,
+                willPin = willBatchPin,
+                onCategorize = { showBatchArchetype = true },
+                onTogglePin = {
+                    viewModel.batchSetPinned(selectedIds, willBatchPin)
+                    managing = false
+                    selectedIds = emptySet()
+                },
+                onDelete = { showBatchDelete = true },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+        }
+    }
+
+    if (showBatchDelete) {
+        VoiceBatchDeleteDialog(
+            count = selectedIds.size,
+            onDismiss = { showBatchDelete = false },
+            onConfirm = {
+                viewModel.batchDelete(selectedIds)
+                showBatchDelete = false
+                managing = false
+                selectedIds = emptySet()
+            }
+        )
+    }
+    if (showBatchArchetype) {
+        VoiceBatchArchetypePicker(
+            onDismiss = { showBatchArchetype = false },
+            onConfirm = { archetype ->
+                viewModel.batchAssignArchetype(selectedIds, archetype)
+                managing = false
+                selectedIds = emptySet()
+            }
+        )
     }
 
     if (showDesign) VoiceDesignDialog(designModel, onDismiss = { showDesign = false }, onSaved = {
@@ -584,7 +712,7 @@ fun TtsVoiceLibraryScreen(
         )
     }
     if (showImport) {
-        JsonDialog(
+        VoiceJsonDialog(
             title = "导入音色 JSON",
             initial = "",
             confirmLabel = "导入",
@@ -593,7 +721,7 @@ fun TtsVoiceLibraryScreen(
         )
     }
     exportText?.let { json ->
-        JsonDialog(
+        VoiceJsonDialog(
             title = "导出音色 JSON",
             initial = json,
             confirmLabel = "复制",
@@ -604,60 +732,9 @@ fun TtsVoiceLibraryScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EmptyVoiceLibrary(onImportPresets: () -> Unit, onCreate: () -> Unit) {
-    FrostedSurface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        shadowElevation = 4.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(24.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(56.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Outlined.RecordVoiceOver,
-                        contentDescription = null,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                "还没有音色",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "右上角菜单可导入 MiniMax、Gemini 或 Fish 音色，也可手动添加服务商提供的音色 ID。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onImportPresets, shape = MoReadTokens.CapsuleShape) {
-                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("导入 MiniMax 预设", style = MaterialTheme.typography.labelLarge)
-                }
-                OutlinedButton(onClick = onCreate, shape = MoReadTokens.CapsuleShape) {
-                    Text("手动添加", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VoiceCard(
+internal fun VoiceCard(
     voice: TtsVoiceEntity,
     isDefault: Boolean,
     previewing: Boolean,
@@ -665,11 +742,20 @@ private fun VoiceCard(
     onSetDefault: () -> Unit,
     onTogglePinned: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    managing: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+    onEnterManage: () -> Unit = {}
 ) {
     var menu by remember { mutableStateOf(false) }
     FrostedSurface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = { if (managing) onToggleSelect() },
+                onLongClick = { if (!managing) onEnterManage() }
+            ),
         shape = RoundedCornerShape(18.dp),
         shadowElevation = 3.dp
     ) {
@@ -677,7 +763,10 @@ private fun VoiceCard(
             modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 主操作就是试听：一枚实心圆钮，合成中原地转圈。
+            if (managing) {
+                Checkbox(checked = selected, onCheckedChange = { onToggleSelect() })
+            } else {
+            // 主操作就是试听：一枚实心圆钮，合成中/播放中显示停止态。
             Surface(
                 onClick = onPreview,
                 shape = CircleShape,
@@ -687,9 +776,10 @@ private fun VoiceCard(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (previewing) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
+                        Icon(
+                            Icons.Outlined.Stop,
+                            contentDescription = "停止试听",
+                            modifier = Modifier.size(20.dp)
                         )
                     } else {
                         Icon(
@@ -699,6 +789,7 @@ private fun VoiceCard(
                         )
                     }
                 }
+            }
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -761,7 +852,7 @@ private fun VoiceCard(
                     }
                 }
             }
-            Box {
+            if (!managing) Box {
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Outlined.MoreVert, contentDescription = "更多操作")
                 }
@@ -810,79 +901,6 @@ private fun GenderBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, c
     )
 }
 
-@Composable
-private fun JsonDialog(
-    title: String,
-    initial: String,
-    confirmLabel: String,
-    readOnly: Boolean = false,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
-    var text by remember(initial) { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, style = MaterialTheme.typography.titleMedium) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { if (!readOnly) text = it },
-                readOnly = readOnly,
-                minLines = 8,
-                modifier = Modifier.fillMaxWidth().height(280.dp)
-            )
-        },
-        confirmButton = { TextButton(onClick = { onConfirm(text) }) { Text(confirmLabel) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
-}
-
 private fun TtsVoiceEntity.tagsList(): List<String> = tags.split(',', '，')
     .map(String::trim)
     .filter(String::isNotBlank)
-
-@Serializable
-private data class VoiceJsonItem(
-    val voiceId: String,
-    val displayName: String,
-    val tags: String = "",
-    val gender: String = "UNSPECIFIED",
-    val providerHint: String = "",
-    val extraJson: String = "",
-    val pinned: Boolean = false,
-    val sortOrder: Int = 0
-)
-
-private object VoiceJson {
-    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
-    private val serializer = ListSerializer(VoiceJsonItem.serializer())
-
-    fun encode(voices: List<TtsVoiceEntity>): String = json.encodeToString(
-        serializer,
-        voices.map {
-            VoiceJsonItem(
-                it.voiceId,
-                it.displayName,
-                it.tags,
-                it.gender,
-                it.providerHint,
-                it.extraJson,
-                it.pinned,
-                it.sortOrder
-            )
-        }
-    )
-
-    fun decode(raw: String): List<TtsVoiceEntity> = json.decodeFromString(serializer, raw).map {
-        TtsVoiceEntity(
-            voiceId = it.voiceId,
-            displayName = it.displayName,
-            tags = it.tags,
-            gender = it.gender,
-            providerHint = it.providerHint,
-            extraJson = it.extraJson,
-            pinned = it.pinned,
-            sortOrder = it.sortOrder
-        )
-    }
-}

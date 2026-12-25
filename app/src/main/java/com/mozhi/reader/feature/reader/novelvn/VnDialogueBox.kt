@@ -129,7 +129,7 @@ internal fun VnDialogueBox(
                     1.0f to Color(0xF00A1115)
                 )
             )
-            .padding(start = 20.dp, end = 16.dp, top = 26.dp, bottom = 10.dp)
+            .padding(start = 24.dp, end = 18.dp, top = 24.dp, bottom = 14.dp)
             .testTag("vn-dialogue")
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -219,12 +219,33 @@ internal fun VnDialogueBox(
                     .background(Color.White.copy(alpha = 0.14f))
             )
 
-            // Strictly single-line frameless control row
+            // Strictly single-line frameless control row:
+            // Hide · Auto | Speak · Tune | < >
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .heightIn(min = 42.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                VnFlatActionItem(
+                    icon = Icons.Outlined.VisibilityOff,
+                    label = stringResource(R.string.sw3_stage_hide),
+                    contentDescription = stringResource(R.string.vn_hide_dialogue),
+                    tint = Color.White.copy(alpha = 0.72f),
+                    onClick = onHideDialogue,
+                    modifier = Modifier.testTag("vn-hide-dialogue")
+                )
+                VnFlatActionItem(
+                    icon = if (autoPlay) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                    label = stringResource(if (autoPlay) R.string.sw3_stage_auto_on else R.string.sw3_stage_auto),
+                    contentDescription = stringResource(if (autoPlay) R.string.vn_pause_auto else R.string.vn_start_auto),
+                    tint = if (autoPlay) VnSage else Color.White.copy(alpha = 0.74f),
+                    onClick = onToggleAutoPlay
+                )
+                VnRowDivider()
+                Spacer(Modifier.weight(1f))
                 VnWaveformSpeakButton(isSpeaking = isSpeaking, onClick = onSpeak)
                 if (onTune != null) {
                     VnFlatActionItem(
@@ -235,27 +256,12 @@ internal fun VnDialogueBox(
                         modifier = Modifier.testTag("vn-tune-line")
                     )
                 }
-                VnFlatActionItem(
-                    icon = if (autoPlay) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                    label = stringResource(if (autoPlay) R.string.sw3_stage_auto_on else R.string.sw3_stage_auto),
-                    contentDescription = stringResource(if (autoPlay) R.string.vn_pause_auto else R.string.vn_start_auto),
-                    tint = if (autoPlay) VnSage else Color.White.copy(alpha = 0.72f),
-                    onClick = onToggleAutoPlay
-                )
-                VnFlatActionItem(
-                    icon = Icons.Outlined.VisibilityOff,
-                    label = stringResource(R.string.sw3_stage_hide),
-                    contentDescription = stringResource(R.string.vn_hide_dialogue),
-                    tint = Color.White.copy(alpha = 0.70f),
-                    onClick = onHideDialogue,
-                    modifier = Modifier.testTag("vn-hide-dialogue")
-                )
-                Spacer(Modifier.weight(1f))
+                VnRowDivider()
                 VnCompactChevron(
                     icon = Icons.Outlined.ChevronLeft,
                     contentDescription = stringResource(R.string.vn_previous_line),
                     enabled = currentIndex > 0 || hasPrevChapter,
-                    tint = Color.White.copy(alpha = if (currentIndex > 0 || hasPrevChapter) 0.78f else 0.24f),
+                    tint = Color.White.copy(alpha = if (currentIndex > 0 || hasPrevChapter) 0.80f else 0.24f),
                     onClick = onPrev
                 )
                 VnCompactChevron(
@@ -294,9 +300,10 @@ private fun VnWaveformSpeakButton(isSpeaking: Boolean, onClick: () -> Unit) {
     }
     Row(
         modifier = Modifier
+            .heightIn(min = 40.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 7.dp)
+            .padding(horizontal = 7.dp, vertical = 9.dp)
             .testTag("vn-speak-wave"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -332,15 +339,27 @@ private fun VnFlatActionItem(
 ) {
     Row(
         modifier = modifier
+            .heightIn(min = 40.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 7.dp),
+            .padding(horizontal = 6.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(15.dp))
         Text(text = label, color = tint, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
     }
+}
+
+@Composable
+private fun VnRowDivider() {
+    Box(
+        Modifier
+            .padding(horizontal = 3.dp)
+            .width(0.5.dp)
+            .height(14.dp)
+            .background(Color.White.copy(alpha = 0.22f))
+    )
 }
 
 @Composable
@@ -353,7 +372,7 @@ private fun VnCompactChevron(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(40.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center

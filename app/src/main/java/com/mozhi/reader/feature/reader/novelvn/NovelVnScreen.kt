@@ -13,7 +13,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
 import com.mozhi.reader.core.novel.NovelVnPlayback
+import com.mozhi.reader.core.novel.VnAutoAdvancePolicy
 import com.mozhi.reader.feature.listen.SegmentTuneSheet
+import com.mozhi.reader.feature.listen.TheaterAmbientSheet
+import com.mozhi.reader.feature.listen.TheaterControlViewModel
+import com.mozhi.reader.feature.listen.theaterAmbientSummary
 import com.mozhi.reader.feature.reader.ReaderLocateRequest
 import com.mozhi.reader.feature.reader.ReaderSelectionMediaViewModel
 import com.mozhi.reader.ui.components.MoReadBottomSheet
@@ -28,7 +32,8 @@ fun NovelVnScreen(
     onOpenAiServices: () -> Unit = {},
     onOpenImageGenSettings: () -> Unit = {},
     viewModel: NovelVnViewModel = hiltViewModel(),
-    selectionMediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel()
+    selectionMediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel(),
+    theaterViewModel: TheaterControlViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -58,18 +63,25 @@ fun NovelVnScreen(
     val stageStatus by viewModel.stageStatus.collectAsStateWithLifecycle()
     val billingSummary by viewModel.artBillingSummary.collectAsStateWithLifecycle()
     val selectionMediaState by selectionMediaViewModel.uiState.collectAsStateWithLifecycle()
+    val theaterSettings by theaterViewModel.settings.collectAsStateWithLifecycle()
+    val activeAmbientScene by theaterViewModel.activeAmbientScene.collectAsStateWithLifecycle()
+    val ambientStatus by theaterViewModel.ambientStatus.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showCatalog by remember { mutableStateOf(false) }
     var showBacklog by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAmbient by remember { mutableStateOf(false) }
     var zoomImagePath by remember { mutableStateOf<String?>(null) }
     var autoPlay by remember(viewModel.bookId) { mutableStateOf(false) }
+    var spokenBeatKey by remember(viewModel.bookId) { mutableStateOf<String?>(null) }
+    var speechStartedForBeatKey by remember(viewModel.bookId) { mutableStateOf<String?>(null) }
     var tuneRoles by remember { mutableStateOf<List<com.mozhi.reader.core.database.entity.AudiobookRoleEntity>?>(null) }
 
     val modalBlocked = !playbackActive || state.loading || state.failed || state.needsStartChoice ||
-        showBacklog || showCatalog || showSettings || zoomImagePath != null || tuneRoles != null
+        showBacklog || showCatalog || showSettings || showAmbient || zoomImagePath != null || tuneRoles != null
     val chrome = rememberVnChromeState(stageSettings.novelFullscreen, modalBlocked)
     VnSystemBars(stageSettings.novelFullscreen)
     val motion = stageSettings.novelMotion && systemAllowsVnMotion() && playbackActive
@@ -116,9 +128,44 @@ fun NovelVnScreen(
         }
     }
     val playbackBlocked = modalBlocked || !chrome.dialogueVisible
-    LaunchedEffect(autoPlay, beatKey, beat?.text, textRevealed, playbackBlocked, stageSettings.autoSpeed) {
+    val speechBusy = selectionMediaState.isWorking || selectionMediaState.isPlaying
+    val voiceFollow = stageSettings.novelVoiceFollow
+
+    // Unified ambient bed binding for VN: ducks while speech plays, mutes on pause/exit.
+    LaunchedEffect(playbackActive, speechBusy) {
+        theaterViewModel.updateVnAmbient(active = true, speaking = speechBusy, paused = !playbackActive)
+    }
+    DisposableEffect(theaterViewModel) {
+        onDispose { theaterViewModel.updateVnAmbient(active = false, speaking = false, paused = true) }
+    }
+
+    // Track when voice playback starts and finishes for the current beat.
+    LaunchedEffect(beatKey, autoPlay, voiceFollow, playbackBlocked) {
+        if (!autoPlay || !voiceFollow || beat == null || playbackBlocked) return@LaunchedEffect
+        if (speechStartedForBeatKey != beatKey && spokenBeatKey != beatKey) {
+            speechStartedForBeatKey = beatKey
+            viewModel.currentSpeakable()?.let { (text, speaker) ->
+                selectionMediaViewModel.speakSentence(viewModel.bookId, state.chapterIndex, text, speaker)
+            }
+            viewModel.upcomingSpeakables(2).forEach { (nextText, nextSpeaker) ->
+                selectionMediaViewModel.prefetchSentence(viewModel.bookId, state.chapterIndex, nextText, nextSpeaker)
+            }
+        }
+    }
+    LaunchedEffect(beatKey, speechBusy, speechStartedForBeatKey) {
+        if (speechStartedForBeatKey == beatKey && !speechBusy) {
+            spokenBeatKey = beatKey
+        }
+    }
+
+    LaunchedEffect(autoPlay, beatKey, beat?.text, textRevealed, playbackBlocked, stageSettings.autoSpeed, voiceFollow, speechBusy, spokenBeatKey) {
         if (!autoPlay || !textRevealed || beat == null || playbackBlocked) return@LaunchedEffect
-        delay(NovelVnPlayback.autoHoldMillis(beat.text.length, stageSettings.autoSpeed))
+        if (VnAutoAdvancePolicy.shouldWaitForVoice(autoPlay, voiceFollow, beatKey, spokenBeatKey, speechBusy)) {
+            return@LaunchedEffect
+        }
+        val waitMs = if (voiceFollow) VnAutoAdvancePolicy.POST_SPEECH_PAUSE_MS
+        else NovelVnPlayback.autoHoldMillis(beat.text.length, stageSettings.autoSpeed)
+        delay(waitMs)
         val latest = viewModel.uiState.value
         val latestBeat = latest.currentBeat
         if (!latest.loading && !latest.failed && latest.chapterIndex == state.chapterIndex && latestBeat != null &&
@@ -151,9 +198,16 @@ fun NovelVnScreen(
             onHideDialogue = { autoPlay = false; chrome.hideDialogue() },
             onToggleAuto = { autoPlay = !autoPlay },
             onSpeak = {
-                autoPlay = false
+                if (!voiceFollow) autoPlay = false
+                speechStartedForBeatKey = beatKey
+                spokenBeatKey = null
                 viewModel.currentSpeakable()?.let { (text, speaker) ->
                     selectionMediaViewModel.speakSentence(viewModel.bookId, state.chapterIndex, text, speaker)
+                }
+                if (voiceFollow) {
+                    viewModel.upcomingSpeakables(2).forEach { (nextText, nextSpeaker) ->
+                        selectionMediaViewModel.prefetchSentence(viewModel.bookId, state.chapterIndex, nextText, nextSpeaker)
+                    }
                 }
             },
             onRetry = { viewModel.openChapter(state.chapterIndex, 0) },
@@ -191,6 +245,9 @@ fun NovelVnScreen(
             onRevoice = { roleId, instruction ->
                 selectionMediaViewModel.revoiceTapSentence(roleId, instruction)
             },
+            onRevoiceWithPronunciation = { roleId, instruction, pronunciation ->
+                selectionMediaViewModel.revoiceTapSentence(roleId, instruction, pronunciation)
+            },
             onCancelRevoice = selectionMediaViewModel::cancelOperation,
             allowSkipRole = false,
             takes = tap?.takes.orEmpty(),
@@ -201,11 +258,17 @@ fun NovelVnScreen(
     }
 
     if (showSettings) {
+        val ambientText = theaterAmbientSummary(theaterSettings, activeAmbientScene)
         MoReadBottomSheet(onDismissRequest = { showSettings = false; chrome.revealTools() }) {
             if (viewModel.isPreview) {
                 Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
                     VnPlaybackSettings(stageSettings, viewModel::setTypewriterEnabled, viewModel::setTypingSpeed, viewModel::setAutoSpeed,
-                        viewModel::setFullscreen, viewModel::setMotion, viewModel::setEnsemble, viewModel::setTextSize)
+                        viewModel::setFullscreen, viewModel::setMotion, viewModel::setEnsemble, viewModel::setTextSize,
+                        onVoiceFollowChange = viewModel::setVoiceFollow,
+                        narrationStyle = theaterSettings.narrationStyle,
+                        onNarrationStyleChange = theaterViewModel::setNarrationStyle,
+                        ambientSummary = ambientText,
+                        onOpenAmbient = { showSettings = false; showAmbient = true })
                     Text(stringResource(R.string.wb_preview_readonly), Modifier.padding(vertical = 24.dp))
                 }
             } else VnControlSheet(
@@ -236,9 +299,32 @@ fun NovelVnScreen(
                 onFullscreenChange = viewModel::setFullscreen,
                 onMotionChange = viewModel::setMotion,
                 onEnsembleChange = viewModel::setEnsemble,
-                onTextSizeChange = viewModel::setTextSize
+                onTextSizeChange = viewModel::setTextSize,
+                onVoiceFollowChange = viewModel::setVoiceFollow,
+                narrationStyle = theaterSettings.narrationStyle,
+                onNarrationStyleChange = theaterViewModel::setNarrationStyle,
+                ambientSummary = ambientText,
+                onOpenAmbient = { showSettings = false; showAmbient = true }
             )
         }
+    }
+
+    if (showAmbient) {
+        TheaterAmbientSheet(
+            settings = theaterSettings,
+            statusMessage = ambientStatus,
+            onDismiss = { showAmbient = false; chrome.revealTools() },
+            onSelectScene = theaterViewModel::setAmbientScene,
+            onSelectVolumePercent = theaterViewModel::setAmbientVolumePercent,
+            onToggleAutoSwitch = theaterViewModel::setAmbientAutoSwitch,
+            onImportLocalAudio = { uri ->
+                theaterViewModel.importLocalAmbient(
+                    uri = uri,
+                    successFormat = { name -> context.getString(R.string.theater_ambient_import_local_done, name) },
+                    failureFormat = { err -> context.getString(R.string.theater_ambient_import_local_failed, err) }
+                )
+            }
+        )
     }
 
     zoomImagePath?.let { path ->

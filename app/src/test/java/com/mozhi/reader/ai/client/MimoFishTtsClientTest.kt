@@ -162,6 +162,19 @@ class MimoFishTtsClientTest {
         assertTrue(runCatching { client.synthesizeSpeech("你好") }.exceptionOrNull() is AiClientException.Empty)
     }
 
+    @Test fun fishS3ProAndS2ModelsAllUseFreePromptTags() = runBlocking {
+        for (modelName in listOf("s3-pro", "s3-pro-free", "s2.1-pro", "s2-pro")) {
+            val client = client(TtsApiProvider.FISH_AUDIO, name = modelName) {
+                assertEquals(modelName, it.header("model"))
+                val text = body(it)["text"]!!.jsonPrimitive.content
+                assertTrue("Expected bracket tags for $modelName, got: $text", text.startsWith("["))
+                assertFalse("Must not downgrade $modelName to legacy () tags: $text", text.startsWith("("))
+                reply(it, audio, "audio/mpeg")
+            }
+            assertArrayEquals(audio, client.synthesizeSpeech("你好", emotion = "开心", instruction = "轻柔").bytes)
+        }
+    }
+
     private fun client(provider: TtsApiProvider, baseUrl: String = provider.defaultBaseUrl(),
         name: String = provider.defaultModel(), extra: String = "{}", respond: (Request) -> Response
     ): OpenAiMediaClient {

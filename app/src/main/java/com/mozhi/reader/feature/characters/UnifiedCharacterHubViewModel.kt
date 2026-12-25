@@ -8,6 +8,7 @@ import androidx.room.withTransaction
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.audiobook.AudiobookRoleExtractor
 import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.ai.media.ImagePromptComposer
 import com.mozhi.reader.ai.media.LookSpec
 import com.mozhi.reader.ai.novel.NovelWorkbenchRepository
 import com.mozhi.reader.core.database.MoReadDatabase
@@ -82,11 +83,14 @@ class UnifiedCharacterHubViewModel @Inject constructor(
     private val systemTtsSpeaker: SystemTtsSpeaker,
     private val ttsSettingsStore: TtsSettingsStore,
     private val mediaService: AiMediaGenerationService,
+    private val promptComposer: ImagePromptComposer,
     private val database: MoReadDatabase
 ) : ViewModel() {
     private val _state = MutableStateFlow(UnifiedCharacterHubState())
     val state = _state.asStateFlow()
     private var currentBookId: Long = -1L
+    private val zhSummaryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val translatingKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     fun open(bookId: Long) {
         if (bookId <= 0L) return
@@ -134,7 +138,12 @@ class UnifiedCharacterHubViewModel @Inject constructor(
             defaultVoiceLabel = context.getString(R.string.sw_char_voice_default),
             unboundVoiceLabel = context.getString(R.string.sw_char_voice_unbound),
             defaultEngine = defaultEngine
-        )
+        ).map { card ->
+            val raw = dedupeCharacterSummary(card.permanentAppearance.ifBlank { card.legacyAppearance }, card.defaultOutfit)
+            val cached = zhSummaryCache[summaryCacheKey(bookId, card.characterKey, raw)]
+            if (cached != null) card.copy(localizedSummary = cached) else card
+        }
+        scheduleEnglishSummaryTranslations(bookId, cards)
         return _state.value.copy(
             bookId = bookId,
             cards = cards,
@@ -406,6 +415,53 @@ class UnifiedCharacterHubViewModel @Inject constructor(
                 }
             }
             _state.value = loadSnapshot(bookId).copy(notice = context.getString(R.string.sw_pack_imported, added, updated))
+        }
+    }
+
+    fun bindVoice(card: UnifiedCharacterCard, engine: String, voiceId: String) {
+        val draft = UnifiedCharacterDraft(
+            characterKey = card.characterKey,
+            name = card.name,
+            aliases = card.aliases,
+            gender = card.gender,
+            permanentAppearance = card.permanentAppearance,
+            defaultOutfit = card.defaultOutfit,
+            outfitCleared = card.outfitCleared,
+            appearanceLocked = card.appearanceLocked,
+            referenceIds = card.referenceIds,
+            voiceEngine = engine,
+            voiceId = voiceId,
+            audiobookRoleId = card.audiobookRoleId
+        )
+        saveCard(draft)
+    }
+
+    private fun summaryCacheKey(bookId: Long, key: String, raw: String): String =
+        "$bookId:$key:${raw.hashCode()}"
+
+    private fun scheduleEnglishSummaryTranslations(bookId: Long, cards: List<UnifiedCharacterCard>) {
+        cards.forEach { card ->
+            val raw = dedupeCharacterSummary(card.permanentAppearance.ifBlank { card.legacyAppearance }, card.defaultOutfit)
+            if (!isEnglishOnlyAppearance(raw) || card.localizedSummary.isNotBlank()) return@forEach
+            val cacheKey = summaryCacheKey(bookId, card.characterKey, raw)
+            if (zhSummaryCache.containsKey(cacheKey) || !translatingKeys.add(cacheKey)) return@forEach
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    val translated = runCatching { promptComposer.translateToChinese(raw) }.getOrNull()?.trim().orEmpty()
+                    if (translated.isNotEmpty()) {
+                        zhSummaryCache[cacheKey] = translated
+                        _state.update { s ->
+                            if (s.bookId != bookId) s else s.copy(
+                                cards = s.cards.map { c ->
+                                    if (c.characterKey == card.characterKey) c.copy(localizedSummary = translated) else c
+                                }
+                            )
+                        }
+                    }
+                } finally {
+                    translatingKeys.remove(cacheKey)
+                }
+            }
         }
     }
 

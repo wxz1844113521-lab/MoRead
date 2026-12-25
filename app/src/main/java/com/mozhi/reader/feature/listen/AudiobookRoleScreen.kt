@@ -61,6 +61,7 @@ fun AudiobookRoleScreen(
     }
 
     var detailTarget by remember { mutableStateOf<UnifiedCharacterCard?>(null) }
+    var bindVoiceTarget by remember { mutableStateOf<UnifiedCharacterCard?>(null) }
     var creatingNew by remember { mutableStateOf(false) }
     var deletingCard by remember { mutableStateOf<UnifiedCharacterCard?>(null) }
     var importDialogOpen by remember { mutableStateOf(false) }
@@ -150,7 +151,8 @@ fun AudiobookRoleScreen(
                         UnifiedCharacterCardRow(
                             card = card,
                             onClick = { detailTarget = card },
-                            onPreviewVoice = { hubViewModel.previewVoice(card.voiceEngine, card.voiceId) }
+                            onPreviewVoice = { hubViewModel.previewVoice(card.voiceEngine, card.voiceId) },
+                            onBindVoice = { bindVoiceTarget = card }
                         )
                     }
                 }
@@ -185,6 +187,20 @@ fun AudiobookRoleScreen(
         }
     }
 
+    bindVoiceTarget?.let { card ->
+        com.mozhi.reader.feature.characters.UnifiedVoicePickerSheet(
+            currentEngine = card.voiceEngine,
+            currentVoiceId = card.voiceId,
+            aiVoices = hubState.aiVoices,
+            systemVoices = hubState.systemVoices,
+            onPreview = hubViewModel::previewVoice,
+            onSelect = { engine, voiceId ->
+                bindVoiceTarget = null
+                hubViewModel.bindVoice(card, engine, voiceId)
+            },
+            onDismiss = { bindVoiceTarget = null }
+        )
+    }
     if (creatingNew || detailTarget != null) {
         val currentCard = if (creatingNew) null else detailTarget
         UnifiedCharacterDetailSheet(

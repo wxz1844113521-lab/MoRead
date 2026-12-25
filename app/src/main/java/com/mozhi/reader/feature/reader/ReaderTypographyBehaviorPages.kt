@@ -79,6 +79,7 @@ internal fun BehaviorPage(
         palette,
         actions.onTapDialogueOnlyChange
     )
+    ReaderTheaterPreferenceRows(palette = palette)
     val tapPreset = (settings.tapZones ?: com.mozhi.reader.core.datastore.ReaderTapZones()).preset
     TypographyNavRow(
         title = androidx.compose.ui.res.stringResource(com.mozhi.reader.R.string.reader_tap_zones_entry),
