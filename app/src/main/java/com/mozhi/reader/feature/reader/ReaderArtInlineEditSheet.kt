@@ -2,9 +2,8 @@ package com.mozhi.reader.feature.reader
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -38,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mozhi.reader.R
@@ -55,7 +55,7 @@ private data class InlineQuickTweak(
 )
 
 private val inlineQuickTweaks = listOf(
-    InlineQuickTweak(R.string.reader_art_inline_quick_fidelity, R.string.reader_art_inline_quick_fidelity_inst),
+    InlineQuickTweak(R.string.swarm_art_quick_refine, R.string.reader_art_inline_quick_fidelity_inst),
     InlineQuickTweak(R.string.reader_art_inline_quick_comp, R.string.reader_art_inline_quick_comp_inst),
     InlineQuickTweak(R.string.reader_art_inline_quick_expr, R.string.reader_art_inline_quick_expr_inst),
     InlineQuickTweak(R.string.reader_art_inline_quick_outfit, R.string.reader_art_inline_quick_outfit_inst),
@@ -68,7 +68,7 @@ private val inlineQuickTweaks = listOf(
  * - Quick one-tap tweaks preserving original style & character refs (except explicit "Swap style").
  * - Advanced English positive/negative prompt section collapsed by default at the bottom.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderArtInlineEditSheet(
     art: IllustrationEntity,
@@ -142,10 +142,11 @@ internal fun ReaderArtInlineEditSheet(
                 )
             }
 
-            // Quick tweak pills
-            FlowRow(
+            // Single-row equal-width quick tweak pills (zero wrapping / orphan pill at 390dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 inlineQuickTweaks.forEach { tweak ->
                     val label = stringResource(tweak.labelRes)
@@ -164,15 +165,21 @@ internal fun ReaderArtInlineEditSheet(
                         shape = RoundedCornerShape(999.dp),
                         color = if (active) palette.accentContainer else palette.onBackground.copy(alpha = .07f),
                         contentColor = if (active) palette.accent else palette.onBackground,
-                        modifier = Modifier.testTag("reader-art-inline-quick-$label")
+                        modifier = Modifier.weight(1f).testTag("reader-art-inline-quick-$label")
                     ) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

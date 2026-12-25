@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.novel.NovelVnBeat
+import com.mozhi.reader.ui.theme.isDarkTheme
 
 /**
  * Refined frameless bottom scrim dialogue area:
@@ -88,11 +89,40 @@ internal fun VnDialogueBox(
     LaunchedEffect(beat.index, beat.charStart) { scroll.scrollTo(0) }
     LaunchedEffect(visibleText, scroll.maxValue) { if (!textRevealed) scroll.scrollTo(scroll.maxValue) }
 
+    val dark = isDarkTheme()
     val isNarration = beat.speaker.isNullOrBlank()
-    val accent = remember(beat.speaker) { vnSpeakerAccent(beat.speaker) }
-    val narrationInk = Color(0xFFD2DAD5)
-    val dialogueInk = Color(0xFFF3EEE3)
-    val quoteInk = if (isNarration) Color(0xFFEBD9B8) else accent
+    val accent = remember(beat.speaker, dark) { vnSpeakerAccent(beat.speaker, dark) }
+    val controlAccent = if (dark) VnSage else VnCeladonInk
+    val narrationInk = if (dark) Color(0xFFD2DAD5) else Color(0xFF36332E)
+    val dialogueInk = if (dark) Color(0xFFF3EEE3) else Color(0xFF1E1B17)
+    val quoteInk = if (isNarration) {
+        if (dark) Color(0xFFEBD9B8) else Color(0xFF9E3F29)
+    } else {
+        accent
+    }
+    val narratorLabelInk = if (dark) Color(0xFFAAB8B3) else Color(0xFF5E6A65)
+    val metaInk = if (dark) Color.White.copy(alpha = 0.56f) else Color(0xFF5A5348).copy(alpha = 0.86f)
+    val counterInk = if (dark) Color.White.copy(alpha = 0.42f) else Color(0xFF665E52).copy(alpha = 0.80f)
+    val hairlineInk = if (dark) Color.White.copy(alpha = 0.14f) else Color(0xFF1E1B17).copy(alpha = 0.12f)
+    val rowDividerInk = if (dark) Color.White.copy(alpha = 0.22f) else Color(0xFF1E1B17).copy(alpha = 0.18f)
+    val actionMutedInk = if (dark) Color.White.copy(alpha = 0.72f) else Color(0xFF3A352E).copy(alpha = 0.84f)
+    val chevronEnabledInk = if (dark) Color.White.copy(alpha = 0.80f) else Color(0xFF1E1B17).copy(alpha = 0.86f)
+    val chevronDisabledInk = if (dark) Color.White.copy(alpha = 0.24f) else Color(0xFF1E1B17).copy(alpha = 0.24f)
+    val scrimStops = if (dark) {
+        arrayOf(
+            0.0f to Color.Transparent,
+            0.18f to Color(0x880B1317),
+            0.50f to Color(0xCC0D161B),
+            1.0f to Color(0xF00A1115)
+        )
+    } else {
+        arrayOf(
+            0.0f to Color.Transparent,
+            0.18f to Color(0x88F5F1E8),
+            0.52f to Color(0xEEF5F1E8),
+            1.0f to Color(0xF7F5F1E8)
+        )
+    }
 
     val styled = remember(visibleText, isNarration, quoteInk) {
         buildAnnotatedString {
@@ -121,15 +151,8 @@ internal fun VnDialogueBox(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.18f to Color(0x880B1317),
-                    0.50f to Color(0xCC0D161B),
-                    1.0f to Color(0xF00A1115)
-                )
-            )
-            .padding(start = 24.dp, end = 18.dp, top = 24.dp, bottom = 14.dp)
+            .background(Brush.verticalGradient(colorStops = scrimStops))
+            .padding(start = 24.dp, end = 22.dp, top = 24.dp, bottom = 20.dp)
             .testTag("vn-dialogue")
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -141,7 +164,7 @@ internal fun VnDialogueBox(
                 if (isNarration) {
                     Text(
                         text = stringResource(R.string.vn_narrator),
-                        color = Color(0xFFAAB8B3),
+                        color = narratorLabelInk,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Normal,
                         letterSpacing = 1.sp,
@@ -170,7 +193,7 @@ internal fun VnDialogueBox(
                 if (metaNote.isNotEmpty()) {
                     Text(
                         text = " · $metaNote",
-                        color = Color.White.copy(alpha = 0.56f),
+                        color = metaInk,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -180,7 +203,7 @@ internal fun VnDialogueBox(
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = "${currentIndex + 1} / $total",
-                    color = Color.White.copy(alpha = 0.42f),
+                    color = counterInk,
                     fontSize = 10.5.sp,
                     maxLines = 1,
                     softWrap = false
@@ -216,7 +239,7 @@ internal fun VnDialogueBox(
                 Modifier
                     .fillMaxWidth()
                     .height(0.5.dp)
-                    .background(Color.White.copy(alpha = 0.14f))
+                    .background(hairlineInk)
             )
 
             // Strictly single-line frameless control row:
@@ -233,7 +256,7 @@ internal fun VnDialogueBox(
                     icon = Icons.Outlined.VisibilityOff,
                     label = stringResource(R.string.sw3_stage_hide),
                     contentDescription = stringResource(R.string.vn_hide_dialogue),
-                    tint = Color.White.copy(alpha = 0.72f),
+                    tint = actionMutedInk,
                     onClick = onHideDialogue,
                     modifier = Modifier.testTag("vn-hide-dialogue")
                 )
@@ -241,27 +264,27 @@ internal fun VnDialogueBox(
                     icon = if (autoPlay) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                     label = stringResource(if (autoPlay) R.string.sw3_stage_auto_on else R.string.sw3_stage_auto),
                     contentDescription = stringResource(if (autoPlay) R.string.vn_pause_auto else R.string.vn_start_auto),
-                    tint = if (autoPlay) VnSage else Color.White.copy(alpha = 0.74f),
+                    tint = if (autoPlay) controlAccent else actionMutedInk,
                     onClick = onToggleAutoPlay
                 )
-                VnRowDivider()
+                VnRowDivider(rowDividerInk)
                 Spacer(Modifier.weight(1f))
-                VnWaveformSpeakButton(isSpeaking = isSpeaking, onClick = onSpeak)
+                VnWaveformSpeakButton(isSpeaking = isSpeaking, accent = controlAccent, onClick = onSpeak)
                 if (onTune != null) {
                     VnFlatActionItem(
                         icon = Icons.Outlined.Tune,
                         label = stringResource(R.string.sw3_stage_tune),
-                        tint = VnSage,
+                        tint = controlAccent,
                         onClick = onTune,
                         modifier = Modifier.testTag("vn-tune-line")
                     )
                 }
-                VnRowDivider()
+                VnRowDivider(rowDividerInk)
                 VnCompactChevron(
                     icon = Icons.Outlined.ChevronLeft,
                     contentDescription = stringResource(R.string.vn_previous_line),
                     enabled = currentIndex > 0 || hasPrevChapter,
-                    tint = Color.White.copy(alpha = if (currentIndex > 0 || hasPrevChapter) 0.80f else 0.24f),
+                    tint = if (currentIndex > 0 || hasPrevChapter) chevronEnabledInk else chevronDisabledInk,
                     onClick = onPrev
                 )
                 VnCompactChevron(
@@ -272,7 +295,7 @@ internal fun VnDialogueBox(
                         else R.string.vn_next_line
                     ),
                     enabled = !textRevealed || currentIndex < total - 1 || hasNextChapter,
-                    tint = VnSage,
+                    tint = controlAccent,
                     onClick = onNext
                 )
             }
@@ -281,7 +304,7 @@ internal fun VnDialogueBox(
 }
 
 @Composable
-private fun VnWaveformSpeakButton(isSpeaking: Boolean, onClick: () -> Unit) {
+private fun VnWaveformSpeakButton(isSpeaking: Boolean, accent: Color, onClick: () -> Unit) {
     val heights = if (isSpeaking) {
         val transition = rememberInfiniteTransition(label = "vn-wave")
         listOf(0, 140, 260, 180, 90).mapIndexed { i, delayMs ->
@@ -300,10 +323,10 @@ private fun VnWaveformSpeakButton(isSpeaking: Boolean, onClick: () -> Unit) {
     }
     Row(
         modifier = Modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 42.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 9.dp)
+            .padding(horizontal = 6.dp, vertical = 9.dp)
             .testTag("vn-speak-wave"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -314,13 +337,13 @@ private fun VnWaveformSpeakButton(isSpeaking: Boolean, onClick: () -> Unit) {
                     .width(2.dp)
                     .height((13f * frac).dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(VnSage.copy(alpha = if (isSpeaking) 0.98f else 0.80f))
+                    .background(accent.copy(alpha = if (isSpeaking) 0.98f else 0.82f))
             )
         }
         Spacer(Modifier.width(4.dp))
         Text(
             text = stringResource(R.string.sw3_stage_speak),
-            color = VnSage,
+            color = accent,
             fontSize = 11.5.sp,
             maxLines = 1,
             softWrap = false
@@ -339,10 +362,10 @@ private fun VnFlatActionItem(
 ) {
     Row(
         modifier = modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 42.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 9.dp),
+            .padding(horizontal = 5.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -352,13 +375,13 @@ private fun VnFlatActionItem(
 }
 
 @Composable
-private fun VnRowDivider() {
+private fun VnRowDivider(color: Color) {
     Box(
         Modifier
             .padding(horizontal = 3.dp)
             .width(0.5.dp)
             .height(14.dp)
-            .background(Color.White.copy(alpha = 0.22f))
+            .background(color)
     )
 }
 
@@ -372,7 +395,7 @@ private fun VnCompactChevron(
 ) {
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(width = 40.dp, height = 42.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
@@ -381,8 +404,12 @@ private fun VnCompactChevron(
     }
 }
 
-private fun vnSpeakerAccent(speaker: String?): Color {
-    if (speaker.isNullOrBlank()) return Color(0xFFB5C2BE)
-    val palette = listOf(Color(0xFFE7C794), Color(0xFFA9CBD6), Color(0xFFCEB8DE), Color(0xFFBBD6B0), Color(0xFFE0AFA9))
+internal fun vnSpeakerAccent(speaker: String?, dark: Boolean = true): Color {
+    if (speaker.isNullOrBlank()) return if (dark) Color(0xFFB5C2BE) else Color(0xFF5A6560)
+    val palette = if (dark) {
+        listOf(Color(0xFFE7C794), Color(0xFFA9CBD6), Color(0xFFCEB8DE), Color(0xFFBBD6B0), Color(0xFFE0AFA9))
+    } else {
+        listOf(Color(0xFFB0442B), Color(0xFF2B6478), Color(0xFF6B4C7A), Color(0xFF3E6A4E), Color(0xFF8C5327))
+    }
     return palette[(kotlin.math.abs(speaker.hashCode().toLong()) % palette.size).toInt()]
 }

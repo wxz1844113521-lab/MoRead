@@ -42,6 +42,7 @@ fun TheaterListenBottomRows(
     onOpenAmbient: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = rememberListenPlayerPalette()
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -49,8 +50,8 @@ fun TheaterListenBottomRows(
         // Single-line compact glass toggle for Natural / Theater delivery style.
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF1A1918).copy(alpha = 0.82f),
-            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
+            color = palette.cardBg,
+            border = BorderStroke(0.8.dp, palette.cardBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -63,15 +64,15 @@ fun TheaterListenBottomRows(
                 Text(
                     text = stringResource(R.string.theater_narration_style_label),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFF3F1EC).copy(alpha = 0.88f),
+                    color = palette.ink.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Surface(
                     shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.08f),
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f))
+                    color = palette.trackBg,
+                    border = BorderStroke(0.8.dp, palette.trackBorder)
                 ) {
                     Row(
                         modifier = Modifier.padding(2.dp),
@@ -80,11 +81,13 @@ fun TheaterListenBottomRows(
                         StyleToggleSegment(
                             label = stringResource(R.string.theater_narration_style_natural),
                             selected = settings.narrationStyle == NarrationStyle.NATURAL,
+                            palette = palette,
                             onClick = { onStyleChange(NarrationStyle.NATURAL) }
                         )
                         StyleToggleSegment(
                             label = stringResource(R.string.theater_narration_style_theater),
                             selected = settings.narrationStyle == NarrationStyle.THEATER,
+                            palette = palette,
                             onClick = { onStyleChange(NarrationStyle.THEATER) }
                         )
                     }
@@ -99,11 +102,10 @@ fun TheaterListenBottomRows(
         Surface(
             onClick = onOpenAmbient,
             shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF1A1918).copy(alpha = 0.82f),
+            color = palette.cardBg,
             border = BorderStroke(
                 0.8.dp,
-                if (ambientOn) Color(0xFFE0C48A).copy(alpha = 0.42f)
-                else Color.White.copy(alpha = 0.14f)
+                if (ambientOn) palette.accentGoldBorder else palette.cardBorder
             ),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -117,13 +119,13 @@ fun TheaterListenBottomRows(
                 Icon(
                     imageVector = Icons.Outlined.GraphicEq,
                     contentDescription = null,
-                    tint = if (ambientOn) Color(0xFFE8D39E) else Color(0xFFF3F1EC).copy(alpha = 0.72f),
+                    tint = if (ambientOn) palette.accentGoldText else palette.inkMuted,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = stringResource(R.string.theater_ambient_row_label),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFF3F1EC).copy(alpha = 0.86f),
+                    color = palette.ink.copy(alpha = 0.86f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -132,14 +134,14 @@ fun TheaterListenBottomRows(
                     text = ambientText,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (ambientOn) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (ambientOn) Color(0xFFE8D39E) else Color(0xFFF3F1EC).copy(alpha = 0.62f),
+                    color = if (ambientOn) palette.accentGoldText else palette.inkSubtle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Icon(
                     imageVector = Icons.Outlined.ChevronRight,
                     contentDescription = null,
-                    tint = Color(0xFFF3F1EC).copy(alpha = 0.56f),
+                    tint = palette.inkSubtle,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -151,13 +153,19 @@ fun TheaterListenBottomRows(
 private fun StyleToggleSegment(
     label: String,
     selected: Boolean,
+    palette: ListenPlayerPalette,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (selected) Color(0xFFE0C48A).copy(alpha = 0.28f) else Color.Transparent,
-        contentColor = if (selected) Color(0xFFF5E6C1) else Color(0xFFF3F1EC).copy(alpha = 0.68f)
+        color = if (selected) palette.accentGoldSelectedBg else Color.Transparent,
+        border = if (selected && !palette.isDark) {
+            BorderStroke(0.6.dp, palette.accentGoldBorder.copy(alpha = 0.65f))
+        } else {
+            null
+        },
+        contentColor = if (selected) palette.accentGoldSelectedText else palette.inkMuted
     ) {
         Text(
             text = label,

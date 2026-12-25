@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Swarm UI Agent 1: compact single-row art quick edit label -->
+    <string name="swarm_art_quick_refine">Refine</string>
+</resources>

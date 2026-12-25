@@ -5,8 +5,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -50,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.feature.illustrationv2.FoldSection
@@ -67,7 +66,7 @@ private data class QuickEditOption(
 )
 
 private val quickEditOptions = listOf(
-    QuickEditOption(R.string.v139_art_quick_high_fidelity, R.string.v139_art_quick_high_fidelity_hint),
+    QuickEditOption(R.string.swarm_art_quick_refine, R.string.v139_art_quick_high_fidelity_hint),
     QuickEditOption(R.string.i18n_cleanup_art_quick_composition, R.string.i18n_cleanup_art_quick_composition_hint),
     QuickEditOption(R.string.i18n_cleanup_art_quick_expression, R.string.i18n_cleanup_art_quick_expression_hint),
     QuickEditOption(R.string.i18n_cleanup_art_quick_outfit, R.string.i18n_cleanup_art_quick_outfit_hint),
@@ -75,7 +74,7 @@ private val quickEditOptions = listOf(
 )
 
 /** 长按正文插图后的轻量操作菜单；重操作仍交给智绘中心。 */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderArtQuickSheet(
     image: ReaderPageImage,
@@ -237,22 +236,34 @@ internal fun ReaderArtQuickSheet(
                 }
             }
 
-            // Quick tweaks: four non-duplicated high-frequency pills.
-            FlowRow(
+            // Single-row equal-width quick tweaks (zero wrapping / orphan pill at 390dp).
+            Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 quickEditOptions.forEach { option ->
                     val label = stringResource(option.labelRes)
                     val hint = stringResource(option.hintRes)
-                    Surface(onClick = { onDismiss(); onQuickEdit(hint) },
+                    Surface(
+                        onClick = { onDismiss(); onQuickEdit(hint) },
                         shape = RoundedCornerShape(999.dp),
                         color = palette.onBackground.copy(alpha = .07f),
                         contentColor = palette.onBackground,
-                        modifier = Modifier.testTag("reader-art-quick-$label")) {
-                        Text(label, style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                        modifier = Modifier.weight(1f).testTag("reader-art-quick-$label")
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

@@ -67,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -101,7 +102,6 @@ import com.mozhi.reader.ui.bookIdOrNull
 import com.mozhi.reader.ui.components.MoReadButton
 import com.mozhi.reader.ui.components.MoReadButtonStyle
 import com.mozhi.reader.ui.components.SleepTimerSheet
-import com.mozhi.reader.ui.components.immersivePlaybackColors
 import com.mozhi.reader.ui.theme.MoReadSpacing
 import com.mozhi.reader.ui.theme.moReadMetrics
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -212,43 +212,41 @@ fun ListenPlayerScreen(
 
     val coverFile = book?.coverPath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf(File::isFile)
     val playing = current?.isPlaying == true
+    val palette = rememberListenPlayerPalette()
 
-    // 沉浸底：模糊封面铺满整屏（含状态栏），再压一层上深下深的墨色幕，保证文字始终可读。
-    Box(Modifier.fillMaxSize().background(Color(0xFF101012))) {
+    // 沉浸底：夜间保持深墨氛围模糊封面；日间切为温润宣纸底 + 极淡柔光封面氛围幕。
+    Box(Modifier.fillMaxSize().background(palette.backdropBase)) {
         if (coverFile != null) {
             AsyncImage(
                 model = coverFile,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(46.dp).scale(1.18f)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(46.dp)
+                    .scale(1.18f)
+                    .alpha(palette.coverBlurAlpha)
             )
         }
         Box(
             Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.Black.copy(alpha = 0.62f),
-                            Color.Black.copy(alpha = 0.40f),
-                            Color.Black.copy(alpha = 0.78f)
-                        )
-                    )
-                )
+                .background(Brush.verticalGradient(palette.scrimColors))
         )
 
-        CompositionLocalProvider(LocalContentColor provides Color(0xFFF3F1EC)) {
+        CompositionLocalProvider(LocalContentColor provides palette.ink) {
             com.mozhi.reader.ui.components.MoReadDetailLayout(centerSummary = true, header = {
                 Box(Modifier.statusBarsPadding().padding(horizontal = 22.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GlassCircleButton(Icons.Outlined.ExpandMore, "收起播放页", onBack)
+                    GlassCircleButton(Icons.Outlined.ExpandMore, "收起播放页", palette, onBack)
                     Spacer(Modifier.weight(1f))
                     GlassPill(
                         icon = Icons.AutoMirrored.Outlined.MenuBook,
                         label = "目录",
+                        palette = palette,
                         onClick = { showChapters = true }
                     )
                 }
@@ -256,7 +254,7 @@ fun ListenPlayerScreen(
                 }
             }, summary = {
                 Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CoverArtwork(book = book, playing = playing)
+                    CoverArtwork(book = book, playing = playing, palette = palette)
                 }
             }) { split ->
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -282,18 +280,19 @@ fun ListenPlayerScreen(
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            GlassCircleButton(Icons.Outlined.ExpandMore, "收起播放页", onBack)
+                            GlassCircleButton(Icons.Outlined.ExpandMore, "收起播放页", palette, onBack)
                             Spacer(Modifier.weight(1f))
                             GlassPill(
                                 icon = Icons.AutoMirrored.Outlined.MenuBook,
                                 label = "目录",
+                                palette = palette,
                                 onClick = { showChapters = true }
                             )
                         }
                     }
                     Spacer(Modifier.height(if (split) 0.dp else 14.dp))
 
-                    if (!split) CoverArtwork(book = book, playing = playing)
+                    if (!split) CoverArtwork(book = book, playing = playing, palette = palette)
 
                     Spacer(Modifier.height(14.dp))
 
@@ -301,6 +300,7 @@ fun ListenPlayerScreen(
                     text = current?.chapterTitle?.takeIf { it.isNotBlank() } ?: "正在准备听书",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
+                    color = palette.ink,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -312,7 +312,7 @@ fun ListenPlayerScreen(
                         current?.let { append(" · 第 ${it.chapterIndex + 1}/${it.chapterCount} 章") }
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = LocalContentColor.current.copy(alpha = 0.62f),
+                    color = palette.inkMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -320,22 +320,22 @@ fun ListenPlayerScreen(
                 Surface(
                     shape = CircleShape,
                     color = if (viewModel.playbackMode == ListenPlaybackMode.PRODUCED) {
-                        Color(0xFFE0C48A).copy(alpha = 0.18f)
+                        palette.producedBadgeBg
                     } else {
-                        Color.White.copy(alpha = 0.10f)
+                        palette.glassBg
                     },
                     border = BorderStroke(
                         1.dp,
                         if (viewModel.playbackMode == ListenPlaybackMode.PRODUCED) {
-                            Color(0xFFE0C48A).copy(alpha = 0.55f)
+                            palette.producedBadgeBorder
                         } else {
-                            Color.White.copy(alpha = 0.18f)
+                            palette.glassBorder
                         }
                     ),
                     contentColor = if (viewModel.playbackMode == ListenPlaybackMode.PRODUCED) {
-                        Color(0xFFE8D39E)
+                        palette.producedBadgeText
                     } else {
-                        LocalContentColor.current.copy(alpha = 0.78f)
+                        palette.ink.copy(alpha = 0.78f)
                     },
                     modifier = Modifier.padding(top = 12.dp)
                 ) {
@@ -356,11 +356,11 @@ fun ListenPlayerScreen(
                     enter = fadeIn(tween(180)),
                     exit = fadeOut(tween(140))
                 ) {
-                    val roleColor = current?.currentRoleColor.toRoleColor(Color(0xFFE0C48A))
+                    val roleColor = current?.currentRoleColor.toRoleColor(palette.roleFallback)
                     Surface(
                         shape = CircleShape,
-                        color = roleColor.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, roleColor.copy(alpha = 0.55f)),
+                        color = roleColor.copy(alpha = if (palette.isDark) 0.18f else 0.12f),
+                        border = BorderStroke(1.dp, roleColor.copy(alpha = if (palette.isDark) 0.55f else 0.42f)),
                         contentColor = roleColor,
                         modifier = Modifier.padding(top = 8.dp)
                     ) {
@@ -395,9 +395,9 @@ fun ListenPlayerScreen(
                     onValueChange = { dragging = true; sliderValue = it },
                     onValueChangeFinished = { dragging = false; viewModel.seek(sliderValue) },
                     colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFFF3F1EC),
-                        activeTrackColor = Color(0xFFF3F1EC),
-                        inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                        thumbColor = palette.sliderActive,
+                        activeTrackColor = palette.sliderActive,
+                        inactiveTrackColor = palette.sliderInactive
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -408,12 +408,12 @@ fun ListenPlayerScreen(
                     Text(
                         text = "本章 ${(sliderValue * 100).toInt()}%",
                         style = MaterialTheme.typography.labelSmall,
-                        color = LocalContentColor.current.copy(alpha = 0.6f)
+                        color = palette.inkMuted
                     )
                     Text(
                         text = current?.status ?: if (playing) "正在朗读" else "已暂停",
                         style = MaterialTheme.typography.labelSmall,
-                        color = LocalContentColor.current.copy(alpha = 0.6f),
+                        color = palette.inkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 190.dp)
@@ -429,7 +429,8 @@ fun ListenPlayerScreen(
                     onPreviousSegment = viewModel::previousSegment,
                     onToggle = viewModel::toggle,
                     onNextSegment = viewModel::nextSegment,
-                    onNextChapter = viewModel::nextChapter
+                    onNextChapter = viewModel::nextChapter,
+                    palette = palette
                 )
 
                 Spacer(Modifier.height(10.dp))
@@ -444,27 +445,30 @@ fun ListenPlayerScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                // ── 快捷胶囊排：倍速 / 定时 / 多角色（底部留足安全边距，绝不裁切）
+                // ── 快捷胶囊排：倍速 / 定时 / 多角色（底部留足呼吸边距，避开手势条）
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GlassPill(
                         icon = Icons.Outlined.Speed,
                         label = "${currentSpeed(tuningState.settings)}×",
+                        palette = palette,
                         onClick = { showSpeed = true }
                     )
                     GlassPill(
                         icon = Icons.Outlined.Bedtime,
                         label = sleepTimer?.let(SleepTimerPlanner::label) ?: "定时",
                         highlighted = sleepTimer != null,
+                        palette = palette,
                         onClick = { showTimer = true }
                     )
                     GlassPill(
                         icon = Icons.Outlined.RecordVoiceOver,
                         label = current?.currentRoleName ?: "多角色",
                         highlighted = current?.currentRoleName != null,
+                        palette = palette,
                         onClick = {
                             viewModel.stop()
                             onOpenRoleAssignments(bookId)
@@ -536,7 +540,11 @@ fun ListenPlayerScreen(
 
 /** 大封面：播放时缓慢呼吸；无封面时退化成一枚声波纹章。 */
 @Composable
-private fun CoverArtwork(book: BookEntity?, playing: Boolean) {
+private fun CoverArtwork(
+    book: BookEntity?,
+    playing: Boolean,
+    palette: ListenPlayerPalette
+) {
     val transition = rememberInfiniteTransition(label = "listen-cover")
     val breath by transition.animateFloat(
         initialValue = 1f,
@@ -552,9 +560,9 @@ private fun CoverArtwork(book: BookEntity?, playing: Boolean) {
     val cover = book?.coverPath?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf(File::isFile)
     Surface(
         shape = RoundedCornerShape(26.dp),
-        color = Color.White.copy(alpha = 0.06f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-        shadowElevation = 0.dp,
+        color = palette.coverPlaceholderBg,
+        border = BorderStroke(1.dp, palette.coverPlaceholderBorder),
+        shadowElevation = if (palette.isDark) 0.dp else 4.dp,
         modifier = Modifier
             .fillMaxWidth(0.48f)
             .heightIn(max = 248.dp)
@@ -573,7 +581,7 @@ private fun CoverArtwork(book: BookEntity?, playing: Boolean) {
                 Icon(
                     Icons.Outlined.GraphicEq,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.5f),
+                    tint = palette.coverPlaceholderTint,
                     modifier = Modifier.size(64.dp)
                 )
             }
@@ -588,25 +596,26 @@ internal fun ListenTransportControls(
     onPreviousSegment: () -> Unit,
     onToggle: () -> Unit,
     onNextSegment: () -> Unit,
-    onNextChapter: () -> Unit
+    onNextChapter: () -> Unit,
+    palette: ListenPlayerPalette = rememberListenPlayerPalette()
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TransportButton(Icons.Outlined.SkipPrevious, "上一章", onPreviousChapter, Modifier.weight(1f))
+        TransportButton(Icons.Outlined.SkipPrevious, "上一章", palette, onPreviousChapter, Modifier.weight(1f))
         MoReadButton("上一段", onPreviousSegment, Modifier.weight(1f),
             style = MoReadButtonStyle.Tonal, icon = Icons.Outlined.FastRewind, iconOnly = true,
-            colors = immersivePlaybackColors(primary = false), iconSize = 30.dp)
+            colors = listenTransportButtonColors(palette, primary = false), iconSize = 30.dp)
         MoReadButton(if (playing) "暂停" else "播放", onToggle,
             Modifier.size(moReadMetrics().buttonHeight + MoReadSpacing.xxl),
             icon = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, iconOnly = true,
-            colors = immersivePlaybackColors(primary = true), iconSize = 34.dp)
+            colors = listenTransportButtonColors(palette, primary = true), iconSize = 34.dp)
         MoReadButton("下一段", onNextSegment, Modifier.weight(1f),
             style = MoReadButtonStyle.Tonal, icon = Icons.Outlined.FastForward, iconOnly = true,
-            colors = immersivePlaybackColors(primary = false), iconSize = 30.dp)
-        TransportButton(Icons.Outlined.SkipNext, "下一章", onNextChapter, Modifier.weight(1f))
+            colors = listenTransportButtonColors(palette, primary = false), iconSize = 30.dp)
+        TransportButton(Icons.Outlined.SkipNext, "下一章", palette, onNextChapter, Modifier.weight(1f))
     }
 }
 
@@ -614,6 +623,7 @@ internal fun ListenTransportControls(
 private fun TransportButton(
     icon: ImageVector,
     description: String,
+    palette: ListenPlayerPalette,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -621,7 +631,7 @@ private fun TransportButton(
         onClick = onClick,
         shape = CircleShape,
         color = Color.Transparent,
-        contentColor = Color(0xFFF3F1EC).copy(alpha = 0.86f),
+        contentColor = palette.secondaryButtonContent,
         modifier = modifier.height(moReadMetrics().buttonHeight)
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -631,13 +641,18 @@ private fun TransportButton(
 }
 
 @Composable
-private fun GlassCircleButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun GlassCircleButton(
+    icon: ImageVector,
+    description: String,
+    palette: ListenPlayerPalette,
+    onClick: () -> Unit
+) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = Color.White.copy(alpha = 0.10f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-        contentColor = Color(0xFFF3F1EC),
+        color = palette.glassBg,
+        border = BorderStroke(1.dp, palette.glassBorder),
+        contentColor = palette.ink,
         modifier = Modifier.size(40.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -650,18 +665,19 @@ private fun GlassCircleButton(icon: ImageVector, description: String, onClick: (
 private fun GlassPill(
     icon: ImageVector,
     label: String,
+    palette: ListenPlayerPalette,
     highlighted: Boolean = false,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = Color.White.copy(alpha = if (highlighted) 0.20f else 0.10f),
+        color = if (highlighted) palette.glassBgActive else palette.glassBg,
         border = BorderStroke(
             1.dp,
-            Color.White.copy(alpha = if (highlighted) 0.42f else 0.18f)
+            if (highlighted) palette.glassBorderActive else palette.glassBorder
         ),
-        contentColor = Color(0xFFF3F1EC)
+        contentColor = palette.ink
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
