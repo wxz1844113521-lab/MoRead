@@ -37,6 +37,7 @@ import com.mozhi.reader.core.speech.SleepTimerPlanner
 import com.mozhi.reader.core.speech.SleepTimerState
 import com.mozhi.reader.core.speech.SystemTtsSpeaker
 import com.mozhi.reader.core.speech.TtsEngineMode
+import com.mozhi.reader.core.speech.TtsPlaybackGuard
 import com.mozhi.reader.core.speech.TtsSettings
 import com.mozhi.reader.core.speech.withSystemVoiceId
 import com.mozhi.reader.core.speech.TtsSettingsStore
@@ -134,7 +135,7 @@ class ListenEngine @Inject constructor(
         val roleColor: String? = null
     )
 
-    private data class PendingSeek(val chapterIndex: Int, val charOffset: Int)
+    private data class PendingSeek(val chapterIndex: Int, val charOffset: Int, val skipChapterTitle: Boolean = false)
 
     private data class ChapterPlaybackPlan(
         val utterances: List<Utterance>,
@@ -155,6 +156,7 @@ class ListenEngine @Inject constructor(
     @Volatile private var activePlaybackMode: ListenPlaybackMode? = null
     private var utteranceJob: Job? = null
     private var prefetchJob: Job? = null
+    private var progressPersistJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var player: MediaPlayer? = null
 
@@ -231,6 +233,7 @@ class ListenEngine @Inject constructor(
     private fun pausePlayback() {
         if (sessionJob == null) return
         paused.value = true
+        prefetchJob?.cancel(); prefetchJob = null
         utteranceJob?.cancel()
         ambientController.updatePlaybackContext(active = true, speaking = false, paused = true)
         mutableState.value = mutableState.value?.copy(isPlaying = false)
@@ -263,10 +266,9 @@ class ListenEngine @Inject constructor(
     }
 
     fun setSleepTimer(plan: SleepTimerPlan?) {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        mutableSleepTimer.value = plan?.let(SleepTimerPlanner::start)
-        if (plan == null) return
+        sleepTimerJob?.cancel(); sleepTimerJob = null
+        if (plan == null || sessionJob == null) { mutableSleepTimer.value = null; return }
+        mutableSleepTimer.value = SleepTimerPlanner.start(plan)
         sleepTimerJob = scope.launch {
             var previousTick = SystemClock.elapsedRealtime()
             while (isActive && mutableSleepTimer.value != null && sessionJob != null) {
@@ -295,15 +297,17 @@ class ListenEngine @Inject constructor(
     }
 
     /** 跳到指定位置继续朗读（阅读页手动翻页/跳章时同步听书位置）。 */
-    fun seekTo(chapterIndex: Int, charOffset: Int) {
+    fun seekTo(chapterIndex: Int, charOffset: Int, skipChapterTitle: Boolean = false) {
         if (sessionJob == null) return
-        pendingSeek = PendingSeek(chapterIndex, charOffset.coerceAtLeast(0))
+        prefetchJob?.cancel(); prefetchJob = null
+        pendingSeek = PendingSeek(chapterIndex, charOffset.coerceAtLeast(0), skipChapterTitle)
         utteranceJob?.cancel()
     }
 
     fun nextSentence() {
         val current = mutableState.value ?: return
-        seekTo(current.chapterIndex, current.sentenceEnd)
+        val next = TtsPlaybackGuard.resolveNextSentenceSeek(current.chapterIndex, current.sentenceStart, current.sentenceEnd, current.sentenceStart == 0 && current.sentenceEnd == 0, currentSpans)
+        if (next.chapterIndex < current.chapterCount) seekTo(next.chapterIndex, next.charOffset, next.skipChapterTitle)
     }
 
     fun prevSentence() {
@@ -346,6 +350,7 @@ class ListenEngine @Inject constructor(
         if (chapters.isEmpty()) return
         var chapterIndex = startChapter.coerceIn(0, chapters.lastIndex)
         var offset = startOffset.coerceAtLeast(0)
+        var skipTitleOnce = false
         var settings = ttsSettingsStore.current()
         mutableState.value = ListenState(
             bookId = bookId,
@@ -411,22 +416,20 @@ class ListenEngine @Inject constructor(
             } else {
                 buildQueue(body, spans, offset, rules)
             }
-            queue = prependChapterTitle(queue, chapter.title, offset)
+            queue = if (skipTitleOnce) { skipTitleOnce = false; queue } else prependChapterTitle(queue, chapter.title, offset)
 
             inner@ while (coroutineContext.isActive) {
                 pendingSeek?.let { seek ->
                     pendingSeek = null
+                    prefetchJob?.cancel(); prefetchJob = null
                     if (seek.chapterIndex != chapterIndex) {
                         chapterIndex = seek.chapterIndex.coerceIn(0, chapters.lastIndex)
-                        offset = seek.charOffset
+                        offset = seek.charOffset; skipTitleOnce = seek.skipChapterTitle
                         break@inner
                     }
-                    queue = if (playbackPlan.scripted) {
-                        playbackPlan.utterances.dropWhile { it.end <= seek.charOffset }
-                    } else {
-                        buildQueue(body, spans, seek.charOffset, rules)
-                    }
-                    queue = prependChapterTitle(queue, chapter.title, seek.charOffset)
+                    queue = if (playbackPlan.scripted) playbackPlan.utterances.dropWhile { it.end <= seek.charOffset }
+                    else buildQueue(body, spans, seek.charOffset, rules)
+                    if (!seek.skipChapterTitle) queue = prependChapterTitle(queue, chapter.title, seek.charOffset)
                 }
                 if (queue.isEmpty()) {
                     if (onChapterCompleted()) return
@@ -490,15 +493,7 @@ class ListenEngine @Inject constructor(
                         )
                         persistPosition(bookId, chapter.chapterIndex, utterance.start, body)
                         prefetch(bookId, queue.drop(1), settings)
-                        val result = speakGuarded {
-                            val readyPath = utterance.audioPath?.takeIf { it.isNotBlank() && File(it).isFile }
-                            if (readyPath != null) {
-                                playFile(readyPath)
-                            } else {
-                                val speech = synthesizeWithRetry(bookId, utterance, settings)
-                                playFile(speech.path)
-                            }
-                        }
+                        val result = speakGuarded { playUtteranceAudio(bookId, utterance, settings) }
                         when (result) {
                             SpeakResult.DONE -> queue = queue.drop(1)
                             is SpeakResult.Error -> pauseWithStatus(result.error.listenMessage())
@@ -595,7 +590,7 @@ class ListenEngine @Inject constructor(
         val text = purifyForListening(body, start, end, rules).text
             .replace('\uFFFC', ' ')
             .trim()
-        if (text.isEmpty()) return@mapNotNull null
+        if (text.isEmpty() || !SentenceSegmenter.hasSpeakableContent(text)) return@mapNotNull null
         val engine = if (role.engine == AudiobookEngine.SYSTEM.name) {
             TtsEngineMode.SYSTEM
         } else {
@@ -629,7 +624,7 @@ class ListenEngine @Inject constructor(
             val text = purifyForListening(body, start, span.end, rules).text
                 .replace('\uFFFC', ' ')
                 .trim()
-            if (text.isNotEmpty()) result += Utterance(start, span.end, text)
+            if (text.isNotEmpty() && SentenceSegmenter.hasSpeakableContent(text)) result += Utterance(start, span.end, text)
         }
         return result
     }
@@ -689,17 +684,11 @@ class ListenEngine @Inject constructor(
         )
     }
 
-    private fun persistPosition(
-        bookId: Long,
-        chapterIndex: Int,
-        charOffset: Int,
-        sourceBody: String
-    ) {
+    private fun persistPosition(bookId: Long, chapterIndex: Int, charOffset: Int, sourceBody: String) {
         val locatorJson = listenProgressLocator(sourceBody, charOffset)
-        scope.launch {
-            runCatching {
-                libraryRepository.saveProgress(bookId, locatorJson, chapterIndex, charOffset)
-            }
+        progressPersistJob?.cancel()
+        progressPersistJob = scope.launch {
+            runCatching { libraryRepository.saveProgress(bookId, locatorJson, chapterIndex, charOffset) }
         }
     }
 
@@ -746,9 +735,7 @@ class ListenEngine @Inject constructor(
         prefetchJob?.cancel()
         val candidates = upcoming
             .filter { (it.engineMode ?: TtsEngineMode.AI) == TtsEngineMode.AI }
-            .filterNot { utterance ->
-                utterance.audioPath?.let { path -> path.isNotBlank() && File(path).isFile } == true
-            }
+            .filterNot { TtsPlaybackGuard.isPlayableAudioFile(it.audioPath) }
             .take(settings.prefetchCount)
         if (candidates.isEmpty()) return
         prefetchJob = scope.launch(Dispatchers.IO) {
@@ -789,8 +776,9 @@ class ListenEngine @Inject constructor(
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 failure = error
+                if (!TtsPlaybackGuard.isRetryableTtsError(error)) break
                 if (attempt < settings.retryCount) {
-                    kotlinx.coroutines.delay(RETRY_BASE_DELAY_MS shl attempt)
+                    kotlinx.coroutines.delay(TtsPlaybackGuard.retryDelayMillis(error, attempt, RETRY_BASE_DELAY_MS))
                 }
             }
         }
@@ -805,14 +793,36 @@ class ListenEngine @Inject constructor(
         return SleepTimerPlanner.isExpired(next)
     }
 
+    private suspend fun playUtteranceAudio(bookId: Long, utterance: Utterance, settings: TtsSettings) {
+        val ready = utterance.audioPath?.takeIf(TtsPlaybackGuard::isPlayableAudioFile)
+        if (ready != null) {
+            try { playFile(ready); return } catch (c: CancellationException) { throw c } catch (_: Throwable) {}
+        }
+        val speech = synthesizeWithRetry(bookId, utterance, settings)
+        val valid = TtsPlaybackGuard.isPlayableAudioFile(speech.path)
+        if (!valid) { runCatching { File(speech.path).delete() }; playFile(synthesizeWithRetry(bookId, utterance, settings).path); return }
+        try { playFile(speech.path) } catch (c: CancellationException) { throw c } catch (err: Throwable) {
+            if (!speech.cached) throw err
+            runCatching { File(speech.path).delete() }
+            playFile(synthesizeWithRetry(bookId, utterance, settings).path)
+        }
+    }
+
     private suspend fun fadeOutAndStop() {
+        var finished = false
         mutableState.value = mutableState.value?.copy(status = "定时结束", isPlaying = true)
-        val activePlayer = player
-        if (activePlayer != null) {
+        try {
             repeat(FADE_STEPS) { step ->
-                val volume = 1f - (step + 1).toFloat() / FADE_STEPS
-                activePlayer.runCatching { setVolume(volume, volume) }
+                val v = 1f - (step + 1).toFloat() / FADE_STEPS
+                player?.runCatching { setVolume(v, v) }
                 kotlinx.coroutines.delay(FADE_DURATION_MS / FADE_STEPS)
+            }
+            finished = true
+        } finally {
+            if (!finished) {
+                player?.runCatching { setVolume(1f, 1f) }
+                mutableState.value = mutableState.value?.takeIf { it.status == "定时结束" }?.copy(status = null)
+                    ?: mutableState.value
             }
         }
         stop()
@@ -910,6 +920,7 @@ class ListenEngine @Inject constructor(
 
     private fun cleanupPlayback() {
         resumeAfterTransientFocusLoss = false
+        progressPersistJob?.cancel(); progressPersistJob = null
         prefetchJob?.cancel()
         prefetchJob = null
         utteranceJob?.cancel()

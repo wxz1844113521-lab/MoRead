@@ -95,8 +95,9 @@ class SystemTtsSpeaker @Inject constructor(
             if (utterances.isEmpty()) return@withLock true
             val instance = obtain(settings.systemEnginePackage) ?: return@withLock false
             if (!configure(instance, settings)) return@withLock false
+            val maxChunk = TextToSpeech.getMaxSpeechInputLength().coerceIn(1, 3_500)
             val chunks = utterances.flatMapIndexed { index, text ->
-                text.chunked(TextToSpeech.getMaxSpeechInputLength().coerceAtMost(3_500)).map { index to it }
+                TtsPlaybackGuard.chunkPreservingSurrogates(text, maxChunk).map { index to it }
             }
             if (chunks.isEmpty()) return@withLock true
             val prefix = UUID.randomUUID().toString() + ":"

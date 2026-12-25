@@ -5,6 +5,7 @@ import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.novel.NovelMarksJson
 import com.mozhi.reader.core.stage.*
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -60,10 +61,18 @@ object StageDirectorParser {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun parse(raw: String, paragraphRange: IntRange, paragraphs: List<StageParagraph>): StageDirectorResult? {
-        val start = raw.indexOf('{')
-        val end = raw.lastIndexOf('}')
-        if (start < 0 || end < start) return null
-        val root = runCatching { json.parseToJsonElement(raw.substring(start, end + 1)) as? JsonObject }.getOrNull() ?: return null
+        val root = NovelMarksJson.balancedJsonCandidates(raw, allowArray = false)
+            .firstNotNullOfOrNull { candidate ->
+                runCatching { json.parseToJsonElement(candidate) as? JsonObject }.getOrNull()
+                    ?.takeIf { it["scenes"] is JsonArray || it["key"] is JsonArray }
+            }
+            ?: run {
+                val start = raw.indexOf('{')
+                val end = raw.lastIndexOf('}')
+                if (start < 0 || end < start) return null
+                runCatching { json.parseToJsonElement(raw.substring(start, end + 1)) as? JsonObject }.getOrNull()
+            }
+            ?: return null
         if (root["scenes"] !is JsonArray && root["key"] !is JsonArray) return null
         val allowed = paragraphs.filter { it.index in paragraphRange }.associateBy { it.index }
         val scenes = linkedMapOf<Int, StageDirection>()
@@ -170,7 +179,11 @@ class StageDirector @Inject constructor(
                 stream.write(json.encodeToString(JsonObject.serializer(), payload).toByteArray(Charsets.UTF_8))
                 stream.fd.sync()
             }
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            try {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
         } finally { tmp.delete() }
     }
 
