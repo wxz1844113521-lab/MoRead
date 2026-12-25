@@ -172,7 +172,11 @@ data class ImageRecipe(
     /** True when the passage exceeded the planner budget and only a head+tail window was sent. */
     val plannerSourceCompressed: Boolean = false,
     /** Number of comic panels inside this single image (1 = standard single illustration). */
-    val comicPanelCount: Int = 1
+    val comicPanelCount: Int = 1,
+    /** Preserved art-style / artist tag prefix captured at freeze time so redraws never lose style. */
+    val lockedStylePositive: String = "",
+    /** Bilingual Chinese description captured alongside English prompts so inline edit opens instantly. */
+    val chinesePromptSummary: String = ""
 ) {
     fun encode(): String = ImageRecipeCodec.json.encodeToString(serializer(), this)
 }

@@ -77,6 +77,59 @@ object ReaderInlineArtPrompts {
     }
 
     /**
+     * Deterministically re-anchors locked style/artist tags onto [positive] whenever [preserveStyleAndRefs]
+     * is true so LLM prompt rewrites or Chinese-to-English round-trips never drop the original art style.
+     */
+    fun enforceLockedStylePrompt(
+        positive: String,
+        art: IllustrationEntity,
+        activeBookStyle: StylePreset? = null,
+        preserveStyleAndRefs: Boolean = true,
+        useTags: Boolean = true
+    ): String {
+        val clean = positive.trim()
+        if (!preserveStyleAndRefs || clean.isEmpty()) return clean
+        val decoded = ImageRecipeCodec.decode(art.recipeJson)
+        val styleChunks = buildList {
+            decoded?.lockedStylePositive?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+            decoded?.style?.fixedPositive?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+            decoded?.style?.tags?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+            if (isEmpty()) {
+                activeBookStyle?.let(::composeStylePrompt)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+            }
+            extractArtistStylePrefix(art.prompt).takeIf(String::isNotBlank)?.let(::add)
+        }
+        if (styleChunks.isEmpty()) return clean
+        val lockedPrefix = if (useTags) {
+            ImagePromptQuality.mergeUniqueTags(*styleChunks.toTypedArray())
+        } else {
+            styleChunks.distinct().joinToString(", ")
+        }
+        if (lockedPrefix.isBlank()) return clean
+        return if (useTags) {
+            ImagePromptQuality.mergeUniqueTags(lockedPrefix, clean)
+        } else if (clean.contains(lockedPrefix, ignoreCase = true)) {
+            clean
+        } else {
+            "$lockedPrefix, $clean"
+        }
+    }
+
+    /** Extracts explicit `artist:...` / weighted artist tags from a historical prompt as a style safeguard. */
+    internal fun extractArtistStylePrefix(prompt: String): String {
+        if (prompt.isBlank()) return ""
+        return prompt.split(',', '，', '\n')
+            .map(String::trim)
+            .filter { token ->
+                val lower = token.lowercase()
+                "artist:" in lower || lower.startsWith("by ") ||
+                    (lower.contains("::") && ("artist" in lower || "style" in lower))
+            }
+            .distinct()
+            .joinToString(", ")
+    }
+
+    /**
      * 基于原图配方重建一份「原地重画」配方：
      * - [preserveStyleAndRefs] = true（默认，除「换画风」外全部快捷与手动微调）：
      *   严格保留原图画风预设、固定画风前缀、画风参数、角色恒定容貌与主参考图以及画风渠道绑定！
@@ -88,7 +141,9 @@ object ReaderInlineArtPrompts {
         positive: String,
         negativeOverride: String? = null,
         panelMode: ComicPanelMode = ComicPanelMode.SINGLE,
-        preserveStyleAndRefs: Boolean = true
+        preserveStyleAndRefs: Boolean = true,
+        chineseSummaryOverride: String? = null,
+        lockedStylePositiveOverride: String? = null
     ): ImageRecipe {
         val decoded = ImageRecipeCodec.decode(art.recipeJson)
         val base = decoded ?: ImageRecipe(
@@ -137,7 +192,14 @@ object ReaderInlineArtPrompts {
             editSourceVersion = null,
             planStatus = ImagePlanStatus.READY,
             planFailureReason = "",
-            comicPanelCount = effectivePanelCount
+            comicPanelCount = effectivePanelCount,
+            lockedStylePositive = if (preserveStyleAndRefs) {
+                lockedStylePositiveOverride?.trim()?.takeIf(String::isNotBlank) ?: base.lockedStylePositive
+            } else {
+                ""
+            },
+            chinesePromptSummary = chineseSummaryOverride?.trim()?.takeIf(String::isNotBlank)
+                ?: base.chinesePromptSummary
         )
     }
 
@@ -260,7 +322,9 @@ object ReaderInlineArtPrompts {
             editSourceVersion = null,
             planStatus = ImagePlanStatus.READY,
             planFailureReason = "",
-            comicPanelCount = effectivePanelCount
+            comicPanelCount = effectivePanelCount,
+            lockedStylePositive = stylePrompt,
+            chinesePromptSummary = base.chinesePromptSummary
         )
     }
 }

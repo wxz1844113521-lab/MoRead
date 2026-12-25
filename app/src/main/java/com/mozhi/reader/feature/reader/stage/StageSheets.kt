@@ -649,11 +649,17 @@ internal fun StageTabSound(
             onTtsSpeedChange = onTtsSpeedChange,
             onOpenAudiobookRoles = onOpenAudiobookRoles
         )
-        MoReadSwitchRow(
-            title = stringResource(R.string.stage_settings_speak_buttons),
+        com.mozhi.reader.ui.components.MoReadRow(
+            title = stringResource(R.string.v141_stage_speak_mode_title),
             subtitle = stringResource(R.string.stage_settings_speak_buttons_hint),
-            checked = settings.speakButtons,
-            onCheckedChange = { value -> onChange { it.copy(speakButtons = value) } }
+            valueText = stringResource(
+                when {
+                    !settings.speakButtons -> R.string.v141_stage_speak_mode_off
+                    settings.speakNarrationButtons -> R.string.v141_stage_speak_mode_all
+                    else -> R.string.v141_stage_speak_mode_dialogue_only
+                }
+            ),
+            onClick = { onChange { it.cycleSpeakButtonMode() } }
         )
     }
     if (settings.sound) {

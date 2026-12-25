@@ -713,7 +713,8 @@ private fun BoxScope.StageStage(
                         StageShotKind.SOLO -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             val soloBeat = beats[shot.first]
                             val soloKey = stageSpeakingKey(soloBeat.speaker?.label, soloBeat.text)
-                            StageLineVoiceWrapper(soloBeat, settings.speakButtons, speakingKey != null && speakingKey == soloKey, palette, onSpeak,
+                            val soloSpeakVisible = settings.showSpeakButtonFor(isNarration = soloBeat.kind == BeatKind.NARRATION)
+                            StageLineVoiceWrapper(soloBeat, soloSpeakVisible, speakingKey != null && speakingKey == soloKey, palette, onSpeak,
                                 { target -> speechSession?.openTune(target, chapter.index) { controls.auto = false; speechSession.liveFollowActive = false } },
                                 { controls.auto = false; speechSession?.stopAll(clearFollow = true); advance() }) {
                                 StageSoloBeat(soloBeat, presentations[shot.first], shotClock, still, "b:${state.chapterGeneration}:${shot.first}", palette, fonts, names, settings, typography, reduceMotion, chapter.script.titleArt, chapter.script.titleInk, onTitleImpact)
@@ -823,6 +824,8 @@ private fun BoxScope.StageStage(
             onChangeVoice = { speechSession.openVoicePicker(speechSession.pendingBeat ?: beat, chapter.index, speechState) { controls.auto = false; speechSession.liveFollowActive = false } },
             onToggleFollow = { if (speechSession.liveFollowActive) { speechSession.stopAll(clearFollow = true); controls.auto = false } else { speechSession.liveFollowActive = true; controls.auto = true; controls.skipping = false } },
             onStopOrCancel = { speechSession.stopOrCancel(speechState); controls.auto = false },
+            speakNarrationButtons = settings.speakNarrationButtons,
+            onToggleSpeakScope = { viewModel.updateSettings { it.copy(speakButtons = true, speakNarrationButtons = !it.speakNarrationButtons) } },
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(start = MoReadSpacing.l, end = MoReadSpacing.l, bottom = if (chromeAlpha > 0.01f) 92.dp else 20.dp)
         )
         StageSpeechModalHost(speechSession, speechState, speechViewModel)

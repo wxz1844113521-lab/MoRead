@@ -135,6 +135,9 @@ object StPresetFrozenPrompt {
         )
         val freezeWarnings = trackAudit.warnings
         val trackEvidence = trackAudit.evidence
+        val zhSummary = listOf(image.titleStyled.trim(), shot.summary.trim())
+            .firstOrNull { it.isNotBlank() && it.any { ch -> ch in '\u4E00'..'\u9FFF' } }
+            .orEmpty()
         val recipe = input.recipe.copy(
             cast = emptyList(),
             style = input.recipe.style.copy(tags = "", natural = "", negative = negative),
@@ -147,7 +150,9 @@ object StPresetFrozenPrompt {
             referenceVersions = filteredRefVersions,
             evidence = (input.recipe.evidence + trackEvidence).distinctBy { Triple(it.source, it.value, it.reason) },
             exactRequest = true,
-            savedAudit = null
+            savedAudit = null,
+            lockedStylePositive = preset.qualityPrefix.trim().ifBlank { input.recipe.lockedStylePositive },
+            chinesePromptSummary = zhSummary.ifBlank { input.recipe.chinesePromptSummary }
         )
         val sources = buildList {
             fun add(id: String, kind: PromptSourceKind, label: String, field: PromptSourceField, text: String) {

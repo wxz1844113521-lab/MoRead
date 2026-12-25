@@ -33,8 +33,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.ai.illustrationv2.SessionStatus
 import com.mozhi.reader.ai.illustrationv2.ShotStatus as SessionShotStatus
+import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.illustration.vision.StylePresetStore
 import com.mozhi.reader.feature.illustrationv2.IllustrationNotice
@@ -80,7 +82,8 @@ internal fun IllustrationCenterCreateSection(
     focusSelectionKey: String? = null,
     onFocusSelectionConsumed: () -> Unit = {},
     onDetailOpenChange: (Boolean) -> Unit = {},
-    embedded: Boolean = false
+    embedded: Boolean = false,
+    onCancelAutomationTask: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val session = state.session
@@ -245,6 +248,24 @@ internal fun IllustrationCenterCreateSection(
         )
     }
 
+    val liveMap by IllustrationLiveProgressStore.state.collectAsStateWithLifecycle()
+    val liveProgress = remember(liveMap, center.bookId, center.chapterIndex) {
+        if (center.bookId > 0L && center.chapterIndex >= 0) liveMap[center.bookId to center.chapterIndex] else null
+    }
+    val activeChapterTask = remember(center.automationTasks, center.chapterIndex) {
+        activeChapterAutomationTask(center.automationTasks, center.chapterIndex)
+    }
+    val liveSyncKey = Triple(
+        activeChapterTask?.status,
+        activeChapterTask?.generatedImages ?: 0,
+        liveProgress?.completedImages ?: 0
+    )
+    LaunchedEffect(liveSyncKey) {
+        if (activeChapterTask != null || liveProgress != null) {
+            viewModel.reload()
+        }
+    }
+
     IllustrationStoryboardFeed(
         recipe = recipeState,
         characters = charPills,
@@ -252,6 +273,16 @@ internal fun IllustrationCenterCreateSection(
         running = running,
         primaryAction = primaryAction,
         errorBanner = state.error,
+        liveHeader = if (activeChapterTask != null || liveProgress != null) {
+            {
+                CreateTabLiveTaskBanner(
+                    task = activeChapterTask,
+                    liveProgress = liveProgress,
+                    onOpenQueue = { onOpenSection(IllustrationCenterSection.GALLERY) },
+                    onCancelTask = onCancelAutomationTask
+                )
+            }
+        } else null,
         onSelectPassages = { passagePickerOpen = true },
         onPlanChapter = {
             activeShotId = null

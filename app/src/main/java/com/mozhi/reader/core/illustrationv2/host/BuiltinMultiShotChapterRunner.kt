@@ -97,7 +97,9 @@ internal object BuiltinMultiShotChapterRunner {
             runtime.snapshot(bookId, chapterIndex, passages, selections, schemeId, effectiveInstruction, fullChapterAuthorized),
             isNsfw
         )
-        val input = base.copy(stDirector = buildSnapshot(compiled, loreHits))
+        val capabilities = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities }
+            .getOrElse { ImageCapabilities(tags = true) }
+        val input = base.copy(stDirector = buildSnapshot(compiled, loreHits, capabilities))
         val proposals = compiled.map { shot ->
             ProposedShot(
                 passageIds = listOf(shot.passage.id),
@@ -181,7 +183,7 @@ internal object BuiltinMultiShotChapterRunner {
         val readableEnd = current.readableEnd
         val capabilities = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities }
             .getOrElse { ImageCapabilities(tags = true) }
-        val cast = buildCast(current, selections, capabilities, isNsfw = isNsfw)
+        val cast = buildCast(runtime, bookId, current, selections, capabilities, isNsfw = isNsfw)
         val floors = ChapterFloorSplitter.split(
             body = current.body,
             maxFloorChars = maxFloorChars,
@@ -374,11 +376,22 @@ internal object BuiltinMultiShotChapterRunner {
         }
     }
 
-    internal fun buildSnapshot(compiled: List<CompiledBuiltinShot>, loreHits: List<FrozenLoreHit>): StDirectorSnapshot = StDirectorSnapshot(
+    internal fun buildSnapshot(
+        compiled: List<CompiledBuiltinShot>,
+        loreHits: List<FrozenLoreHit>,
+        capabilities: ImageCapabilities = ImageCapabilities(tags = true, perCharacterPrompt = true)
+    ): StDirectorSnapshot = StDirectorSnapshot(
         presetId = BUILTIN_PRESET_ID,
         presetName = BUILTIN_PRESET_NAME,
         loreHits = loreHits,
-        images = compiled.map { shot -> toStDirectorImage(shot) }
+        images = compiled.map { shot ->
+            toStDirectorImage(
+                shot = shot,
+                perCharacterPrompt = capabilities.perCharacterPrompt,
+                useTags = capabilities.tags,
+                multilingual = capabilities.multilingual
+            )
+        }
     )
 
     internal fun toStDirectorImage(
@@ -431,7 +444,9 @@ internal object BuiltinMultiShotChapterRunner {
             "- $title: ${entry.content.trim()}"
         }
 
-    private fun buildCast(
+    private suspend fun buildCast(
+        runtime: NovelAiIllustrationRuntime,
+        bookId: Long,
         current: HostChapterContext,
         selections: List<HostCharacterSelection>,
         capabilities: ImageCapabilities,
@@ -445,8 +460,7 @@ internal object BuiltinMultiShotChapterRunner {
             val look = selection?.let { sel -> character.appearances.firstOrNull { it.id == sel.appearanceId } }
                 ?: character.appearances.firstOrNull() ?: return@mapNotNull null
             val rawAppearance = if (!capabilities.multilingual) {
-                look.tags.trim().takeIf { it.isNotBlank() && !it.containsHan() }
-                    ?: look.natural.trim()
+                BuiltinCharacterDnaSupport.resolveEnglishAppearanceTags(runtime, bookId, character.key, look)
             } else {
                 look.natural.ifBlank { look.tags }.trim()
             }

@@ -201,7 +201,7 @@ private fun FlowBlockView(
                 val shown = block.first..minOf(block.last, upTo)
                 val segments = shown.map { StageTextSegment(beats[it].text, presentations[it].spans) }
                 val targetBeat = beats[if (isCurrent) current.coerceIn(shown) else shown.last]
-                val canSpeak = settings.speakButtons && isSpeakableStageBeat(targetBeat)
+                val canSpeak = settings.showSpeakButtonFor(isNarration = true) && isSpeakableStageBeat(targetBeat)
                 val proseSpeaking = speakingKey != null && speakingKey == stageSpeakingKey(targetBeat.speaker?.label, targetBeat.text)
                 StageParagraphText(
                     segments = segments,
@@ -249,8 +249,8 @@ private fun FlowBlockView(
                     reduceMotion = reduceMotion,
                     ink = ink,
                     cue = cue && isCurrent,
-                    // 支持对白与独白/心声朗读；未认出说话人时自动回落旁白音色。
-                    onSpeak = if (canSpeak && settings.speakButtons) {
+                    // 默认仅对白/心声显示小波浪键；开启「含旁白」后旁白也显示。
+                    onSpeak = if (canSpeak && settings.showSpeakButtonFor(isNarration = false)) {
                         { onSpeak(beat) }
                     } else null,
                     speaking = speakingKey != null && speakingKey == stageSpeakingKey(beat.speaker?.label, beat.text),

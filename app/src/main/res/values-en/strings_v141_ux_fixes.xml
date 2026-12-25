@@ -1,0 +1,26 @@
+<resources>
+    <!-- V141: In-place art tweak & style lock -->
+    <string name="v141_inline_ai_tweak_label">One-sentence tweak (locks style &amp; characters)</string>
+    <string name="v141_inline_ai_tweak_placeholder">e.g. softer expression, closer framing, moonlit lighting…</string>
+    <string name="v141_inline_ai_tweak_submit">Apply Tweak</string>
+    <string name="v141_inline_redraw_queue_title">In-place redrawing (%1$d)</string>
+    <string name="v141_inline_redraw_cancel_all">Stop all redraws &amp; queue</string>
+    <string name="v141_inline_redraw_cancelled">Stopped all redraws and background queue</string>
+
+    <!-- V141: Create tab live automation banner -->
+    <string name="v141_create_live_planning">Planning storyboard for this chapter…</string>
+    <string name="v141_create_live_planning_elapsed">Planning storyboard for this chapter (%1$ds)</string>
+    <string name="v141_create_live_drawing">Drawing this chapter in background (%1$d/%2$d)</string>
+    <string name="v141_create_live_queued">Queued for background illustration…</string>
+    <string name="v141_create_live_hint">Storyboard cards will sync below as soon as the first shot is ready.</string>
+    <string name="v141_create_live_open_queue">View queue</string>
+    <string name="v141_create_live_cancel">Cancel</string>
+
+    <!-- V141: Stage TTS wave button mode -->
+    <string name="v141_stage_speak_mode_title">TTS wave buttons</string>
+    <string name="v141_stage_speak_mode_dialogue_only">Dialogue only (default)</string>
+    <string name="v141_stage_speak_mode_all">All paragraphs (with narration)</string>
+    <string name="v141_stage_speak_mode_off">Off</string>
+    <string name="v141_stage_speak_mode_short_dialogue">Dialogue</string>
+    <string name="v141_stage_speak_mode_short_all">All lines</string>
+</resources>

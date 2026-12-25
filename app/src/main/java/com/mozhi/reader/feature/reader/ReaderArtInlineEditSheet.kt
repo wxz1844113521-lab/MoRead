@@ -94,8 +94,16 @@ internal fun ReaderArtInlineEditSheet(
         mutableStateOf(ImageRecipeCodec.decode(art.recipeJson)?.style?.negative.orEmpty())
     }
     var chineseDraft by remember(art.id) {
-        mutableStateOf(if (art.prompt.containsHan()) art.prompt else "")
+        val persisted = ImageRecipeCodec.decode(art.recipeJson)?.chinesePromptSummary?.trim().orEmpty()
+        mutableStateOf(
+            when {
+                persisted.isNotEmpty() -> persisted
+                art.prompt.containsHan() -> art.prompt
+                else -> ""
+            }
+        )
     }
+    var aiTweakDraft by remember(art.id) { mutableStateOf("") }
     var translating by remember(art.id) { mutableStateOf(false) }
     var quickInstruction by remember(art.id) { mutableStateOf("") }
     var selectedQuickChangesStyle by remember(art.id) { mutableStateOf(false) }
@@ -208,6 +216,36 @@ internal fun ReaderArtInlineEditSheet(
                 }
             }
 
+            // One-sentence AI tweak box: keeps original art style & character DNA locked while applying targeted edits
+            OutlinedTextField(
+                value = aiTweakDraft,
+                onValueChange = { aiTweakDraft = it },
+                label = { Text(stringResource(R.string.v141_inline_ai_tweak_label)) },
+                placeholder = {
+                    Text(
+                        stringResource(R.string.v141_inline_ai_tweak_placeholder),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                singleLine = false,
+                minLines = 1,
+                maxLines = 3,
+                enabled = !busy,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = palette.onBackground.copy(alpha = .04f),
+                    unfocusedContainerColor = palette.onBackground.copy(alpha = .04f),
+                    focusedBorderColor = palette.accent.copy(alpha = .58f),
+                    unfocusedBorderColor = palette.onBackground.copy(alpha = .12f),
+                    focusedTextColor = palette.onBackground,
+                    unfocusedTextColor = palette.onBackground,
+                    cursorColor = palette.accent
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reader-art-inline-ai-tweak")
+            )
+
             // Chinese-first primary description editor
             OutlinedTextField(
                 value = chineseDraft,
@@ -242,7 +280,10 @@ internal fun ReaderArtInlineEditSheet(
                     .testTag("reader-art-inline-zh-description")
             )
 
-            if (!selectedQuickChangesStyle && !ReaderInlineArtPrompts.isStyleChangeInstruction(chineseDraft)) {
+            if (!selectedQuickChangesStyle &&
+                !ReaderInlineArtPrompts.isStyleChangeInstruction(aiTweakDraft) &&
+                !ReaderInlineArtPrompts.isStyleChangeInstruction(chineseDraft)
+            ) {
                 Text(
                     text = stringResource(R.string.reader_art_inline_style_locked_hint),
                     style = MaterialTheme.typography.labelSmall,
@@ -262,12 +303,14 @@ internal fun ReaderArtInlineEditSheet(
                 testTag = "inline-edit-panel-format-row"
             )
 
-            // Primary action: Redraw with Chinese edit or quick instruction
+            // Primary action: One-sentence AI tweak -> quick chip -> Chinese edit
             Button(
                 onClick = {
+                    val aiInstruction = aiTweakDraft.trim()
                     val quick = quickInstruction.trim()
                     val zh = chineseDraft.trim()
                     when {
+                        aiInstruction.isNotEmpty() -> onSubmitAi(aiInstruction, panelMode)
                         quick.isNotEmpty() -> onSubmitAi(quick, panelMode)
                         zh.isNotEmpty() && onSubmitChinese != null -> onSubmitChinese(zh, negative, panelMode)
                         zh.isNotEmpty() -> onSubmitManual(zh, negative, panelMode)

@@ -181,7 +181,8 @@ fun IllustrationCenterScreen(
                             },
                             focusSelectionKey = focusSelectionKey,
                             onFocusSelectionConsumed = { focusSelectionKey = null },
-                            onDetailOpenChange = { detailOpen = it }, embedded = embeddedInAssistant)
+                            onDetailOpenChange = { detailOpen = it }, embedded = embeddedInAssistant,
+                            onCancelAutomationTask = centerViewModel::cancelAutomationTask)
                     IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(
                         center, centerViewModel,
                         onGoCreate = { section = IllustrationCenterSection.CREATE; createViewModel.reload() }

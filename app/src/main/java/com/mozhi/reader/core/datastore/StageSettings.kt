@@ -88,8 +88,10 @@ data class StageSettings(
     val soundCues: Boolean = true,
     /** 配音跟读：这一章做过有声书时，演到哪句放哪句的配音；自动播放等配音念完再走。 */
     val voiceOver: Boolean = true,
-    /** 对白气泡上的声波键：点一句就按这个人的音色读出来；旁白不显示。 */
+    /** 对白气泡上的声波键：点一句就按这个人的音色读出来；默认仅对白显示，可切换含旁白。 */
     val speakButtons: Boolean = true,
+    /** 是否同时在旁白段落显示小波浪朗读键（默认关闭：仅对话显示小波浪）。 */
+    val speakNarrationButtons: Boolean = false,
     /** AI 导演：用廉价模型按章校准布景、天气与情绪并挑金句（只返回标签，费用走自带 Key，默认关）。 */
     val aiDirector: Boolean = false,
     /**
@@ -133,6 +135,15 @@ data class StageSettings(
     /** 设置格式的版本：旧版本存下的默认值在读取时换成新的默认。 */
     val revision: Int = CURRENT_REVISION
 ) {
+    fun showSpeakButtonFor(isNarration: Boolean): Boolean =
+        speakButtons && (!isNarration || speakNarrationButtons)
+
+    fun cycleSpeakButtonMode(): StageSettings = when {
+        !speakButtons -> copy(speakButtons = true, speakNarrationButtons = false)
+        !speakNarrationButtons -> copy(speakButtons = true, speakNarrationButtons = true)
+        else -> copy(speakButtons = false, speakNarrationButtons = false)
+    }
+
     fun backgroundEnabledFor(owner: String): Boolean = when (novelBackgroundMode) {
         NovelArtMode.OFF -> false
         NovelArtMode.VISUAL_NOVEL_ONLY -> owner == OWNER_VISUAL_NOVEL
