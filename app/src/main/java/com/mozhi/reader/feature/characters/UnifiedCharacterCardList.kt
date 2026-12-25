@@ -205,6 +205,9 @@ fun UnifiedCharacterCardRow(
     val hasAppearance = permanentPreview.isNotBlank() || card.defaultOutfit.isNotBlank() || card.outfitCleared
     val metaLine = buildList {
         add(card.voiceLabel)
+        if (!card.isNarrator && card.wardrobeCount > 0) {
+            add(stringResource(R.string.wc_card_wardrobe_count, card.wardrobeCount))
+        }
         if (!card.isNarrator && card.looksCount > 0) {
             add(stringResource(R.string.sw_char_looks_count, card.looksCount))
         }

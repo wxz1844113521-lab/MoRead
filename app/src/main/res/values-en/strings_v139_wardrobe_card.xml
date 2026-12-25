@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wc_card_wardrobe_count">Wardrobe %1$d</string>
+    <string name="wc_section_title">Wardrobe</string>
+    <string name="wc_section_count">%1$d / %2$d drawn</string>
+    <string name="wc_reset_auto">Auto</string>
+    <string name="wc_empty">No outfits archived yet; analyzed chapters add them automatically</string>
+    <string name="wc_base_title">Base outfit</string>
+    <string name="wc_base_desc">Default base sprite</string>
+    <string name="wc_chapter_label">Ch. %1$d</string>
+    <string name="wc_active_badge">Active</string>
+    <string name="wc_wear_action">Wear</string>
+    <string name="wc_use_base">Use base</string>
+    <string name="wc_undrawn_header">Not drawn yet (%1$d)</string>
+    <string name="wc_draw_action">Draw</string>
+    <string name="wc_drawing_action">Drawing…</string>
+    <string name="wc_intimate_hint">Intimate chapters automatically skip wardrobe outfits and keep permanent features only</string>
+    <string name="wc_outfit_switched_notice">Outfit switched for the whole book</string>
+    <string name="wc_outfit_reset_notice">Restored automatic chapter outfits</string>
+    <string name="wc_outfit_draw_done">Added to character wardrobe</string>
+    <string name="wc_outfit_draw_empty">No new sprite generated; check chapter or image settings</string>
+    <string name="wc_thumb_preview_desc">Preview outfit sprite</string>
+</resources>

@@ -151,17 +151,18 @@ class ImageRoutingIntegrationTest {
             assertEquals(4, received.size)
             // With dispatch disabled, automation still checks the final resolved provider's
             // billing policy, not an unrelated current OpenAI configuration.
-            val relayClient = mockk<ImageGenerationClient>()
-            every { relayClient.capabilities } returns ImageCapabilities(tags = true, seed = true)
-            val relay = ResolvedImageGeneration(relayClient, "NovelAI relay", presetId = "relay", settings =
-                ImageApiSettings(ImageApiProvider.NOVELAI, "https://relay.test", "nai-diffusion-4-5-full"))
+            val officialClient = mockk<ImageGenerationClient>()
+            every { officialClient.capabilities } returns ImageCapabilities(tags = true, seed = true)
+            val officialPaid = ResolvedImageGeneration(officialClient, "NovelAI official", presetId = "official", settings =
+                ImageApiSettings(ImageApiProvider.NOVELAI, "https://image.novelai.net", "nai-diffusion-4-5-full",
+                    size = "1024x1536", steps = 35, freeTierOnly = false))
             dispatch = dispatch.copy(enabled = false, routing = ImageRoutingSettings())
             val billingError = runCatching { media.generateIllustration(7, null, null, "", "ordinary landscape", null,
-                recipe = ImageRecipe(promptOverride = "ordinary landscape"), resolvedClient = relay, automation = true) }.exceptionOrNull()
+                recipe = ImageRecipe(promptOverride = "ordinary landscape"), resolvedClient = officialPaid, automation = true) }.exceptionOrNull()
             assertTrue(billingError is IllegalStateException)
             assertEquals(context.getString(com.mozhi.reader.R.string.image_billing_automation_paused,
-                relay.settings!!.billingDecision(relay.settings.effectiveSize).summary), billingError!!.message)
-            coVerify(exactly = 0) { relayClient.generateImages(any<ImageRequest>()) }
+                officialPaid.settings!!.billingDecision(officialPaid.settings.effectiveSize).summary), billingError!!.message)
+            coVerify(exactly = 0) { officialClient.generateImages(any<ImageRequest>()) }
             assertEquals(4, received.size)
             // A saved current profile on an automatic recipe is only a preference.
             // Three requests must fan out across the SFW pool instead of sticking to "a".

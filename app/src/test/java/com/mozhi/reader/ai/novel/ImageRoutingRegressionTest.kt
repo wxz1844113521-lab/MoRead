@@ -214,8 +214,12 @@ class ImageRoutingRegressionTest {
         assertTrue(ImageRecipeCodec.decode(done.recipeJson)!!.automaticRouting)
     }
 
-    @Test fun confirmedManualAutomaticRoutingCanUseRelayWhileBackgroundAutomationStillPauses() = runBlocking {
-        configs = listOf(ImageApiSettings(baseUrl = "https://relay.test/v1", model = "nai-diffusion-4-5-full", activePresetId = "a"))
+    @Test fun relayAllowsBackgroundAutomationWhileOfficialPaidStillPauses() = runBlocking {
+        configs = listOf(
+            ImageApiSettings(baseUrl = "https://relay.test/v1", model = "nai-diffusion-4-5-full", activePresetId = "a"),
+            ImageApiSettings(provider = ImageApiProvider.NOVELAI, baseUrl = "https://image.novelai.net",
+                model = "nai-diffusion-4-5-full", size = "1024x1536", steps = 35, freeTierOnly = false, activePresetId = "official")
+        )
         dispatch = dispatch.copy(presetIds = emptySet())
         val planned = item("confirmed")
         repository.submit(listOf(planned), billingConfirmed = true)
@@ -224,11 +228,19 @@ class ImageRoutingRegressionTest {
         assertEquals(result.error, "REVIEW", result.status)
         assertEquals(1, requests.size)
 
-        val background = runCatching { media.generateIllustration(8, null, null, "", "scenery, forest", null,
+        val relayBackground = runCatching { media.generateIllustration(8, null, null, "", "scenery, forest", null,
+            persist = false,
             recipe = ImageRecipe(promptOverride = "scenery, forest", automaticRouting = true),
             resolvedClient = clients.imageGeneration("a"), automation = true) }
-        assertTrue(background.isFailure)
-        assertEquals(1, requests.size)
+        assertTrue(relayBackground.exceptionOrNull()?.message, relayBackground.isSuccess)
+        assertEquals(2, requests.size)
+
+        val officialBackground = runCatching { media.generateIllustration(8, null, null, "", "scenery, forest", null,
+            persist = false,
+            recipe = ImageRecipe(promptOverride = "scenery, forest", automaticRouting = true),
+            resolvedClient = clients.imageGeneration("official"), automation = true) }
+        assertTrue(officialBackground.exceptionOrNull() is IllegalStateException)
+        assertEquals(2, requests.size)
     }
 
     @Test fun interleavedPurposePoolsEachRotateAcrossTheirOwnModels() = runBlocking {
