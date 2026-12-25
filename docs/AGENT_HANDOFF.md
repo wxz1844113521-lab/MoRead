@@ -1,6 +1,29 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-25 · NovelAI 4.5 生图质量链路全面修复全绿已发包）
+## 当前快照（2026-12-25 · V141 七路分支零冲突合入本地 main，待推远端跑 CI）
+
+- **主分支与远端**：`main`（本地 HEAD `f995ace`，本次交接提交后更新）跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。**本轮仅做本地合并与提交，未执行 `git push`、未打包 APK、未本地运行 Gradle/Java/Robolectric**。
+- **合入明细（全部 `--no-ff` 基于 `d9f506a` 零冲突合入，105 files changed, +6158 / -685，零 Room 表变更）**：
+  1. `swarm/v141-audit-presets-importer`（`2f8fed3`）：ST 预设解析、角色自动分析安全与 EPUB/TXT 导入器加固 + `V141PresetsAndImporterBugfixTest`。
+  2. `swarm/v141-audit-tts-stage`（`b2f32bf`）：云端 TTS、播放守卫、环境声景与舞台/VN 边界修复 + `V141TtsAndStageBugfixTest`。
+  3. `swarm/v141-audit-image-channels`（`8955bab`）：非 NAI 生图渠道客户端、`Retry-After` 与预生成队列加固 + `V141ChannelsAndAutomationBugfixTest`。
+  4. `swarm/v141-visual-anchor`（`999823a`）：角色定妆参考图锁脸（卡片 + 图库入口，`strings_v141_anchor.xml` 中英 26/26 对齐）+ 2 个测试类。
+  5. `swarm/v141-bug-hunt`（`60531b6`）：全链路生图、分镜 NSFW、快捷选单、队列与配置包 Bug 修复 + `V141BugfixRegressionTest`。
+  6. `swarm/v141-create-speed-keypool`（`d78bcfb`）：智绘中心「创作」页秒开提速（顶栏与全目录解耦、并行 open、首次 ON_RESUME 防抖、画风预设按 bookId 缓存、`GenerationSessionStore` 快照缓存、`context` 与 `chapter+session` 并行 IO、进程内一次 `recover()`）+ `ImageKeyPoolCoordinator` 异常脱敏保型、401/402/403 冷却可恢复与最老试探、并发许可后二次校验 + `V141CreateTabSpeedAndKeyPoolTest`。
+  7. `feat/v141-ux-consistency-redraw`（`16f4f91`）：① 重画硬锁画风前缀（`lockedStylePositive`）+ 双语中文摘要落库（`chinesePromptSummary`）+ 恢复「一句话微调」输入框；② 人物一致性（`BuiltinCharacterDnaSupport` 中文 DNA 自动转译缓存、无歧义简称/别名匹配、流式管线透传真实渠道能力）；③ `ReaderInlineArtController.cancelAll()/cancel(id)` 并接入「停止全部重画与连画」解决取消后 `重画中` 卡死；④ 创作页新增 `CreateTabLiveTaskBanner` 实时联动后台规划/生图进度；⑤ `VnDialogueBox` 顶部渐变带与正文底色分离不遮字；⑥ 舞台阅读 `StageSettings.speakNarrationButtons` 默认仅对话显示小波浪，设置与底部朗读条可切换「仅对话 / 含旁白 / 关闭」+ `strings_v141_ux_fixes.xml` 中英 19/19 对齐 + `V141ConsistencyRedrawAndUxTest`。
+- **本地验证结果**：
+  - `py -3 scripts/check_governance.py`：`PASS: MoRead governance (2144 source files)`（0 违规）。
+  - 冲突标记扫描：`CLEAN`（0 残留）；Room schema/Migration diff：0 变更。
+  - 双语 XML 键对齐：`strings_v141_anchor.xml`（26/26）、`strings_v141_ux_fixes.xml`（19/19）。
+  - 3 个自动合并文件（`BuiltinMultiShotChapterRunner.kt`、`IllustrationCenterCreateSection.kt`、`IllustrationCenterScreen.kt`）括号与导入检查：0 失衡、0 重复导入，均 ≤500 行。
+  - **未执行项 / 风险**：未跑 Gradle 编译、未跑 JVM/Robolectric 单测、未出 APK；7 路合并后跨分支交互需靠云端 CI 全量编译与单测验收。
+- **下一步**：确认推送至 `fork/main` 触发云端 CI 编译、全量单测（含新增 6 个 `V141*Test` 与 `CharacterAnchor*Test`）及 Performance APK 打包；CI 通过后再清理已合入的 7 个临时 worktree/分支。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-25 · NovelAI 4.5 生图质量链路全面修复全绿已发包）
 
 - **主分支与远端**：`main` 为唯一主线并跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。零 Room 表结构/版本变更。
 - **最新关键提交（`fork/main`）**：基线 `77726cc` → NAI 4.5 质量链路修复（A～E 全部实现）`decf5b4` → 编译/导入与测试断言对齐 `239dbc9` → 原始字符串 `$` 转义 `1520a4f` → 空负面词预算放行与 relay 默认参数回退修复 `7064d01`（APK 对应提交）→ 本次交接账本同步（`[skip ci]`，经 GitHub REST API 基于 `fork/main` 提交，避开本地并行工作流未推送的 v1.40 分支合并）。
