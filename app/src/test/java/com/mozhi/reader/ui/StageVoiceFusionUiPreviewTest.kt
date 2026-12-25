@@ -181,6 +181,6 @@ class StageVoiceFusionUiPreviewTest {
     @Test fun stageSoundTabDark() = renderSoundTab(dark = true, name = "stage_sound_tab_dark")
 
     companion object {
-        private val OUT_DIR = File("build/outputs/stage-voice-fusion")
+        private val OUT_DIR = File("build/outputs/ui-preview/stage-voice-fusion")
     }
 }

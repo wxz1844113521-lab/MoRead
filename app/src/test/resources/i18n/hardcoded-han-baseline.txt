@@ -84,7 +84,7 @@ feature/reader/DictionaryManagerDialog.kt	17
 feature/reader/DictionaryWebContent.kt	6
 feature/reader/EnglishLearningViewModel.kt	11
 feature/reader/ExtractedCharacterCardDialog.kt	9
-feature/reader/NovelStageArtBoard.kt	57
+feature/reader/NovelStageArtBoard.kt	2
 feature/reader/ReaderAiSheet.kt	6
 feature/reader/ReaderAiViewModel.kt	4
 feature/reader/ReaderAnnotationNoticeCapsule.kt	1
@@ -139,7 +139,6 @@ feature/reader/engine/PageSpread.kt	3
 feature/reader/engine/ReaderContentController.kt	4
 feature/reader/engine/epub/EpubFlowModel.kt	11
 feature/reader/novelvn/NovelVnViewModel.kt	37
-feature/reader/novelvn/VnControlSheet.kt	28
 feature/reader/render/PageBitmapRenderer.kt	4
 feature/reader/render/ReaderPageStyle.kt	1
 feature/review/ReadingReviewComposer.kt	29
