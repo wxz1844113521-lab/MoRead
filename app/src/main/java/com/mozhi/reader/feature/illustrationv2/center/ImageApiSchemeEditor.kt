@@ -214,7 +214,10 @@ internal fun ImageApiSchemeEditor(
                 clearCookiePending = clearKeyPending,
                 onCookieInputChange = { apiKey = it; if (it.isNotBlank()) clearKeyPending = false },
                 onToggleCookieVisible = { keyVisible = !keyVisible },
-                onClearCookie = { showDeleteKeyConfirm = true }
+                onClearCookie = { showDeleteKeyConfirm = true },
+                hasUnsavedConnectionChanges = baseUrl.trim() != initialSettings.baseUrl.trim() ||
+                    apiKey.isNotBlank() ||
+                    clearKeyPending
             )
         } else {
         // Card 2: Endpoint & model with inline "Pick model"

@@ -78,7 +78,8 @@ class PixivImageClientTest {
                               "illustType": 0,
                               "aiType": 1,
                               "tags": ["カフェ", "雨", "1000users入り"],
-                              "url": "https://i.pximg.net/img-master/img/1001_p0.jpg"
+                              "url": "https://i.pximg.net/c/250x250_80_a2/1001_square1200.jpg",
+                              "urls": { "regular": "https://i.pximg.net/img-master/img/1001_p0.jpg" }
                             }
                           ]
                         }
@@ -224,9 +225,9 @@ class PixivImageClientTest {
                           "body": {
                             "illustManga": {
                               "data": [
-                                { "id": "A", "tags": ["カフェ"], "url": "https://i.pximg.net/A.png" },
-                                { "id": "B", "tags": ["カフェ"], "url": "https://i.pximg.net/B.png" },
-                                { "id": "C", "tags": ["カフェ"], "url": "https://i.pximg.net/C.png" }
+                                { "id": "A", "tags": ["カフェ"], "urls": { "regular": "https://i.pximg.net/A.png" } },
+                                { "id": "B", "tags": ["カフェ"], "urls": { "regular": "https://i.pximg.net/B.png" } },
+                                { "id": "C", "tags": ["カフェ"], "urls": { "regular": "https://i.pximg.net/C.png" } }
                               ]
                             }
                           }
@@ -280,6 +281,7 @@ class PixivImageClientTest {
         val cookie = "424242_TopSecretToken999"
         val http = mockHttpClient { req ->
             when (req.url.encodedPath) {
+                "/config" -> jsonResponse(req, """{ "ok": true }""")
                 "/account" -> jsonResponse(
                     req,
                     """{ "ok": true, "isLogin": true, "user": { "id": "424242", "name": "ReaderUser" } }"""
@@ -291,7 +293,8 @@ class PixivImageClientTest {
             proxyBaseUrl = "http://127.0.0.1:8787",
             phpSessId = cookie,
             settings = PixivCompanionSettings(),
-            httpClient = http
+            httpClient = http,
+            proxyCookieSync = PixivProxyCookieSync()
         )
         val check = client.checkConnection()
         assertTrue(check.ok)

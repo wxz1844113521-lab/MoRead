@@ -185,6 +185,33 @@ internal object PixivTagQueryPlanner {
         return picked.take(targetMax)
     }
 
+    /**
+     * Tag 检索 0 命中时的第 2 步放宽：
+     * 精简为最核心的 1 个 Tag；若处于 R-18 模式则保留 `R-18` + 1 个核心 Tag，
+     * 严禁降级 `effectiveMode`。若已无法进一步精简则返回 `null`。
+     */
+    fun relaxToPrimaryTag(
+        planned: PixivPlannedQuery,
+        settings: PixivCompanionSettings
+    ): PixivPlannedQuery? {
+        if (planned.coreTags.size <= 1) return null
+        val relaxedTags = if (planned.effectiveMode == PixivRatingMode.R18) {
+            val primary = planned.coreTags.firstOrNull { !it.equals("R-18", ignoreCase = true) }
+                ?: return null
+            listOf("R-18", primary)
+        } else {
+            listOf(planned.coreTags.first())
+        }
+        if (relaxedTags.size >= planned.coreTags.size) return null
+        val relaxedWord = buildSearchWord(
+            coreTags = relaxedTags,
+            shotKind = planned.shotKind,
+            scenePurify = settings.scenePurify,
+            searchMode = settings.searchMode
+        )
+        return planned.copy(coreTags = relaxedTags, searchWord = relaxedWord)
+    }
+
     /** 构造 Pixiv 搜索词，并按镜头类型附加空镜/CG 提纯排除词。 */
     fun buildSearchWord(
         coreTags: List<String>,

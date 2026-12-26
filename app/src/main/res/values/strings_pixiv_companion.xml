@@ -35,6 +35,8 @@
     <string name="pixiv_order_title">排序方式</string>
     <string name="pixiv_order_date_d">最新</string>
     <string name="pixiv_order_popular_d">热门</string>
+    <string name="pixiv_order_popular_d_subtitle">热门（直连通常需 Pixiv Premium 会员）</string>
+    <string name="pixiv_order_popular_premium_hint">提示：直连模式下「热门」排序通常需要 Pixiv Premium 会员权限。</string>
 
     <string name="pixiv_quality_boost_title">启用精品门槛</string>
     <string name="pixiv_quality_boost_desc">检索时附加收藏数门槛标签，过滤低质量作品</string>
@@ -56,4 +58,6 @@
     <string name="pixiv_blocked_tags_label">黑名单 Tag（逗号分隔）</string>
     <string name="pixiv_blocked_tags_hint">例如：漫画,4コマ,講座,R-18G</string>
     <string name="pixiv_pool_hint">同条件结果在内存缓存为打乱候选池，阅读中点「重画」可零等待切到下一张</string>
+    <string name="pixiv_save_hint">修改代理地址或 PHPSESSID 后需点击底部「保存方案」生效；下方取图与过滤选项即时生效。</string>
+    <string name="pixiv_save_hint_unsaved">连接设置已修改，请点击底部「保存方案」后生效（下方取图与过滤选项即时生效）。</string>
 </resources>

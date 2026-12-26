@@ -65,6 +65,7 @@ internal fun PixivSchemeEditorSection(
     onCookieInputChange: (String) -> Unit,
     onToggleCookieVisible: () -> Unit,
     onClearCookie: () -> Unit,
+    hasUnsavedConnectionChanges: Boolean = false,
     viewModel: PixivCompanionViewModel = hiltViewModel()
 ) {
     val cfg by viewModel.settings.collectAsStateWithLifecycle()
@@ -158,6 +159,16 @@ internal fun PixivSchemeEditorSection(
                     modifier = Modifier.testTag("pixiv-check-result")
                 )
             }
+            Text(
+                text = stringResource(
+                    if (hasUnsavedConnectionChanges) R.string.pixiv_save_hint_unsaved
+                    else R.string.pixiv_save_hint
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (hasUnsavedConnectionChanges) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("pixiv-save-hint")
+            )
         }
     }
 
@@ -183,7 +194,10 @@ internal fun PixivSchemeEditorSection(
         MoReadRowDivider(inset = 14.dp)
         MoReadRow(
             title = stringResource(R.string.pixiv_order_title),
-            subtitle = stringResource(orderLabelRes(cfg.order)),
+            subtitle = stringResource(
+                if (cfg.order == PixivOrder.POPULAR_D) R.string.pixiv_order_popular_d_subtitle
+                else R.string.pixiv_order_date_d
+            ),
             onClick = { activePicker = PixivPickerKind.ORDER },
             modifier = Modifier.testTag("pixiv-order-row")
         )
@@ -331,17 +345,25 @@ private fun PixivOptionPickerDialog(
                             )
                         }
                     }
-                    PixivPickerKind.ORDER -> PixivOrder.entries.forEach { option ->
-                        TextButton(
-                            onClick = { onUpdate { it.copy(order = option) } },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = stringResource(orderLabelRes(option)),
-                                color = if (settings.order == option) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface
-                            )
+                    PixivPickerKind.ORDER -> {
+                        PixivOrder.entries.forEach { option ->
+                            TextButton(
+                                onClick = { onUpdate { it.copy(order = option) } },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = stringResource(orderLabelRes(option)),
+                                    color = if (settings.order == option) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
+                        Text(
+                            text = stringResource(R.string.pixiv_order_popular_premium_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
                     }
                     PixivPickerKind.QUALITY_THRESHOLD -> PixivCompanionSettings.QUALITY_THRESHOLDS.forEach { tier ->
                         TextButton(

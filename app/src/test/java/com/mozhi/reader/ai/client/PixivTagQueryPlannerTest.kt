@@ -141,4 +141,33 @@ class PixivTagQueryPlannerTest {
         val cgFiltered = PixivPoolProcessor.filterItems(cgItems, settings, PixivShotKind.CG)
         assertEquals(listOf("10"), cgFiltered.map { it.id })
     }
+
+    @Test
+    fun relaxToPrimaryTagKeepsR18AndReducesCoreTags() {
+        val settings = PixivCompanionSettings(mode = PixivRatingMode.SAFE)
+        val normal = PixivPlannedQuery(
+            coreTags = listOf("カフェ", "雨", "読書"),
+            searchWord = "カフェ 雨 読書",
+            shotKind = PixivShotKind.NORMAL,
+            effectiveMode = PixivRatingMode.SAFE
+        )
+        val relaxedNormal = PixivTagQueryPlanner.relaxToPrimaryTag(normal, settings)
+        assertEquals(listOf("カフェ"), relaxedNormal?.coreTags)
+        assertEquals(PixivRatingMode.SAFE, relaxedNormal?.effectiveMode)
+
+        val r18 = PixivPlannedQuery(
+            coreTags = listOf("R-18", "カフェ", "雨"),
+            searchWord = "R-18 カフェ 雨 -立ち絵 -落書き -漫画 -4コマ",
+            shotKind = PixivShotKind.CG,
+            effectiveMode = PixivRatingMode.R18
+        )
+        val relaxedR18 = PixivTagQueryPlanner.relaxToPrimaryTag(r18, settings)
+        assertEquals(listOf("R-18", "カフェ"), relaxedR18?.coreTags)
+        assertEquals(PixivRatingMode.R18, relaxedR18?.effectiveMode)
+        assertEquals("R-18 カフェ -立ち絵 -落書き -漫画 -4コマ", relaxedR18?.searchWord)
+
+        // Already minimal tags cannot be relaxed further.
+        assertEquals(null, PixivTagQueryPlanner.relaxToPrimaryTag(relaxedNormal!!, settings))
+        assertEquals(null, PixivTagQueryPlanner.relaxToPrimaryTag(relaxedR18!!, settings))
+    }
 }

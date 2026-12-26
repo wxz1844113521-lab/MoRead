@@ -35,6 +35,8 @@
     <string name="pixiv_order_title">Sort Order</string>
     <string name="pixiv_order_date_d">Latest</string>
     <string name="pixiv_order_popular_d">Popular</string>
+    <string name="pixiv_order_popular_d_subtitle">Popular (direct mode usually requires Pixiv Premium)</string>
+    <string name="pixiv_order_popular_premium_hint">Note: Popular sort in direct mode usually requires Pixiv Premium.</string>
 
     <string name="pixiv_quality_boost_title">Quality Threshold</string>
     <string name="pixiv_quality_boost_desc">Append bookmark threshold tag to filter low-quality works</string>
@@ -56,4 +58,6 @@
     <string name="pixiv_blocked_tags_label">Blocked Tags (comma-separated)</string>
     <string name="pixiv_blocked_tags_hint">e.g. manga,4koma,R-18G</string>
     <string name="pixiv_pool_hint">Same-query results are cached as a shuffled pool; tapping Redraw cycles instantly to the next artwork</string>
+    <string name="pixiv_save_hint">Changes to Proxy URL or PHPSESSID take effect after tapping Save Scheme below; source and filter options apply immediately.</string>
+    <string name="pixiv_save_hint_unsaved">Connection settings modified—tap Save Scheme below to apply (source and filter options apply immediately).</string>
 </resources>

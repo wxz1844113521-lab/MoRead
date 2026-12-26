@@ -1,33 +1,37 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.core.media.PixivCompanionSettings
-import com.mozhi.reader.core.media.PixivFetchMode
 import com.mozhi.reader.core.media.PixivRatingMode
 import java.net.URLEncoder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Pixiv 双模式 OkHttp 传输层：
- * - 默认直连模式：直连 `https://www.pixiv.net` Web Ajax API（自动附带 `Referer`、`User-Agent`、可选 `PHPSESSID` Cookie）。
- * - 可选代理模式：填入独立代理地址时走 `proxy-pixiv` 兼容接口（`/search`、`/bookmarks`、`/following/latest`、`/discovery`、`/account`、`/health`、`/img?url=`）。
+ * - 默认直连模式：直连 `https://www.pixiv.net` Web Ajax API（自动附带 `Referer`、`User-Agent`、可选 `PHPSESSID` Cookie），
+ *   并在列表仅返回裁切缩略图时按需补查 `/ajax/illust/{id}?lang=zh` 获取高清 `regular` URL（LRU 缓存）。
+ * - 可选代理模式：填入独立代理地址时走 `proxy-pixiv` 兼容接口；若本地配置了 `PHPSESSID` 则按 `(proxyBase, hash)` 幂等同步至 `POST /config`。
  * 所有错误文案统一剔除 `PHPSESSID` 原值，绝不泄漏 Cookie。
  */
 internal class PixivApiTransport(
     proxyBaseUrl: String,
     private val phpSessId: String,
-    private val httpClient: OkHttpClient
+    private val httpClient: OkHttpClient,
+    private val detailUrlCache: PixivDetailUrlCache = PixivDetailUrlCache.shared,
+    private val proxyCookieSync: PixivProxyCookieSync = PixivProxyCookieSync.shared
 ) {
     val proxyBase: String = proxyBaseUrl.trim().trimEnd('/')
     val isProxyMode: Boolean = proxyBase.isNotEmpty()
@@ -37,9 +41,48 @@ internal class PixivApiTransport(
         settings: PixivCompanionSettings,
         plannedQuery: PixivPlannedQuery
     ): List<PixivIllustItem> {
+        if (isProxyMode && cleanCookie.isNotEmpty()) {
+            ensureProxyCookieSynced()
+        }
         val url = buildFetchUrl(settings, plannedQuery)
         val body = executeJsonGet(url, effectiveMode = plannedQuery.effectiveMode)
         return parseItemsResponse(body, isProxyMode)
+    }
+
+    /**
+     * 解析最清晰的可下载图片 URL：
+     * - 代理模式或 `regularUrl` 已是非裁切大图时直接返回；
+     * - 直连模式当 `regularUrl` 缺失或为 `/c/250x250` 等裁切缩略图时，查作品详情并 LRU 缓存；
+     * - 详情失败时安全回退到 `item.bestImageUrl()`。
+     */
+    suspend fun resolveBestImageUrl(item: PixivIllustItem): String {
+        if (isProxyMode || PixivWireCodec.isUsableRegularUrl(item.regularUrl)) {
+            return if (isProxyMode) item.bestImageUrl() else item.regularUrl.trim()
+        }
+        val illustId = item.id.trim()
+        if (illustId.isEmpty()) return item.bestImageUrl()
+        detailUrlCache.get(illustId)?.let { return it }
+        return try {
+            val body = executeJsonGet(
+                url = PixivWireCodec.buildIllustDetailUrl(illustId),
+                effectiveMode = PixivRatingMode.SAFE
+            )
+            val resolved = PixivWireCodec.parseDetailImageUrl(body)
+            if (!resolved.isNullOrBlank()) {
+                detailUrlCache.put(illustId, resolved)
+                resolved
+            } else {
+                item.bestImageUrl()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            item.bestImageUrl()
+        }
+    }
+
+    suspend fun ensureProxyCookieSynced(): Boolean = withContext(Dispatchers.IO) {
+        syncProxyCookieBlocking()
     }
 
     suspend fun downloadImage(rawUrl: String): ByteArray = withContext(Dispatchers.IO) {
@@ -96,61 +139,33 @@ internal class PixivApiTransport(
     internal fun buildFetchUrl(
         settings: PixivCompanionSettings,
         plannedQuery: PixivPlannedQuery
-    ): String {
-        val modeWire = plannedQuery.effectiveMode.wireValue
-        if (isProxyMode) {
-            return when (settings.fetchMode) {
-                PixivFetchMode.BOOKMARKS ->
-                    "$proxyBase/bookmarks?tag=&mode=${enc(modeWire)}&p=1"
-                PixivFetchMode.DISCOVERY ->
-                    "$proxyBase/discovery?mode=${enc(modeWire)}&limit=48"
-                PixivFetchMode.FOLLOWED_ARTISTS ->
-                    "$proxyBase/following/latest?mode=${enc(modeWire)}&p=1"
-                PixivFetchMode.TAG_SEARCH -> {
-                    val qualityFlag = if (settings.qualityBoost) "1" else "0"
-                    "$proxyBase/search?word=${enc(plannedQuery.searchWord)}" +
-                        "&mode=${enc(modeWire)}" +
-                        "&order=${enc(settings.order.wireValue)}" +
-                        "&s_mode=${enc(settings.searchMode)}" +
-                        "&quality=$qualityFlag" +
-                        "&quality_tag=${enc(settings.qualityThreshold)}" +
-                        "&p=1"
+    ): String = PixivWireCodec.buildFetchUrl(proxyBase, isProxyMode, cleanCookie, settings, plannedQuery)
+
+    internal fun parseItemsResponse(body: String, proxyShape: Boolean): List<PixivIllustItem> =
+        PixivWireCodec.parseItemsResponse(body, proxyShape, cleanCookie)
+
+    private fun syncProxyCookieBlocking(): Boolean {
+        if (!isProxyMode || cleanCookie.isEmpty()) return false
+        if (proxyCookieSync.isSynced(proxyBase, cleanCookie)) return true
+        return try {
+            val payload = buildJsonObject { put("phpsessid", cleanCookie) }.toString()
+            val req = Request.Builder()
+                .url("$proxyBase/config")
+                .header("Accept", "application/json")
+                .header("User-Agent", DEFAULT_USER_AGENT)
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val text = resp.body.string()
+                val root = runCatching { AiJson.parseToJsonElement(text).jsonObject }.getOrNull()
+                val ok = resp.isSuccessful && root?.get("ok")?.jsonPrimitive?.booleanOrNull != false
+                if (ok) {
+                    proxyCookieSync.markSynced(proxyBase, cleanCookie)
                 }
+                ok
             }
-        }
-        return when (settings.fetchMode) {
-            PixivFetchMode.BOOKMARKS -> {
-                val uid = PixivCompanionSettings.extractUserId(cleanCookie)
-                    ?: throw AiClientException.Unsupported(
-                        "「仅我的收藏」需要配置包含数字 UID 的有效 PHPSESSID（格式：UID_随机串）"
-                    )
-                "$PIXIV_ORIGIN/ajax/user/$uid/illusts/bookmarks?tag=&offset=0&limit=48&rest=show&lang=zh"
-            }
-            PixivFetchMode.DISCOVERY ->
-                "$PIXIV_ORIGIN/ajax/discovery/artworks?mode=${enc(modeWire)}&limit=48&lang=zh"
-            PixivFetchMode.FOLLOWED_ARTISTS -> {
-                if (cleanCookie.isEmpty()) {
-                    throw AiClientException.Unsupported("「仅关注画师」需要先配置有效 PHPSESSID")
-                }
-                "$PIXIV_ORIGIN/ajax/follow_latest/illust?p=1&mode=${enc(modeWire)}&lang=zh"
-            }
-            PixivFetchMode.TAG_SEARCH -> {
-                val word = if (settings.qualityBoost && settings.qualityThreshold.isNotBlank() &&
-                    settings.searchMode != "s_tag_full" &&
-                    "users入り" !in plannedQuery.searchWord
-                ) {
-                    "${plannedQuery.searchWord} ${settings.qualityThreshold}".trim()
-                } else {
-                    plannedQuery.searchWord
-                }
-                "$PIXIV_ORIGIN/ajax/search/artworks/${encPath(word)}" +
-                    "?word=${enc(word)}" +
-                    "&order=${enc(settings.order.wireValue)}" +
-                    "&mode=${enc(modeWire)}" +
-                    "&p=1" +
-                    "&s_mode=${enc(settings.searchMode)}" +
-                    "&type=all&lang=zh"
-            }
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -194,6 +209,9 @@ internal class PixivApiTransport(
         }
 
     private fun checkProxyConnection(): PixivConnectionCheckResult {
+        if (cleanCookie.isNotEmpty()) {
+            syncProxyCookieBlocking()
+        }
         return try {
             val accReq = Request.Builder()
                 .url("$proxyBase/account")
@@ -213,7 +231,10 @@ internal class PixivApiTransport(
                         loggedIn = loggedIn,
                         userName = userObj?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty(),
                         userId = userObj?.get("id")?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        detail = root["reason"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        detail = PixivCompanionSettings.scrubCookieSecret(
+                            root["reason"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            cleanCookie
+                        )
                     )
                 }
                 PixivConnectionCheckResult(
@@ -235,142 +256,117 @@ internal class PixivApiTransport(
     }
 
     private fun checkDirectConnection(): PixivConnectionCheckResult {
-        val uid = PixivCompanionSettings.extractUserId(cleanCookie)
-        val url = if (uid != null) {
-            "$PIXIV_ORIGIN/ajax/user/$uid?full=0&lang=zh"
-        } else {
-            "$PIXIV_ORIGIN/ajax/top/illust?mode=all&lang=zh"
-        }
         return try {
-            val req = Request.Builder()
-                .url(url)
-                .header("Accept", "application/json")
-                .header("User-Agent", DEFAULT_USER_AGENT)
-                .header("Referer", PIXIV_REFERER)
-                .apply {
-                    if (cleanCookie.isNotEmpty()) header("Cookie", "PHPSESSID=$cleanCookie")
+            if (cleanCookie.isEmpty()) {
+                val guestUrl = "$PIXIV_ORIGIN/ajax/top/illust?mode=all&lang=zh"
+                val (code, root) = executeRawDirectGet(guestUrl, includeCookie = false)
+                if (code !in 200..299 || root == null) {
+                    return PixivConnectionCheckResult(ok = false, mode = "direct", detail = "HTTP $code")
                 }
-                .get()
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                val text = resp.body.string()
-                val root = runCatching { AiJson.parseToJsonElement(text).jsonObject }.getOrNull()
-                if (!resp.isSuccessful || root == null) {
+                if (root["error"]?.jsonPrimitive?.booleanOrNull == true) {
                     return PixivConnectionCheckResult(
                         ok = false,
                         mode = "direct",
-                        detail = "HTTP ${resp.code}"
+                        detail = scrubMessage(root["message"]?.jsonPrimitive?.contentOrNull.orEmpty())
                     )
                 }
-                val hasError = root["error"]?.jsonPrimitive?.booleanOrNull == true
-                if (hasError) {
-                    val msg = root["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    return PixivConnectionCheckResult(
-                        ok = false,
-                        mode = "direct",
-                        detail = PixivCompanionSettings.scrubCookieSecret(msg, cleanCookie)
-                    )
-                }
-                val body = root["body"] as? JsonObject
-                if (uid != null && body != null) {
-                    val name = body["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val returnedId = body["userId"]?.jsonPrimitive?.contentOrNull ?: uid
-                    PixivConnectionCheckResult(
-                        ok = true,
-                        mode = "direct",
-                        loggedIn = cleanCookie.isNotEmpty(),
-                        userName = name,
-                        userId = returnedId
-                    )
-                } else {
-                    PixivConnectionCheckResult(ok = true, mode = "direct", loggedIn = false)
-                }
+                return PixivConnectionCheckResult(ok = true, mode = "direct", loggedIn = false)
             }
+
+            // 有 Cookie 时必须调用需要真实登录态的受保护接口验权，避免公开接口误报已登录。
+            val authUrl = "$PIXIV_ORIGIN/ajax/follow_latest/illust?p=1&mode=all&lang=zh"
+            val (authCode, authRoot) = executeRawDirectGet(authUrl, includeCookie = true)
+            if (authCode in setOf(401, 403)) {
+                return PixivConnectionCheckResult(
+                    ok = false,
+                    mode = "direct",
+                    loggedIn = false,
+                    detail = "PHPSESSID 无效或已过期（HTTP $authCode）"
+                )
+            }
+            if (authCode !in 200..299 || authRoot == null) {
+                return PixivConnectionCheckResult(
+                    ok = false,
+                    mode = "direct",
+                    loggedIn = false,
+                    detail = "HTTP $authCode"
+                )
+            }
+            if (authRoot["error"]?.jsonPrimitive?.booleanOrNull == true || authRoot["body"] !is JsonObject) {
+                val rawMsg = authRoot["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val scrubbed = scrubMessage(rawMsg)
+                val detail = if (scrubbed.isNotBlank()) "PHPSESSID 无效或已过期：$scrubbed" else "PHPSESSID 无效或已过期"
+                return PixivConnectionCheckResult(ok = false, mode = "direct", loggedIn = false, detail = detail)
+            }
+
+            val uid = PixivCompanionSettings.extractUserId(cleanCookie)
+            if (uid == null) {
+                return PixivConnectionCheckResult(ok = true, mode = "direct", loggedIn = true)
+            }
+            val profileResult = runCatching {
+                executeRawDirectGet("$PIXIV_ORIGIN/ajax/user/$uid?full=0&lang=zh", includeCookie = true)
+            }.getOrNull()
+            val profileBody = profileResult?.takeIf { (c, r) ->
+                c in 200..299 && r?.get("error")?.jsonPrimitive?.booleanOrNull != true
+            }?.second?.get("body") as? JsonObject
+            val name = profileBody?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val returnedId = profileBody?.get("userId")?.jsonPrimitive?.contentOrNull ?: uid
+            PixivConnectionCheckResult(
+                ok = true,
+                mode = "direct",
+                loggedIn = true,
+                userName = name.ifBlank { returnedId },
+                userId = returnedId
+            )
         } catch (error: Throwable) {
             PixivConnectionCheckResult(
                 ok = false,
                 mode = "direct",
-                detail = PixivCompanionSettings.scrubCookieSecret(
-                    error.message ?: error.javaClass.simpleName,
-                    cleanCookie
-                )
+                loggedIn = false,
+                detail = scrubMessage(error.message ?: error.javaClass.simpleName)
             )
         }
     }
 
-    internal fun parseItemsResponse(body: String, proxyShape: Boolean): List<PixivIllustItem> {
-        val root = runCatching { AiJson.parseToJsonElement(body).jsonObject }.getOrElse {
-            throw AiClientException.Malformed("无法解析 Pixiv 响应")
-        }
-        if (proxyShape) {
-            if (root["ok"]?.jsonPrimitive?.booleanOrNull == false) {
-                val msg = root["error"]?.jsonPrimitive?.contentOrNull ?: "Pixiv 代理返回错误"
-                throw AiClientException.Malformed(PixivCompanionSettings.scrubCookieSecret(msg, cleanCookie))
+    private fun executeRawDirectGet(url: String, includeCookie: Boolean): Pair<Int, JsonObject?> {
+        val req = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", DEFAULT_USER_AGENT)
+            .header("Referer", PIXIV_REFERER)
+            .apply {
+                if (includeCookie && cleanCookie.isNotEmpty()) {
+                    header("Cookie", "PHPSESSID=$cleanCookie")
+                }
             }
-            val items = root["items"] as? JsonArray ?: return emptyList()
-            return items.mapNotNull(::parseItemObject)
+            .get()
+            .build()
+        return httpClient.newCall(req).execute().use { resp ->
+            val text = resp.body.string()
+            val root = runCatching { AiJson.parseToJsonElement(text).jsonObject }.getOrNull()
+            resp.code to root
         }
-        if (root["error"]?.jsonPrimitive?.booleanOrNull == true) {
-            val msg = root["message"]?.jsonPrimitive?.contentOrNull ?: "Pixiv 接口返回错误"
-            throw AiClientException.Malformed(PixivCompanionSettings.scrubCookieSecret(msg, cleanCookie))
-        }
-        val payload = root["body"] as? JsonObject ?: return emptyList()
-        val array = findDirectItemsArray(payload) ?: return emptyList()
-        return array.mapNotNull(::parseItemObject)
     }
 
-    private fun findDirectItemsArray(body: JsonObject): JsonArray? =
-        (body["illustManga"] as? JsonObject)?.get("data") as? JsonArray
-            ?: (body["works"] as? JsonArray)
-            ?: (body["thumbnails"] as? JsonObject)?.get("illust") as? JsonArray
-            ?: (body["illusts"] as? JsonArray)
-
-    private fun parseItemObject(element: JsonElement): PixivIllustItem? {
-        val obj = element as? JsonObject ?: return null
-        val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        if (id.isEmpty()) return null
-        val urls = obj["urls"] as? JsonObject
-        val fallbackUrl = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val tags = (obj["tags"] as? JsonArray)?.mapNotNull { tag ->
-            when (tag) {
-                is JsonObject -> tag["tag"]?.jsonPrimitive?.contentOrNull
-                else -> runCatching { tag.jsonPrimitive.contentOrNull }.getOrNull()
-            }?.trim()?.takeIf(String::isNotEmpty)
-        }.orEmpty()
-        return PixivIllustItem(
-            id = id,
-            title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            userId = obj["userId"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            userName = obj["userName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            illustType = obj["illustType"]?.jsonPrimitive?.intOrNull ?: 0,
-            aiType = obj["aiType"]?.jsonPrimitive?.intOrNull ?: 0,
-            pageCount = obj["pageCount"]?.jsonPrimitive?.intOrNull ?: 1,
-            tags = tags,
-            regularUrl = urls?.get("regular")?.jsonPrimitive?.contentOrNull ?: fallbackUrl,
-            smallUrl = urls?.get("small")?.jsonPrimitive?.contentOrNull ?: fallbackUrl,
-            thumbUrl = urls?.get("thumb")?.jsonPrimitive?.contentOrNull ?: fallbackUrl
-        )
-    }
+    private fun scrubMessage(message: String): String =
+        PixivCompanionSettings.scrubCookieSecret(message, cleanCookie)
 
     private fun scrubError(error: Throwable): Throwable = when (error) {
         is AiClientException.Http -> AiClientException.Http(
             error.code,
-            error.detail?.let { PixivCompanionSettings.scrubCookieSecret(it, cleanCookie) }
+            error.detail?.let(::scrubMessage)
         )
         is AiClientException.Malformed -> AiClientException.Malformed(
-            PixivCompanionSettings.scrubCookieSecret(error.message.orEmpty(), cleanCookie)
+            scrubMessage(error.message.orEmpty())
         )
         else -> error
     }
-
-    private fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
-    private fun encPath(value: String): String =
-        URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 
     companion object {
         const val PIXIV_ORIGIN = "https://www.pixiv.net"
         const val PIXIV_REFERER = "https://www.pixiv.net/"
         const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }

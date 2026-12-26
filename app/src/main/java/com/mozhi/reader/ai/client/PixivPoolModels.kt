@@ -3,6 +3,7 @@ package com.mozhi.reader.ai.client
 import com.mozhi.reader.core.media.PixivAiFilter
 import com.mozhi.reader.core.media.PixivCompanionSettings
 import com.mozhi.reader.core.media.PixivShotKind
+import java.security.MessageDigest
 import java.util.LinkedHashMap
 import kotlin.random.Random
 
@@ -175,5 +176,83 @@ internal class PixivPoolCache(
     companion object {
         const val DEFAULT_MAX_ENTRIES = 64
         val shared = PixivPoolCache()
+    }
+}
+
+/** 作品详情高清 URL 缓存（`illustId -> regularUrl`，有界 LRU）。 */
+internal class PixivDetailUrlCache(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES
+) {
+    private val entries = object : LinkedHashMap<String, String>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > maxEntries
+    }
+
+    @Synchronized
+    fun get(illustId: String): String? = entries[illustId.trim()]
+
+    @Synchronized
+    fun put(illustId: String, regularUrl: String) {
+        val cleanId = illustId.trim()
+        val cleanUrl = regularUrl.trim()
+        if (cleanId.isNotEmpty() && cleanUrl.isNotEmpty()) {
+            entries[cleanId] = cleanUrl
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+    }
+
+    @Synchronized
+    fun size(): Int = entries.size
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 256
+        val shared = PixivDetailUrlCache()
+    }
+}
+
+/** 代理模式 Cookie 同步记忆（仅保存 `(proxyBase, sha256)` 摘要，绝不留存 `PHPSESSID` 原值）。 */
+internal class PixivProxyCookieSync(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES
+) {
+    private val synced = object : LinkedHashMap<String, Boolean>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+            size > maxEntries
+    }
+
+    @Synchronized
+    fun isSynced(proxyBase: String, phpSessId: String): Boolean =
+        synced.containsKey(cacheKey(proxyBase, phpSessId))
+
+    @Synchronized
+    fun markSynced(proxyBase: String, phpSessId: String) {
+        synced[cacheKey(proxyBase, phpSessId)] = true
+    }
+
+    @Synchronized
+    fun clear() {
+        synced.clear()
+    }
+
+    private fun cacheKey(proxyBase: String, phpSessId: String): String =
+        "${proxyBase.trim().trimEnd('/')}|${sha256Hex(phpSessId.trim())}"
+
+    private fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        val out = StringBuilder(digest.size * 2)
+        for (b in digest) {
+            val v = b.toInt() and 0xFF
+            out.append(HEX_CHARS[v ushr 4]).append(HEX_CHARS[v and 0x0F])
+        }
+        return out.toString()
+    }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 64
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
+        val shared = PixivProxyCookieSync()
     }
 }

@@ -26,13 +26,17 @@ class PixivImageClient internal constructor(
     private val settings: PixivCompanionSettings,
     httpClient: OkHttpClient,
     private val poolCache: PixivPoolCache = PixivPoolCache.shared,
+    private val detailUrlCache: PixivDetailUrlCache = PixivDetailUrlCache.shared,
+    private val proxyCookieSync: PixivProxyCookieSync = PixivProxyCookieSync.shared,
     private val random: Random = Random.Default
 ) : ImageGenerationClient {
 
     private val transport = PixivApiTransport(
         proxyBaseUrl = proxyBaseUrl,
         phpSessId = phpSessId,
-        httpClient = httpClient
+        httpClient = httpClient,
+        detailUrlCache = detailUrlCache,
+        proxyCookieSync = proxyCookieSync
     )
 
     override val capabilities: ImageCapabilities = ImageCapabilities(
@@ -64,9 +68,17 @@ class PixivImageClient internal constructor(
             sourceText = request.sourceText
         )
 
-        // NSFW 红线：R-18 未配置有效 PHPSESSID 时必须显式报错，绝不静默降级为全年龄。
+        // NSFW 红线分模式处理，绝不静默降级为全年龄图：
+        // - 直连模式：本地无 PHPSESSID 立即拦截；
+        // - 代理模式：本地无 PHPSESSID 时校验代理端 /account 是否已登录。
         if (planned.effectiveMode == PixivRatingMode.R18 && phpSessId.isBlank()) {
-            throw AiClientException.Unsupported(R18_LOGIN_REQUIRED_MESSAGE)
+            if (!transport.isProxyMode) {
+                throw AiClientException.Unsupported(R18_LOGIN_REQUIRED_MESSAGE)
+            }
+            val account = transport.checkConnection()
+            if (!account.ok || !account.loggedIn) {
+                throw AiClientException.Unsupported(R18_LOGIN_REQUIRED_MESSAGE)
+            }
         }
 
         val cacheKey = buildPoolCacheKey(planned)
@@ -95,8 +107,7 @@ class PixivImageClient internal constructor(
         pickedIdsThisCall: MutableSet<String>
     ): ByteArray {
         val firstCandidate = poolCache.next(cacheKey, pickedIdsThisCall) ?: run {
-            val rawItems = transport.fetchCandidates(settings, planned)
-            val filtered = PixivPoolProcessor.filterItems(rawItems, settings, planned.shotKind)
+            val filtered = fetchFilteredCandidates(planned)
             if (filtered.isEmpty()) {
                 throw AiClientException.Empty()
             }
@@ -116,7 +127,8 @@ class PixivImageClient internal constructor(
             pickedIdsThisCall += current.id
             attempts++
             try {
-                return transport.downloadImage(current.bestImageUrl())
+                val imageUrl = transport.resolveBestImageUrl(current)
+                return transport.downloadImage(imageUrl)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -126,6 +138,35 @@ class PixivImageClient internal constructor(
             }
         }
         throw lastError ?: AiClientException.Empty()
+    }
+
+    private suspend fun fetchFilteredCandidates(planned: PixivPlannedQuery): List<PixivIllustItem> {
+        suspend fun attempt(
+            attemptSettings: PixivCompanionSettings,
+            attemptQuery: PixivPlannedQuery
+        ): List<PixivIllustItem> {
+            val rawItems = transport.fetchCandidates(attemptSettings, attemptQuery)
+            // 始终用原始 settings 执行黑名单/AI/漫画/动图/空镜过滤，严禁放宽红线。
+            return PixivPoolProcessor.filterItems(rawItems, settings, attemptQuery.shotKind)
+        }
+
+        val initial = attempt(settings, planned)
+        if (initial.isNotEmpty() || settings.fetchMode != PixivFetchMode.TAG_SEARCH) {
+            return initial
+        }
+
+        val noQualitySettings = settings.copy(qualityBoost = false)
+        if (settings.qualityBoost) {
+            currentCoroutineContext().ensureActive()
+            val step1 = attempt(noQualitySettings, planned)
+            if (step1.isNotEmpty()) return step1
+        }
+
+        // 第 2 步放宽：精简为核心单 Tag（R-18 保留 R-18 + 1 个核心 Tag），配合无精品门槛重试。
+        val relaxedQuery = PixivTagQueryPlanner.relaxToPrimaryTag(planned, noQualitySettings)
+            ?: return emptyList()
+        currentCoroutineContext().ensureActive()
+        return attempt(noQualitySettings, relaxedQuery)
     }
 
     internal fun buildPoolCacheKey(planned: PixivPlannedQuery): String {
