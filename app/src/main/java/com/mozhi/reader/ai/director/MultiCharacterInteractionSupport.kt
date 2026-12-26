@@ -54,7 +54,8 @@ object MultiCharacterInteractionSupport {
         """\b\d+\s*(?:girls?|boys?)(?:\s*(?:,|and|&|\+)\s*\d+\s*(?:girls?|boys?))+\b""",
         RegexOption.IGNORE_CASE
     )
-    private val WEIGHT_WRAPPER_REGEX = Regex("""^\s*(?:\d+(?:\.\d+)?\s*::\s*)?(.*?)(?:\s*::)?\s*$""")
+    private val WEIGHT_WRAPPER_REGEX = Regex("""^\s*(?:-?\d+(?:\.\d+)?\s*::\s*)?(.*?)(?:\s*::)?\s*$""")
+    private val WEIGHT_BLOCK_CAPTURE_REGEX = Regex("""^(\s*-?\d+(?:\.\d+)?\s*::)(.*?)(::\s*)$""", RegexOption.DOT_MATCHES_ALL)
     private val ACTION_TAG_PREFIX_REGEX = Regex("""^(?:source|target|mutual)#""", RegexOption.IGNORE_CASE)
     private val HAN_TOKEN_REGEX = Regex("""[\p{IsHan}]+""")
     private val HAIR_COLOR_REGEX = Regex(
@@ -209,17 +210,36 @@ object MultiCharacterInteractionSupport {
         return promptWords(raw)
             .map { it.value.trim() }
             .filterNot { stripWeightWrapper(it).lowercase() in blockedNames }
-            .map { word ->
-                var cleaned = word
-                for (name in blockedNames) {
-                    if (cleaned.contains(name, ignoreCase = true) && HAN_TOKEN_REGEX.containsMatchIn(cleaned)) {
-                        cleaned = cleaned.replace(Regex(Regex.escape(name), RegexOption.IGNORE_CASE), "").trim()
-                    }
-                }
-                cleaned.trim(' ', ':', '：', '-', '|')
-            }
+            .map { word -> stripBlockedNamesFromToken(word, blockedNames) }
             .filter(String::isNotEmpty)
             .joinToString(", ")
+    }
+
+    private fun stripBlockedNamesFromToken(word: String, blockedNames: Set<String>): String {
+        if (!HAN_TOKEN_REGEX.containsMatchIn(word)) return word
+        val weightMatch = WEIGHT_BLOCK_CAPTURE_REGEX.matchEntire(word)
+        if (weightMatch != null) {
+            val prefix = weightMatch.groupValues[1].trim()
+            val inner = weightMatch.groupValues[2]
+            val cleanedInner = stripBlockedNamesFromPlain(inner, blockedNames)
+            return if (cleanedInner.isEmpty()) "" else "$prefix$cleanedInner::"
+        }
+        return stripBlockedNamesFromPlain(word, blockedNames)
+    }
+
+    private fun stripBlockedNamesFromPlain(raw: String, blockedNames: Set<String>): String {
+        var cleaned = raw
+        var changed = false
+        for (name in blockedNames) {
+            if (cleaned.contains(name, ignoreCase = true) && HAN_TOKEN_REGEX.containsMatchIn(cleaned)) {
+                val next = cleaned.replace(Regex(Regex.escape(name), RegexOption.IGNORE_CASE), "").trim()
+                if (next != cleaned) {
+                    cleaned = next
+                    changed = true
+                }
+            }
+        }
+        return if (changed) cleaned.trim(' ', ':', '：', '-', '|', ',', '，') else raw
     }
 
     /** Assigns separated left/right/balanced horizontal anchors whenever coordinates are blank or collide. */

@@ -392,4 +392,47 @@ class V143PromptFidelityHostTest {
         assertEquals(twoSlotRecipe.characterCenters, swapped.characterCenters)
         assertEquals(twoSlotRecipe.characterNegativePrompts, swapped.characterNegativePrompts)
     }
+
+    @Test
+    fun stripNovelNamesAndRefineShotPreservePositiveAndNegativeNovelAiWeights() {
+        val profiles = listOf(
+            MultiCharacterProfile(key = "song", name = "宋怜月", gender = "female"),
+            MultiCharacterProfile(key = "xie", name = "谢盛", gender = "male")
+        )
+        val prompt = "-5::artist_collaboration::, 3::artist:herohero_(higashi_no_dou)::, " +
+            "1.2::warm candlelight::, 1.3::宋怜月 smiling::, 1.4::谢盛::, 宋怜月: leaning close, 1girl, 1boy"
+        val stripped = MultiCharacterInteractionSupport.stripNovelNames(prompt, profiles, useTags = true)
+        assertTrue(stripped.contains("-5::artist_collaboration::"))
+        assertTrue(stripped.contains("3::artist:herohero_(higashi_no_dou)::"))
+        assertTrue(stripped.contains("1.2::warm candlelight::"))
+        assertTrue(stripped.contains("1.3::smiling::"))
+        assertTrue(stripped.contains("leaning close"))
+        assertFalse(stripped.contains("宋怜月"))
+        assertFalse(stripped.contains("谢盛"))
+
+        val refined = MultiCharacterInteractionSupport.refineShot(
+            positive = prompt,
+            characters = listOf("girl, 1.2::black hair::, 宋怜月", "boy, -1::glasses::, 谢盛"),
+            centers = listOf("0.3,0.5", "0.7,0.5"),
+            profiles = profiles,
+            perCharacterPrompt = true,
+            useTags = true
+        )
+        val caps = com.mozhi.reader.ai.media.ImageCapabilities(
+            maxCharacters = 6,
+            perCharacterPrompt = true,
+            tags = true,
+            multilingual = false
+        )
+        com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.validate(
+            positive = refined.positive,
+            negative = "lowres",
+            characters = refined.characters,
+            capabilities = caps
+        )
+        assertTrue(refined.positive.contains("-5::artist_collaboration::"))
+        assertTrue(refined.positive.contains("3::artist:herohero_(higashi_no_dou)::"))
+        assertTrue(refined.characters[0].contains("1.2::black hair::"))
+        assertTrue(refined.characters[1].contains("-1::glasses::"))
+    }
 }
