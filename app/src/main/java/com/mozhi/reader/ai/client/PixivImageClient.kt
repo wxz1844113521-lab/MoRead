@@ -31,9 +31,11 @@ class PixivImageClient internal constructor(
     private val random: Random = Random.Default
 ) : ImageGenerationClient {
 
+    private val cleanPhpSessId: String = PixivCompanionSettings.sanitizePhpSessId(phpSessId)
+
     private val transport = PixivApiTransport(
         proxyBaseUrl = proxyBaseUrl,
-        phpSessId = phpSessId,
+        phpSessId = cleanPhpSessId,
         httpClient = httpClient,
         detailUrlCache = detailUrlCache,
         proxyCookieSync = proxyCookieSync
@@ -71,7 +73,7 @@ class PixivImageClient internal constructor(
         // NSFW 红线分模式处理，绝不静默降级为全年龄图：
         // - 直连模式：本地无 PHPSESSID 立即拦截；
         // - 代理模式：本地无 PHPSESSID 时校验代理端 /account 是否已登录。
-        if (planned.effectiveMode == PixivRatingMode.R18 && phpSessId.isBlank()) {
+        if (planned.effectiveMode == PixivRatingMode.R18 && cleanPhpSessId.isBlank()) {
             if (!transport.isProxyMode) {
                 throw AiClientException.Unsupported(R18_LOGIN_REQUIRED_MESSAGE)
             }
@@ -171,7 +173,7 @@ class PixivImageClient internal constructor(
 
     internal fun buildPoolCacheKey(planned: PixivPlannedQuery): String {
         val clean = settings.normalized()
-        val authFlag = if (phpSessId.isNotBlank()) "auth1" else "auth0"
+        val authFlag = if (cleanPhpSessId.isNotBlank()) "auth1" else "auth0"
         val proxyPart = transport.proxyBase.ifBlank { "direct" }
         val base = listOf(
             proxyPart,

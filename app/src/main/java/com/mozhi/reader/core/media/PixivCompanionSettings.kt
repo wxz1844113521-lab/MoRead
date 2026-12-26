@@ -105,9 +105,29 @@ data class PixivCompanionSettings(
         )
         val SEARCH_MODES = listOf("s_tag", "s_tag_full")
 
+        /**
+         * 清洗用户粘贴的 `PHPSESSID`：自动剥离 `Cookie:`/`PHPSESSID=` 前缀、分号及后续属性、引号与首尾空白。
+         */
+        fun sanitizePhpSessId(raw: String?): String {
+            var value = raw?.trim().orEmpty().trim('"', '\'')
+            if (value.isEmpty()) return ""
+            if (value.startsWith("cookie:", ignoreCase = true)) {
+                value = value.substringAfter(':').trim()
+            }
+            val match = PHPSESSID_KV_REGEX.find(value)
+            value = if (match != null) {
+                match.groupValues[1]
+            } else {
+                value.substringBefore(';')
+            }
+            return value
+                .trim('"', '\'')
+                .filterNot { it.isWhitespace() || it.isISOControl() }
+        }
+
         /** 对 PHPSESSID 做安全脱敏展示，绝不输出完整 Cookie。 */
         fun maskPhpSessId(raw: String?): String {
-            val clean = raw?.trim().orEmpty()
+            val clean = sanitizePhpSessId(raw)
             if (clean.isEmpty()) return ""
             val uid = clean.substringBefore('_').takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
             val prefix = uid?.let { "${it}_" } ?: clean.take(4)
@@ -116,7 +136,7 @@ data class PixivCompanionSettings(
 
         /** 从 PHPSESSID (`<uid>_<secret>`) 提取 Pixiv 数字 UID，无法提取则返回 null。 */
         fun extractUserId(raw: String?): String? {
-            val clean = raw?.trim().orEmpty()
+            val clean = sanitizePhpSessId(raw)
             if ('_' !in clean) return null
             val candidate = clean.substringBefore('_').trim()
             return candidate.takeIf { it.length in 3..16 && it.all(Char::isDigit) }
@@ -124,7 +144,7 @@ data class PixivCompanionSettings(
 
         /** 清洗错误文案或诊断文本，彻底剔除任何可能混入的 PHPSESSID 原值。 */
         fun scrubCookieSecret(text: String, phpSessId: String?): String {
-            val secret = phpSessId?.trim().orEmpty()
+            val secret = sanitizePhpSessId(phpSessId)
             if (secret.length < 6) return text
             var cleaned = text.replace(secret, maskPhpSessId(secret))
             val tokenPart = secret.substringAfter('_', "")
@@ -133,6 +153,8 @@ data class PixivCompanionSettings(
             }
             return cleaned
         }
+
+        private val PHPSESSID_KV_REGEX = Regex("""(?i)\bPHPSESSID\s*=\s*([^;\s"']*)""")
 
         fun readFrom(prefs: Preferences): PixivCompanionSettings = PixivCompanionSettings(
             fetchMode = prefs[KEY_FETCH_MODE]

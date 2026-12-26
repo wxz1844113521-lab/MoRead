@@ -317,6 +317,8 @@ class PixivReviewFixesTest {
         assertFalse(failed.loggedIn)
         assertFalse(userProfileCalled)
         assertTrue(failed.detail.contains("PHPSESSID"))
+        assertTrue(failed.detail.contains("HTTP 401"))
+        assertTrue(failed.detail.contains("Invalid"))
         assertFalse(failed.detail.contains(expiredCookie))
 
         // Once auth passes, profile is fetched and loggedIn becomes true.

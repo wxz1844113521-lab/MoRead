@@ -146,8 +146,13 @@ internal suspend fun saveSchemeDraftWithPool(
         store.notePresetKeySeeded(saved.id)
     } else if (!newApiKey.isNullOrBlank()) {
         val updated = if (settings.provider == com.mozhi.reader.core.media.ImageApiProvider.PIXIV) {
+            val cleanedCookie = com.mozhi.reader.core.media.PixivCompanionSettings.sanitizePhpSessId(newApiKey)
             com.mozhi.reader.ai.client.PixivPoolCache.shared.clear()
-            poolStore.saveKeys(savedAlias, listOf(newApiKey.trim()))
+            if (cleanedCookie.isNotEmpty()) {
+                poolStore.saveKeys(savedAlias, listOf(cleanedCookie))
+            } else {
+                poolStore.loadKeys(savedAlias)
+            }
         } else {
             poolStore.appendRawKeys(savedAlias, newApiKey).first
         }

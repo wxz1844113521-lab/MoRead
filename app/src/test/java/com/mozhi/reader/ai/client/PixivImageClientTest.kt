@@ -108,13 +108,18 @@ class PixivImageClientTest {
         val apiReq = captured[0]
         assertEquals("www.pixiv.net", apiReq.url.host)
         assertEquals("https://www.pixiv.net/", apiReq.header("Referer"))
-        assertTrue(apiReq.header("User-Agent").orEmpty().isNotBlank())
+        val apiUa = apiReq.header("User-Agent").orEmpty()
+        assertTrue(apiUa.contains("Windows NT") && apiUa.contains("Chrome/"))
+        assertFalse(apiUa.contains("Mobile"))
+        assertEquals(PixivApiTransport.DEFAULT_ACCEPT_LANGUAGE, apiReq.header("Accept-Language"))
         assertEquals("PHPSESSID=$cookie", apiReq.header("Cookie"))
         assertEquals("safe", apiReq.url.queryParameter("mode"))
         assertTrue(apiReq.url.queryParameter("word").orEmpty().contains("1000users入り"))
 
         val imgReq = captured[1]
         assertEquals("https://www.pixiv.net/", imgReq.header("Referer"))
+        assertEquals(PixivApiTransport.DEFAULT_ACCEPT_LANGUAGE, imgReq.header("Accept-Language"))
+        assertFalse(imgReq.header("User-Agent").orEmpty().contains("Mobile"))
     }
 
     @Test
@@ -323,6 +328,98 @@ class PixivImageClientTest {
         } catch (e: AiClientException.Unsupported) {
             assertTrue(e.message.orEmpty().contains("未降级"))
             assertFalse(e.message.orEmpty().contains(cookie))
+        }
+    }
+
+    @Test
+    fun directGuestCheckUsesSearchProbeFallsBackToRankingAndReportsDetail() = runBlocking {
+        val paths = mutableListOf<String>()
+        var searchCode = 200
+        var rankingCode = 200
+        val http = mockHttpClient { req ->
+            paths += req.url.encodedPath
+            assertFalse(req.url.encodedPath.contains("/ajax/top/illust"))
+            assertFalse(req.header("User-Agent").orEmpty().contains("Mobile"))
+            assertEquals(PixivApiTransport.DEFAULT_ACCEPT_LANGUAGE, req.header("Accept-Language"))
+            when {
+                req.url.encodedPath.startsWith("/ajax/search/artworks/") -> {
+                    assertEquals("風景", req.url.queryParameter("word"))
+                    assertEquals("safe", req.url.queryParameter("mode"))
+                    assertEquals("all", req.url.queryParameter("type"))
+                    if (searchCode == 200) jsonResponse(req, """{ "error": false, "body": { "illustManga": { "data": [] } } }""")
+                    else jsonResponse(req, """{ "error": true, "message": "bad search param" }""", searchCode)
+                }
+                req.url.encodedPath == "/ranking.php" -> {
+                    assertEquals("json", req.url.queryParameter("format"))
+                    assertEquals("daily", req.url.queryParameter("mode"))
+                    if (rankingCode == 200) jsonResponse(req, """{ "contents": [] }""")
+                    else jsonResponse(req, """{ "message": "ranking unavailable" }""", rankingCode)
+                }
+                else -> jsonResponse(req, "{}", 404)
+            }
+        }
+        val client = PixivImageClient("", "", PixivCompanionSettings(), http)
+
+        val primaryOk = client.checkConnection()
+        assertTrue(primaryOk.ok)
+        assertFalse(primaryOk.loggedIn)
+        assertEquals(1, paths.size)
+
+        paths.clear()
+        searchCode = 400
+        val fallbackOk = client.checkConnection()
+        assertTrue(fallbackOk.ok)
+        assertFalse(fallbackOk.loggedIn)
+        assertEquals(2, paths.size)
+        assertEquals("/ranking.php", paths[1])
+
+        rankingCode = 503
+        val bothFailed = client.checkConnection()
+        assertFalse(bothFailed.ok)
+        assertTrue(bothFailed.detail.contains("HTTP 400"))
+        assertTrue(bothFailed.detail.contains("bad search param"))
+        assertTrue(bothFailed.detail.contains("HTTP 503"))
+        assertTrue(bothFailed.detail.contains("ranking unavailable"))
+    }
+
+    @Test
+    fun guestDirectDiscoveryUsesRankingJsonAndSanitizesPastedCookie() = runBlocking {
+        assertEquals("123456_SecretXYZ", PixivCompanionSettings.sanitizePhpSessId("  PHPSESSID=123456_SecretXYZ; path=/; domain=.pixiv.net  "))
+        assertEquals("123456_SecretXYZ", PixivCompanionSettings.sanitizePhpSessId("Cookie: PHPSESSID=123456_SecretXYZ; foo=bar"))
+        assertEquals("123456_SecretXYZ", PixivCompanionSettings.sanitizePhpSessId("123456_SecretXYZ;"))
+        assertEquals("", PixivCompanionSettings.sanitizePhpSessId("  PHPSESSID= ; "))
+        assertEquals("123456", PixivCompanionSettings.extractUserId("PHPSESSID=123456_SecretXYZ;"))
+
+        val rankingJson = """
+            { "contents": [{ "illust_id": 888, "title": "Rank", "user_id": 42, "user_name": "Art", "illust_type": 0, "illust_page_count": 1, "tags": ["風景"], "url": "https://i.pximg.net/c/240x480/888.jpg" }] }
+        """.trimIndent()
+        val parsed = PixivWireCodec.parseItemsResponse(rankingJson, proxyShape = false, cleanCookie = "")
+        assertEquals(1, parsed.size)
+        assertEquals("888", parsed[0].id)
+        assertEquals("42", parsed[0].userId)
+        assertEquals("Art", parsed[0].userName)
+        val guestDiscoveryUrl = PixivWireCodec.buildFetchUrl(
+            "", false, "", PixivCompanionSettings(fetchMode = PixivFetchMode.DISCOVERY),
+            PixivPlannedQuery(emptyList(), "", PixivShotKind.NORMAL, PixivRatingMode.SAFE)
+        )
+        assertTrue(guestDiscoveryUrl.contains("/ranking.php?format=json&mode=daily&p=1"))
+
+        var sentCookie = ""
+        val http = mockHttpClient { req ->
+            sentCookie = req.header("Cookie").orEmpty()
+            jsonResponse(req, """{ "error": false, "body": { "page": { "ids": [1] } } }""")
+        }
+        val dirtyCheck = PixivImageClient("", "  PHPSESSID=123456_SecretXYZ; path=/  ", PixivCompanionSettings(), http).checkConnection()
+        assertTrue(dirtyCheck.ok)
+        assertTrue(dirtyCheck.loggedIn)
+        assertEquals("PHPSESSID=123456_SecretXYZ", sentCookie)
+
+        try {
+            PixivImageClient("", "PHPSESSID=;", PixivCompanionSettings(mode = PixivRatingMode.R18), http)
+                .generateImages(ImageRequest(prompt = "girl"))
+            fail("Expected R-18 rejection for empty sanitized PHPSESSID")
+        } catch (_: AiClientException.Unsupported) {
+            // expected
         }
     }
 }

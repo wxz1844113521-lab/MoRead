@@ -53,8 +53,10 @@ internal class PixivCompanionViewModel @Inject constructor(
         if (_checkState.value.checking) return
         _checkState.value = PixivCheckUiState(checking = true)
         viewModelScope.launch {
-            val effectiveCookie = draftPhpSessId.trim().ifBlank {
-                ImageApiKeyPoolStore(apiKeyStore).loadKeys(apiKeyAlias).firstOrNull().orEmpty()
+            val effectiveCookie = PixivCompanionSettings.sanitizePhpSessId(draftPhpSessId).ifBlank {
+                PixivCompanionSettings.sanitizePhpSessId(
+                    ImageApiKeyPoolStore(apiKeyStore).loadKeys(apiKeyAlias).firstOrNull()
+                )
             }
             val client = PixivImageClient(
                 proxyBaseUrl = proxyBaseUrl.trim(),

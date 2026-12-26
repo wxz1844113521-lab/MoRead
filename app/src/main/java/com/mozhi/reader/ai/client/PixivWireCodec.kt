@@ -61,8 +61,12 @@ internal object PixivWireCodec {
                     )
                 "${PixivApiTransport.PIXIV_ORIGIN}/ajax/user/$uid/illusts/bookmarks?tag=&offset=0&limit=48&rest=show&lang=zh"
             }
-            PixivFetchMode.DISCOVERY ->
+            PixivFetchMode.DISCOVERY -> if (cleanCookie.isEmpty()) {
+                // 游客直连下 /ajax/discovery/artworks 常需登录态，改用公开日榜 JSON 保证可取图。
+                buildGuestProbeRankingUrl()
+            } else {
                 "${PixivApiTransport.PIXIV_ORIGIN}/ajax/discovery/artworks?mode=${enc(modeWire)}&limit=48&lang=zh"
+            }
             PixivFetchMode.FOLLOWED_ARTISTS -> {
                 if (cleanCookie.isEmpty()) {
                     throw AiClientException.Unsupported("「仅关注画师」需要先配置有效 PHPSESSID")
@@ -89,6 +93,20 @@ internal object PixivWireCodec {
         }
     }
 
+    const val GUEST_PROBE_TAG = "風景"
+
+    fun buildGuestProbeSearchUrl(): String =
+        "${PixivApiTransport.PIXIV_ORIGIN}/ajax/search/artworks/${encPath(GUEST_PROBE_TAG)}" +
+            "?word=${enc(GUEST_PROBE_TAG)}" +
+            "&order=date_d" +
+            "&mode=safe" +
+            "&p=1" +
+            "&s_mode=s_tag" +
+            "&type=all&lang=zh"
+
+    fun buildGuestProbeRankingUrl(): String =
+        "${PixivApiTransport.PIXIV_ORIGIN}/ranking.php?format=json&mode=daily&p=1"
+
     fun buildIllustDetailUrl(illustId: String): String =
         "${PixivApiTransport.PIXIV_ORIGIN}/ajax/illust/${encPath(illustId.trim())}?lang=zh"
 
@@ -112,8 +130,8 @@ internal object PixivWireCodec {
             val msg = root["message"]?.jsonPrimitive?.contentOrNull ?: "Pixiv 接口返回错误"
             throw AiClientException.Malformed(PixivCompanionSettings.scrubCookieSecret(msg, cleanCookie))
         }
-        val payload = root["body"] as? JsonObject ?: return emptyList()
-        val array = findDirectItemsArray(payload) ?: return emptyList()
+        val payload = root["body"] as? JsonObject
+        val array = payload?.let(::findDirectItemsArray) ?: (root["contents"] as? JsonArray) ?: return emptyList()
         return array.mapNotNull(::parseItemObject)
     }
 
@@ -132,7 +150,7 @@ internal object PixivWireCodec {
 
     internal fun parseItemObject(element: JsonElement): PixivIllustItem? {
         val obj = element as? JsonObject ?: return null
-        val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val id = (obj["id"] ?: obj["illust_id"])?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (id.isEmpty()) return null
         val urls = obj["urls"] as? JsonObject
         val fallbackUrl = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -148,11 +166,11 @@ internal object PixivWireCodec {
         return PixivIllustItem(
             id = id,
             title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            userId = obj["userId"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            userName = obj["userName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            illustType = obj["illustType"]?.jsonPrimitive?.intOrNull ?: 0,
+            userId = (obj["userId"] ?: obj["user_id"])?.jsonPrimitive?.contentOrNull.orEmpty(),
+            userName = (obj["userName"] ?: obj["user_name"])?.jsonPrimitive?.contentOrNull.orEmpty(),
+            illustType = (obj["illustType"] ?: obj["illust_type"])?.jsonPrimitive?.intOrNull ?: 0,
             aiType = obj["aiType"]?.jsonPrimitive?.intOrNull ?: 0,
-            pageCount = obj["pageCount"]?.jsonPrimitive?.intOrNull ?: 1,
+            pageCount = (obj["pageCount"] ?: obj["illust_page_count"])?.jsonPrimitive?.intOrNull ?: 1,
             tags = tags,
             regularUrl = regularUrl,
             smallUrl = smallUrl,
@@ -166,7 +184,7 @@ internal object PixivWireCodec {
             ?: (body["thumbnails"] as? JsonObject)?.get("illust") as? JsonArray
             ?: (body["illusts"] as? JsonArray)
 
-    fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
-    fun encPath(value: String): String =
+    fun enc(value: String): String =
         URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
+    fun encPath(value: String): String = enc(value)
 }

@@ -6,6 +6,7 @@ import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -35,7 +36,7 @@ internal class PixivApiTransport(
 ) {
     val proxyBase: String = proxyBaseUrl.trim().trimEnd('/')
     val isProxyMode: Boolean = proxyBase.isNotEmpty()
-    private val cleanCookie: String = phpSessId.trim()
+    private val cleanCookie: String = PixivCompanionSettings.sanitizePhpSessId(phpSessId)
 
     suspend fun fetchCandidates(
         settings: PixivCompanionSettings,
@@ -101,6 +102,7 @@ internal class PixivApiTransport(
             .header("User-Agent", DEFAULT_USER_AGENT)
             .apply {
                 if (!isProxyMode) {
+                    header("Accept-Language", DEFAULT_ACCEPT_LANGUAGE)
                     header("Referer", PIXIV_REFERER)
                 }
             }
@@ -177,6 +179,7 @@ internal class PixivApiTransport(
                 .header("User-Agent", DEFAULT_USER_AGENT)
                 .apply {
                     if (!isProxyMode) {
+                        header("Accept-Language", DEFAULT_ACCEPT_LANGUAGE)
                         header("Referer", PIXIV_REFERER)
                         if (cleanCookie.isNotEmpty()) {
                             header("Cookie", "PHPSESSID=$cleanCookie")
@@ -240,7 +243,7 @@ internal class PixivApiTransport(
                 PixivConnectionCheckResult(
                     ok = false,
                     mode = "proxy",
-                    detail = PixivCompanionSettings.scrubCookieSecret("HTTP ${resp.code}", cleanCookie)
+                    detail = formatHttpFailureDetail(resp.code, root, body)
                 )
             }
         } catch (error: Throwable) {
@@ -258,43 +261,32 @@ internal class PixivApiTransport(
     private fun checkDirectConnection(): PixivConnectionCheckResult {
         return try {
             if (cleanCookie.isEmpty()) {
-                val guestUrl = "$PIXIV_ORIGIN/ajax/top/illust?mode=all&lang=zh"
-                val (code, root) = executeRawDirectGet(guestUrl, includeCookie = false)
-                if (code !in 200..299 || root == null) {
-                    return PixivConnectionCheckResult(ok = false, mode = "direct", detail = "HTTP $code")
-                }
-                if (root["error"]?.jsonPrimitive?.booleanOrNull == true) {
-                    return PixivConnectionCheckResult(
-                        ok = false,
-                        mode = "direct",
-                        detail = scrubMessage(root["message"]?.jsonPrimitive?.contentOrNull.orEmpty())
-                    )
-                }
-                return PixivConnectionCheckResult(ok = true, mode = "direct", loggedIn = false)
+                return checkDirectGuestConnection()
             }
 
             // 有 Cookie 时必须调用需要真实登录态的受保护接口验权，避免公开接口误报已登录。
             val authUrl = "$PIXIV_ORIGIN/ajax/follow_latest/illust?p=1&mode=all&lang=zh"
-            val (authCode, authRoot) = executeRawDirectGet(authUrl, includeCookie = true)
-            if (authCode in setOf(401, 403)) {
+            val authResp = executeRawDirectGet(authUrl, includeCookie = true)
+            if (authResp.code in setOf(401, 403)) {
+                val reason = extractShortFailureReason(authResp.root, authResp.rawText)
+                val suffix = if (reason.isNotBlank()) "：$reason" else ""
                 return PixivConnectionCheckResult(
                     ok = false,
                     mode = "direct",
                     loggedIn = false,
-                    detail = "PHPSESSID 无效或已过期（HTTP $authCode）"
+                    detail = "PHPSESSID 无效或已过期（HTTP ${authResp.code}）$suffix"
                 )
             }
-            if (authCode !in 200..299 || authRoot == null) {
+            if (authResp.code !in 200..299 || authResp.root == null) {
                 return PixivConnectionCheckResult(
                     ok = false,
                     mode = "direct",
                     loggedIn = false,
-                    detail = "HTTP $authCode"
+                    detail = formatHttpFailureDetail(authResp.code, authResp.root, authResp.rawText)
                 )
             }
-            if (authRoot["error"]?.jsonPrimitive?.booleanOrNull == true || authRoot["body"] !is JsonObject) {
-                val rawMsg = authRoot["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val scrubbed = scrubMessage(rawMsg)
+            if (authResp.root["error"]?.jsonPrimitive?.booleanOrNull == true || authResp.root["body"] !is JsonObject) {
+                val scrubbed = extractShortFailureReason(authResp.root, authResp.rawText)
                 val detail = if (scrubbed.isNotBlank()) "PHPSESSID 无效或已过期：$scrubbed" else "PHPSESSID 无效或已过期"
                 return PixivConnectionCheckResult(ok = false, mode = "direct", loggedIn = false, detail = detail)
             }
@@ -306,9 +298,9 @@ internal class PixivApiTransport(
             val profileResult = runCatching {
                 executeRawDirectGet("$PIXIV_ORIGIN/ajax/user/$uid?full=0&lang=zh", includeCookie = true)
             }.getOrNull()
-            val profileBody = profileResult?.takeIf { (c, r) ->
-                c in 200..299 && r?.get("error")?.jsonPrimitive?.booleanOrNull != true
-            }?.second?.get("body") as? JsonObject
+            val profileBody = profileResult?.takeIf { res ->
+                res.code in 200..299 && res.root?.get("error")?.jsonPrimitive?.booleanOrNull != true
+            }?.root?.get("body") as? JsonObject
             val name = profileBody?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
             val returnedId = profileBody?.get("userId")?.jsonPrimitive?.contentOrNull ?: uid
             PixivConnectionCheckResult(
@@ -328,10 +320,40 @@ internal class PixivApiTransport(
         }
     }
 
-    private fun executeRawDirectGet(url: String, includeCookie: Boolean): Pair<Int, JsonObject?> {
+    private fun checkDirectGuestConnection(): PixivConnectionCheckResult {
+        val searchResp = executeRawDirectGet(PixivWireCodec.buildGuestProbeSearchUrl(), includeCookie = false)
+        val searchOk = searchResp.code in 200..299 &&
+            searchResp.root != null &&
+            searchResp.root["error"]?.jsonPrimitive?.booleanOrNull != true
+        if (searchOk) {
+            return PixivConnectionCheckResult(ok = true, mode = "direct", loggedIn = false)
+        }
+        val searchDetail = formatHttpFailureDetail(searchResp.code, searchResp.root, searchResp.rawText)
+
+        // 搜索探测异常时兜底检测公开日榜 JSON，避免误判完全不可达。
+        val rankingResp = executeRawDirectGet(PixivWireCodec.buildGuestProbeRankingUrl(), includeCookie = false)
+        val rankingOk = rankingResp.code in 200..299 &&
+            rankingResp.root != null &&
+            rankingResp.root["contents"] is JsonArray
+        if (rankingOk) {
+            return PixivConnectionCheckResult(ok = true, mode = "direct", loggedIn = false)
+        }
+        val rankingDetail = formatHttpFailureDetail(rankingResp.code, rankingResp.root, rankingResp.rawText)
+        val combined = if (rankingDetail != searchDetail) "$searchDetail；榜单：$rankingDetail" else searchDetail
+        return PixivConnectionCheckResult(ok = false, mode = "direct", loggedIn = false, detail = combined)
+    }
+
+    private data class DirectRawResponse(
+        val code: Int,
+        val root: JsonObject?,
+        val rawText: String
+    )
+
+    private fun executeRawDirectGet(url: String, includeCookie: Boolean): DirectRawResponse {
         val req = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
+            .header("Accept-Language", DEFAULT_ACCEPT_LANGUAGE)
             .header("User-Agent", DEFAULT_USER_AGENT)
             .header("Referer", PIXIV_REFERER)
             .apply {
@@ -344,7 +366,24 @@ internal class PixivApiTransport(
         return httpClient.newCall(req).execute().use { resp ->
             val text = resp.body.string()
             val root = runCatching { AiJson.parseToJsonElement(text).jsonObject }.getOrNull()
-            resp.code to root
+            DirectRawResponse(resp.code, root, text)
+        }
+    }
+
+    private fun extractShortFailureReason(root: JsonObject?, rawText: String): String {
+        val jsonMsg = root?.get("message")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            .ifBlank { root?.get("error")?.jsonPrimitive?.contentOrNull?.takeUnless { it == "true" || it == "false" }?.trim().orEmpty() }
+            .ifBlank { root?.get("reason")?.jsonPrimitive?.contentOrNull?.trim().orEmpty() }
+        val candidate = jsonMsg.ifBlank { extractErrorMessage(rawText).orEmpty() }
+        return scrubMessage(candidate).take(160)
+    }
+
+    private fun formatHttpFailureDetail(code: Int, root: JsonObject?, rawText: String): String {
+        val reason = extractShortFailureReason(root, rawText)
+        return when {
+            reason.isNotBlank() -> scrubMessage("HTTP $code（$reason）")
+            code in 200..299 && root == null -> "HTTP $code（返回非 JSON 内容）"
+            else -> "HTTP $code"
         }
     }
 
@@ -366,7 +405,8 @@ internal class PixivApiTransport(
         const val PIXIV_ORIGIN = "https://www.pixiv.net"
         const val PIXIV_REFERER = "https://www.pixiv.net/"
         const val DEFAULT_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        const val DEFAULT_ACCEPT_LANGUAGE = "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }
