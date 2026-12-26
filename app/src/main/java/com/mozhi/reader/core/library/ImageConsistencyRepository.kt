@@ -240,9 +240,10 @@ class ImageConsistencyRepository @Inject constructor(
             com.mozhi.reader.core.media.ImagePurpose.INLINE, taskInstruction: String = "",
         useAdvancedRules: Boolean = false): ImageRecipe {
         val book = bookContext(bookId, chapterIndex)
-        val selectedStyle = creativePresets.resolve(bookId, purpose, styleOverride)
         val client = if (generationPresetId.isNullOrBlank()) clients.imageGeneration() else clients.imageGeneration(generationPresetId)
         val imageSettingsSnapshot = client.settings ?: imageApiSettings.current()
+        val isPixiv = PixivSearchPromptSupport.isPixivProvider(imageSettingsSnapshot.provider) || client.client.capabilities.pixivTagSearch
+        val selectedStyle = if (isPixiv) PixivSearchPromptSupport.EMPTY_PIXIV_STYLE else creativePresets.resolve(bookId, purpose, styleOverride)
         // 素材宏与提示词通道默认旁路：仅在用户显式开启高级规则或文本包含 `$...$` 时展开。
         val applyMacros = shouldApplyLegacyMacros(source, useAdvancedRules)
         val macroScope = if (applyMacros) loadStudioMacroScope(bookId)
@@ -274,7 +275,7 @@ class ImageConsistencyRepository @Inject constructor(
         )) else com.mozhi.reader.core.media.PromptChannelResult()
         val baseInstruction = plannerInstruction(custom = "", tags = client.client.capabilities.tags,
             prefix = channelResult.systemPrefix, suffix = channelResult.systemSuffix,
-            schemeRules = selectedStyle.planningInstruction, perCharacter = true)
+            schemeRules = selectedStyle.planningInstruction, perCharacter = true, pixivSearchMode = isPixiv)
         val adaptiveBudget = computeAdaptivePlannerBudget(
             overheadChars = baseInstruction.length + namesJson.length + channelResult.userPrefix.length + taskInstruction.length
         )
@@ -314,11 +315,7 @@ class ImageConsistencyRepository @Inject constructor(
                 plannedByModel = true
                 break
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
-                // Keep a diagnosable fallback for editing, but generation is blocked below until
-                // a real scene plan exists. Do not retain provider response/error text in the recipe.
-                planningFailureReason = "scene-planning-unavailable"
-            }
+            catch (_: Exception) { planningFailureReason = "scene-planning-unavailable" }
         }
         if (!plannedByModel && taskInstruction.isNotBlank()) shot = shot.copy(action = "${shot.action}\nRequested change: $taskInstruction")
         shot = resolveShotMacros(shot, macroScope)

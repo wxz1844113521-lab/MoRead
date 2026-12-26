@@ -44,7 +44,7 @@ class MultiProviderSessionSupportTest {
         ImageApiProvider.SD_WEBUI -> ImageCapabilities(maxReferences = 1, maxCharacterReferences = 1,
             seed = true, tags = true, imageToImage = true, maxPromptChars = 2000)
         ImageApiProvider.COMFYUI -> ImageCapabilities()
-        ImageApiProvider.PIXIV -> ImageCapabilities(tags = true, multilingual = true)
+        ImageApiProvider.PIXIV -> ImageCapabilities(tags = true, multilingual = true, pixivTagSearch = true)
     }
 
     private fun settingsFor(provider: ImageApiProvider): ImageApiSettings = when (provider) {
@@ -190,6 +190,29 @@ class MultiProviderSessionSupportTest {
             DirectorPlan(input.recipe, "A woman in the rain at night.", LoreHits())
         val frozen = gateway.analyze(input, shot)
         assertEquals(listOf(styleReference), frozen.recipe.references)
+        gateway.validateReview(input, frozen)
+    }
+
+    @Test fun pixivProviderPreservesPicTagsSkipsStylePrefixAndPassesReview() = runBlocking {
+        val resolved = install(ImageApiProvider.PIXIV, "pixiv-companion")
+        val gateway = NovelAiSessionGateway(clients, media, illustrations, planner)
+        val input = sessionInput().copy(
+            schemeId = "pixiv-companion",
+            configFingerprint = resolved.configurationHash()
+        )
+        val shot = PlannedShot("shot", 0, listOf("two"), "pixiv-scene")
+        coEvery { planner.analyze(input, shot) } returns DirectorPlan(
+            input.recipe,
+            """<pic tags="銀髪, 笑顔, カフェ" />""",
+            LoreHits()
+        )
+
+        val frozen = gateway.analyze(input, shot)
+        assertFalse(frozen.draft)
+        assertEquals("""<pic tags="銀髪, 笑顔, カフェ" />""", frozen.positive)
+        assertEquals("", frozen.negative)
+        assertEquals("", frozen.recipe.size)
+        assertFalse(frozen.positive.contains("masterpiece"))
         gateway.validateReview(input, frozen)
     }
 }

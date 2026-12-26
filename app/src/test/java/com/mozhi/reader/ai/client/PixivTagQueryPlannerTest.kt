@@ -176,5 +176,71 @@ class PixivTagQueryPlannerTest {
         // Already minimal tags cannot be relaxed further.
         assertEquals(null, PixivTagQueryPlanner.relaxToPrimaryTag(relaxedNormal!!, settings))
         assertEquals(null, PixivTagQueryPlanner.relaxToPrimaryTag(relaxedR18!!, settings))
+
+        // Tiered relaxation 3 -> 2 -> 1 for non-R18 keeps order and mode.
+        val twoTag = PixivTagQueryPlanner.relaxCoreTags(normal, settings, targetNonR18Count = 2)
+        assertEquals(listOf("カフェ", "雨"), twoTag?.coreTags)
+        assertEquals(PixivRatingMode.SAFE, twoTag?.effectiveMode)
+        val oneTag = PixivTagQueryPlanner.relaxCoreTags(twoTag!!, settings, targetNonR18Count = 1)
+        assertEquals(listOf("カフェ"), oneTag?.coreTags)
+    }
+
+    @Test
+    fun parsesPicPicBgAndPicCgTagsDirectlyWithKanjiAndShotRouting() {
+        val normal = PixivTagQueryPlanner.plan(
+            prompt = """<pic tags="銀髪, 笑顔, カフェ" />""",
+            settings = PixivCompanionSettings(),
+            sourceText = "她在图书馆里穿女仆装看书"
+        )
+        assertEquals(PixivShotKind.NORMAL, normal.shotKind)
+        assertEquals(listOf("銀髪", "笑顔", "カフェ"), normal.coreTags)
+        assertEquals("銀髪 笑顔 カフェ", normal.searchWord)
+
+        val scene = PixivTagQueryPlanner.plan(
+            prompt = """<pic-bg tags="夕暮れ, 海辺, 風景" />""",
+            settings = PixivCompanionSettings(scenePurify = true),
+            sourceText = "少女站在海边微笑"
+        )
+        assertEquals(PixivShotKind.SCENE, scene.shotKind)
+        assertEquals(listOf("夕暮れ", "海辺", "風景"), scene.coreTags)
+        assertTrue(scene.searchWord.contains("-1girl"))
+        assertTrue(scene.searchWord.contains("-女の子"))
+
+        val cg = PixivTagQueryPlanner.plan(
+            prompt = """<pic-cg tags="R-18, 正常位, 乳首" />""",
+            settings = PixivCompanionSettings(mode = PixivRatingMode.SAFE, cgForceR18 = true)
+        )
+        assertEquals(PixivShotKind.CG, cg.shotKind)
+        assertEquals(PixivRatingMode.R18, cg.effectiveMode)
+        assertEquals(listOf("R-18", "正常位", "乳首"), cg.coreTags)
+        assertTrue(cg.searchWord.contains("-立ち絵"))
+        assertTrue(cg.searchWord.contains("-漫画"))
+    }
+
+    @Test
+    fun preservesDirectKanjiPixivTagsWithoutPicWrapperOrDictionaryOverride() {
+        val kanjiScene = PixivTagQueryPlanner.plan(
+            prompt = "黒髪, 制服, 教室",
+            settings = PixivCompanionSettings(),
+            sourceText = "雨夜的咖啡馆和樱花"
+        )
+        assertEquals(PixivShotKind.NORMAL, kanjiScene.shotKind)
+        assertEquals(listOf("黒髪", "制服", "教室"), kanjiScene.coreTags)
+
+        val kanjiTwo = PixivTagQueryPlanner.plan(
+            prompt = """<pic tags="夜景, 図書館" />""",
+            settings = PixivCompanionSettings(),
+            sourceText = "她在海边穿着泳装吃冰"
+        )
+        assertEquals(listOf("夜景", "図書館"), kanjiTwo.coreTags)
+
+        val kanjiR18 = PixivTagQueryPlanner.plan(
+            prompt = "裸, 胸, 事後",
+            settings = PixivCompanionSettings(mode = PixivRatingMode.R18),
+            nsfw = true
+        )
+        assertEquals(PixivShotKind.CG, kanjiR18.shotKind)
+        assertEquals(PixivRatingMode.R18, kanjiR18.effectiveMode)
+        assertEquals(listOf("R-18", "裸", "胸"), kanjiR18.coreTags)
     }
 }

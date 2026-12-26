@@ -341,8 +341,8 @@ class PixivReviewFixesTest {
                     val word = req.url.queryParameter("word").orEmpty()
                     val mode = req.url.queryParameter("mode").orEmpty()
                     queries += word to mode
-                    if (queries.size < 3) {
-                        // Step 0 and step 1 return only blocked/AI items so filters reject them.
+                    if (queries.size < 4) {
+                        // Steps 0..2 return only blocked/AI items so filters reject them.
                         jsonResponse(
                             req,
                             """
@@ -396,21 +396,26 @@ class PixivReviewFixesTest {
         )
         val first = client.generateImages(ImageRequest(prompt = "cafe rain", nsfw = true))
         assertArrayEquals(fakePng, first.first().bytes)
-        assertEquals(3, queries.size)
-        // Step 0: full tags + quality threshold, mode=r18
+        assertEquals(4, queries.size)
+        // Step 0: full tags + 1000users入り, mode=r18
         assertTrue(queries[0].first.contains("1000users入り"))
         assertEquals("r18", queries[0].second)
-        // Step 1: full tags, NO quality threshold, STILL mode=r18
+        // Step 1: full tags + downgraded 500users入り (quality preserved), STILL mode=r18
+        assertTrue(queries[1].first.contains("500users入り"))
         assertFalse(queries[1].first.contains("1000users入り"))
         assertEquals("r18", queries[1].second)
-        // Step 2: R-18 + single core tag, NO quality threshold, STILL mode=r18
-        assertFalse(queries[2].first.contains("1000users入り"))
+        // Step 2: R-18 + single core tag + STILL 500users入り, STILL mode=r18
+        assertTrue(queries[2].first.contains("500users入り"))
         assertTrue(queries[2].first.startsWith("R-18 "))
         assertEquals("r18", queries[2].second)
         assertTrue(queries[2].first.length < queries[1].first.length)
+        // Step 3 (final fallback): R-18 + single core tag, quality threshold removed ONLY last, STILL mode=r18
+        assertFalse(queries[3].first.contains("users入り"))
+        assertTrue(queries[3].first.startsWith("R-18 "))
+        assertEquals("r18", queries[3].second)
 
         // Subsequent redraw hits original cacheKey pool directly without re-searching.
         client.generateImages(ImageRequest(prompt = "cafe rain", nsfw = true))
-        assertEquals(3, queries.size)
+        assertEquals(4, queries.size)
     }
 }

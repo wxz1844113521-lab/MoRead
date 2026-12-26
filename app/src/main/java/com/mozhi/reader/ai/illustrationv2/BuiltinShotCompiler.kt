@@ -2,6 +2,7 @@ package com.mozhi.reader.ai.illustrationv2
 
 import com.mozhi.reader.ai.client.NovelAiImageClient
 import com.mozhi.reader.ai.client.NovelAiPromptBudgeter
+import com.mozhi.reader.ai.client.PixivSearchPromptSupport
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.client.parseNovelAiSize
 import com.mozhi.reader.ai.media.ComicPanelMode
@@ -180,9 +181,15 @@ object BuiltinShotCompiler {
         bookDefaultSize: String? = null,
         preserveExactStylePrefix: Boolean = false,
         promptMaxChars: Int = NovelAiPromptBudgeter.DEFAULT_MAX_CHARS,
-        freeTierOnly: Boolean = false
+        freeTierOnly: Boolean = false, pixivSearchMode: Boolean = false
     ): CompiledBuiltinPrompt {
         val rating = normalizeRating(shot.rating, if (isNsfw) "nsfw" else defaultRating)
+        if (pixivSearchMode) {
+            val anchor = shot.source.trim().ifBlank { shot.moment.trim() }.ifBlank { shot.title.trim() }
+            val fallbackParts = listOf(shot.moment, shot.title) + shot.characters.flatMap { listOf(it.appearance, it.action, it.expression) + it.tags }
+            val positive = PixivSearchPromptSupport.compilePixivPositive(shot.scene, fallbackParts, isNsfw || rating == "nsfw")
+            return CompiledBuiltinPrompt(positive, emptyList(), emptyList(), emptyList(), "", rating, WHITESPACE_REGEX.replace(anchor, " ").trim())
+        }
         val nude = isNudeShot(shot) || isNsfw || rating == "nsfw"
         val characters = shot.characters.mapNotNull {
             compileCharacter(it, cast, nude, useTags = useTags, requireEnglish = requireEnglish, promptMaxChars = promptMaxChars)
@@ -254,52 +261,34 @@ object BuiltinShotCompiler {
         bookDefaultSize: String? = null,
         preserveExactStylePrefix: Boolean = false,
         promptMaxChars: Int = NovelAiPromptBudgeter.DEFAULT_MAX_CHARS,
-        freeTierOnly: Boolean = false
+        freeTierOnly: Boolean = false, pixivSearchMode: Boolean = false
     ): List<CompiledBuiltinShot> = compileWithCursor(
         body, chapterIndex, readableEnd, shots, cast, stableAnchor, startOrder,
         defaultRating, defaultSize, useTags, requireEnglish, isNsfw,
         comicPanelMode = comicPanelMode, stylePrefix = stylePrefix, bookDefaultSize = bookDefaultSize,
-        preserveExactStylePrefix = preserveExactStylePrefix, promptMaxChars = promptMaxChars, freeTierOnly = freeTierOnly
+        preserveExactStylePrefix = preserveExactStylePrefix, promptMaxChars = promptMaxChars, freeTierOnly = freeTierOnly,
+        pixivSearchMode = pixivSearchMode
     ).shots
 
     fun compileWithCursor(
-        body: String,
-        chapterIndex: Int,
-        readableEnd: Int,
-        shots: List<BuiltinPlannedShot>,
-        cast: List<BuiltinCastMember> = emptyList(),
-        stableAnchor: String = "builtin-multi",
-        startOrder: Int = 0,
-        defaultRating: String = DEFAULT_RATING,
-        defaultSize: String? = null,
-        useTags: Boolean = true,
-        requireEnglish: Boolean = true,
-        isNsfw: Boolean = false,
-        initialLastStart: Int = -1,
-        streamingOrder: Boolean = false,
-        comicPanelMode: ComicPanelMode = ComicPanelMode.SINGLE,
-        stylePrefix: String = "",
-        bookDefaultSize: String? = null,
-        preserveExactStylePrefix: Boolean = false,
-        promptMaxChars: Int = NovelAiPromptBudgeter.DEFAULT_MAX_CHARS,
-        freeTierOnly: Boolean = false
+        body: String, chapterIndex: Int, readableEnd: Int, shots: List<BuiltinPlannedShot>,
+        cast: List<BuiltinCastMember> = emptyList(), stableAnchor: String = "builtin-multi",
+        startOrder: Int = 0, defaultRating: String = DEFAULT_RATING, defaultSize: String? = null,
+        useTags: Boolean = true, requireEnglish: Boolean = true, isNsfw: Boolean = false,
+        initialLastStart: Int = -1, streamingOrder: Boolean = false,
+        comicPanelMode: ComicPanelMode = ComicPanelMode.SINGLE, stylePrefix: String = "",
+        bookDefaultSize: String? = null, preserveExactStylePrefix: Boolean = false,
+        promptMaxChars: Int = NovelAiPromptBudgeter.DEFAULT_MAX_CHARS, freeTierOnly: Boolean = false,
+        pixivSearchMode: Boolean = false
     ): CompiledBuiltinBatch {
         if (shots.isEmpty()) return CompiledBuiltinBatch(emptyList(), initialLastStart)
         val prompts = shots.map {
             compilePrompt(
-                shot = it,
-                cast = cast,
-                defaultRating = defaultRating,
-                defaultSize = defaultSize,
-                useTags = useTags,
-                requireEnglish = requireEnglish,
-                isNsfw = isNsfw,
-                comicPanelMode = comicPanelMode,
-                stylePrefix = stylePrefix,
-                bookDefaultSize = bookDefaultSize,
-                preserveExactStylePrefix = preserveExactStylePrefix,
-                promptMaxChars = promptMaxChars,
-                freeTierOnly = freeTierOnly
+                shot = it, cast = cast, defaultRating = defaultRating, defaultSize = defaultSize,
+                useTags = useTags, requireEnglish = requireEnglish, isNsfw = isNsfw,
+                comicPanelMode = comicPanelMode, stylePrefix = stylePrefix, bookDefaultSize = bookDefaultSize,
+                preserveExactStylePrefix = preserveExactStylePrefix, promptMaxChars = promptMaxChars,
+                freeTierOnly = freeTierOnly, pixivSearchMode = pixivSearchMode
             )
         }
         val images = prompts.mapIndexed { index, prompt ->

@@ -4,6 +4,7 @@ import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.ChatStreamSupport
+import com.mozhi.reader.ai.client.PixivSearchPromptSupport
 import com.mozhi.reader.ai.client.ResolvedImageGeneration
 import com.mozhi.reader.ai.media.AiMediaGenerationService
 import com.mozhi.reader.core.database.entity.ModelRole
@@ -52,12 +53,16 @@ class NovelAiSessionGateway(
         return api.provider == ImageApiProvider.NOVELAI && isNovelAiDialectModel(api.model)
     }
 
+    private fun ResolvedImageGeneration.effectiveCapabilities() =
+        PixivSearchPromptSupport.effectiveCapabilities(settings?.provider, client.capabilities)
+
     override suspend fun analyze(input: GenerationSessionInput, shot: PlannedShot): FrozenPrompt {
         val resolved = resolve(input)
+        val effectiveCaps = resolved.effectiveCapabilities()
         if (input.stDirector != null) {
             // ST multi-image route: the chapter-level reply already contains every shot's prompt;
             // per-shot analysis only freezes it (multi-character slots, weights, UC) without another LLM call.
-            val frozen = com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.freeze(input, shot, resolved.client.capabilities)
+            val frozen = com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.freeze(input, shot, effectiveCaps)
             resolve(input)
             val boundRecipe = frozen.recipe.bindGenerationParameters(input, resolved)
             return frozen.copy(
@@ -69,7 +74,7 @@ class NovelAiSessionGateway(
         val plan = planner.analyze(input, shot)
         val recipe = plan.recipe.bindGenerationParameters(input, resolved)
         resolve(input)
-        return freezeDirectedPrompt(input, plan.copy(recipe = recipe), resolved.client.capabilities,
+        return freezeDirectedPrompt(input, plan.copy(recipe = recipe), effectiveCaps,
             novelAiProtocol = resolved.usesNovelAiNativeProtocol()) { messages ->
             val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
             ChatStreamSupport.chatStreamingWithRetry(chat.client, messages, chat.options.copy(reasoning = null))
@@ -150,19 +155,20 @@ class NovelAiSessionGateway(
 
     override suspend fun validateReview(input: GenerationSessionInput, prompt: FrozenPrompt) {
         val resolved = resolve(input)
+        val effectiveCaps = resolved.effectiveCapabilities()
         require(prompt.approvedInputFingerprint == sessionFingerprint(input)) { "审核快照已变化。" }
         if (input.stDirector != null) {
             com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt.validate(
-                prompt.positive, prompt.negative, prompt.character, resolved.client.capabilities,
+                prompt.positive, prompt.negative, prompt.character, effectiveCaps,
                 allowNonTag = true
             )
         } else {
-            validateDirectedFields(prompt.positive, prompt.negative, prompt.targetModelType, resolved.client.capabilities)
+            validateDirectedFields(prompt.positive, prompt.negative, prompt.targetModelType, effectiveCaps)
         }
         if (resolved.usesNovelAiNativeProtocol()) {
-            validateNovelAiReferences(prompt.recipe, resolved.client.capabilities)
+            validateNovelAiReferences(prompt.recipe, effectiveCaps)
         } else {
-            validateGeneralReferences(prompt.recipe, resolved.client.capabilities)
+            validateGeneralReferences(prompt.recipe, effectiveCaps)
         }
         require(prompt.recipe.references.all { selected ->
             input.recipe.references.any { it == selected } &&

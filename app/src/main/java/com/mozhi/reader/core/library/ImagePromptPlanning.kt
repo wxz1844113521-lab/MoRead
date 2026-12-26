@@ -196,8 +196,14 @@ internal fun plannerInstruction(
     prefix: String = "",
     suffix: String = "",
     schemeRules: String = "",
-    perCharacter: Boolean = true
+    perCharacter: Boolean = true,
+    pixivSearchMode: Boolean = false
 ): String {
+    if (pixivSearchMode) {
+        return com.mozhi.reader.ai.client.PixivSearchPromptSupport.buildLegacyPlannerInstruction(
+            custom = custom, prefix = prefix, suffix = suffix
+        )
+    }
     val slotSchema = if (perCharacter) {
         "\"characterSlots\":[{\"characterKey\":\"known id\",\"appearanceDelta\":\"explicit scene-only hair state/injury/age change\",\"wardrobe\":\"explicit outfit in this passage\",\"pose\":\"exact body pose, limb placement, facing direction\",\"action\":\"this character's specific action and held props\",\"expression\":\"facial expression and gaze\",\"center\":{\"x\":0.5,\"y\":0.5}}]"
     } else {

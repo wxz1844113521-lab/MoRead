@@ -51,6 +51,7 @@ class PixivImageClient internal constructor(
         tags = true,
         multilingual = true,
         imageToImage = false,
+        pixivTagSearch = true,
         modelFamily = ModelFamily.GENERIC_TAGS
     )
 
@@ -143,32 +144,64 @@ class PixivImageClient internal constructor(
     }
 
     private suspend fun fetchFilteredCandidates(planned: PixivPlannedQuery): List<PixivIllustItem> {
+        val normalizedSettings = settings.normalized()
+        val tried = HashSet<String>()
         suspend fun attempt(
             attemptSettings: PixivCompanionSettings,
             attemptQuery: PixivPlannedQuery
         ): List<PixivIllustItem> {
+            val sig = "${attemptSettings.qualityBoost}|" +
+                "${if (attemptSettings.qualityBoost) attemptSettings.qualityThreshold else ""}|" +
+                attemptQuery.searchWord
+            if (!tried.add(sig)) return emptyList()
+            currentCoroutineContext().ensureActive()
             val rawItems = transport.fetchCandidates(attemptSettings, attemptQuery)
             // 始终用原始 settings 执行黑名单/AI/漫画/动图/空镜过滤，严禁放宽红线。
-            return PixivPoolProcessor.filterItems(rawItems, settings, attemptQuery.shotKind)
+            return PixivPoolProcessor.filterItems(rawItems, normalizedSettings, attemptQuery.shotKind)
         }
 
-        val initial = attempt(settings, planned)
-        if (initial.isNotEmpty() || settings.fetchMode != PixivFetchMode.TAG_SEARCH) {
+        // 0) 原始查询：完整 coreTags（1~3 个）+ 当前设定的 qualityThreshold。
+        val initial = attempt(normalizedSettings, planned)
+        if (initial.isNotEmpty() || normalizedSettings.fetchMode != PixivFetchMode.TAG_SEARCH) {
             return initial
         }
 
-        val noQualitySettings = settings.copy(qualityBoost = false)
-        if (settings.qualityBoost) {
-            currentCoroutineContext().ensureActive()
-            val step1 = attempt(noQualitySettings, planned)
+        // 1) 第 1 步放宽（降档精品门槛，保画质）：高于 500users入り 时先降到 500users入り，不直接撤门槛。
+        val quality500Settings = normalizedSettings.copy(
+            qualityBoost = true,
+            qualityThreshold = PixivCompanionSettings.MIN_QUALITY_THRESHOLD
+        )
+        val tagRelaxSettings = if (normalizedSettings.qualityBoost) quality500Settings else normalizedSettings
+        if (normalizedSettings.qualityBoost && normalizedSettings.isQualityThresholdAboveMin()) {
+            val step1 = attempt(quality500Settings, planned)
             if (step1.isNotEmpty()) return step1
         }
 
-        // 第 2 步放宽：精简为核心单 Tag（R-18 保留 R-18 + 1 个核心 Tag），配合无精品门槛重试。
-        val relaxedQuery = PixivTagQueryPlanner.relaxToPrimaryTag(planned, noQualitySettings)
-            ?: return emptyList()
-        currentCoroutineContext().ensureActive()
-        return attempt(noQualitySettings, relaxedQuery)
+        // 2) 第 2 步放宽（精简标签 + 保留精品门槛）：超过 2 个标签时先精简为 2 个（R-18 为 R-18 + 1 个核心词）。
+        val twoTagQuery = if (planned.coreTags.size > 2) {
+            val targetNonR18 = if (planned.effectiveMode == PixivRatingMode.R18) 1 else 2
+            PixivTagQueryPlanner.relaxCoreTags(planned, tagRelaxSettings, targetNonR18Count = targetNonR18)
+        } else null
+        if (twoTagQuery != null) {
+            val step2 = attempt(tagRelaxSettings, twoTagQuery)
+            if (step2.isNotEmpty()) return step2
+        }
+
+        // 3) 第 3 步放宽（核心单标签 + 保留精品门槛）：精简为 1 个核心标签（R-18 为 R-18 + 1 个核心标签）。
+        val primaryQuery = PixivTagQueryPlanner.relaxToPrimaryTag(planned, tagRelaxSettings)
+        if (primaryQuery != null) {
+            val step3 = attempt(tagRelaxSettings, primaryQuery)
+            if (step3.isNotEmpty()) return step3
+        }
+
+        // 4) 第 4 步最终兜底（仅前几步全为空时才撤掉精品门槛）：核心 1~2 个标签 + qualityBoost = false。
+        if (normalizedSettings.qualityBoost) {
+            val noQualitySettings = normalizedSettings.copy(qualityBoost = false)
+            val finalQuery = primaryQuery ?: twoTagQuery ?: planned
+            val step4 = attempt(noQualitySettings, finalQuery)
+            if (step4.isNotEmpty()) return step4
+        }
+        return emptyList()
     }
 
     internal fun buildPoolCacheKey(planned: PixivPlannedQuery): String {

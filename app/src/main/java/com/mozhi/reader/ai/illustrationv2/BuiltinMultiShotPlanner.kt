@@ -2,6 +2,7 @@ package com.mozhi.reader.ai.illustrationv2
 
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.PixivSearchPromptSupport
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -34,7 +35,9 @@ data class BuiltinPlanRequest(
     /** True when the chapter is routed in uncensored NSFW mode. */
     val isNsfw: Boolean = false,
     /** Framing/camera summaries already used in earlier floors so later floors vary composition. */
-    val previousCompositions: List<String> = emptyList()
+    val previousCompositions: List<String> = emptyList(),
+    /** True when targeting Pixiv companion tag search instead of AI image generation. */
+    val pixivSearchMode: Boolean = false
 )
 
 data class BuiltinCharacterPosition(
@@ -96,7 +99,11 @@ object BuiltinMultiShotPlanner {
     fun buildMessages(request: BuiltinPlanRequest): List<ChatMessage> {
         require(request.text.isNotBlank()) { "待规划正文不能为空" }
         val limit = request.imageLimit.coerceIn(1, MAX_IMAGES)
-        val system = buildSystemPrompt(limit, request.useTags, request.isNsfw)
+        val system = if (request.pixivSearchMode) {
+            PixivSearchPromptSupport.buildMultiShotSystemPrompt(limit, request.isNsfw)
+        } else {
+            buildSystemPrompt(limit, request.useTags, request.isNsfw)
+        }
         val user = buildUserPrompt(request, limit)
         return listOf(
             ChatMessage(ChatRole.SYSTEM, system),

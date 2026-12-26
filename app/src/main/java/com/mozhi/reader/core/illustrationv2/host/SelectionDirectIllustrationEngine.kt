@@ -2,6 +2,7 @@ package com.mozhi.reader.core.illustrationv2.host
 
 import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.IllustrationPromptClientResolver
+import com.mozhi.reader.ai.client.PixivSearchPromptSupport
 import com.mozhi.reader.ai.client.UncensoredModelUnavailableException
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.director.DirectorPresetSnapshot
@@ -178,25 +179,21 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             instruction = "",
             fullChapterAuthorized = false
         )
+        val settingsApi = resolvedImage.settings
+        val isPixiv = PixivSearchPromptSupport.isPixivProvider(settingsApi?.provider) || resolvedImage.client.capabilities.pixivTagSearch
+        val effectiveCaps = PixivSearchPromptSupport.effectiveCapabilities(settingsApi?.provider, resolvedImage.client.capabilities)
         val preservePermanentOnly = overrides.isNsfw || baseInput.characterSnapshot.any { it.outfitSplitActive && it.wardrobe.isBlank() }
-        val effectiveInstruction = SelectionDirectComicSupport.buildEffectiveInstruction(
-            overrides, resolvedImage.client.capabilities.tags, preservePermanentOnly
-        )
-        val stylePreset = overrides.stylePresetId?.let { id ->
-            runtime.stylePresets.load().presets.firstOrNull { it.id == id }
-        } ?: runtime.stylePresets.activeStyleForBook(bookId)
+        val effectiveInstruction = if (isPixiv) PixivSearchPromptSupport.buildSelectionInstruction(overrides.isNsfw, overrides.quickModifier, overrides.extraInstruction)
+        else SelectionDirectComicSupport.buildEffectiveInstruction(overrides, effectiveCaps.tags, preservePermanentOnly)
+        val stylePreset = if (isPixiv) null else overrides.stylePresetId?.let { id -> runtime.stylePresets.load().presets.firstOrNull { it.id == id } } ?: runtime.stylePresets.activeStyleForBook(bookId)
         val uncensoredConfig = uncensoredSettings.current()
         val allDirectors = runtime.directorPresets.load().presets
-        val directorPreset = overrides.directorPresetId?.takeIf(String::isNotBlank)?.let { id ->
-            allDirectors.firstOrNull { it.id == id }
-        } ?: if (overrides.isNsfw && !uncensoredConfig.nsfwDirectorPresetId.isNullOrBlank()) {
-            allDirectors.firstOrNull { it.id == uncensoredConfig.nsfwDirectorPresetId }
-                ?: runtime.directorPresets.resolveCurrent(resolvedImage.client.capabilities.tags)
-        } else {
-            runtime.directorPresets.resolveCurrent(resolvedImage.client.capabilities.tags)
-        }
-        val directorSnapshot = buildDirectorSnapshot(directorPreset, stylePreset, overrides.isNsfw)
-        val settingsApi = resolvedImage.settings
+        val directorPreset = overrides.directorPresetId?.takeIf(String::isNotBlank)?.let { id -> allDirectors.firstOrNull { it.id == id } }
+            ?: if (overrides.isNsfw && !uncensoredConfig.nsfwDirectorPresetId.isNullOrBlank()) {
+                allDirectors.firstOrNull { it.id == uncensoredConfig.nsfwDirectorPresetId } ?: runtime.directorPresets.resolveCurrent(effectiveCaps.tags)
+            } else runtime.directorPresets.resolveCurrent(effectiveCaps.tags)
+        val directorSnapshot = if (isPixiv) PixivSearchPromptSupport.pixivDirectorSnapshot(DirectorPresetSnapshot.from(directorPreset), overrides.isNsfw)
+        else buildDirectorSnapshot(directorPreset, stylePreset, overrides.isNsfw)
         val styleSize = SelectionDirectComicSupport.resolveSizeForPanelMode(
             overrides.panelMode,
             settingsApi?.let { stylePresetTargetSize(stylePreset, it) } ?: baseInput.recipe.size
@@ -263,7 +260,9 @@ class SelectionDirectIllustrationEngine @Inject constructor(
                 maxTokens = overriddenInput.director.maxTokens ?: chat.options.maxTokens,
                 reasoning = null
             )
-            DirectorPromptBuilder.cleanOutput(overriddenInput.director, ChatStreamSupport.chatStreamingWithRetry(chat.client, messages, opts))
+            val rawReply = ChatStreamSupport.chatStreamingWithRetry(chat.client, messages, opts)
+            if (isPixiv) PixivSearchPromptSupport.cleanDirectorOutput(rawReply)
+            else DirectorPromptBuilder.cleanOutput(overriddenInput.director, rawReply)
         }
         val basePlan = DirectorPlan(
             recipe = overriddenInput.recipe.copy(
@@ -277,7 +276,7 @@ class SelectionDirectIllustrationEngine @Inject constructor(
         val frozen = freezeDirectedPrompt(
             input = overriddenInput,
             plan = basePlan,
-            capabilities = resolvedImage.client.capabilities,
+            capabilities = effectiveCaps,
             novelAiProtocol = resolvedImage.settings?.provider == ImageApiProvider.NOVELAI
         ) { rewriteMessages ->
             promptResolver.runWithContentFilterFallback(
@@ -288,12 +287,12 @@ class SelectionDirectIllustrationEngine @Inject constructor(
                 ChatStreamSupport.chatStreamingWithRetry(chat.client, rewriteMessages, chat.options.copy(reasoning = null))
             }
         }
-        val sanitizedNegative = if (overrides.isNsfw) NsfwPromptSanitizer.sanitizeNegativePrompt(frozen.negative) else frozen.negative
-        val panelPositive = SelectionDirectComicSupport.injectPanelStructure(
+        val sanitizedNegative = if (isPixiv) "" else if (overrides.isNsfw) NsfwPromptSanitizer.sanitizeNegativePrompt(frozen.negative) else frozen.negative
+        val panelPositive = if (isPixiv) frozen.positive else SelectionDirectComicSupport.injectPanelStructure(
             positive = frozen.positive,
             mode = overrides.panelMode,
             panelDescriptions = overrides.panelDrafts,
-            useTags = resolvedImage.client.capabilities.tags,
+            useTags = effectiveCaps.tags,
             novelAiV5 = ComicPanelPromptSupport.isNovelAiV5(settingsApi)
         )
         val boundRecipe = with(runtime.gateway) {

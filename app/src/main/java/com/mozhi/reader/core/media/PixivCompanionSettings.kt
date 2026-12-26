@@ -93,7 +93,13 @@ data class PixivCompanionSettings(
         .filter(String::isNotEmpty)
         .toSet()
 
+    fun isQualityThresholdAboveMin(): Boolean {
+        val idx = QUALITY_THRESHOLDS.indexOf(normalized().qualityThreshold)
+        return idx > 0
+    }
+
     companion object {
+        const val MIN_QUALITY_THRESHOLD = "500users入り"
         const val DEFAULT_QUALITY_THRESHOLD = "1000users入り"
         const val DEFAULT_BLOCKED_TAGS = "漫画,4コマ,講座,R-18G"
         const val DEFAULT_SEARCH_MODE = "s_tag"

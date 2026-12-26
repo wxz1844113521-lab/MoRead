@@ -6,6 +6,7 @@ import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.ChatStreamSupport
+import com.mozhi.reader.ai.client.PixivSearchPromptSupport
 import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.director.DirectorPromptBuilder
@@ -29,7 +30,11 @@ internal class DirectorLlmPolisher(
     private val stylePresets: StylePresetStore? = null
 ) : GenerateConfirmPolisher {
     override suspend fun polish(request: GenerateConfirmPolishRequest): GenerateConfirmPolishResult {
-        val preset = styleAwarePreset(request)
+        val resolved = clients.imageGeneration(request.schemeId)
+        val capabilities = PixivSearchPromptSupport.effectiveCapabilities(resolved.settings?.provider, resolved.client.capabilities)
+        val isPixiv = capabilities.pixivTagSearch
+        val preset = if (isPixiv) PixivSearchPromptSupport.pixivDirectorSnapshot(request.preset, isNsfw = false)
+        else styleAwarePreset(request)
         require(preset.systemPrompt.isNotBlank()) { "Director preset has no system prompt." }
         val messages = DirectorPromptBuilder.build(
             preset, request.constant, request.triggered, request.characterNotes,
@@ -43,12 +48,12 @@ internal class DirectorLlmPolisher(
             reasoning = null
         )
         val raw = callDirector(chat, messages, options, preset)
-        val scene = DirectorPromptBuilder.cleanOutput(preset, raw)
+        val scene = if (isPixiv) PixivSearchPromptSupport.cleanDirectorOutput(raw)
+        else DirectorPromptBuilder.cleanOutput(preset, raw)
         AsyncStatusReplyGuard.requireNotStatusReply(scene)
         require(scene.isNotBlank()) { "Director returned an empty prompt." }
-        val capabilities = clients.imageGeneration(request.schemeId).client.capabilities
-        val positive = DirectorPromptBuilder.composePositive(preset, scene)
-        val negative = DirectorPromptBuilder.composeNegative(preset, capabilities)
+        val positive = if (isPixiv) scene else DirectorPromptBuilder.composePositive(preset, scene)
+        val negative = if (isPixiv) "" else DirectorPromptBuilder.composeNegative(preset, capabilities)
         validateDirectedFields(positive, negative, preset.targetModelType, capabilities)
         return GenerateConfirmPolishResult(positive, negative)
     }

@@ -13,6 +13,13 @@ internal data class PixivPlannedQuery(
     val effectiveMode: PixivRatingMode
 )
 
+/** 从语言模型回复中提取出的 `<pic>` / `<pic-bg>` / `<pic-cg>` 搜图触发标签。 */
+internal data class PixivPicTrigger(
+    val tagName: String,
+    val rawTags: String,
+    val shotKind: PixivShotKind
+)
+
 /**
  * 移植自 `SillyTavern-Pixiv-Companion`（`src/state.js` 与 `src/api.js`）的三类镜头提纯、
  * 以及从 MoRead 分镜提示词/英文 Danbooru Tag/中文场景描述提取 1~3 个精准 Pixiv 日文核心 Tag。
@@ -62,11 +69,38 @@ internal object PixivTagQueryPlanner {
         "sketch", "monochrome", "looking at viewer", "simple background", "depth of field",
         "chromatic aberration", "blurry", "artist", "by", "style"
     )
+    /** 匹配模型直出的 `<pic tags="..."/>`、`<pic-bg tags="..."/>`、`<pic-cg tags="..."/>` 标签。 */
+    val PIC_TAG_REGEX = Regex(
+        """<(pic(?:-bg|-cg)?)\s+tags\s*=\s*["']([^"']+)["'][^>]*\/?>""",
+        RegexOption.IGNORE_CASE
+    )
+    private val R18_TOKEN_REGEX = Regex("""^(?:r-?18|nsfw)$""", RegexOption.IGNORE_CASE)
+    private val CHINESE_CLAUSE_PARTICLES = setOf(
+        '的', '了', '在', '是', '和', '着', '过', '把', '被', '给', '让', '向', '从', '与', '很', '这', '那', '们', '都'
+    )
     private val SCENE_TOKEN_REGEX = Regex("(風景|背景|誰もいない|夜景|自然)")
     private val SCENE_EXCLUDE_REGEX = Regex("-1girl|-1boy|-女の子")
     private val CG_EXCLUDE_REGEX = Regex("-立ち絵|-落書き|-漫画|-4コマ")
     private val WEIGHT_STRIP_REGEX = Regex("""-?\d+(?:\.\d+)?::|::""")
     private val BRACKET_STRIP_REGEX = Regex("""[()\[\]{}]""")
+
+    /** 提取文本中最后一个非空 `<pic>` / `<pic-bg>` / `<pic-cg>` 标签。 */
+    fun extractPicTrigger(raw: String): PixivPicTrigger? {
+        if (raw.isBlank()) return null
+        var last: PixivPicTrigger? = null
+        for (match in PIC_TAG_REGEX.findAll(raw)) {
+            val tagName = match.groupValues[1].lowercase()
+            val rawTags = match.groupValues[2].trim()
+            if (rawTags.isEmpty()) continue
+            val kind = when (tagName) {
+                "pic-bg" -> PixivShotKind.SCENE
+                "pic-cg" -> PixivShotKind.CG
+                else -> PixivShotKind.NORMAL
+            }
+            last = PixivPicTrigger(tagName = tagName, rawTags = rawTags, shotKind = kind)
+        }
+        return last
+    }
 
     fun classifyShotKind(
         purpose: ImagePurpose,
@@ -74,6 +108,16 @@ internal object PixivTagQueryPlanner {
         prompt: String,
         sourceText: String = ""
     ): PixivShotKind {
+        extractPicTrigger(prompt)?.let { trigger ->
+            return when (trigger.shotKind) {
+                PixivShotKind.CG -> PixivShotKind.CG
+                PixivShotKind.SCENE -> if (nsfw) PixivShotKind.CG else PixivShotKind.SCENE
+                PixivShotKind.NORMAL -> when {
+                    nsfw || purpose == ImagePurpose.CG || CG_HINTS.containsMatchIn(trigger.rawTags) -> PixivShotKind.CG
+                    else -> PixivShotKind.NORMAL
+                }
+            }
+        }
         val combined = "$prompt\n$sourceText"
         if (nsfw || purpose == ImagePurpose.CG || CG_HINTS.containsMatchIn(combined)) {
             return PixivShotKind.CG
@@ -118,7 +162,7 @@ internal object PixivTagQueryPlanner {
         )
     }
 
-    /** 从任意中英日混排提示词/选段提取 1~3 个高命中日文核心 Tag。 */
+    /** 从任意 `<pic*>` 标签或中英日混排提示词/选段提取 1~3 个高命中日文核心 Tag。 */
     fun extractCoreJapaneseTags(
         prompt: String,
         sourceText: String = "",
@@ -127,29 +171,46 @@ internal object PixivTagQueryPlanner {
         maxTags: Int = 3
     ): List<String> {
         val targetMax = maxTags.coerceIn(1, 3)
-        val cleaned = normalizeInput(prompt)
-        val combined = listOf(cleaned, normalizeInput(sourceText))
-            .filter(String::isNotBlank)
-            .joinToString(", ")
+        val picTrigger = extractPicTrigger(prompt)
+        val effectivePrompt = picTrigger?.rawTags ?: prompt
+        val cleaned = normalizeInput(effectivePrompt)
 
         val picked = LinkedHashSet<String>()
         if (includeR18Tag) {
             picked += "R-18"
         }
 
-        // 1) 直接保留原本已是日文（含平假名/片假名）且非噪点的 Tag。
-        cleaned.split(',', '，', '、', '|', '\n')
+        // 1) 优先直接采用模型输出的日文核心标签（含假名、常见纯日文汉字标签、或 `<pic*>` 内明确标签）。
+        val rawTokens = cleaned.split(',', '，', '、', '|', '\n')
             .map { it.trim() }
-            .filter { it.isNotEmpty() && containsKana(it) && it.length <= 16 }
-            .forEach { tag ->
-                if (shotKind == PixivShotKind.SCENE && tag.lowercase() in SCENE_EXCLUDE_TAGS) return@forEach
-                if (shotKind == PixivShotKind.CG && tag.lowercase() in CG_EXCLUDE_TAGS) return@forEach
-                if (picked.size < targetMax) picked += tag
+            .filter(String::isNotEmpty)
+        var unresolvedNonJpTokenCount = 0
+        for (token in rawTokens) {
+            if (R18_TOKEN_REGEX.matches(token)) continue
+            val direct = resolveDirectJapaneseTag(token, fromPicTag = picTrigger != null)
+            if (direct != null) {
+                if (isAllowedForShot(direct, shotKind) && picked.size < targetMax) {
+                    picked += direct
+                }
+            } else {
+                unresolvedNonJpTokenCount++
             }
+        }
 
-        // 2) 通过词表匹配（优先更长关键词与更高权重，避免泛词淹没具体场景/动作）。
-        if (picked.size < targetMax) {
-            val lower = combined.lowercase()
+        val hasDirectModelTags = picked.any { !it.equals("R-18", ignoreCase = true) }
+        // 若模型已直接给出明确日文标签（如 `<pic*>` 或纯日文逗号列表且无残余英文/中文长描述），
+        // 直接保留模型给出的核心词，不再用本地词表或 sourceText 强行塞词覆盖。
+        val shouldFallbackDictionary = !hasDirectModelTags ||
+            (picTrigger == null && unresolvedNonJpTokenCount > 0 && picked.size < targetMax)
+
+        // 2) 回退到中英→日文词表映射兜底（处理模型偶发输出英文/中文长描述的情况）。
+        if (shouldFallbackDictionary && picked.size < targetMax) {
+            val fallbackSource = if (picTrigger != null && hasDirectModelTags) {
+                cleaned
+            } else {
+                listOf(cleaned, normalizeInput(sourceText)).filter(String::isNotBlank).joinToString(", ")
+            }
+            val lower = fallbackSource.lowercase()
             val matches = PixivTagDictionary.ENTRIES
                 .filter { entry ->
                     if (entry.key == "r-18" || entry.key == "r18" || entry.key == "nsfw") {
@@ -186,21 +247,24 @@ internal object PixivTagQueryPlanner {
     }
 
     /**
-     * Tag 检索 0 命中时的第 2 步放宽：
-     * 精简为最核心的 1 个 Tag；若处于 R-18 模式则保留 `R-18` + 1 个核心 Tag，
-     * 严禁降级 `effectiveMode`。若已无法进一步精简则返回 `null`。
+     * Tag 检索 0 命中时的分级标签精简：
+     * - 非 R-18 模式：保留前 [targetNonR18Count] 个核心标签（如 3→2、2→1）。
+     * - R-18 模式：严格保留 `R-18` + 前 [targetNonR18Count] 个核心标签，绝不降级 `effectiveMode`。
+     * 若无法进一步减少标签数量则返回 `null`。
      */
-    fun relaxToPrimaryTag(
+    fun relaxCoreTags(
         planned: PixivPlannedQuery,
-        settings: PixivCompanionSettings
+        settings: PixivCompanionSettings,
+        targetNonR18Count: Int
     ): PixivPlannedQuery? {
+        val target = targetNonR18Count.coerceAtLeast(1)
         if (planned.coreTags.size <= 1) return null
         val relaxedTags = if (planned.effectiveMode == PixivRatingMode.R18) {
-            val primary = planned.coreTags.firstOrNull { !it.equals("R-18", ignoreCase = true) }
-                ?: return null
-            listOf("R-18", primary)
+            val nonR18 = planned.coreTags.filterNot { it.equals("R-18", ignoreCase = true) }
+            if (nonR18.isEmpty()) return null
+            listOf("R-18") + nonR18.take(target)
         } else {
-            listOf(planned.coreTags.first())
+            planned.coreTags.take(target)
         }
         if (relaxedTags.size >= planned.coreTags.size) return null
         val relaxedWord = buildSearchWord(
@@ -211,6 +275,15 @@ internal object PixivTagQueryPlanner {
         )
         return planned.copy(coreTags = relaxedTags, searchWord = relaxedWord)
     }
+
+    /**
+     * 精简为最核心的 1 个 Tag；若处于 R-18 模式则保留 `R-18` + 1 个核心 Tag，
+     * 严禁降级 `effectiveMode`。若已无法进一步精简则返回 `null`。
+     */
+    fun relaxToPrimaryTag(
+        planned: PixivPlannedQuery,
+        settings: PixivCompanionSettings
+    ): PixivPlannedQuery? = relaxCoreTags(planned, settings, targetNonR18Count = 1)
 
     /** 构造 Pixiv 搜索词，并按镜头类型附加空镜/CG 提纯排除词。 */
     fun buildSearchWord(
@@ -259,6 +332,35 @@ internal object PixivTagQueryPlanner {
         if (!isAscii) return lowerHaystack.contains(key)
         val escaped = Regex.escape(key)
         return Regex("""(?<![a-z0-9])$escaped(?![a-z0-9])""").containsMatchIn(lowerHaystack)
+    }
+
+    private fun resolveDirectJapaneseTag(token: String, fromPicTag: Boolean): String? {
+        if (token.isEmpty() || token.length > 16) return null
+        if (token.lowercase() in NOISE_TOKENS) return null
+        if (token in PixivTagDictionary.KNOWN_JP_TAGS) return token
+        if (containsKana(token)) return token
+        if (fromPicTag) {
+            // `<pic*>` 内若模型偶发输出简体/英文单词，先规范化为 Pixiv 日文标签；否则保留简短纯汉字词。
+            PixivTagDictionary.EXACT_KEY_TO_JP[token.lowercase()]?.let { return it }
+            if (isShortKanjiTag(token)) return token
+        }
+        return null
+    }
+
+    private fun isAllowedForShot(tag: String, shotKind: PixivShotKind): Boolean {
+        val lower = tag.lowercase()
+        if (shotKind == PixivShotKind.SCENE && (lower in SCENE_EXCLUDE_TAGS || lower in HUMAN_TAGS)) return false
+        if (shotKind == PixivShotKind.CG && lower in CG_EXCLUDE_TAGS) return false
+        return true
+    }
+
+    private fun isShortKanjiTag(token: String): Boolean {
+        if (token.length !in 1..8) return false
+        if (token.any { it in CHINESE_CLAUSE_PARTICLES || it.isWhitespace() }) return false
+        return token.all { ch ->
+            Character.UnicodeScript.of(ch.code) == Character.UnicodeScript.HAN ||
+                ch in '\u3040'..'\u309F' || ch in '\u30A0'..'\u30FF' || ch == 'ー' || ch == '・'
+        }
     }
 
     private fun containsKana(text: String): Boolean = text.any { ch ->

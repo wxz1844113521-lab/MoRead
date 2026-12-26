@@ -2,8 +2,10 @@ package com.mozhi.reader.core.illustrationv2.host
 
 import android.content.Context
 import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.ai.client.PixivSearchPromptSupport
 import com.mozhi.reader.ai.illustrationv2.*
 import com.mozhi.reader.ai.media.*
+import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.core.database.MoReadDatabase
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustrationv2.GenerationSessionStore
@@ -163,21 +165,28 @@ class NovelAiIllustrationRuntime @Inject constructor(
             }
             val resolved = clients.imageGeneration(schemeId)
             val settings = requireNotNull(resolved.settings) { "生图方案缺少有效配置。" }
-            // 跟随生图模型能力解析导演类型：自然语言模型不再误用 Tag 导演。
+            val isPixiv = PixivSearchPromptSupport.isPixivProvider(settings.provider) || resolved.client.capabilities.pixivTagSearch
+            val effectiveStyle = if (isPixiv) PixivSearchPromptSupport.EMPTY_PIXIV_STYLE else style
+            // 跟随生图模型能力解析导演类型：自然语言模型不再误用 Tag 导演；Pixiv 渠道改用专属搜图导演且不混入画风。
             val director = directorPresets.resolveCurrent(resolved.client.capabilities.tags)
-            val activeStyle = stylePresets.activeStyleForBook(bookId)
+            val activeStyle = if (isPixiv) null else stylePresets.activeStyleForBook(bookId)
             val generation = stylePresetGenerationParameters(activeStyle, settings)
             val presetSize = stylePresetTargetSize(activeStyle, settings)
-            val referencePlan = planReferences(resolved.client.capabilities, castLooks, style)
-            val baseRecipe = ImageRecipe(style = style, cast = castLooks, references = referencePlan.references,
+            val referencePlan = planReferences(resolved.client.capabilities, castLooks, effectiveStyle)
+            val baseRecipe = ImageRecipe(style = effectiveStyle, cast = castLooks, references = referencePlan.references,
                 referenceVersions = emptyMap(), taskInstruction = instruction, size = presetSize,
                 generationChannelPresetId = schemeId, automaticRouting = false, generation = generation)
             val recipe = baseRecipe.copy(referenceVersions = consistency.referenceVersions(baseRecipe))
                 .withHostSelections(selections)
+            val directorSnapshot = if (isPixiv) {
+                PixivSearchPromptSupport.pixivDirectorSnapshot(DirectorPresetSnapshot.from(director), isNsfw = false)
+            } else {
+                applyAmbientTriggerVariable(styleAwareDirectorSnapshot(director, activeStyle), promptVariables.forBook(bookId))
+            }
             GenerationSessionInput(bookId, chapterIndex, verified.first().stableAnchor, verified,
                 hostHash(current.body), authorized.keys.toSet(), authorized, cast,
                 loreSnapshot, recipe, schemeId, gateway.configurationFingerprint(schemeId),
-                fullChapterAuthorized, applyAmbientTriggerVariable(styleAwareDirectorSnapshot(director, activeStyle), promptVariables.forBook(bookId)))
+                fullChapterAuthorized, directorSnapshot)
         }
 
     /** 当前活跃生图方案是否吃 Danbooru tags；无方案或读取异常时回退 true（保持旧行为）。 */
