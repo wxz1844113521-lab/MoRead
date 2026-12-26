@@ -1,0 +1,6 @@
+<resources>
+    <!-- V144 Track 1: Inline bilingual delta redraw, uncensored routing & NAI 4.5 guard -->
+    <string name="v144_art_inline_delta_sync_hint">已改动中文，点「按此重画」将仅局部同步改动部分至英文并锁住原画风</string>
+    <string name="v144_art_inline_unchanged_redraw_hint">未改动中文，将沿用原英文提示词与画风直接重抽</string>
+    <string name="v144_art_nai_retry_exhausted">提示词超出服务端 token 上限（已自动精简并重试一次仍被拒绝），请缩短固定正面词或当前提示词后重试</string>
+</resources>

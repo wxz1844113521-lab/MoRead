@@ -95,7 +95,7 @@ class ReaderInlineArtControllerTest {
 
     @Test fun performAiTweakRevisesPromptAndReplacesArt() = runTest {
         coEvery { settingsStore.current() } returns v5
-        coEvery { composer.revise("1girl, snow", any(), planSettings = v5) } returns "1girl, smile, snow（自然）"
+        coEvery { composer.revise("1girl, snow", any(), planSettings = v5, preferUncensored = true) } returns "1girl, smile, snow（自然）"
         val prompts = mutableListOf<String>()
         val candidate = candidate(id = 2L)
         coEvery {

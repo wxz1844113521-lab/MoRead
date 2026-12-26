@@ -253,6 +253,10 @@ internal fun ReaderScreenInlineEditHost(
             inlineController.editChineseInPlace(bookId, art, zh, neg, panelMode)
             onDismiss()
         },
+        onSubmitChineseWithBaseline = { initialZh, zh, neg, panelMode ->
+            inlineController.editChineseInPlace(bookId, art, zh, neg, panelMode, initialChineseDescription = initialZh)
+            onDismiss()
+        },
         onQuickRefineDirect = { panelMode ->
             inlineController.aiTweakInPlace(bookId, art, refineHint, panelMode)
         },

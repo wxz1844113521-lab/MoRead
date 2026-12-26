@@ -2,6 +2,7 @@ package com.mozhi.reader.core.illustrationv2.host
 
 import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.UncensoredModelUnavailableException
+import com.mozhi.reader.ai.client.UncensoredPromptBudgetGuard
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.illustrationv2.AsyncStatusReplyGuard
 import com.mozhi.reader.ai.illustrationv2.ChapterFloorSplitter
@@ -158,7 +159,7 @@ internal object StDirectorHostSupport {
                     val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.IMAGE_PROMPT) { chat ->
                         ChatStreamSupport.chatStreamingWithRetry(
                             client = chat.client,
-                            messages = rendered.messages,
+                            messages = UncensoredPromptBudgetGuard.fitIfUncensored(runtime.promptResolver, chat, rendered.messages),
                             options = chat.options.copy(reasoning = null),
                             onAttemptStart = {
                                 var seenInAttempt = 0
@@ -307,7 +308,7 @@ internal object StDirectorHostSupport {
                 val raw = runtime.promptResolver.runWithContentFilterFallback(isNsfw = effectiveNsfw, role = ModelRole.IMAGE_PROMPT) { chat ->
                     ChatStreamSupport.chatStreamingWithRetry(
                         client = chat.client,
-                        messages = rendered.messages,
+                        messages = UncensoredPromptBudgetGuard.fitIfUncensored(runtime.promptResolver, chat, rendered.messages),
                         options = chat.options.copy(reasoning = null),
                         isTruncatedReply = { !StImageReplyParser.isCompleteImagesReply(it) }
                     )

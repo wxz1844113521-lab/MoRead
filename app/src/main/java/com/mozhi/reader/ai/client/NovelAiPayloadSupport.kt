@@ -20,7 +20,8 @@ internal object NovelAiPayloadSupport {
         characterCenters: List<List<SlotCenter>>,
         paramsVersion: Int,
         tagHintQt: Int?,
-        characterNegativePrompts: List<String> = emptyList()
+        characterNegativePrompts: List<String> = emptyList(),
+        collapseSingleCharWithoutCoords: Boolean = false
     ): LinkedHashMap<String, JsonElement> {
         val normalizedBase = NovelAiPromptGuard.normalizePromptDelimiters(prompt)
         val normalizedNeg = NovelAiPromptGuard.normalizePromptDelimiters(negative)
@@ -30,8 +31,18 @@ internal object NovelAiPayloadSupport {
         val keptRawCenters = keptIndices.map { characterCenters.getOrNull(it).orEmpty() }
         val keptNegatives = keptIndices.map { characterNegativePrompts.getOrElse(it) { "" }.trim() }
         val hasCoords = keptRawCenters.any { it.isNotEmpty() }
-        val effectiveCenters = if (hasCoords && keptCharacters.isNotEmpty()) {
-            resolveSafeCenters(keptCharacters.size, keptRawCenters)
+        val shouldCollapseSingle = collapseSingleCharWithoutCoords &&
+            keptCharacters.size == 1 &&
+            !hasCoords &&
+            keptNegatives.all { it.isBlank() }
+        val finalBase = if (shouldCollapseSingle) {
+            ImagePromptQuality.mergeUniqueTags(normalizedBase, keptCharacters.single())
+        } else {
+            normalizedBase
+        }
+        val finalCharacters = if (shouldCollapseSingle) emptyList() else keptCharacters
+        val effectiveCenters = if (hasCoords && finalCharacters.isNotEmpty()) {
+            resolveSafeCenters(finalCharacters.size, keptRawCenters)
         } else {
             emptyList()
         }
@@ -49,8 +60,8 @@ internal object NovelAiPayloadSupport {
             mapOf(
                 "caption" to JsonObject(
                     mapOf(
-                        "base_caption" to JsonPrimitive(normalizedBase),
-                        "char_captions" to JsonArray(keptCharacters.mapIndexed { index, character ->
+                        "base_caption" to JsonPrimitive(finalBase),
+                        "char_captions" to JsonArray(finalCharacters.mapIndexed { index, character ->
                             JsonObject(
                                 mapOf(
                                     "char_caption" to JsonPrimitive(character),
@@ -60,12 +71,12 @@ internal object NovelAiPayloadSupport {
                         })
                     )
                 ),
-                "use_coords" to JsonPrimitive(hasCoords && keptCharacters.isNotEmpty()),
+                "use_coords" to JsonPrimitive(hasCoords && finalCharacters.isNotEmpty()),
                 "use_order" to JsonPrimitive(true)
             )
         )
-        val charNegativeCaptions = if (keptCharacters.isNotEmpty() && keptNegatives.any { it.isNotBlank() }) {
-            keptCharacters.indices.map { index ->
+        val charNegativeCaptions = if (finalCharacters.isNotEmpty() && keptNegatives.any { it.isNotBlank() }) {
+            finalCharacters.indices.map { index ->
                 JsonObject(
                     mapOf(
                         "char_caption" to JsonPrimitive(keptNegatives[index]),

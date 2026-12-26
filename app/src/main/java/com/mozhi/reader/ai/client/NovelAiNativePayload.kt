@@ -8,9 +8,65 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+internal data class NativeTokenBudgets(
+    val base: Int = NovelAiTokenBudget.BASE_TOKEN_BUDGET,
+    val negative: Int = NovelAiTokenBudget.NEGATIVE_TOKEN_BUDGET,
+    val character: Int = NovelAiTokenBudget.CHARACTER_TOKEN_BUDGET,
+    val allowAggressiveDrop: Boolean = false
+)
 
 /** Builds native `/ai/generate-image` `parameters` object (extracted to keep client file small). */
 internal object NovelAiNativePayload {
+    private val SINGLE_SOLO_REGEX = Regex("""\bsolo\b""", RegexOption.IGNORE_CASE)
+
+    fun nextTighterBudgets(detail: String?, payload: JsonObject, current: NativeTokenBudgets): NativeTokenBudgets {
+        val parsed = NovelAiTokenBudget.parseTokenLimitError(detail)
+        val limit = parsed?.limitTokens ?: 512
+        val target = parsed?.targetField ?: NovelAiTokenBudget.PromptTarget.POSITIVE
+        val params = payload["parameters"] as? JsonObject
+        val sentBase = (params?.get("v4_prompt") as? JsonObject)
+            ?.let { it["caption"] as? JsonObject }
+            ?.get("base_caption")?.jsonPrimitive?.contentOrNull
+            ?: payload["input"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val sentNeg = params?.get("negative_prompt")?.jsonPrimitive?.contentOrNull.orEmpty()
+        val estBase = NovelAiTokenBudget.estimateTokens(sentBase)
+        val estNeg = NovelAiTokenBudget.estimateTokens(sentNeg)
+        val reportedActual = parsed?.actualTokens ?: maxOf(estBase, estNeg)
+        fun shrink(currentEst: Int, currentBudget: Int): Int {
+            val computed = NovelAiTokenBudget.tighterRetryBudget(limit, maxOf(currentEst, reportedActual))
+            val guaranteedShorter = if (currentEst > 96) (currentEst * 0.72).toInt().coerceAtLeast(80) else computed
+            return minOf(computed, guaranteedShorter, currentBudget).coerceIn(80, NovelAiTokenBudget.BASE_TOKEN_BUDGET)
+        }
+        val nextBase = if (target != NovelAiTokenBudget.PromptTarget.NEGATIVE) shrink(estBase, current.base) else current.base
+        val nextNeg = if (target != NovelAiTokenBudget.PromptTarget.POSITIVE) shrink(estNeg, current.negative) else current.negative
+        val nextChar = if (target != NovelAiTokenBudget.PromptTarget.NEGATIVE) {
+            minOf(current.character, NovelAiTokenBudget.tighterCharacterRetryBudget(limit))
+        } else current.character
+        return NativeTokenBudgets(base = nextBase, negative = nextNeg, character = nextChar, allowAggressiveDrop = true)
+    }
+
+    /** Ensures a collapsed single-character base_caption stays within [budgets].base. */
+    fun finalizeMergedBase(
+        parameters: LinkedHashMap<String, JsonElement>,
+        budgetedPrompt: String,
+        budgets: NativeTokenBudgets
+    ): String {
+        val v4 = parameters["v4_prompt"] as? JsonObject ?: return budgetedPrompt
+        val caption = v4["caption"] as? JsonObject ?: return budgetedPrompt
+        val rawBase = caption["base_caption"]?.jsonPrimitive?.contentOrNull ?: return budgetedPrompt
+        if (rawBase == budgetedPrompt || NovelAiTokenBudget.estimateTokens(rawBase) <= budgets.base) return rawBase
+        val trimmed = NovelAiTokenBudget.enforceBudget(
+            rawBase, budgets.base, "主提示词", allowAggressiveDrop = budgets.allowAggressiveDrop
+        )
+        val updatedCaption = JsonObject(caption + ("base_caption" to JsonPrimitive(trimmed)))
+        parameters["v4_prompt"] = JsonObject(v4 + ("caption" to updatedCaption))
+        return trimmed
+    }
+
     fun parameters(
         request: ImageRequest,
         width: Int,
@@ -26,7 +82,8 @@ internal object NovelAiNativePayload {
         isV5: Boolean,
         capabilities: ImageCapabilities,
         freeTierOnly: Boolean,
-        isMultilingual: Boolean
+        isMultilingual: Boolean,
+        isThirdPartyNative: Boolean = false
     ): LinkedHashMap<String, JsonElement> {
         val requestedSteps = request.generation?.steps ?: defaultSteps
         val effectiveSteps = if (freeTierOnly) requestedSteps.coerceIn(1, NovelAiPromptGuard.FREE_TIER_MAX_STEPS)
@@ -90,12 +147,17 @@ internal object NovelAiNativePayload {
             )
         )
         if (isV4) {
+            val isSingleSoloNoCoords = preparedCharacters.size == 1 &&
+                request.characterCenters.all { it.isEmpty() } &&
+                preparedCharacterNegatives.all { it.isBlank() } &&
+                SINGLE_SOLO_REGEX.containsMatchIn("$budgetedPrompt, ${preparedCharacters.first()}")
             parameters.putAll(
                 NovelAiPayloadSupport.structuredPromptFields(
                     budgetedPrompt, budgetedNegative, preparedCharacters, request.characterCenters,
                     paramsVersion = if (isMultilingual) 4 else 3,
                     tagHintQt = if (isMultilingual) 1 else null,
-                    characterNegativePrompts = preparedCharacterNegatives
+                    characterNegativePrompts = preparedCharacterNegatives,
+                    collapseSingleCharWithoutCoords = isThirdPartyNative || isSingleSoloNoCoords
                 )
             )
         }
