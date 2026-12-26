@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +46,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreWorldbook
@@ -283,35 +286,46 @@ internal fun WorldbookNameDialog(
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     val valid = name.trim().isNotEmpty()
-    AlertDialog(
+    Dialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                enabled = !busy,
-                singleLine = true,
-                label = { Text(stringResource(R.string.worldbook_name_label)) },
-                placeholder = { Text(stringResource(R.string.worldbook_name_placeholder)) },
-                modifier = Modifier.fillMaxWidth().testTag("worldbook-name-input")
-            )
-        },
-        dismissButton = {
-            TextButton(enabled = !busy, onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel))
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !busy && valid,
-                onClick = { onConfirm(name.trim()) },
-                modifier = Modifier.testTag("worldbook-name-confirm")
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(0.9f),
+            shape = MaterialTheme.shapes.extraLarge,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(stringResource(R.string.common_save))
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    enabled = !busy,
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.worldbook_name_label)) },
+                    modifier = Modifier.fillMaxWidth().testTag("worldbook-name-input")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    TextButton(enabled = !busy, onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                    TextButton(
+                        enabled = !busy && valid,
+                        onClick = { onConfirm(name.trim()) },
+                        modifier = Modifier.testTag("worldbook-name-confirm")
+                    ) {
+                        Text(stringResource(R.string.common_save))
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable

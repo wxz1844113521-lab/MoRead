@@ -2,11 +2,15 @@ package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -17,7 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.imports.StMacroHandling
 import com.mozhi.reader.ai.imports.StWorldbookImporter
@@ -64,73 +71,93 @@ internal fun StWorldbookImportDialog(
         mutableStateOf(parsed?.worldbookName?.ifBlank { fallbackName }.orEmpty())
     }
 
-    AlertDialog(
+    // Bounded Dialog + Surface avoids AlertDialog's intrinsic width measurement loop with OutlinedTextField.
+    Dialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.worldbook_import_whole_title)) },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(0.92f),
+            shape = MaterialTheme.shapes.extraLarge,
+            tonalElevation = 6.dp
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                WholeWorldbookImportSummaryBlock(
-                    worldbookName = worldbookName,
-                    onWorldbookNameChange = { worldbookName = it },
-                    lockedScope = lockedScope,
-                    scope = scope,
-                    onScopeChange = { scope = it },
-                    removeMacros = removeMacros,
-                    onRemoveMacrosChange = { removeMacros = it },
-                    startDisabled = startDisabled,
-                    onStartDisabledChange = { startDisabled = it },
-                    errorMessage = errorMessage,
-                    warnings = warnings,
-                    entries = entries,
-                    busy = busy
+                Text(
+                    text = stringResource(R.string.worldbook_import_whole_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
                 )
-                entries.take(WORLDBOOK_SHEET_PREVIEW_LIMIT).forEach { entry ->
-                    WholeWorldbookImportPreviewRow(entry)
-                }
-                if (entries.size > WORLDBOOK_SHEET_PREVIEW_LIMIT) {
-                    Text(
-                        stringResource(R.string.st_import_preview_limit, WORLDBOOK_SHEET_PREVIEW_LIMIT),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    WholeWorldbookImportSummaryBlock(
+                        worldbookName = worldbookName,
+                        onWorldbookNameChange = { worldbookName = it },
+                        lockedScope = lockedScope,
+                        scope = scope,
+                        onScopeChange = { scope = it },
+                        removeMacros = removeMacros,
+                        onRemoveMacrosChange = { removeMacros = it },
+                        startDisabled = startDisabled,
+                        onStartDisabledChange = { startDisabled = it },
+                        errorMessage = errorMessage,
+                        warnings = warnings,
+                        entries = entries,
+                        busy = busy
                     )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !busy && entries.isNotEmpty() && preview.isSuccess,
-                modifier = Modifier.testTag("st-import-confirm"),
-                onClick = {
-                    val effectiveBookId = if (effectiveScope == LoreScope.BOOK) bookId else null
-                    val prepared = entries.map {
-                        it.copy(scope = effectiveScope, bookId = effectiveBookId)
+                    entries.take(WORLDBOOK_SHEET_PREVIEW_LIMIT).forEach { entry ->
+                        WholeWorldbookImportPreviewRow(entry)
                     }
-                    if (onImportWorldbook != null) {
-                        onImportWorldbook(
-                            WorldbookImportPayload(
-                                name = worldbookName.trim().ifBlank { unnamedWorldbook },
-                                scope = effectiveScope,
-                                bookId = effectiveBookId,
-                                entries = prepared,
-                                description = parsed?.description.orEmpty(),
-                                enabled = !startDisabled
-                            )
+                    if (entries.size > WORLDBOOK_SHEET_PREVIEW_LIMIT) {
+                        Text(
+                            stringResource(R.string.st_import_preview_limit, WORLDBOOK_SHEET_PREVIEW_LIMIT),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else {
-                        onImport(prepared)
                     }
                 }
-            ) {
-                Text(stringResource(R.string.worldbook_import_whole_confirm, entries.size))
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !busy, onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End)
+                ) {
+                    TextButton(enabled = !busy, onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                    TextButton(
+                        enabled = !busy && entries.isNotEmpty() && preview.isSuccess,
+                        modifier = Modifier.testTag("st-import-confirm"),
+                        onClick = {
+                            val effectiveBookId = if (effectiveScope == LoreScope.BOOK) bookId else null
+                            val prepared = entries.map {
+                                it.copy(scope = effectiveScope, bookId = effectiveBookId)
+                            }
+                            if (onImportWorldbook != null) {
+                                onImportWorldbook(
+                                    WorldbookImportPayload(
+                                        name = worldbookName.trim().ifBlank { unnamedWorldbook },
+                                        scope = effectiveScope,
+                                        bookId = effectiveBookId,
+                                        entries = prepared,
+                                        description = parsed?.description.orEmpty(),
+                                        enabled = !startDisabled
+                                    )
+                                )
+                            } else {
+                                onImport(prepared)
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.worldbook_import_whole_confirm, entries.size))
+                    }
+                }
             }
         }
-    )
+    }
 }
