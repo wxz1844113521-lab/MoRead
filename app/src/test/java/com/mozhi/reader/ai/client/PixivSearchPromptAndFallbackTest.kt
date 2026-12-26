@@ -242,16 +242,18 @@ class PixivSearchPromptAndFallbackTest {
         assertFalse(frozen.draft)
 
         // 4) StPresetFrozenPrompt allows valid <pic*> tags, omits style/negatives, still rejects stray XML
+        val stPassage = input.passages.first().copy(id = "st-img-0")
         val stInput = input.copy(
+            passages = listOf(stPassage),
             stDirector = StDirectorSnapshot(
                 presetId = "builtin-multi-shot",
                 presetName = "Pixiv",
                 images = listOf(
-                    StDirectorImage(order = 0, regex = "two", sceneComposition = """<pic-bg tags="夕暮れ, 海辺, 風景" />""")
+                    StDirectorImage(order = 0, regex = stPassage.text, sceneComposition = """<pic-bg tags="夕暮れ, 海辺, 風景" />""")
                 )
             )
         )
-        val stFrozen = StPresetFrozenPrompt.freeze(stInput, PlannedShot("s1", 0, listOf("two"), "scene"), pixivCaps)
+        val stFrozen = StPresetFrozenPrompt.freeze(stInput, PlannedShot("s1", 0, listOf("st-img-0"), "scene"), pixivCaps)
         assertEquals("""<pic-bg tags="夕暮れ, 海辺, 風景" />""", stFrozen.positive)
         assertEquals("", stFrozen.negative)
         StPresetFrozenPrompt.validate(stFrozen.positive, stFrozen.negative, stFrozen.character, pixivCaps)
