@@ -72,21 +72,23 @@ class ReaderInlineArtController @Inject constructor(
     private val jobs = ConcurrentHashMap<Long, Job>()
     private val zhDraftCache = ConcurrentHashMap<String, String>()
 
-    /** Returns persisted bilingual Chinese summary immediately, or translates legacy English prompts once. */
+    /** Returns usable persisted Chinese summary, or translates style-stripped English prompt via uncensored-first model. */
     suspend fun loadOrTranslateChineseDescription(art: IllustrationEntity): String {
-        val persistedSummary = ImageRecipeCodec.decode(art.recipeJson)?.chinesePromptSummary?.trim().orEmpty()
-        if (persistedSummary.isNotEmpty()) return persistedSummary
         val raw = art.prompt.trim()
-        if (raw.isEmpty()) return ""
+        val persisted = ImageRecipeCodec.decode(art.recipeJson)?.chinesePromptSummary?.trim().orEmpty()
+        if (persisted.isNotEmpty() && !ReaderInlineArtPrompts.isChineseSummaryTooShort(persisted, raw)) return persisted
+        if (raw.isEmpty()) return persisted
         if (raw.containsHan()) return raw
         val key = ReaderInlineArtPrompts.chineseDraftCacheKey(art)
-        zhDraftCache[key]?.let { return it }
-        val translated = runCatching { promptComposer.translateToChinese(raw) }.getOrNull()?.trim().orEmpty()
+        zhDraftCache[key]?.takeUnless { ReaderInlineArtPrompts.isChineseSummaryTooShort(it, raw) }?.let { return it }
+        val displaySource = ReaderInlineArtPrompts.stripLockedStylePrefixForDisplay(raw, art, activeBookStylePreset(art.bookId))
+        val translated = runCatching { promptComposer.translateToChinese(displaySource, preferUncensored = true) }
+            .getOrNull()?.trim().orEmpty()
         if (translated.isNotEmpty()) {
             zhDraftCache[key] = translated
             return translated
         }
-        return raw
+        return persisted.ifEmpty { raw }
     }
 
     /** Cancels all active in-place redraw jobs and immediately clears the redrawing status state. */
@@ -109,19 +111,41 @@ class ReaderInlineArtController @Inject constructor(
         return removed != null
     }
 
-    /** Submits a user-edited Chinese description while strictly locking original art style unless swapping style. */
+    /** Submits edited Chinese text: unchanged skips LLM; edited applies delta sync against original English. */
     fun editChineseInPlace(
-        bookId: Long,
-        art: IllustrationEntity,
-        chineseDescription: String,
-        editedNegative: String,
-        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+        bookId: Long, art: IllustrationEntity, chineseDescription: String, editedNegative: String,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE, initialChineseDescription: String = ""
     ) = launchInPlace(art) {
-        val clean = chineseDescription.trim()
-        if (clean.isNotEmpty()) {
-            zhDraftCache[ReaderInlineArtPrompts.chineseDraftCacheKey(art)] = clean
-        }
+        performChineseEdit(bookId, art, initialChineseDescription, chineseDescription, editedNegative, panelMode)
+    }
+
+    internal suspend fun performChineseEdit(
+        bookId: Long, art: IllustrationEntity, initialChinese: String, editedChinese: String,
+        editedNegative: String, panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+    ) {
+        val clean = editedChinese.trim()
+        val baseline = initialChinese.trim()
+        if (clean.isEmpty()) throw BlankInlinePromptException()
+        zhDraftCache[ReaderInlineArtPrompts.chineseDraftCacheKey(art)] = clean
         val preserveStyle = !ReaderInlineArtPrompts.isStyleChangeInstruction(clean)
+        val settings = settingsStore.current()
+        val basePrompt = art.prompt.trim()
+        if (baseline.isNotEmpty() && clean == baseline && basePrompt.isNotBlank()) {
+            val neg = normalizePrompt(editedNegative, settings, negative = true)
+            generateAndReplace(bookId, art, basePrompt, neg.takeIf(String::isNotBlank), panelMode, preserveStyle, chineseSummary = clean)
+            return
+        }
+        if (baseline.isNotEmpty() && clean != baseline && basePrompt.isNotBlank() && !basePrompt.containsHan()) {
+            val panelAdvice = panelAdviceFor(panelMode, settings)
+            val deltaAdvice = ReaderInlineArtPrompts.buildChineseDeltaSyncAdvice(baseline, clean) + panelAdvice
+            val synced = ReaderInlineArtPrompts.stripFullWidthNotes(
+                promptComposer.revise(basePrompt, deltaAdvice, planSettings = settings, preferUncensored = true)
+            )
+            if (synced.isBlank()) throw BlankInlinePromptException()
+            val neg = normalizePrompt(editedNegative, settings, negative = true)
+            generateAndReplace(bookId, art, synced, neg.takeIf(String::isNotBlank), panelMode, preserveStyle, chineseSummary = clean)
+            return
+        }
         performPromptEdit(bookId, art, clean, editedNegative, panelMode, preserveStyleAndRefs = preserveStyle, chineseSummary = clean)
     }
 
@@ -227,35 +251,20 @@ class ReaderInlineArtController @Inject constructor(
 
     /** 「自己改」：剥离全角括号备注；非 V5 且含中文时先经 IMAGE_PROMPT 翻译为英文标签再出图，默认硬锁原画风。 */
     internal suspend fun performPromptEdit(
-        bookId: Long,
-        art: IllustrationEntity,
-        editedPositive: String,
-        editedNegative: String,
-        panelMode: ComicPanelMode = ComicPanelMode.SINGLE,
-        preserveStyleAndRefs: Boolean = true,
+        bookId: Long, art: IllustrationEntity, editedPositive: String, editedNegative: String,
+        panelMode: ComicPanelMode = ComicPanelMode.SINGLE, preserveStyleAndRefs: Boolean = true,
         chineseSummary: String? = null
     ) {
         val settings = settingsStore.current()
         val positive = normalizePrompt(editedPositive, settings, negative = false)
         if (positive.isBlank()) throw BlankInlinePromptException()
         val negative = normalizePrompt(editedNegative, settings, negative = true)
-        generateAndReplace(
-            bookId = bookId,
-            art = art,
-            positive = positive,
-            negative = negative.takeIf(String::isNotBlank),
-            panelMode = panelMode,
-            preserveStyleAndRefs = preserveStyleAndRefs,
-            chineseSummary = chineseSummary
-        )
+        generateAndReplace(bookId, art, positive, negative.takeIf(String::isNotBlank), panelMode, preserveStyleAndRefs, chineseSummary = chineseSummary)
     }
 
-    /** 「AI 一句话改」：基于原提示词 + 原文语境 + 用户指令改写提示词后直接后台出图。 */
+    /** 「AI 一句话改」：基于原提示词 + 用户指令（空指令附原文）改写提示词后直接后台出图。 */
     internal suspend fun performAiTweak(
-        bookId: Long,
-        art: IllustrationEntity,
-        userInstruction: String,
-        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+        bookId: Long, art: IllustrationEntity, userInstruction: String, panelMode: ComicPanelMode = ComicPanelMode.SINGLE
     ) {
         val settings = settingsStore.current()
         val rewritten = revisePromptForTweak(art, userInstruction, panelMode, settings)
@@ -264,30 +273,15 @@ class ReaderInlineArtController @Inject constructor(
         generateAndReplace(bookId, art, rewritten, negative, panelMode, preserveStyle)
     }
 
-    /**
-     * One-tap wardrobe outfit swap: ALWAYS locks original style preset, `fixedPositive`, generation
-     * params, character/style references, and bound channel preset (`preserveStyleAndRefs = true`).
-     */
+    /** One-tap wardrobe outfit swap: ALWAYS locks original style preset, refs, and bound channel. */
     internal suspend fun performWardrobeSwap(
-        bookId: Long,
-        art: IllustrationEntity,
-        item: CharacterWardrobeItem,
-        panelMode: ComicPanelMode = ComicPanelMode.SINGLE
+        bookId: Long, art: IllustrationEntity, item: CharacterWardrobeItem, panelMode: ComicPanelMode = ComicPanelMode.SINGLE
     ) {
         val settings = settingsStore.current()
-        val swapInstruction = WardrobeInlineArtBridge.buildWardrobeSwapInstruction(item)
-        val rewritten = revisePromptForTweak(art, swapInstruction, panelMode, settings)
+        val rewritten = revisePromptForTweak(art, WardrobeInlineArtBridge.buildWardrobeSwapInstruction(item), panelMode, settings)
         val savedNegative = ImageRecipeCodec.decode(art.recipeJson)?.style?.negative.orEmpty()
         val normalizedNegative = normalizePrompt(savedNegative, settings, negative = true)
-        generateAndReplace(
-            bookId = bookId,
-            art = art,
-            positive = rewritten,
-            negative = normalizedNegative.takeIf(String::isNotBlank),
-            panelMode = panelMode,
-            preserveStyleAndRefs = true,
-            wardrobeLockedSwap = true
-        )
+        generateAndReplace(bookId, art, rewritten, normalizedNegative.takeIf(String::isNotBlank), panelMode, true, wardrobeLockedSwap = true)
     }
 
     /** Switches the book preset via [onSwitchPreset], rewrites prompt for [preset], and redraws in place. */
@@ -342,23 +336,21 @@ class ReaderInlineArtController @Inject constructor(
         )
     }
 
+    private fun panelAdviceFor(panelMode: ComicPanelMode, settings: ImageApiSettings): String =
+        if (panelMode.isMultiPanel) "\n" + ComicPanelPromptSupport.buildComicInstructionBlock(
+            mode = panelMode, useTags = !settings.model.contains("gpt", ignoreCase = true)
+        ) else ""
+
     private suspend fun revisePromptForTweak(
-        art: IllustrationEntity,
-        instruction: String,
-        panelMode: ComicPanelMode,
-        settings: ImageApiSettings
+        art: IllustrationEntity, instruction: String, panelMode: ComicPanelMode, settings: ImageApiSettings
     ): String {
         val basePrompt = art.prompt.trim()
         if (basePrompt.isBlank()) throw BlankInlinePromptException()
-        val panelAdvice = if (panelMode.isMultiPanel) {
-            "\n" + ComicPanelPromptSupport.buildComicInstructionBlock(
-                mode = panelMode,
-                useTags = !settings.model.contains("gpt", ignoreCase = true)
-            )
-        } else ""
-        val advice = ReaderInlineArtPrompts.tweakAdvice(instruction, art.sourceText) + panelAdvice
+        val advice = ReaderInlineArtPrompts.tweakAdvice(
+            instruction, art.sourceText, includeSourceText = instruction.isBlank()
+        ) + panelAdviceFor(panelMode, settings)
         val rewritten = ReaderInlineArtPrompts.stripFullWidthNotes(
-            promptComposer.revise(basePrompt, advice, planSettings = settings)
+            promptComposer.revise(basePrompt, advice, planSettings = settings, preferUncensored = true)
         )
         if (rewritten.isBlank()) throw BlankInlinePromptException()
         return rewritten

@@ -131,7 +131,7 @@ class ReaderArtQuickPickersLogicTest {
         val capturedRecipes = mutableListOf<ImageRecipe>()
 
         // Simulate LLM returning revised scene prompt that omitted one target style tag
-        coEvery { composer.revise(art.prompt, any(), planSettings = v5) } returns
+        coEvery { composer.revise(art.prompt, any(), planSettings = v5, preferUncensored = true) } returns
             "1girl, silver hair, red eyes, snow night, impasto"
         coEvery {
             media.generateIllustration(
@@ -215,7 +215,7 @@ class ReaderArtQuickPickersLogicTest {
         assertFalse(ReaderInlineArtPrompts.isStyleChangeInstruction(compInstr))
         assertFalse(ReaderInlineArtPrompts.isStyleChangeInstruction(exprInstr))
 
-        coEvery { composer.revise(art.prompt, any(), planSettings = v5) } returnsMany listOf(
+        coEvery { composer.revise(art.prompt, any(), planSettings = v5, preferUncensored = true) } returnsMany listOf(
             "1girl, silver hair, low angle view, snow",
             "1girl, silver hair, gentle smile, snow"
         )

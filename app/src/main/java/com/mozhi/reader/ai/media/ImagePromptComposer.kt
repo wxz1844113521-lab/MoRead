@@ -8,7 +8,9 @@ import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.ThinkingBlockStripper
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.client.httpStatusCodeOf
+import com.mozhi.reader.ai.client.IllustrationPromptClientResolver
 import com.mozhi.reader.ai.client.ImageClientSupport
+import com.mozhi.reader.ai.client.UncensoredPromptBudgetGuard
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.media.ImageApiSettings
 import com.mozhi.reader.core.media.ImageApiSettingsStore
@@ -24,14 +26,35 @@ enum class ImagePromptFormat { NATURAL_LANGUAGE, NOVELAI_DANBOORU }
  * NovelAI 使用英文 Danbooru tags；其它后端使用紧凑的英文自然语言提示词。
  */
 @Singleton
-class ImagePromptComposer @Inject constructor(
+class ImagePromptComposer private constructor(
     private val clientFactory: AiClientFactory,
-    private val imageSettings: ImageApiSettingsStore
+    private val imageSettings: ImageApiSettingsStore,
+    private val promptClientResolver: IllustrationPromptClientResolver?,
+    @Suppress("UNUSED_PARAMETER") testMarker: Boolean
 ) {
+    @Inject
+    constructor(
+        clientFactory: AiClientFactory,
+        imageSettings: ImageApiSettingsStore,
+        promptClientResolver: IllustrationPromptClientResolver
+    ) : this(clientFactory, imageSettings, promptClientResolver, false)
+
+    constructor(
+        clientFactory: AiClientFactory,
+        imageSettings: ImageApiSettingsStore
+    ) : this(clientFactory, imageSettings, null, true)
+
     suspend fun revise(
         currentPrompt: String,
         advice: String,
         planSettings: ImageApiSettings? = null
+    ): String = revise(currentPrompt, advice, planSettings, preferUncensored = false)
+
+    suspend fun revise(
+        currentPrompt: String,
+        advice: String,
+        planSettings: ImageApiSettings?,
+        preferUncensored: Boolean
     ): String {
         val prompt = currentPrompt.trim()
         val changes = advice.trim()
@@ -43,10 +66,13 @@ class ImagePromptComposer @Inject constructor(
             backendSystemPrompt = settings.systemPrompt.takeIf {
                 target == ImagePromptFormat.NOVELAI_DANBOORU
             }.orEmpty()) + "\n\nRevise the current prompt according to the user's change request. Preserve all unchanged characters, scene facts and visual style. Do not add events beyond the source scene. Output only the complete replacement prompt in the required format."
-        val result = requestPrompt(listOf(
-            ChatMessage(ChatRole.SYSTEM, system),
-            ChatMessage(ChatRole.USER, "Current prompt:\n$prompt\n\nRequested changes:\n$changes")
-        )).trim()
+        val result = requestPrompt(
+            listOf(
+                ChatMessage(ChatRole.SYSTEM, system),
+                ChatMessage(ChatRole.USER, "Current prompt:\n$prompt\n\nRequested changes:\n$changes")
+            ),
+            preferUncensored = preferUncensored
+        ).trim()
         return when (target) {
             ImagePromptFormat.NATURAL_LANGUAGE -> result.takeIf(String::isNotBlank)?.also {
                 require(!it.containsHan()) { "对话模型没有返回英文提示词" }
@@ -60,6 +86,14 @@ class ImagePromptComposer @Inject constructor(
         format: ImagePromptFormat? = null,
         negative: Boolean = false,
         planSettings: ImageApiSettings? = null
+    ): String = compose(source, format, negative, planSettings, preferUncensored = false)
+
+    suspend fun compose(
+        source: String,
+        format: ImagePromptFormat?,
+        negative: Boolean,
+        planSettings: ImageApiSettings?,
+        preferUncensored: Boolean
     ): String {
         val clean = source.trim()
         require(clean.isNotEmpty()) { "生图提示词不能为空" }
@@ -85,7 +119,8 @@ class ImagePromptComposer @Inject constructor(
                     )
                 ),
                 ChatMessage(ChatRole.USER, clean)
-            )
+            ),
+            preferUncensored = preferUncensored
         ).trim()
         return when (target) {
             ImagePromptFormat.NATURAL_LANGUAGE ->
@@ -100,13 +135,19 @@ class ImagePromptComposer @Inject constructor(
 
     suspend fun currentFormat(): ImagePromptFormat = formatFor(imageSettings.current())
 
-    suspend fun translateToChinese(englishPrompt: String): String {
+    suspend fun translateToChinese(englishPrompt: String): String =
+        translateToChinese(englishPrompt, preferUncensored = false)
+
+    suspend fun translateToChinese(englishPrompt: String, preferUncensored: Boolean): String {
         val clean = englishPrompt.trim()
         require(clean.isNotEmpty()) { "生图提示词不能为空" }
-        val result = requestPrompt(listOf(
-            ChatMessage(ChatRole.SYSTEM, "Translate the image prompt into concise Simplified Chinese. Preserve all visual details, names, quantities and relationships. Output only the Chinese prompt."),
-            ChatMessage(ChatRole.USER, clean)
-        )).trim()
+        val result = requestPrompt(
+            listOf(
+                ChatMessage(ChatRole.SYSTEM, "Translate the image prompt into concise Simplified Chinese. Preserve all visual details, names, quantities and relationships. Output only the Chinese prompt."),
+                ChatMessage(ChatRole.USER, clean)
+            ),
+            preferUncensored = preferUncensored
+        ).trim()
         require(result.isNotBlank() && result.containsHan()) { "未能翻译成中文" }
         return result
     }
@@ -119,10 +160,36 @@ class ImagePromptComposer @Inject constructor(
         }
     }
 
-    /** 生图专用模型优先；未分配时兼容旧的主对话、翻译和批量任务分配。 */
-    private suspend fun requestPrompt(messages: List<ChatMessage>): String {
+    /**
+     * When [preferUncensored] is true and an uncensored model is configured, tries it first with
+     * budget protection and smoothly falls back to IMAGE_PROMPT -> CHAT -> TRANSLATION -> CHEAP.
+     * Primary-role ContentFiltered errors also retry once on the uncensored model if enabled.
+     */
+    private suspend fun requestPrompt(
+        messages: List<ChatMessage>,
+        preferUncensored: Boolean = false
+    ): String {
         val attempted = mutableSetOf<Pair<Long, String>>()
         var rejected: AiClientException.PromptPreparation? = null
+        val uncensored = runCatching { promptClientResolver?.resolveUncensoredClientOrNull() }.getOrNull()
+        val uncensoredMessages = if (uncensored != null) {
+            UncensoredPromptBudgetGuard.fitWithinCharLimit(messages).messages
+        } else {
+            messages
+        }
+        if (preferUncensored && uncensored != null && attempted.add(uncensored.provider.id to uncensored.modelName)) {
+            try {
+                val raw = ChatStreamSupport.chatStreamingWithRetry(
+                    uncensored.client, uncensoredMessages, uncensored.options.copy(reasoning = null)
+                )
+                return ThinkingBlockStripper.strip(raw).trim()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (error is IllegalArgumentException) throw error
+                rejected = AiClientException.PromptPreparation(uncensored.provider.name, uncensored.modelName, error)
+            }
+        }
         for (role in listOf(ModelRole.IMAGE_PROMPT, ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP)) {
             val chat = try {
                 clientFactory.forRole(role)
@@ -134,15 +201,24 @@ class ImagePromptComposer @Inject constructor(
             if (!attempted.add(chat.provider.id to chat.modelName)) continue
             try {
                 val raw = ChatStreamSupport.chatStreamingWithRetry(
-                    chat.client,
-                    messages,
-                    chat.options.copy(reasoning = null)
+                    chat.client, messages, chat.options.copy(reasoning = null)
                 )
                 return ThinkingBlockStripper.strip(raw).trim()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (error is IllegalArgumentException) throw error
+                if (error is AiClientException.ContentFiltered && uncensored != null) {
+                    val autoFallback = runCatching {
+                        promptClientResolver?.currentSettings()?.autoFallbackOnContentFilter == true
+                    }.getOrDefault(false)
+                    if (autoFallback && attempted.add(uncensored.provider.id to uncensored.modelName)) {
+                        val raw = ChatStreamSupport.chatStreamingWithRetry(
+                            uncensored.client, uncensoredMessages, uncensored.options.copy(reasoning = null)
+                        )
+                        return ThinkingBlockStripper.strip(raw).trim()
+                    }
+                }
                 val failure = AiClientException.PromptPreparation(chat.provider.name, chat.modelName, error)
                 val statusCode = httpStatusCodeOf(error)
                 val shouldTryAlternateRole = error is AiClientException.InvalidKey ||

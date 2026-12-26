@@ -83,7 +83,8 @@ internal fun ReaderArtInlineEditSheet(
     onOpenCompositionPicker: ((ComicPanelMode) -> Unit)? = null,
     onOpenExpressionPicker: ((ComicPanelMode) -> Unit)? = null,
     onOpenOutfitPicker: ((ComicPanelMode) -> Unit)? = null,
-    onOpenStylePicker: ((ComicPanelMode) -> Unit)? = null
+    onOpenStylePicker: ((ComicPanelMode) -> Unit)? = null,
+    onSubmitChineseWithBaseline: ((String, String, String, ComicPanelMode) -> Unit)? = null
 ) {
     val initialPanelMode = remember(art.id) {
         ComicPanelMode.fromPanelCount(ImageRecipeCodec.decode(art.recipeJson)?.comicPanelCount ?: 1)
@@ -95,14 +96,16 @@ internal fun ReaderArtInlineEditSheet(
     }
     var chineseDraft by remember(art.id) {
         val persisted = ImageRecipeCodec.decode(art.recipeJson)?.chinesePromptSummary?.trim().orEmpty()
+        val usable = persisted.takeUnless { ReaderInlineArtPrompts.isChineseSummaryTooShort(it, art.prompt) }.orEmpty()
         mutableStateOf(
             when {
-                persisted.isNotEmpty() -> persisted
+                usable.isNotEmpty() -> usable
                 art.prompt.containsHan() -> art.prompt
                 else -> ""
             }
         )
     }
+    var initialChineseDraft by remember(art.id) { mutableStateOf(chineseDraft) }
     var aiTweakDraft by remember(art.id) { mutableStateOf("") }
     var translating by remember(art.id) { mutableStateOf(false) }
     var quickInstruction by remember(art.id) { mutableStateOf("") }
@@ -113,7 +116,10 @@ internal fun ReaderArtInlineEditSheet(
         if (chineseDraft.isBlank() && loadChineseDescription != null && art.prompt.isNotBlank()) {
             translating = true
             val translated = runCatching { loadChineseDescription(art) }.getOrDefault(art.prompt)
-            if (chineseDraft.isBlank()) chineseDraft = translated
+            if (chineseDraft.isBlank()) {
+                chineseDraft = translated
+                initialChineseDraft = translated
+            }
             translating = false
         }
     }
@@ -284,8 +290,13 @@ internal fun ReaderArtInlineEditSheet(
                 !ReaderInlineArtPrompts.isStyleChangeInstruction(aiTweakDraft) &&
                 !ReaderInlineArtPrompts.isStyleChangeInstruction(chineseDraft)
             ) {
+                val hintRes = if (initialChineseDraft.isNotBlank() && chineseDraft.trim() != initialChineseDraft.trim()) {
+                    R.string.v144_art_inline_delta_sync_hint
+                } else {
+                    R.string.reader_art_inline_style_locked_hint
+                }
                 Text(
-                    text = stringResource(R.string.reader_art_inline_style_locked_hint),
+                    text = stringResource(hintRes),
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.muted
                 )
@@ -312,6 +323,8 @@ internal fun ReaderArtInlineEditSheet(
                     when {
                         aiInstruction.isNotEmpty() -> onSubmitAi(aiInstruction, panelMode)
                         quick.isNotEmpty() -> onSubmitAi(quick, panelMode)
+                        zh.isNotEmpty() && onSubmitChineseWithBaseline != null ->
+                            onSubmitChineseWithBaseline(initialChineseDraft.trim(), zh, negative, panelMode)
                         zh.isNotEmpty() && onSubmitChinese != null -> onSubmitChinese(zh, negative, panelMode)
                         zh.isNotEmpty() -> onSubmitManual(zh, negative, panelMode)
                         else -> onSubmitAi("", panelMode)

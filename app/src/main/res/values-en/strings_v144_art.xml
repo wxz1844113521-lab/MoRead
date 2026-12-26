@@ -1,0 +1,6 @@
+<resources>
+    <!-- V144 Track 1: Inline bilingual delta redraw, uncensored routing & NAI 4.5 guard -->
+    <string name="v144_art_inline_delta_sync_hint">Chinese text edited; redraw will sync only the changed parts to English while keeping the original style locked</string>
+    <string name="v144_art_inline_unchanged_redraw_hint">Chinese text unchanged; redraw will reuse the original English prompt and locked style directly</string>
+    <string name="v144_art_nai_retry_exhausted">Prompt exceeded the server token limit even after one automatic slimmed retry. Please shorten fixed positive tags or the current prompt and try again</string>
+</resources>

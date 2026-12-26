@@ -87,12 +87,34 @@ object ReaderInlineArtPrompts {
             .any(text::contains)
     }
 
+    /** True when a persisted Chinese summary is missing, non-Chinese, or too short (e.g. a 4-char title). */
+    fun isChineseSummaryTooShort(summary: String, rawEnglishPrompt: String): Boolean =
+        ReaderInlineArtDisplaySupport.isChineseSummaryTooShort(summary, rawEnglishPrompt)
+
+    /** Strips locked style prefixes, artist tags, and pure quality tags before Chinese display translation. */
+    fun stripLockedStylePrefixForDisplay(
+        positive: String,
+        art: IllustrationEntity,
+        activeBookStyle: StylePreset? = null
+    ): String = ReaderInlineArtDisplaySupport.stripLockedStylePrefixForDisplay(
+        positive, art, activeBookStyle, ::splitTopLevelPromptTokens
+    )
+
+    /** Builds incremental Chinese-to-English delta-sync advice preserving all unchanged tags verbatim. */
+    fun buildChineseDeltaSyncAdvice(originalChinese: String, editedChinese: String): String =
+        ReaderInlineArtDisplaySupport.buildChineseDeltaSyncAdvice(originalChinese, editedChinese)
+
     /** Stable cache key for memoizing auto-translated Chinese descriptions of old English-only images. */
     fun chineseDraftCacheKey(art: com.mozhi.reader.core.database.entity.IllustrationEntity): String =
         "${art.id}:${art.prompt.trim().hashCode()}"
 
-    fun tweakAdvice(userInstruction: String, sourceText: String): String {
-        val instruction = userInstruction.trim().ifBlank {
+    fun tweakAdvice(
+        userInstruction: String,
+        sourceText: String,
+        includeSourceText: Boolean = false
+    ): String {
+        val rawInstruction = userInstruction.trim()
+        val instruction = rawInstruction.ifBlank {
             "在保持人物容貌与画风完全一致的前提下，微调构图视角或细节光影，提升完成度。"
         }
         val styleRule = if (isStyleChangeInstruction(instruction)) {
@@ -100,7 +122,7 @@ object ReaderInlineArtPrompts {
         } else {
             "重要：仅针对指定局部做精准轻量修改，严禁改写或丢弃原有画风基调、画风前缀、角色恒定容貌与质量标签；输出尽量精简。"
         }
-        val context = sourceText.trim().take(280)
+        val context = if (includeSourceText || rawInstruction.isBlank()) sourceText.trim().take(280) else ""
         return if (context.isBlank()) {
             "$styleRule\n修改指令：$instruction"
         } else {

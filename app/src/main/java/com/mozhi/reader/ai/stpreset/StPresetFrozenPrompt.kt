@@ -139,8 +139,10 @@ object StPresetFrozenPrompt {
         )
         val freezeWarnings = trackAudit.warnings
         val trackEvidence = trackAudit.evidence
-        val zhSummary = listOf(image.titleStyled.trim(), shot.summary.trim())
-            .firstOrNull { it.isNotBlank() && it.any { ch -> ch in '\u4E00'..'\u9FFF' } }
+        // Do not store short 4-char titles (image.titleStyled) or regex anchors as chinesePromptSummary;
+        // leave empty so inline edit translates the full English prompt once and caches it.
+        val zhSummary = input.recipe.chinesePromptSummary.trim()
+            .takeIf { it.isNotEmpty() && !it.equals(image.titleStyled.trim(), ignoreCase = true) }
             .orEmpty()
         val recipe = input.recipe.copy(
             cast = emptyList(),

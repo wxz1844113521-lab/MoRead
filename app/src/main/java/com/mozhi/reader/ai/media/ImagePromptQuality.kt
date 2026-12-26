@@ -72,22 +72,66 @@ object ImagePromptQuality {
 
     /**
      * Split comma-delimited tags without breaking weighted `::...::` groups, deduplicating
-     * case-insensitively while preserving the first occurrence and its original casing/weights.
+     * with normalized keys (case, whitespace, weight formatting, and bare duplicates of a
+     * single-tag weighted block) while preserving the first occurrence and its original casing.
      */
     fun mergeUniqueTags(vararg parts: String): String {
-        val seen = LinkedHashSet<String>()
+        val seenFull = LinkedHashSet<String>()
+        val seenWeightedSingle = HashSet<String>()
         val result = ArrayList<String>()
         for (part in parts) {
             if (part.isBlank()) continue
             for (word in promptWords(part)) {
                 val value = word.value.trim()
                 if (value.isEmpty()) continue
-                val key = value.lowercase()
-                if (seen.add(key)) result += value
+                val key = canonicalTagKey(value)
+                if (key.isEmpty() || key in seenFull) continue
+                val weightedInner = singleWeightedInnerKey(value)
+                if (weightedInner == null && key in seenWeightedSingle) continue
+                seenFull += key
+                if (weightedInner != null) seenWeightedSingle += weightedInner
+                result += value
             }
         }
         return result.joinToString(", ")
     }
+
+    /** Normalized comparison key for tag deduplication (whitespace, casing, numeric weight formatting). */
+    fun canonicalTagKey(raw: String): String {
+        val trimmed = raw.trim().replace(Regex("""\s+"""), " ")
+        if (trimmed.isEmpty()) return ""
+        val match = WEIGHT_TAG_REGEX.matchEntire(trimmed)
+        if (match != null) {
+            val weight = normalizeWeightNumber(match.groupValues[1])
+            val inner = match.groupValues[2]
+                .split(',', '，')
+                .map { normalizePlainTagKey(it) }
+                .filter(String::isNotEmpty)
+                .joinToString(", ")
+            return "$weight::$inner::"
+        }
+        return normalizePlainTagKey(trimmed)
+    }
+
+    private fun singleWeightedInnerKey(raw: String): String? {
+        val match = WEIGHT_TAG_REGEX.matchEntire(raw.trim()) ?: return null
+        val inner = match.groupValues[2].trim()
+        if (inner.isEmpty() || ',' in inner || '，' in inner) return null
+        return normalizePlainTagKey(inner).takeIf(String::isNotEmpty)
+    }
+
+    private fun normalizePlainTagKey(raw: String): String = raw
+        .replace(Regex("""\s*:\s*"""), ":")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .lowercase()
+
+    private fun normalizeWeightNumber(raw: String): String {
+        val num = raw.toDoubleOrNull() ?: return raw
+        return num.toBigDecimal().stripTrailingZeros().toPlainString()
+    }
+
+    private val WEIGHT_TAG_REGEX = Regex("""^(-?\d+(?:\.\d+)?)\s*::\s*([\s\S]*?)\s*::$""")
 
     /**
      * Merge immutable archive traits with explicit scene-level state.

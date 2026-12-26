@@ -25,7 +25,13 @@ object NovelAiTokenBudget {
         val wasTrimmed: Boolean get() = removedTags > 0 || finalTokens < originalTokens
     }
 
-    data class TokenLimitError(val limitTokens: Int, val actualTokens: Int?)
+    enum class PromptTarget { POSITIVE, NEGATIVE, BOTH }
+
+    data class TokenLimitError(
+        val limitTokens: Int,
+        val actualTokens: Int?,
+        val targetField: PromptTarget = PromptTarget.POSITIVE
+    )
 
     /** Estimates NAI T5-XXL tokens: ~4 chars/token or ~1.3 tokens/word, plus comma separators. */
     fun estimateTokens(text: String): Int {
@@ -65,19 +71,22 @@ object NovelAiTokenBudget {
      * non-weight tail tags, then quality tags, then low-weight non-artist weight blocks.
      * Artist tags, weight blocks containing `artist:`, headcount tags and NSFW/subject cores are kept.
      */
-    fun trimToBudget(text: String, budgetTokens: Int, isCharacter: Boolean = false): TrimResult {
+    fun trimToBudget(
+        text: String,
+        budgetTokens: Int,
+        isCharacter: Boolean = false,
+        allowAggressiveDrop: Boolean = false
+    ): TrimResult {
         val budget = budgetTokens.coerceAtLeast(1)
         val rawTags = ImageClientSupport.splitWeightAwareTags(text).map { it.trim() }.filter { it.isNotEmpty() }
         val originalTokens = estimateTokens(text)
+        val deduped = dedupeNormalizedTags(rawTags)
+        val dedupedTokens = estimateTokensOfTags(deduped)
         if (originalTokens <= budget) {
             return TrimResult(text.trim(), originalTokens, originalTokens, 0, budget)
         }
-        // 1) Exact case-insensitive dedupe while keeping weight syntax intact.
-        val seen = HashSet<String>()
-        val deduped = ArrayList<String>(rawTags.size)
-        rawTags.forEach { tag ->
-            val key = tag.lowercase()
-            if (seen.add(key)) deduped += tag
+        if (dedupedTokens <= budget) {
+            return TrimResult(deduped.joinToString(", "), originalTokens, dedupedTokens, rawTags.size - deduped.size, budget)
         }
         val priorities = deduped.map { tag -> dropPriority(tag, isCharacter) }
         val removedIndices = LinkedHashSet<Int>()
@@ -87,7 +96,7 @@ object NovelAiTokenBudget {
                 .thenBy { weightRank(deduped[it]) }
                 .thenByDescending { it }
         )
-        var currentTokens = estimateTokensOfTags(deduped.filterIndexed { index, _ -> index !in removedIndices })
+        var currentTokens = dedupedTokens
         for (index in order) {
             if (currentTokens <= budget) break
             val priority = priorities[index]
@@ -95,23 +104,88 @@ object NovelAiTokenBudget {
             removedIndices += index
             currentTokens = estimateTokensOfTags(deduped.filterIndexed { i, _ -> i !in removedIndices })
         }
-        val kept = deduped.filterIndexed { index, _ -> index !in removedIndices }
+        var kept = deduped.filterIndexed { index, _ -> index !in removedIndices }
+        if (allowAggressiveDrop && currentTokens > budget) {
+            kept = aggressivelyTrimToBudget(kept, budget)
+        }
         val resultText = kept.joinToString(", ")
         return TrimResult(
             text = resultText,
             originalTokens = originalTokens,
             finalTokens = estimateTokensOfTags(kept),
-            removedTags = rawTags.size - kept.size,
+            removedTags = (rawTags.size - kept.size).coerceAtLeast(0),
             budgetTokens = budget
         )
+    }
+
+    /**
+     * Normalizes tag deduplication before trimming: eliminates duplicate normalized keys and drops
+     * bare `tag` entries whenever a weighted `1.2::tag::` version of the same tag is present.
+     */
+    internal fun dedupeNormalizedTags(rawTags: List<String>): List<String> {
+        val weightedSingleKeys = HashSet<String>()
+        rawTags.forEach { tag ->
+            singleWeightedInner(tag)?.let { weightedSingleKeys += it }
+        }
+        val seen = HashSet<String>()
+        val result = ArrayList<String>(rawTags.size)
+        for (tag in rawTags) {
+            val key = canonicalKey(tag)
+            if (key.isEmpty() || key in seen) continue
+            val isBareDuplicateOfWeighted = singleWeightedInner(tag) == null &&
+                normalizeTagKey(tag) in weightedSingleKeys
+            if (isBareDuplicateOfWeighted) continue
+            seen += key
+            result += tag
+        }
+        return result
+    }
+
+    /** Last-resort retry trimming: drops non-artist high-weight decorative blocks or tail clauses to fit. */
+    private fun aggressivelyTrimToBudget(tags: List<String>, budget: Int): List<String> {
+        val working = tags.toMutableList()
+        val removableOrder = working.indices
+            .filter { !isHardCoreTag(working[it]) }
+            .sortedWith(compareBy<Int> { weightRank(working[it]) }.thenByDescending { it })
+        val removed = HashSet<Int>()
+        for (idx in removableOrder) {
+            if (estimateTokensOfTags(working.filterIndexed { i, _ -> i !in removed }) <= budget) break
+            removed += idx
+        }
+        val kept = working.filterIndexed { i, _ -> i !in removed }.toMutableList()
+        if (estimateTokensOfTags(kept) <= budget) return kept
+        // If a single long non-core sentence tag remains, truncate trailing words safely.
+        for (i in kept.indices.reversed()) {
+            if (estimateTokensOfTags(kept) <= budget) break
+            if (isHardCoreTag(kept[i])) continue
+            val words = kept[i].split(Regex("""\s+""")).toMutableList()
+            while (words.size > 1 && estimateTokensOfTags(kept) > budget) {
+                words.removeAt(words.lastIndex)
+                kept[i] = words.joinToString(" ").trimEnd(',', ';', ':')
+            }
+            if (estimateTokensOfTags(kept) > budget) kept[i] = ""
+        }
+        return kept.filter { it.isNotBlank() }
+    }
+
+    private fun isHardCoreTag(rawTag: String): Boolean {
+        val normalized = normalizeTagKey(rawTag)
+        return normalized.contains("artist:") || normalized == "artist_collaboration" ||
+            HEAD_COUNT_REGEX.matches(normalized)
     }
 
     /**
      * Returns a prompt guaranteed to fit [budgetTokens], or throws an explicit budget error when even
      * the protected core tags alone exceed the budget.
      */
-    fun enforceBudget(text: String, budgetTokens: Int, label: String, isCharacter: Boolean = false): String {
-        val result = trimToBudget(text, budgetTokens, isCharacter)
+    fun enforceBudget(
+        text: String,
+        budgetTokens: Int,
+        label: String,
+        isCharacter: Boolean = false,
+        allowAggressiveDrop: Boolean = false
+    ): String {
+        val result = trimToBudget(text, budgetTokens, isCharacter, allowAggressiveDrop)
         if (result.finalTokens > budgetTokens || (text.isNotBlank() && result.text.isBlank())) {
             val budget = budgetTokens.coerceAtLeast(1)
             throw IllegalArgumentException(
@@ -133,9 +207,40 @@ object NovelAiTokenBudget {
     fun tighterCharacterRetryBudget(limitTokens: Int): Int =
         minOf(CHARACTER_TOKEN_BUDGET, (limitTokens.coerceAtLeast(128) * 0.45).toInt()).coerceIn(80, CHARACTER_TOKEN_BUDGET)
 
-    /** Parses provider `prompt_tokens ... <= 512` style token overflow errors. */
+    /** Parses provider `prompt_tokens ... <= 512` and Chinese `提示词过长（正向 533/512）` overflow errors. */
     fun parseTokenLimitError(detail: String?): TokenLimitError? {
         if (detail.isNullOrBlank() || !isTokenLimitDetail(detail)) return null
+        val posMatch = CN_POS_RATIO_REGEX.find(detail)
+        val negMatch = CN_NEG_RATIO_REGEX.find(detail)
+        if (posMatch != null || negMatch != null) {
+            val posPair = posMatch?.let { it.groupValues[1].toIntOrNull() to it.groupValues[2].toIntOrNull() }
+            val negPair = negMatch?.let { it.groupValues[1].toIntOrNull() to it.groupValues[2].toIntOrNull() }
+            val posOver = posPair?.first != null && posPair.second != null && posPair.first!! > posPair.second!!
+            val negOver = negPair?.first != null && negPair.second != null && negPair.first!! > negPair.second!!
+            return when {
+                posOver && negOver -> TokenLimitError(
+                    minOf(posPair!!.second!!, negPair!!.second!!),
+                    maxOf(posPair.first!!, negPair.first!!),
+                    PromptTarget.BOTH
+                )
+                negOver -> TokenLimitError(negPair!!.second!!, negPair.first, PromptTarget.NEGATIVE)
+                posOver -> TokenLimitError(posPair!!.second!!, posPair.first, PromptTarget.POSITIVE)
+                negPair?.second != null -> TokenLimitError(negPair.second!!, negPair.first, PromptTarget.NEGATIVE)
+                else -> TokenLimitError(posPair?.second ?: DEFAULT_REPORTED_LIMIT, posPair?.first, PromptTarget.POSITIVE)
+            }
+        }
+        RATIO_LIMIT_REGEX.find(detail)?.let { ratio ->
+            val actual = ratio.groupValues[1].toIntOrNull()
+            val limit = ratio.groupValues[2].toIntOrNull()
+            if (actual != null && limit != null && limit in 64..8192) {
+                val target = if ("反向" in detail || "negative" in detail.lowercase()) {
+                    PromptTarget.NEGATIVE
+                } else {
+                    PromptTarget.POSITIVE
+                }
+                return TokenLimitError(limitTokens = limit, actualTokens = actual, targetField = target)
+            }
+        }
         val actual = ACTUAL_TOKEN_REGEX.find(detail)?.groupValues?.get(1)?.toIntOrNull()
             ?: ACTUAL_ALT_REGEX.find(detail)?.groupValues?.get(1)?.toIntOrNull()
         val limit = LIMIT_REGEX.find(detail)?.groupValues?.get(1)?.toIntOrNull()
@@ -148,6 +253,10 @@ object NovelAiTokenBudget {
     fun isTokenLimitDetail(detail: String?): Boolean {
         if (detail.isNullOrBlank()) return false
         val lower = detail.lowercase()
+        val hasChinesePromptOverflow = "提示词过长" in detail || "提示词超出" in detail ||
+            "提示词超过" in detail || "提示词太长" in detail ||
+            (("正向" in detail || "反向" in detail || "提示词" in detail) && RATIO_LIMIT_REGEX.containsMatchIn(detail))
+        if (hasChinesePromptOverflow) return true
         if (!lower.contains("token") && !lower.contains("上下文")) return false
         return TOKEN_OVERFLOW_SIGNALS.any { signal -> lower.contains(signal) }
     }
@@ -184,6 +293,27 @@ object NovelAiTokenBudget {
         return false
     }
 
+    private fun canonicalKey(rawTag: String): String {
+        val trimmed = rawTag.trim().replace(Regex("""\s+"""), " ")
+        val match = WEIGHT_BLOCK.matchEntire(trimmed)
+        if (match != null) {
+            val w = match.groupValues[1].removeSuffix("::").trim().toDoubleOrNull()
+                ?.toBigDecimal()?.stripTrailingZeros()?.toPlainString()
+                ?: match.groupValues[1].removeSuffix("::").trim()
+            val inner = match.groupValues[2].split(',', '，')
+                .map { normalizeTagKey(it) }.filter(String::isNotEmpty).joinToString(", ")
+            return "$w::$inner::"
+        }
+        return normalizeTagKey(trimmed)
+    }
+
+    private fun singleWeightedInner(rawTag: String): String? {
+        val match = WEIGHT_BLOCK.matchEntire(rawTag.trim()) ?: return null
+        val inner = match.groupValues[2].trim()
+        if (inner.isEmpty() || ',' in inner || '，' in inner) return null
+        return normalizeTagKey(inner).takeIf(String::isNotEmpty)
+    }
+
     private fun normalizeTagKey(rawTag: String): String {
         val blockMatch = WEIGHT_BLOCK.matchEntire(rawTag)
         val inner = blockMatch?.groupValues?.get(2) ?: rawTag
@@ -196,7 +326,7 @@ object NovelAiTokenBudget {
 
     private fun weightOf(rawTag: String): Float =
         WEIGHT_BLOCK.matchEntire(rawTag)?.groupValues?.get(1)
-            ?.removeSuffix("::")?.toFloatOrNull() ?: 1.0f
+            ?.removeSuffix("::")?.trim()?.toFloatOrNull() ?: 1.0f
 
     private fun weightRank(rawTag: String): Float {
         val w = weightOf(rawTag)
@@ -210,7 +340,10 @@ object NovelAiTokenBudget {
     private const val TIER_WEIGHT_BLOCK = 3
     private const val DEFAULT_REPORTED_LIMIT = 512
 
-    private val WEIGHT_BLOCK = Regex("""^(-?\d+(?:\.\d+)?::)([\s\S]*?)::$""")
+    private val WEIGHT_BLOCK = Regex("""^(-?\d+(?:\.\d+)?\s*::\s*)([\s\S]*?)\s*::$""")
+    private val CN_POS_RATIO_REGEX = Regex("""正向\D{0,6}(\d{2,5})\s*/\s*(\d{2,5})""")
+    private val CN_NEG_RATIO_REGEX = Regex("""反向\D{0,6}(\d{2,5})\s*/\s*(\d{2,5})""")
+    private val RATIO_LIMIT_REGEX = Regex("""(\d{2,5})\s*/\s*(\d{2,5})""")
     private val ACTUAL_TOKEN_REGEX = Regex("""prompt_tokens\s*[=:]\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val ACTUAL_ALT_REGEX = Regex("""prompt_tokens\D{0,12}(\d+)""", RegexOption.IGNORE_CASE)
     private val LIMIT_REGEX = Regex(

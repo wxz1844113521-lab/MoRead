@@ -133,38 +133,40 @@ class NovelAiImageClient(
     private suspend fun generateViaOfficial(
         input: ImageRequest,
         size: String,
-        allowCharacterFallback: Boolean = true
+        allowCharacterFallback: Boolean = true,
+        tokenRetryDone: Boolean = false,
+        budgets: NativeTokenBudgets = NativeTokenBudgets()
     ): GeneratedImage {
-        val payload = buildPayload(input, size)
+        val payload = buildPayloadWithBudgets(input, size, budgets)
         observeSerializedImageRequest("NovelAI official", payload)
         val urls = nativeCandidateUrls()
+        val attemptLimit: (Int, String?) -> Int = if (allowCharacterFallback) { _, _ -> MAX_IMAGE_ATTEMPTS } else { _, _ -> 1 }
         var lastError: Exception? = null
         for ((index, url) in urls.withIndex()) {
-            val request = Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer $apiKey")
-                .header("Accept", "*/*")
-                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+            val request = Request.Builder().url(url)
+                .header("Authorization", "Bearer $apiKey").header("Accept", "*/*")
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE)).build()
             try {
-                val imageBytes = executeImage(request) { response -> decodeNativeResponse(response) }
+                val imageBytes = executeImage(request, attemptLimitFor = attemptLimit) { decodeNativeResponse(it) }
                 resolvedNativeUrl = url
-                return GeneratedImage(bytes = imageBytes, url = null,
-                    mediaType = NovelAiPromptGuard.sniffMediaType(imageBytes))
+                return GeneratedImage(imageBytes, null, NovelAiPromptGuard.sniffMediaType(imageBytes))
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                if (index < urls.lastIndex && isNativeProbeFallback(error)) {
-                    lastError = error
-                    continue
+                if (index < urls.lastIndex && isNativeProbeFallback(error)) { lastError = error; continue }
+                if (error is AiClientException.Http && error.code == 400 && NovelAiTokenBudget.isTokenLimitDetail(error.detail)) {
+                    if (!tokenRetryDone) {
+                        val tighter = NovelAiNativePayload.nextTighterBudgets(error.detail, payload, budgets)
+                        return generateViaOfficial(input, size, allowCharacterFallback, tokenRetryDone = true, budgets = tighter)
+                    }
+                    throw AiClientException.Http(400, "提示词超出服务端 token 上限（已按约 ${budgets.base} token 预算自动精简并重试一次仍被拒绝）。请减少固定正面词/画风 tag，或精简当前提示词后重试。原始错误：${error.detail.orEmpty()}")
                 }
                 if (allowCharacterFallback && input.characterPrompts.isNotEmpty() &&
                     error is AiClientException.Http && error.code in 500..504) {
                     val merged = input.copy(
                         prompt = NovelAiPromptGuard.mergeCharacterPrompts(input.prompt, input.characterPrompts),
-                        characterPrompts = emptyList(),
-                        characterCenters = emptyList()
+                        characterPrompts = emptyList(), characterCenters = emptyList()
                     )
-                    return generateViaOfficial(merged, size, allowCharacterFallback = false)
+                    return generateViaOfficial(merged, size, allowCharacterFallback = false, tokenRetryDone = tokenRetryDone, budgets = budgets)
                 }
                 throw error
             }
@@ -347,18 +349,17 @@ class NovelAiImageClient(
                     throw mapped
                 }
                 last = mapped
-                waitMillis = retryDelayMillis(attempt, retryAfterSeconds)
+                waitMillis = retryDelayMillis(attempt, retryAfterSeconds, it.code)
             }
             waitBeforeRetry(waitMillis)
         }
         throw last ?: AiClientException.Empty()
     }
 
-    internal fun retryDelayMillis(attempt: Int, retryAfterSeconds: Long?): Long {
-        if (retryAfterSeconds != null) {
-            return retryAfterSeconds.coerceIn(1L, 15L) * 1_000L
-        }
-        val base = 800L * (1L shl (attempt - 1))
+    internal fun retryDelayMillis(attempt: Int, retryAfterSeconds: Long?, httpStatus: Int? = null): Long {
+        if (retryAfterSeconds != null) return retryAfterSeconds.coerceIn(1L, 15L) * 1_000L
+        val mult = (1L shl (attempt - 1)).coerceAtMost(8L)
+        val base = if (httpStatus != null && httpStatus in 500..599) 1_600L * mult else 800L * mult
         return base + Random.nextLong(0L, base / 2 + 1L)
     }
 
@@ -375,73 +376,47 @@ class NovelAiImageClient(
         return buildPayload(ImageRequest(prompt), size)
     }
 
-    internal fun buildPayload(request: ImageRequest, size: String): JsonObject {
+    internal fun buildPayload(request: ImageRequest, size: String): JsonObject =
+        buildPayloadWithBudgets(request, size, NativeTokenBudgets())
+
+    internal fun buildPayloadWithBudgets(request: ImageRequest, size: String, budgets: NativeTokenBudgets): JsonObject {
         val (width, height) = parseNovelAiSize(size, maxPixelArea)
         val multilingual = capabilities.multilingual
         fun prepare(raw: String, label: String): String =
             (if (multilingual) NovelAiPromptGuard.normalizePromptDelimiters(raw) else ImageClientSupport.sanitizeEnglishTags(raw, label))
                 .let(NovelAiPromptGuard::fixNumericWeightSpacing)
-        val effectivePrompt = prepare(
-            mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, request.prompt)), "提示词"
-        )
+        val effectivePrompt = prepare(mergePositivePrompt(userMessagePrefix, mergePositivePrompt(positivePrompt, request.prompt)), "提示词")
         val negative = prepare(
-            ImagePromptQuality.mergeUniqueTags(
-                if (exactPrompts) negativePrompt.trim() else negativePrompt.trim().ifBlank { DEFAULT_NEGATIVE_PROMPT },
-                request.negative
-            ),
+            ImagePromptQuality.mergeUniqueTags(if (exactPrompts) negativePrompt.trim() else negativePrompt.trim().ifBlank { DEFAULT_NEGATIVE_PROMPT }, request.negative),
             "负面提示词"
         )
         val isV4 = capabilities.perCharacterPrompt
-        if (isV4) {
-            require(request.characterPrompts.size <= capabilities.maxCharacters) { "当前 NovelAI 模型的出场人物数量已达上限" }
-        }
-        val budgetedPrompt = NovelAiTokenBudget.enforceBudget(
-            effectivePrompt, NovelAiTokenBudget.BASE_TOKEN_BUDGET, "主提示词"
-        )
-        val budgetedNegative = NovelAiTokenBudget.enforceBudget(
-            negative, NovelAiTokenBudget.NEGATIVE_TOKEN_BUDGET, "负面提示词"
-        )
+        if (isV4) require(request.characterPrompts.size <= capabilities.maxCharacters) { "当前 NovelAI 模型的出场人物数量已达上限" }
+        val budgetedPrompt = NovelAiTokenBudget.enforceBudget(effectivePrompt, budgets.base, "主提示词", allowAggressiveDrop = budgets.allowAggressiveDrop)
+        val budgetedNegative = NovelAiTokenBudget.enforceBudget(negative, budgets.negative, "负面提示词", allowAggressiveDrop = budgets.allowAggressiveDrop)
         val preparedCharacters = request.characterPrompts.mapIndexed { index, character ->
-            val cleaned = NovelAiPromptGuard.cleanCharacterCaption(prepare(character, "人物提示词"))
-            NovelAiTokenBudget.enforceBudget(
-                cleaned, NovelAiTokenBudget.CHARACTER_TOKEN_BUDGET, "人物 ${index + 1} 提示词", isCharacter = true
-            )
+            NovelAiTokenBudget.enforceBudget(NovelAiPromptGuard.cleanCharacterCaption(prepare(character, "人物提示词")),
+                budgets.character, "人物 ${index + 1} 提示词", isCharacter = true, allowAggressiveDrop = budgets.allowAggressiveDrop)
         }
-        val preparedCharacterNegatives = if (isV4 && preparedCharacters.isNotEmpty() &&
-            request.characterNegativePrompts.any { it.isNotBlank() }
-        ) {
+        val preparedCharacterNegatives = if (isV4 && preparedCharacters.isNotEmpty() && request.characterNegativePrompts.any { it.isNotBlank() }) {
             preparedCharacters.indices.map { index ->
                 val rawUc = request.characterNegativePrompts.getOrElse(index) { "" }
-                if (rawUc.isBlank()) "" else {
-                    val cleanedUc = NovelAiPromptGuard.cleanCharacterCaption(prepare(rawUc, "人物负面提示词"))
-                    NovelAiTokenBudget.enforceBudget(
-                        cleanedUc, NovelAiTokenBudget.CHARACTER_TOKEN_BUDGET, "人物 ${index + 1} 负面提示词", isCharacter = true
-                    )
-                }
+                if (rawUc.isBlank()) "" else NovelAiTokenBudget.enforceBudget(
+                    NovelAiPromptGuard.cleanCharacterCaption(prepare(rawUc, "人物负面提示词")),
+                    budgets.character, "人物 ${index + 1} 负面提示词", isCharacter = true, allowAggressiveDrop = budgets.allowAggressiveDrop)
             }
-        } else {
-            emptyList()
-        }
+        } else emptyList()
         val parameters = NovelAiNativePayload.parameters(
-            request = request,
-            width = width,
-            height = height,
-            budgetedPrompt = budgetedPrompt,
-            budgetedNegative = budgetedNegative,
-            preparedCharacters = preparedCharacters,
-            preparedCharacterNegatives = preparedCharacterNegatives,
-            defaultSteps = steps,
-            defaultScale = scale,
-            defaultSampler = sampler,
-            isV4 = isV4,
-            isV5 = isV5,
-            capabilities = capabilities,
-            freeTierOnly = freeTierOnly,
-            isMultilingual = multilingual
+            request = request, width = width, height = height,
+            budgetedPrompt = budgetedPrompt, budgetedNegative = budgetedNegative,
+            preparedCharacters = preparedCharacters, preparedCharacterNegatives = preparedCharacterNegatives,
+            defaultSteps = steps, defaultScale = scale, defaultSampler = sampler,
+            isV4 = isV4, isV5 = isV5, capabilities = capabilities,
+            freeTierOnly = freeTierOnly, isMultilingual = multilingual, isThirdPartyNative = isThirdPartyNative
         )
+        val finalInput = NovelAiNativePayload.finalizeMergedBase(parameters, budgetedPrompt, budgets)
         return JsonObject(mapOf(
-            "input" to JsonPrimitive(budgetedPrompt),
-            "model" to JsonPrimitive(model),
+            "input" to JsonPrimitive(finalInput), "model" to JsonPrimitive(model),
             "action" to JsonPrimitive(if (request.mask != null) "infill" else if (request.imageToImage) "img2img" else "generate"),
             "parameters" to JsonObject(parameters)
         ))
