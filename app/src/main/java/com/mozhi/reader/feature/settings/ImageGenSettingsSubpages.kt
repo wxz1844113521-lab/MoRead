@@ -39,12 +39,9 @@ import com.mozhi.reader.R
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.illustration.vision.StylePresetState
-import com.mozhi.reader.core.illustration.vision.effectivePixelSize
 import com.mozhi.reader.feature.illustrationv2.center.CenterBanner
 import com.mozhi.reader.feature.illustrationv2.center.StylePresetEditorSheet
-import com.mozhi.reader.feature.illustrationv2.center.stylePixelSizeDisplay
 import com.mozhi.reader.feature.illustrationv2.center.stylePresetName
-import com.mozhi.reader.feature.illustrationv2.center.stylePresetPromptPreview
 import com.mozhi.reader.ui.components.MoReadBlock
 import com.mozhi.reader.ui.components.MoReadRow
 import com.mozhi.reader.ui.components.MoReadRowDivider
@@ -187,15 +184,12 @@ private fun GlobalStyleRow(
     onDelete: () -> Unit
 ) {
     val displayName = stylePresetName(preset)
-    val promptPreview = stylePresetPromptPreview(preset)
-    val sizeText = stylePixelSizeDisplay(preset.effectivePixelSize())
-        ?: stringResource(R.string.style_preset_size_follow)
     var menu by remember(preset.id) { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth()
             .testTag("global-style-row-${preset.id}")
             .clickable(enabled = canEdit, onClick = onSelect)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RadioButton(
@@ -204,42 +198,26 @@ private fun GlobalStyleRow(
             onClick = onSelect,
             modifier = Modifier.size(34.dp)
         )
-        Column(Modifier.weight(1f).padding(start = 4.dp, end = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    displayName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (selected) {
-                    Text(
-                        stringResource(R.string.v134_style_selected_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 6.dp).testTag("global-style-selected-${preset.id}")
-                    )
-                }
-            }
-            if (promptPreview.isNotBlank()) {
-                Text(
-                    promptPreview,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp).testTag("global-style-prompt-${preset.id}")
-                )
-            }
+        Row(
+            modifier = Modifier.weight(1f).padding(start = 4.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                sizeText,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                modifier = Modifier.padding(top = 1.dp)
+                displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
+            if (selected) {
+                Text(
+                    stringResource(R.string.v134_style_selected_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 6.dp).testTag("global-style-selected-${preset.id}")
+                )
+            }
         }
         Box {
             IconButton(

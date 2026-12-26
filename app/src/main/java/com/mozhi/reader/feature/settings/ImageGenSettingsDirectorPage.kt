@@ -26,13 +26,17 @@ import com.mozhi.reader.ai.director.DirectorPreset
 import com.mozhi.reader.ai.imports.StPresetImportResult
 import com.mozhi.reader.ai.imports.StPresetImportRouter
 import com.mozhi.reader.ai.stpreset.StPresetDocument
+import com.mozhi.reader.ai.stpreset.StPresetExport
 import com.mozhi.reader.core.director.DirectorPresetFile
 import com.mozhi.reader.core.director.StDirectorPresetFile
 import com.mozhi.reader.feature.illustrationv2.center.CenterBanner
 import com.mozhi.reader.feature.illustrationv2.center.DirectorPresetCard
 import com.mozhi.reader.feature.illustrationv2.center.DirectorPresetDialog
-import com.mozhi.reader.feature.illustrationv2.center.StDirectorPresetSection
+import com.mozhi.reader.feature.illustrationv2.center.PendingPresetImport
+import com.mozhi.reader.feature.illustrationv2.center.PresetImportConfirmDialog
+import com.mozhi.reader.feature.illustrationv2.center.StPresetEditorDialog
 import com.mozhi.reader.feature.illustrationv2.center.StPresetImportReviewDialog
+import com.mozhi.reader.feature.illustrationv2.center.readImportDisplayName
 import com.mozhi.reader.feature.illustrationv2.center.readImportText
 import com.mozhi.reader.ui.components.MoReadBlock
 import com.mozhi.reader.ui.components.MoReadSection
@@ -41,7 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 全局「导演预设与 ST 模板」子页：双预设均可导入、编辑、删除，ST 支持一键停用。 */
+/** 全局「导演预设与 ST 模板」子页：顶部二段切换单图导演 / 整章多图，导入先预判再手动确认。 */
 @Composable
 internal fun GlobalDirectorPresetPageContent(
     directorFile: DirectorPresetFile,
@@ -65,40 +69,59 @@ internal fun GlobalDirectorPresetPageContent(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    var selectedTab by remember { mutableStateOf(DirectorSettingsTab.SINGLE) }
     var editingPreset by remember { mutableStateOf<DirectorPreset?>(null) }
     var importingDirector by remember { mutableStateOf(false) }
     var presetImportWarnings by remember { mutableStateOf<String?>(null) }
     var presetSaveError by remember { mutableStateOf<String?>(null) }
     var pendingDeletePreset by remember { mutableStateOf<DirectorPreset?>(null) }
+    var pendingImport by remember { mutableStateOf<PendingPresetImport?>(null) }
     var pendingStImport by remember { mutableStateOf<StPresetDocument?>(null) }
+    var editingStPresetId by remember { mutableStateOf<String?>(null) }
+    var pendingRenameSt by remember { mutableStateOf<StPresetDocument?>(null) }
+    var pendingDeleteSt by remember { mutableStateOf<StPresetDocument?>(null) }
+    var pendingExportSt by remember { mutableStateOf<StPresetDocument?>(null) }
+    var exportStatus by remember { mutableStateOf<String?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
+    val exportSuccess = stringResource(R.string.st_manager_export_success)
+    val exportFailed = stringResource(R.string.st_manager_export_failed)
+    val defaultImportName = stringResource(R.string.dual_director_import_action)
 
     val presetPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) coroutineScope.launch {
-            runCatching { withContext(Dispatchers.IO) { context.readImportText(uri) } }
-                .onSuccess { text ->
-                    importError = null
-                    runCatching { StPresetImportRouter.parse(text.orEmpty()) }
-                        .onSuccess { result ->
-                            presetSaveError = null
-                            when (result) {
-                                is StPresetImportResult.MultiImageTemplate -> {
-                                    presetImportWarnings = null
-                                    pendingStImport = result.document
-                                }
-                                is StPresetImportResult.LightweightDirector -> {
-                                    val routeNotice = context.getString(R.string.st_import_route_lightweight_title) + "\n" +
-                                        context.getString(R.string.st_import_route_lightweight_desc)
-                                    val warningText = result.preview.warnings.takeIf { it.isNotEmpty() }?.joinToString("\n")
-                                    presetImportWarnings = listOfNotNull(routeNotice, warningText).joinToString("\n")
-                                    importingDirector = true
-                                    editingPreset = result.preview.preset
-                                }
-                            }
-                        }
-                        .onFailure { importError = it.message ?: context.getString(R.string.st_import_preset_error) }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val raw = context.readImportText(uri).orEmpty()
+                    val fallback = context.readImportDisplayName(uri, defaultImportName)
+                    raw to fallback
                 }
-                .onFailure { importError = it.message ?: context.getString(R.string.st_import_preset_error) }
+            }.onSuccess { (raw, fallback) ->
+                importError = null
+                runCatching { StPresetImportRouter.suggestImportPreview(raw, fallback) }
+                    .onSuccess { suggestion ->
+                        pendingImport = PendingPresetImport(raw, fallback, suggestion)
+                    }
+                    .onFailure { importError = it.message ?: context.getString(R.string.st_import_preset_error) }
+            }.onFailure { importError = it.message ?: context.getString(R.string.st_import_preset_error) }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val document = pendingExportSt
+        pendingExportSt = null
+        if (uri != null && document != null) {
+            coroutineScope.launch(Dispatchers.IO) {
+                runCatching {
+                    requireNotNull(context.contentResolver.openOutputStream(uri)).use { output ->
+                        output.write(StPresetExport.toJson(document).toByteArray(Charsets.UTF_8))
+                    }
+                }.onSuccess { exportStatus = exportSuccess }
+                    .onFailure { failure ->
+                        exportStatus = exportFailed.format(failure.message ?: failure.javaClass.simpleName)
+                    }
+            }
         }
     }
 
@@ -116,56 +139,142 @@ internal fun GlobalDirectorPresetPageContent(
         modifier = Modifier.fillMaxWidth().testTag("image-gen-director-page-content"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        DirectorSegmentedSwitcher(
+            selectedTab = selectedTab,
+            onSelect = { selectedTab = it }
+        )
         notice?.takeIf(String::isNotBlank)?.let { CenterBanner(it, error = noticeIsError) }
         importError?.let { CenterBanner(it, error = true) }
+        exportStatus?.let { CenterBanner(it, error = false) }
 
-        MoReadSection(tone = SemanticSlot.KNOWLEDGE, modifier = Modifier.testTag("global-director-single-section")) {
-            MoReadBlock {
-                DirectorPresetCard(
-                    directorName = activeDirector?.name.orEmpty(),
-                    presets = directorFile.presets,
-                    activePresetId = directorFile.activePresetId,
-                    followModelType = directorFile.followModelType,
-                    busy = busy,
-                    onFollowModel = onFollowModel,
-                    onSelectPreset = { id -> onSelectDirector(id) },
-                    onEditPreset = {
-                        presetSaveError = null
-                        presetImportWarnings = null
-                        importingDirector = false
-                        editingPreset = it
-                    },
-                    onDuplicatePreset = { preset ->
-                        presetSaveError = null
-                        onDuplicateDirector(preset)
-                    },
-                    onDeletePreset = { pendingDeletePreset = it },
-                    onHideBuiltInPreset = onHideBuiltInDirector?.let { hide -> { preset -> hide(preset.id) } }
-                )
+        when (selectedTab) {
+            DirectorSettingsTab.SINGLE -> {
+                MoReadSection(
+                    tone = SemanticSlot.KNOWLEDGE,
+                    modifier = Modifier.testTag("global-director-single-section")
+                ) {
+                    MoReadBlock {
+                        DirectorPresetCard(
+                            directorName = activeDirector?.name.orEmpty(),
+                            presets = directorFile.presets,
+                            activePresetId = directorFile.activePresetId,
+                            followModelType = directorFile.followModelType,
+                            busy = busy,
+                            onFollowModel = onFollowModel,
+                            onSelectPreset = { id -> onSelectDirector(id) },
+                            onEditPreset = {
+                                presetSaveError = null
+                                presetImportWarnings = null
+                                importingDirector = false
+                                editingPreset = it
+                            },
+                            onDuplicatePreset = { preset ->
+                                presetSaveError = null
+                                onDuplicateDirector(preset)
+                            },
+                            onDeletePreset = { pendingDeletePreset = it },
+                            onHideBuiltInPreset = onHideBuiltInDirector?.let { hide -> { preset -> hide(preset.id) } }
+                        )
+                    }
+                }
             }
-        }
-
-        MoReadSection(tone = SemanticSlot.KNOWLEDGE, modifier = Modifier.testTag("global-director-st-section")) {
-            MoReadBlock {
-                StDirectorPresetSection(
+            DirectorSettingsTab.MULTI_ST -> {
+                GlobalStPresetFlatSection(
                     presets = stFile.presets,
                     activeId = stFile.activePresetId,
                     busy = busy,
-                    error = null,
-                    onImport = {
-                        importError = null
-                        presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+                    onSelect = onSelectSt,
+                    onEditEntries = { doc -> editingStPresetId = doc.id },
+                    onRename = { doc -> pendingRenameSt = doc },
+                    onExport = { doc ->
+                        pendingExportSt = doc
+                        exportLauncher.launch(StPresetExport.suggestedFileName(doc))
                     },
-                    onSelect = { id -> onSelectSt(id) },
-                    onRun = {},
-                    onSavePreset = onSaveSt,
-                    onDeletePreset = onDeleteSt,
-                    onRenamePreset = onRenameSt,
-                    onDisable = { onSelectSt(null) },
-                    showRun = false
+                    onDelete = { doc -> pendingDeleteSt = doc }
                 )
             }
         }
+    }
+
+    pendingImport?.let { draft ->
+        PresetImportConfirmDialog(
+            suggestion = draft.suggestion,
+            busy = busy,
+            onDismiss = { if (!busy) pendingImport = null },
+            onConfirm = { chosenKind ->
+                pendingImport = null
+                importError = null
+                runCatching { StPresetImportRouter.parseAs(draft.rawText, chosenKind, draft.fallbackName) }
+                    .onSuccess { result ->
+                        presetSaveError = null
+                        when (result) {
+                            is StPresetImportResult.MultiImageTemplate -> {
+                                selectedTab = DirectorSettingsTab.MULTI_ST
+                                presetImportWarnings = null
+                                pendingStImport = result.document
+                            }
+                            is StPresetImportResult.LightweightDirector -> {
+                                selectedTab = DirectorSettingsTab.SINGLE
+                                val routeNotice = context.getString(R.string.st_import_route_lightweight_title) + "\n" +
+                                    context.getString(R.string.st_import_route_lightweight_desc)
+                                val warningText = result.preview.warnings.takeIf { it.isNotEmpty() }?.joinToString("\n")
+                                presetImportWarnings = listOfNotNull(routeNotice, warningText).joinToString("\n")
+                                importingDirector = true
+                                editingPreset = result.preview.preset
+                            }
+                        }
+                    }
+                    .onFailure { importError = it.message ?: context.getString(R.string.st_import_preset_error) }
+            }
+        )
+    }
+
+    editingStPresetId?.let { initialId ->
+        StPresetEditorDialog(
+            presets = stFile.presets,
+            activePresetId = stFile.activePresetId,
+            busy = busy,
+            error = null,
+            onDismiss = { if (!busy) editingStPresetId = null },
+            onSelectPreset = { id -> onSelectSt(id) },
+            onSavePreset = { doc -> onSaveSt(doc); editingStPresetId = null },
+            onDeletePreset = { id -> onDeleteSt(id); editingStPresetId = null },
+            onRenamePreset = onRenameSt,
+            onExportPreset = { doc ->
+                pendingExportSt = doc
+                exportLauncher.launch(StPresetExport.suggestedFileName(doc))
+            },
+            onImportPreset = {
+                editingStPresetId = null
+                importError = null
+                presetPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+            },
+            initialSelectedId = initialId
+        )
+    }
+
+    pendingRenameSt?.let { target ->
+        GlobalStRenameDialog(
+            target = target,
+            busy = busy,
+            onDismiss = { if (!busy) pendingRenameSt = null },
+            onConfirm = { newName ->
+                pendingRenameSt = null
+                onRenameSt(target.id, newName)
+            }
+        )
+    }
+
+    pendingDeleteSt?.let { target ->
+        GlobalStDeleteDialog(
+            target = target,
+            busy = busy,
+            onDismiss = { if (!busy) pendingDeleteSt = null },
+            onConfirm = {
+                pendingDeleteSt = null
+                onDeleteSt(target.id)
+            }
+        )
     }
 
     editingPreset?.let { preset ->
