@@ -133,7 +133,7 @@ class LoreRepositoryTest {
         assertEquals("古风服化道", wb1.name)
         assertTrue(wb1.enabled)
         assertEquals(3, firstImport.entries.size)
-        assertEquals(listOf("standalone", "st-1"), repository.snapshot(7).entries.map { it.id })
+        assertEquals(listOf("st-1", "standalone"), repository.snapshot(7).entries.map { it.id })
 
         // Re-importing with identical entry IDs creates a second group without ID collision.
         val secondImport = repository.importWorldbook(

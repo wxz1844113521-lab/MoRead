@@ -128,8 +128,13 @@ internal fun GlobalWorldbookImportSheet(
         }
     }
     val preview = parsed.getOrNull()
-    val entries = preview?.entries.orEmpty()
-        .sortedWith(compareByDescending<LoreEntry> { it.isConstant }.thenBy { it.order }.thenBy { it.id })
+    val invalidFallback = stringResource(R.string.st_import_invalid)
+    val errorMessage = parsed.exceptionOrNull()?.let { it.message ?: invalidFallback }
+    val warnings = preview?.warnings.orEmpty()
+    val entries = remember(preview) {
+        preview?.entries.orEmpty()
+            .sortedWith(compareByDescending<LoreEntry> { it.isConstant }.thenBy { it.order }.thenBy { it.id })
+    }
     val unnamedWorldbook = stringResource(R.string.worldbook_unnamed)
     var worldbookName by remember(source, preview?.worldbookName, fallbackName) {
         mutableStateOf(preview?.worldbookName?.ifBlank { fallbackName }.orEmpty())
@@ -157,7 +162,8 @@ internal fun GlobalWorldbookImportSheet(
                 onRemoveMacrosChange = { removeMacros = it },
                 startDisabled = startDisabled,
                 onStartDisabledChange = { startDisabled = it },
-                previewResult = parsed,
+                errorMessage = errorMessage,
+                warnings = warnings,
                 entries = entries,
                 busy = busy
             )

@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -212,6 +211,14 @@ internal fun BookLoreSettingsContent(
                     modifier = Modifier.testTag("book-lore-summary")
                 )
             }
+            TextButton(
+                enabled = !busy,
+                onClick = { creatingWorldbook = true },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.testTag("book-worldbook-create")
+            ) {
+                Text(stringResource(R.string.worldbook_create_action))
+            }
             IconButton(onClick = onDismiss, modifier = Modifier.testTag("book-lore-close")) {
                 Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.iv2_center_close))
             }
@@ -224,13 +231,6 @@ internal fun BookLoreSettingsContent(
                 title = stringResource(R.string.v135_book_lore_add),
                 onClick = if (!busy) ({ editing = newLoreEntry(bookId) }) else null,
                 modifier = Modifier.testTag("book-lore-add")
-            )
-            MoReadRowDivider()
-            MoReadRow(
-                icon = Icons.Outlined.CreateNewFolder,
-                title = stringResource(R.string.worldbook_create_action),
-                onClick = if (!busy) ({ creatingWorldbook = true }) else null,
-                modifier = Modifier.testTag("book-worldbook-create")
             )
             MoReadRowDivider()
             MoReadRow(

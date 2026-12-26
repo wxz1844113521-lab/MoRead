@@ -17,14 +17,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
-import com.mozhi.reader.ai.imports.StWorldbookImportPreview
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
 
@@ -62,86 +60,87 @@ internal fun WholeWorldbookImportSummaryBlock(
     onRemoveMacrosChange: (Boolean) -> Unit,
     startDisabled: Boolean,
     onStartDisabledChange: (Boolean) -> Unit,
-    previewResult: Result<StWorldbookImportPreview>,
+    errorMessage: String?,
+    warnings: List<String>,
     entries: List<LoreEntry>,
     busy: Boolean
 ) {
-    Text(
-        stringResource(R.string.worldbook_import_whole_desc),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    OutlinedTextField(
-        value = worldbookName,
-        onValueChange = onWorldbookNameChange,
-        enabled = !busy,
-        singleLine = true,
-        label = { Text(stringResource(R.string.worldbook_name_label)) },
-        placeholder = { Text(stringResource(R.string.worldbook_unnamed)) },
-        modifier = Modifier.fillMaxWidth().testTag("worldbook-import-name")
-    )
-    if (lockedScope == null) {
-        Text(stringResource(R.string.st_import_worldbook_scope), style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = scope == LoreScope.BOOK,
-                onClick = { onScopeChange(LoreScope.BOOK) },
-                label = { Text(stringResource(R.string.visual_lore_scope_book)) },
-                modifier = Modifier.testTag("st-import-scope-book")
-            )
-            FilterChip(
-                selected = scope == LoreScope.GLOBAL,
-                onClick = { onScopeChange(LoreScope.GLOBAL) },
-                label = { Text(stringResource(R.string.visual_lore_scope_global)) },
-                modifier = Modifier.testTag("st-import-scope-global")
-            )
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = removeMacros, onCheckedChange = onRemoveMacrosChange, enabled = !busy)
-        Text(stringResource(R.string.st_import_remove_macros), style = MaterialTheme.typography.bodySmall)
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(
-            checked = startDisabled,
-            onCheckedChange = onStartDisabledChange,
-            enabled = !busy,
-            modifier = Modifier.testTag("worldbook-import-start-disabled")
-        )
-        Text(stringResource(R.string.worldbook_import_start_disabled), style = MaterialTheme.typography.bodySmall)
-    }
-    previewResult.exceptionOrNull()?.let {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Text(
-            it.message ?: stringResource(R.string.st_import_invalid),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall
-        )
-    }
-    previewResult.getOrNull()?.warnings?.forEach {
-        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-    }
-    if (entries.isNotEmpty()) {
-        val constantCount = entries.count { it.isConstant }
-        val triggeredCount = entries.size - constantCount
-        val enabledCount = entries.count { it.enabled }
-        val disabledCount = entries.size - enabledCount
-        Text(
-            stringResource(
-                R.string.worldbook_import_stats,
-                entries.size,
-                constantCount,
-                triggeredCount,
-                enabledCount,
-                disabledCount
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            stringResource(R.string.worldbook_import_preview_header),
-            style = MaterialTheme.typography.labelSmall,
+            stringResource(R.string.worldbook_import_whole_desc),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        OutlinedTextField(
+            value = worldbookName,
+            onValueChange = onWorldbookNameChange,
+            enabled = !busy,
+            singleLine = true,
+            label = { Text(stringResource(R.string.worldbook_name_label)) },
+            modifier = Modifier.fillMaxWidth().testTag("worldbook-import-name")
+        )
+        if (lockedScope == null) {
+            Text(stringResource(R.string.st_import_worldbook_scope), style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = scope == LoreScope.BOOK,
+                    onClick = { onScopeChange(LoreScope.BOOK) },
+                    label = { Text(stringResource(R.string.visual_lore_scope_book)) },
+                    modifier = Modifier.testTag("st-import-scope-book")
+                )
+                FilterChip(
+                    selected = scope == LoreScope.GLOBAL,
+                    onClick = { onScopeChange(LoreScope.GLOBAL) },
+                    label = { Text(stringResource(R.string.visual_lore_scope_global)) },
+                    modifier = Modifier.testTag("st-import-scope-global")
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = removeMacros, onCheckedChange = onRemoveMacrosChange, enabled = !busy)
+            Text(stringResource(R.string.st_import_remove_macros), style = MaterialTheme.typography.bodySmall)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = startDisabled,
+                onCheckedChange = onStartDisabledChange,
+                enabled = !busy,
+                modifier = Modifier.testTag("worldbook-import-start-disabled")
+            )
+            Text(stringResource(R.string.worldbook_import_start_disabled), style = MaterialTheme.typography.bodySmall)
+        }
+        errorMessage?.takeIf(String::isNotBlank)?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        warnings.forEach {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+        }
+        if (entries.isNotEmpty()) {
+            val constantCount = entries.count { it.isConstant }
+            val triggeredCount = entries.size - constantCount
+            val enabledCount = entries.count { it.enabled }
+            val disabledCount = entries.size - enabledCount
+            Text(
+                stringResource(
+                    R.string.worldbook_import_stats,
+                    entries.size,
+                    constantCount,
+                    triggeredCount,
+                    enabledCount,
+                    disabledCount
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                stringResource(R.string.worldbook_import_preview_header),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -152,39 +151,31 @@ internal fun WholeWorldbookImportPreviewRow(entry: LoreEntry) {
         if (entry.enabled) R.string.worldbook_import_entry_enabled_tag
         else R.string.worldbook_import_entry_disabled_tag
     )
+    val detail = if (!entry.isConstant && entry.keys.isNotEmpty()) {
+        entry.keys.take(4).joinToString(" / ")
+    } else {
+        entry.content.replace(Regex("\\s+"), " ").trim().take(80)
+    }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (entry.enabled) 1f else 0.6f)
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(Modifier.size(8.dp).background(accent, CircleShape))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.fillMaxWidth()) {
             Text(
                 text = entry.title.ifBlank { stringResource(R.string.visual_lore_unnamed) },
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val detail = if (!entry.isConstant && entry.keys.isNotEmpty()) {
-                entry.keys.take(4).joinToString(" / ")
-            } else {
-                entry.content.replace(Regex("\\s+"), " ").trim().take(80)
-            }
             Text(
-                text = detail,
+                text = if (detail.isBlank()) statusText else "$statusText · $detail",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            text = statusText,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (entry.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

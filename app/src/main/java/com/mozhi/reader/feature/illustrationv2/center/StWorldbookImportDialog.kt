@@ -2,6 +2,7 @@ package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -39,6 +40,7 @@ internal fun StWorldbookImportDialog(
     var removeMacros by remember(source) { mutableStateOf(false) }
     var startDisabled by remember(source) { mutableStateOf(false) }
     val fallbackName = remember(defaultWorldbookName) { stripWorldbookFileExtension(defaultWorldbookName) }
+    val invalidFallback = stringResource(R.string.st_import_invalid)
     val preview = remember(source, effectiveScope, removeMacros, fallbackName) {
         runCatching {
             StWorldbookImporter.parse(
@@ -51,8 +53,12 @@ internal fun StWorldbookImportDialog(
         }
     }
     val parsed = preview.getOrNull()
-    val entries = parsed?.entries.orEmpty()
-        .sortedWith(compareByDescending<LoreEntry> { it.isConstant }.thenBy { it.order }.thenBy { it.id })
+    val errorMessage = preview.exceptionOrNull()?.let { it.message ?: invalidFallback }
+    val warnings = parsed?.warnings.orEmpty()
+    val entries = remember(parsed) {
+        parsed?.entries.orEmpty()
+            .sortedWith(compareByDescending<LoreEntry> { it.isConstant }.thenBy { it.order }.thenBy { it.id })
+    }
     val unnamedWorldbook = stringResource(R.string.worldbook_unnamed)
     var worldbookName by remember(source, parsed?.worldbookName, fallbackName) {
         mutableStateOf(parsed?.worldbookName?.ifBlank { fallbackName }.orEmpty())
@@ -63,7 +69,7 @@ internal fun StWorldbookImportDialog(
         title = { Text(stringResource(R.string.worldbook_import_whole_title)) },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 WholeWorldbookImportSummaryBlock(
@@ -76,7 +82,8 @@ internal fun StWorldbookImportDialog(
                     onRemoveMacrosChange = { removeMacros = it },
                     startDisabled = startDisabled,
                     onStartDisabledChange = { startDisabled = it },
-                    previewResult = preview,
+                    errorMessage = errorMessage,
+                    warnings = warnings,
                     entries = entries,
                     busy = busy
                 )
