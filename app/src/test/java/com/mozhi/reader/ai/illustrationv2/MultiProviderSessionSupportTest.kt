@@ -44,6 +44,7 @@ class MultiProviderSessionSupportTest {
         ImageApiProvider.SD_WEBUI -> ImageCapabilities(maxReferences = 1, maxCharacterReferences = 1,
             seed = true, tags = true, imageToImage = true, maxPromptChars = 2000)
         ImageApiProvider.COMFYUI -> ImageCapabilities()
+        ImageApiProvider.PIXIV -> ImageCapabilities(tags = true, multilingual = true)
     }
 
     private fun settingsFor(provider: ImageApiProvider): ImageApiSettings = when (provider) {
@@ -58,6 +59,7 @@ class MultiProviderSessionSupportTest {
         ImageApiProvider.SD_WEBUI -> ImageApiSettings(provider = provider, model = "sd_xl_base_1.0",
             size = "1024x1024")
         ImageApiProvider.COMFYUI -> ImageApiSettings(provider = provider, workflow = "{}")
+        ImageApiProvider.PIXIV -> ImageApiSettings(provider = provider, baseUrl = "", model = "")
     }
 
     private fun install(provider: ImageApiProvider, schemeId: String,
