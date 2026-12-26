@@ -48,7 +48,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.lorebook.LoreScope
-import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
 import com.mozhi.reader.feature.illustrationv2.host.createWorldbook
 import com.mozhi.reader.feature.illustrationv2.host.deleteWorldbook
