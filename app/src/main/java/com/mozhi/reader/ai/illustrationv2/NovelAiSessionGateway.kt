@@ -83,7 +83,7 @@ class NovelAiSessionGateway(
         resolved: ResolvedImageGeneration
     ): ImageRecipe {
         val api = resolved.settings!!
-        val aspectOnly = api.provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK)
+        val aspectOnly = api.provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK, ImageApiProvider.PIXIV)
         val requested = size?.let(api::workbenchSize).orEmpty().ifBlank { api.workbenchSize(api.effectiveSize) }
         require(requested.isNotBlank() || aspectOnly) { "尺寸无效，请重新选择尺寸。" }
         val authorizedSize = if (requested.isNotBlank()) {
