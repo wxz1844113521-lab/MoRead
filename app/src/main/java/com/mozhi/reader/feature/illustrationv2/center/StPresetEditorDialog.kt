@@ -55,7 +55,8 @@ fun StPresetEditorDialog(
     onDeletePreset: (String) -> Unit,
     onRenamePreset: (String, String) -> Unit,
     onExportPreset: (StPresetDocument) -> Unit,
-    onImportPreset: () -> Unit
+    onImportPreset: () -> Unit,
+    initialSelectedId: String? = null
 ) {
     var selectedId by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf<StPresetDocument?>(null) }
@@ -64,9 +65,11 @@ fun StPresetEditorDialog(
     var deleteTarget by remember { mutableStateOf<StPresetDocument?>(null) }
     var showPreview by remember { mutableStateOf(false) }
 
-    LaunchedEffect(presets, activePresetId) {
+    LaunchedEffect(presets, activePresetId, initialSelectedId) {
         if (presets.none { it.id == selectedId }) {
-            selectedId = activePresetId ?: presets.firstOrNull()?.id
+            selectedId = initialSelectedId?.takeIf { id -> presets.any { it.id == id } }
+                ?: activePresetId
+                ?: presets.firstOrNull()?.id
             working = presets.firstOrNull { it.id == selectedId }
         }
     }

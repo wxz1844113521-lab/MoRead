@@ -1,0 +1,44 @@
+<resources>
+    <!-- V144: Unified director & ST template tabs -->
+    <string name="v144_director_tab_single">单图导演</string>
+    <string name="v144_director_tab_st">整章多图</string>
+    <string name="v144_st_disable_row_title">停用整章模板</string>
+    <string name="v144_st_disable_row_desc">回退到内置整章多图规划</string>
+    <string name="v144_st_entries_enabled">%1$d/%2$d 条启用</string>
+    <string name="v144_st_action_edit_entries">编辑词条</string>
+    <string name="v144_st_action_rename">重命名</string>
+    <string name="v144_st_action_export">导出 JSON</string>
+    <string name="v144_st_action_delete">删除</string>
+    <string name="v144_st_delete_title">删除整章模板？</string>
+    <string name="v144_st_delete_message">确定删除「%1$s」吗？此操作无法撤销。</string>
+    <string name="v144_st_rename_title">重命名模板</string>
+    <string name="v144_st_rename_label">模板名称</string>
+    <string name="v144_st_rename_confirm">保存名称</string>
+    <string name="v144_st_empty_hint">还没有整章多图模板，点击右上角「导入」添加。</string>
+    <string name="v144_st_selected_badge">当前</string>
+
+    <!-- V144: Preset import preview & manual kind confirm -->
+    <string name="v144_import_confirm_title">确认导入类型</string>
+    <string name="v144_import_confirm_name">检测到预设：%1$s</string>
+    <string name="v144_import_confirm_summary">包含 %1$d 条条目（%2$d 条启用）</string>
+    <string name="v144_import_confirm_prompt_list">包含 %1$d 条提示词（%2$d 条启用）</string>
+    <string name="v144_import_confirm_history_turns">包含 %1$d 轮对话模板</string>
+    <string name="v144_import_confirm_no_entries">未检测到标准条目结构</string>
+    <string name="v144_import_confirm_recommended">自动识别推荐</string>
+    <string name="v144_import_kind_single_title">单图 / 选段导演</string>
+    <string name="v144_import_kind_single_desc">用于选段直出与单图润色</string>
+    <string name="v144_import_kind_st_title">整章多图模板（ST）</string>
+    <string name="v144_import_kind_st_desc">用于整章多镜头规划</string>
+    <string name="v144_import_confirm_action">确认导入</string>
+
+    <!-- V144: Studio create tab plan CTA states & background takeover -->
+    <string name="v144_studio_cta_loading_chapter">正在加载章节…</string>
+    <string name="v144_studio_cta_planning_chapter">正在规划本章分镜…</string>
+    <string name="v144_studio_empty_planning_title">正在规划本章分镜…</string>
+    <string name="v144_studio_empty_planning_desc">正在读取正文并拆分镜头，请稍候片刻。</string>
+    <string name="v144_studio_plan_takeover_title">接管后台任务？</string>
+    <string name="v144_studio_plan_takeover_message">后台正在为本章自动配图，是否停止后台任务并改为手动规划？</string>
+    <string name="v144_studio_plan_takeover_confirm">停止并手动规划</string>
+    <string name="v144_studio_plan_need_chapter">章节尚未加载完成，请稍候再试。</string>
+    <string name="v144_studio_plan_busy_notice">当前有其他操作正在进行，完成后再试。</string>
+</resources>

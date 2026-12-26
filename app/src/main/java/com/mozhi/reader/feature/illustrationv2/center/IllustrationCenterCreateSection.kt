@@ -111,7 +111,23 @@ internal fun IllustrationCenterCreateSection(
     var quickEditDraft by remember { mutableStateOf<CharacterQuickEditDraft?>(null) }
     var passagePickerOpen by remember { mutableStateOf(false) }
     var clearConfirmOpen by remember { mutableStateOf(false) }
+    var takeoverConfirmTaskId by remember { mutableStateOf<String?>(null) }
     var activeStylePreset by remember(center.bookId) { mutableStateOf<StylePreset?>(null) }
+    val liveMap by IllustrationLiveProgressStore.state.collectAsStateWithLifecycle()
+    val liveProgress = remember(liveMap, center.bookId, center.chapterIndex) {
+        if (center.bookId > 0L && center.chapterIndex >= 0) liveMap[center.bookId to center.chapterIndex] else null
+    }
+    val activeChapterTask = remember(center.automationTasks, center.chapterIndex) {
+        activeChapterAutomationTask(center.automationTasks, center.chapterIndex)
+    }
+    val triggerPlanChapter: () -> Unit = {
+        activeShotId = null
+        if (activeChapterTask != null && onCancelAutomationTask != null) {
+            takeoverConfirmTaskId = activeChapterTask.id
+        } else {
+            viewModel.pickChapterWithGlobalLimit()
+        }
+    }
     LaunchedEffect(center.bookId) {
         activeStylePreset = withContext(Dispatchers.IO) {
             runCatching {
@@ -147,9 +163,8 @@ internal fun IllustrationCenterCreateSection(
 
     LaunchedEffect(chapterDialog) {
         if (chapterDialog) {
-            activeShotId = null
             onChapterDialog(false)
-            viewModel.pickChapterWithGlobalLimit()
+            triggerPlanChapter()
         }
     }
 
@@ -248,20 +263,13 @@ internal fun IllustrationCenterCreateSection(
         )
     }
 
-    val liveMap by IllustrationLiveProgressStore.state.collectAsStateWithLifecycle()
-    val liveProgress = remember(liveMap, center.bookId, center.chapterIndex) {
-        if (center.bookId > 0L && center.chapterIndex >= 0) liveMap[center.bookId to center.chapterIndex] else null
-    }
-    val activeChapterTask = remember(center.automationTasks, center.chapterIndex) {
-        activeChapterAutomationTask(center.automationTasks, center.chapterIndex)
-    }
     val liveSyncKey = Triple(
         activeChapterTask?.status,
         activeChapterTask?.generatedImages ?: 0,
         liveProgress?.completedImages ?: 0
     )
     LaunchedEffect(liveSyncKey) {
-        if (activeChapterTask != null || liveProgress != null) {
+        if ((activeChapterTask != null || liveProgress != null) && !state.pickingChapter) {
             viewModel.reload()
         }
     }
@@ -273,6 +281,8 @@ internal fun IllustrationCenterCreateSection(
         running = running,
         primaryAction = primaryAction,
         errorBanner = state.error,
+        planning = state.pickingChapter,
+        chapterLoading = state.chapter == null && state.error == null,
         liveHeader = if (activeChapterTask != null || liveProgress != null) {
             {
                 CreateTabLiveTaskBanner(
@@ -284,10 +294,7 @@ internal fun IllustrationCenterCreateSection(
             }
         } else null,
         onSelectPassages = { passagePickerOpen = true },
-        onPlanChapter = {
-            activeShotId = null
-            viewModel.pickChapterWithGlobalLimit()
-        },
+        onPlanChapter = triggerPlanChapter,
         onClearDrafts = {
             if (uiShots.isNotEmpty() || state.drafts.isNotEmpty() || state.sessions.isNotEmpty()) {
                 clearConfirmOpen = true
@@ -332,10 +339,7 @@ internal fun IllustrationCenterCreateSection(
                 StoryboardPrimaryActionKind.ADOPT_ALL -> viewModel.adoptSelected()
                 StoryboardPrimaryActionKind.GENERATE_ALL -> viewModel.approveAndGenerate(generatableIds)
                 StoryboardPrimaryActionKind.PLAN_CHAPTER,
-                StoryboardPrimaryActionKind.REPLAN_CHAPTER -> {
-                    activeShotId = null
-                    viewModel.pickChapterWithGlobalLimit()
-                }
+                StoryboardPrimaryActionKind.REPLAN_CHAPTER -> triggerPlanChapter()
             }
         }
     )
@@ -392,6 +396,30 @@ internal fun IllustrationCenterCreateSection(
             dismissButton = {
                 TextButton(onClick = { clearConfirmOpen = false }) {
                     Text(stringResource(R.string.v139_wheel_cancel))
+                }
+            }
+        )
+    }
+
+    takeoverConfirmTaskId?.let { taskId ->
+        AlertDialog(
+            onDismissRequest = { takeoverConfirmTaskId = null },
+            modifier = Modifier.testTag("studio-plan-takeover-dialog"),
+            title = { Text(stringResource(R.string.v144_studio_plan_takeover_title)) },
+            text = { Text(stringResource(R.string.v144_studio_plan_takeover_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        takeoverConfirmTaskId = null
+                        onCancelAutomationTask?.invoke(taskId)
+                        viewModel.pickChapterWithGlobalLimit()
+                    },
+                    modifier = Modifier.testTag("studio-plan-takeover-confirm")
+                ) { Text(stringResource(R.string.v144_studio_plan_takeover_confirm), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { takeoverConfirmTaskId = null }) {
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )

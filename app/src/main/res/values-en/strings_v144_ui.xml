@@ -1,0 +1,44 @@
+<resources>
+    <!-- V144: Unified director & ST template tabs -->
+    <string name="v144_director_tab_single">Single-shot</string>
+    <string name="v144_director_tab_st">Multi-shot ST</string>
+    <string name="v144_st_disable_row_title">Disable ST template</string>
+    <string name="v144_st_disable_row_desc">Fall back to built-in chapter planning</string>
+    <string name="v144_st_entries_enabled">%1$d/%2$d enabled</string>
+    <string name="v144_st_action_edit_entries">Edit entries</string>
+    <string name="v144_st_action_rename">Rename</string>
+    <string name="v144_st_action_export">Export JSON</string>
+    <string name="v144_st_action_delete">Delete</string>
+    <string name="v144_st_delete_title">Delete ST template?</string>
+    <string name="v144_st_delete_message">Delete \"%1$s\"? This cannot be undone.</string>
+    <string name="v144_st_rename_title">Rename template</string>
+    <string name="v144_st_rename_label">Template name</string>
+    <string name="v144_st_rename_confirm">Save name</string>
+    <string name="v144_st_empty_hint">No ST multi-shot templates yet. Tap Import above to add one.</string>
+    <string name="v144_st_selected_badge">Active</string>
+
+    <!-- V144: Preset import preview & manual kind confirm -->
+    <string name="v144_import_confirm_title">Confirm import type</string>
+    <string name="v144_import_confirm_name">Detected preset: %1$s</string>
+    <string name="v144_import_confirm_summary">%1$d entries (%2$d enabled)</string>
+    <string name="v144_import_confirm_prompt_list">%1$d prompts (%2$d enabled)</string>
+    <string name="v144_import_confirm_history_turns">%1$d history turns</string>
+    <string name="v144_import_confirm_no_entries">No standard entry list detected</string>
+    <string name="v144_import_confirm_recommended">Recommended</string>
+    <string name="v144_import_kind_single_title">Single / excerpt director</string>
+    <string name="v144_import_kind_single_desc">For excerpt generation and single-shot polish</string>
+    <string name="v144_import_kind_st_title">Multi-shot ST template</string>
+    <string name="v144_import_kind_st_desc">For full-chapter multi-shot planning</string>
+    <string name="v144_import_confirm_action">Import</string>
+
+    <!-- V144: Studio create tab plan CTA states & background takeover -->
+    <string name="v144_studio_cta_loading_chapter">Loading chapter…</string>
+    <string name="v144_studio_cta_planning_chapter">Planning chapter storyboard…</string>
+    <string name="v144_studio_empty_planning_title">Planning chapter storyboard…</string>
+    <string name="v144_studio_empty_planning_desc">Reading the chapter and splitting shots, please wait.</string>
+    <string name="v144_studio_plan_takeover_title">Take over background task?</string>
+    <string name="v144_studio_plan_takeover_message">Background auto-illustration is running for this chapter. Stop it and plan manually instead?</string>
+    <string name="v144_studio_plan_takeover_confirm">Stop and plan</string>
+    <string name="v144_studio_plan_need_chapter">Chapter is not loaded yet. Please try again shortly.</string>
+    <string name="v144_studio_plan_busy_notice">Another action is still running. Please try again when it finishes.</string>
+</resources>

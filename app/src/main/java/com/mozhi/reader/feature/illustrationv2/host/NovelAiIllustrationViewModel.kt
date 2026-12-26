@@ -47,6 +47,9 @@ class NovelAiIllustrationViewModel @Inject constructor(
     internal var planningGate: com.mozhi.reader.ai.client.BackgroundLlmGate =
         com.mozhi.reader.ai.client.BackgroundLlmGate.shared
     internal var secondaryRefreshJob: Job? = null
+    internal var refreshJob: Job? = null
+    internal var refreshToken: Any? = null
+    internal var isReloading: Boolean = false
 
     init {
         mutable.value = mutable.value.copy(skipGenerateConfirm = confirmPreferences.skipGenerateConfirm)
@@ -124,10 +127,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
         mutable.value.sessions.firstOrNull { it.id == id }?.let { restoreSelection(it) }
         reload()
     }
-    fun reload() {
-        if (bookId < 0 || chapterIndex < 0) return
-        execute { refresh() }
-    }
+    fun reload() = executeTrackedReload()
 
     private fun restoreSelection(session: GenerationSession) {
         val hint = pendingEditHint

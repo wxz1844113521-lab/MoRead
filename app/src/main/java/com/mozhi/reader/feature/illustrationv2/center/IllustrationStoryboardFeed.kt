@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -87,7 +88,9 @@ fun IllustrationStoryboardFeed(
     onPrimaryAction: () -> Unit = {},
     onSaveInlinePrompt: (String, String) -> Unit = { _, _ -> },
     onDeleteShot: (String) -> Unit = {},
-    liveHeader: (@Composable () -> Unit)? = null
+    liveHeader: (@Composable () -> Unit)? = null,
+    planning: Boolean = false,
+    chapterLoading: Boolean = false
 ) {
     Column(modifier = modifier.fillMaxSize().testTag("studio-storyboard-feed")) {
         Row(
@@ -106,6 +109,7 @@ fun IllustrationStoryboardFeed(
             }
             OutlinedButton(
                 onClick = onPlanChapter,
+                enabled = !planning && !chapterLoading && !running,
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 modifier = Modifier.heightIn(min = 36.dp).testTag("studio-tool-chapter")
@@ -202,11 +206,29 @@ fun IllustrationStoryboardFeed(
                     ) {
                         Column(
                             Modifier.padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(stringResource(R.string.v139_studio_feed_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(stringResource(R.string.v139_studio_feed_empty_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (planning) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(22.dp).testTag("studio-empty-planning-spinner")
+                                )
+                                Text(
+                                    stringResource(R.string.v144_studio_empty_planning_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.testTag("studio-empty-planning-title")
+                                )
+                                Text(
+                                    stringResource(R.string.v144_studio_empty_planning_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(stringResource(R.string.v139_studio_feed_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.v139_studio_feed_empty_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -234,18 +256,31 @@ fun IllustrationStoryboardFeed(
             modifier = Modifier.fillMaxWidth()
         ) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                val ctaLabel = when (primaryAction.kind) {
-                    StoryboardPrimaryActionKind.PLAN_CHAPTER -> stringResource(R.string.v139_studio_cta_plan_chapter)
-                    StoryboardPrimaryActionKind.REPLAN_CHAPTER -> stringResource(R.string.v139_studio_cta_replan_chapter)
-                    StoryboardPrimaryActionKind.GENERATE_ALL -> stringResource(R.string.v139_studio_cta_generate_all, primaryAction.count)
-                    StoryboardPrimaryActionKind.PAUSE -> stringResource(R.string.v139_studio_cta_pause)
-                    StoryboardPrimaryActionKind.ADOPT_ALL -> stringResource(R.string.v139_studio_cta_adopt_all, primaryAction.count)
+                val showSpinner = chapterLoading || planning
+                val ctaLabel = when {
+                    chapterLoading -> stringResource(R.string.v144_studio_cta_loading_chapter)
+                    planning -> stringResource(R.string.v144_studio_cta_planning_chapter)
+                    else -> when (primaryAction.kind) {
+                        StoryboardPrimaryActionKind.PLAN_CHAPTER -> stringResource(R.string.v139_studio_cta_plan_chapter)
+                        StoryboardPrimaryActionKind.REPLAN_CHAPTER -> stringResource(R.string.v139_studio_cta_replan_chapter)
+                        StoryboardPrimaryActionKind.GENERATE_ALL -> stringResource(R.string.v139_studio_cta_generate_all, primaryAction.count)
+                        StoryboardPrimaryActionKind.PAUSE -> stringResource(R.string.v139_studio_cta_pause)
+                        StoryboardPrimaryActionKind.ADOPT_ALL -> stringResource(R.string.v139_studio_cta_adopt_all, primaryAction.count)
+                    }
                 }
                 Button(
                     onClick = onPrimaryAction,
+                    enabled = !showSpinner,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("studio-bottom-primary-cta")
                 ) {
+                    if (showSpinner) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                            modifier = Modifier.padding(end = 8.dp).size(18.dp).testTag("studio-bottom-primary-spinner")
+                        )
+                    }
                     Text(ctaLabel, fontWeight = FontWeight.SemiBold)
                 }
             }

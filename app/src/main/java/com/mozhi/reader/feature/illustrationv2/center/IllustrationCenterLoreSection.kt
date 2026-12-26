@@ -75,6 +75,7 @@ internal fun IllustrationCenterLoreSection(
     var editingLore by remember { mutableStateOf<LoreEntry?>(null) }
     var editingPreset by remember { mutableStateOf<DirectorPreset?>(null) }
     var importingPreset by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<PendingPresetImport?>(null) }
     var pendingStImport by remember { mutableStateOf<StPresetDocument?>(null) }
     var pendingDelete by remember { mutableStateOf<LoreEntry?>(null) }
     var savingLore by remember { mutableStateOf(false) }
@@ -101,34 +102,18 @@ internal fun IllustrationCenterLoreSection(
     }
     val presetPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) coroutineScope.launch {
-            runCatching { withContext(Dispatchers.IO) { context.readImportText(uri) } }
-                .onSuccess { text ->
-                    importError = null
-                    runCatching { StPresetImportRouter.parse(text.orEmpty()) }
-                        .onSuccess { result ->
-                            presetSaveError = null
-                            when (result) {
-                                is StPresetImportResult.MultiImageTemplate -> {
-                                    presetImportWarnings = null
-                                    pendingStImport = result.document
-                                }
-                                is StPresetImportResult.LightweightDirector -> {
-                                    val routeNotice = context.getString(R.string.st_import_route_lightweight_title) + "\n" +
-                                        context.getString(R.string.st_import_route_lightweight_desc)
-                                    val warningText = result.preview.warnings.takeIf { it.isNotEmpty() }?.joinToString("\n")
-                                    presetImportWarnings = listOfNotNull(routeNotice, warningText).joinToString("\n")
-                                    importingPreset = true
-                                    editingPreset = result.preview.preset
-                                }
-                            }
-                        }
-                        .onFailure {
-                            importError = it.message ?: context.getString(R.string.st_import_preset_error)
-                        }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val raw = context.readImportText(uri).orEmpty()
+                    val fallback = context.readImportDisplayName(uri, context.getString(R.string.dual_director_import_action))
+                    raw to fallback
                 }
-                .onFailure {
-                    importError = it.message ?: context.getString(R.string.st_import_preset_error)
-                }
+            }.onSuccess { (raw, fallback) ->
+                importError = null
+                runCatching { StPresetImportRouter.suggestImportPreview(raw, fallback) }
+                    .onSuccess { pendingImport = PendingPresetImport(raw, fallback, it) }
+                    .onFailure { importError = it.message ?: context.getString(R.string.st_import_preset_error) }
+            }.onFailure { importError = it.message ?: context.getString(R.string.st_import_preset_error) }
         }
     }
 
@@ -412,6 +397,37 @@ internal fun IllustrationCenterLoreSection(
                 )
             }
         }
+    }
+
+    pendingImport?.let { draft ->
+        PresetImportConfirmDialog(
+            suggestion = draft.suggestion,
+            busy = state.busy,
+            onDismiss = { if (!state.busy) pendingImport = null },
+            onConfirm = { chosenKind ->
+                pendingImport = null
+                importError = null
+                runCatching { StPresetImportRouter.parseAs(draft.rawText, chosenKind, draft.fallbackName) }
+                    .onSuccess { result ->
+                        presetSaveError = null
+                        when (result) {
+                            is StPresetImportResult.MultiImageTemplate -> {
+                                presetImportWarnings = null
+                                pendingStImport = result.document
+                            }
+                            is StPresetImportResult.LightweightDirector -> {
+                                val routeNotice = context.getString(R.string.st_import_route_lightweight_title) + "\n" +
+                                    context.getString(R.string.st_import_route_lightweight_desc)
+                                val warningText = result.preview.warnings.takeIf { it.isNotEmpty() }?.joinToString("\n")
+                                presetImportWarnings = listOfNotNull(routeNotice, warningText).joinToString("\n")
+                                importingPreset = true
+                                editingPreset = result.preview.preset
+                            }
+                        }
+                    }
+                    .onFailure { importError = it.message ?: context.getString(R.string.st_import_preset_error) }
+            }
+        )
     }
 
     LoreSectionDialogs(
