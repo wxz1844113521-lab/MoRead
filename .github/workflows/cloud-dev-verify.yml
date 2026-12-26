@@ -32,6 +32,16 @@ on:
         required: false
         type: boolean
         default: false
+      release_tag:
+        description: "可选 GitHub Release 标签（如 v1.44-preview；留空时自动新建带日期标签，不覆盖旧版本）"
+        required: false
+        type: string
+        default: ""
+      release_title:
+        description: "可选 GitHub Release 标题（留空按标签自动生成）"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -240,6 +250,8 @@ jobs:
         if: ${{ inputs.build_apk == true && github.repository == 'wxz1844113521-lab/MoRead' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag || '' }}
+          INPUT_RELEASE_TITLE: ${{ inputs.release_title || '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -248,13 +260,21 @@ jobs:
             echo "APK not found at $SRC_APK"
             exit 1
           fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="${INPUT_RELEASE_TAG}"
+          if [[ -z "$TAG" ]]; then
+            TAG="preview-$(date -u +%Y%m%d)-${SHORT_SHA}"
+          fi
+          SAFE_TAG="${TAG//\//-}"
           mkdir -p dist
-          DIST_APK="dist/MoRead-v1.39-preview-performance.apk"
+          DIST_APK="dist/MoRead-${SAFE_TAG}-performance.apk"
           cp "$SRC_APK" "$DIST_APK"
 
-          TAG="v1.39-preview"
-          TITLE="MoRead v1.39 预览版（文生图全流程重构）"
-          NOTES="自动构建自 \`${{ github.sha }}\`（分支 \`${{ github.ref_name }}\`，run #${{ github.run_id }}）。直接下载 \`MoRead-v1.39-preview-performance.apk\` 即可安装，无需解压。"
+          TITLE="${INPUT_RELEASE_TITLE}"
+          if [[ -z "$TITLE" ]]; then
+            TITLE="MoRead ${TAG} 预览版"
+          fi
+          NOTES="自动构建自 \`${{ github.sha }}\`（分支 \`${{ github.ref_name }}\`，run #${{ github.run_id }}）。直接下载 \`MoRead-${SAFE_TAG}-performance.apk\` 即可安装，无需解压。"
 
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             git config user.name "github-actions[bot]"
