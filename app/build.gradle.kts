@@ -95,6 +95,8 @@ android {
         // 及独立发布签名，不能把 debug keystore 当生产签名。
         create("performance") {
             initWith(getByName("release"))
+            applicationIdSuffix = ".pixiv"
+            versionNameSuffix = "-pixiv"
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false
             matchingFallbacks += listOf("release")
