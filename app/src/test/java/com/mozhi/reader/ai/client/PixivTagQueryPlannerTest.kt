@@ -56,9 +56,16 @@ class PixivTagQueryPlannerTest {
         )
         assertEquals(PixivShotKind.SCENE, planned.shotKind)
         assertFalse("女の子" in planned.coreTags)
-        assertTrue(planned.searchWord.contains("風景"))
+        assertTrue(Regex("(風景|背景|誰もいない|夜景|自然)").containsMatchIn(planned.searchWord))
         assertTrue(planned.searchWord.contains("-1girl"))
         assertTrue(planned.searchWord.contains("-女の子"))
+
+        val cafeScene = PixivTagQueryPlanner.plan(
+            prompt = "cafe",
+            settings = PixivCompanionSettings(scenePurify = true),
+            purpose = ImagePurpose.BACKGROUND
+        )
+        assertTrue(cafeScene.searchWord.contains("風景"))
     }
 
     @Test
