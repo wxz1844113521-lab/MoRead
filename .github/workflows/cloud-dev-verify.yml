@@ -17,6 +17,7 @@ on:
           - ui-preview-only
           - filtered-tests
           - full-unit-tests
+          - apk-only
       test_filter:
         description: "可选 Gradle --tests 筛选（多个用逗号分隔，如 *Uncensored*,*Nsfw*）"
         required: false
@@ -53,7 +54,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       EVENT_NAME: ${{ github.event_name }}
       BEFORE_SHA: ${{ github.event.before || '' }}
@@ -71,6 +72,7 @@ jobs:
         run: python3 scripts/check_governance.py
 
       - name: Install CJK fonts for Robolectric native UI rendering
+        if: ${{ inputs.mode != 'apk-only' }}
         shell: bash
         run: |
           sudo apt-get update -qq
@@ -86,6 +88,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Run cloud unit tests and Robolectric UI preview
+        if: ${{ inputs.mode != 'apk-only' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -164,8 +167,11 @@ jobs:
           fi
 
       - name: Build Performance APK (optional)
-        if: ${{ inputs.build_apk == true }}
-        run: ./gradlew :app:assemblePerformance --console=plain
+        if: ${{ inputs.build_apk == true || inputs.mode == 'apk-only' }}
+        shell: bash
+        run: |
+          ./gradlew --stop || true
+          ./gradlew :app:assemblePerformance -Dkotlin.daemon.jvmargs="-Xmx5g -XX:+UseParallelGC" -Pkotlin.daemon.jvmargs="-Xmx5g -XX:+UseParallelGC" --console=plain
 
       - name: Write verification summary
         if: ${{ always() }}
@@ -238,7 +244,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Performance APK
-        if: ${{ inputs.build_apk == true }}
+        if: ${{ inputs.build_apk == true || inputs.mode == 'apk-only' }}
         uses: actions/upload-artifact@v4
         with:
           name: cloud-performance-apk
@@ -247,7 +253,7 @@ jobs:
           retention-days: 7
 
       - name: Publish Performance APK to GitHub Releases
-        if: ${{ inputs.build_apk == true && github.repository == 'wxz1844113521-lab/MoRead' }}
+        if: ${{ (inputs.build_apk == true || inputs.mode == 'apk-only') && github.repository == 'wxz1844113521-lab/MoRead' }}
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_RELEASE_TAG: ${{ inputs.release_tag || '' }}

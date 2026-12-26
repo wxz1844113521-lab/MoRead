@@ -192,7 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_disp.add_argument(
         "--mode",
         default="changed-and-preview",
-        choices=["changed-and-preview", "ui-preview-only", "filtered-tests", "full-unit-tests"],
+        choices=["changed-and-preview", "ui-preview-only", "filtered-tests", "full-unit-tests", "apk-only"],
     )
     p_disp.add_argument("--test-filter", default="")
     p_disp.add_argument("--preview-test", default="")
