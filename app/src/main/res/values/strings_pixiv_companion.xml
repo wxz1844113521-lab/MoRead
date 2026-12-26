@@ -1,0 +1,59 @@
+<resources>
+    <!-- Pixiv 伴读配图（Phase 1 MVP） -->
+    <string name="pixiv_provider_name">Pixiv 伴读</string>
+    <string name="pixiv_provider_desc">按小说分镜智能检索 Pixiv 插画，默认直连，支持候选池秒切</string>
+    <string name="pixiv_model_catalog_none">Pixiv 伴读无需填写模型名称</string>
+
+    <string name="pixiv_section_connection">连接与账号</string>
+    <string name="pixiv_proxy_url_label">代理地址（可选，留空走直连）</string>
+    <string name="pixiv_proxy_url_hint">兼容 proxy-pixiv，例如 http://127.0.0.1:8787；留空则直连 Pixiv Web Ajax API</string>
+    <string name="pixiv_cookie_label">PHPSESSID（可选）</string>
+    <string name="pixiv_cookie_hint">仅加密保存在本机，用于 R-18、收藏、关注画师与热门排序；绝不写入日志或诊断导出</string>
+    <string name="pixiv_cookie_saved">已保存 PHPSESSID（%1$s）</string>
+    <string name="pixiv_cookie_missing">未配置 PHPSESSID（仅限全年龄直连）</string>
+    <string name="pixiv_cookie_clear">清除</string>
+    <string name="pixiv_check_btn">检测连通 / 账号状态</string>
+    <string name="pixiv_checking">正在检测连通性…</string>
+    <string name="pixiv_check_direct_ok_guest">直连正常 · 未登录（仅全年龄）</string>
+    <string name="pixiv_check_direct_ok_user">直连正常 · 已登录：%1$s（UID %2$s）</string>
+    <string name="pixiv_check_proxy_ok_guest">代理正常 · 未登录（仅全年龄）</string>
+    <string name="pixiv_check_proxy_ok_user">代理正常 · 已登录：%1$s（UID %2$s）</string>
+    <string name="pixiv_check_failed">检测失败：%1$s</string>
+
+    <string name="pixiv_section_source">取图与分级</string>
+    <string name="pixiv_fetch_mode_title">取图模式</string>
+    <string name="pixiv_fetch_tag_search">Tag 智能检索</string>
+    <string name="pixiv_fetch_bookmarks">仅我的收藏</string>
+    <string name="pixiv_fetch_followed">仅关注画师</string>
+    <string name="pixiv_fetch_discovery">仅发现页</string>
+
+    <string name="pixiv_rating_mode_title">内容分级</string>
+    <string name="pixiv_rating_safe">全年龄（safe）</string>
+    <string name="pixiv_rating_all">全部（all）</string>
+    <string name="pixiv_rating_r18">R-18</string>
+
+    <string name="pixiv_order_title">排序方式</string>
+    <string name="pixiv_order_date_d">最新</string>
+    <string name="pixiv_order_popular_d">热门</string>
+
+    <string name="pixiv_quality_boost_title">启用精品门槛</string>
+    <string name="pixiv_quality_boost_desc">检索时附加收藏数门槛标签，过滤低质量作品</string>
+    <string name="pixiv_quality_threshold_title">精品门槛档位</string>
+
+    <string name="pixiv_section_filter">提纯与过滤</string>
+    <string name="pixiv_ai_filter_title">AI 作品过滤</string>
+    <string name="pixiv_ai_all">全部</string>
+    <string name="pixiv_ai_hide">隐藏 AI</string>
+    <string name="pixiv_ai_only">仅看 AI</string>
+
+    <string name="pixiv_hide_manga_title">隐藏漫画</string>
+    <string name="pixiv_hide_ugoira_title">隐藏动图</string>
+    <string name="pixiv_scene_purify_title">纯空镜提纯</string>
+    <string name="pixiv_scene_purify_desc">背景镜头自动排除人物 Tag 并优先风景构图</string>
+    <string name="pixiv_cg_force_r18_title">亲密/CG 强制 R-18</string>
+    <string name="pixiv_cg_force_r18_desc">开启后若未配置有效 PHPSESSID，将直接报错且严禁降级为全年龄图</string>
+
+    <string name="pixiv_blocked_tags_label">黑名单 Tag（逗号分隔）</string>
+    <string name="pixiv_blocked_tags_hint">例如：漫画,4コマ,講座,R-18G</string>
+    <string name="pixiv_pool_hint">同条件结果在内存缓存为打乱候选池，阅读中点「重画」可零等待切到下一张</string>
+</resources>

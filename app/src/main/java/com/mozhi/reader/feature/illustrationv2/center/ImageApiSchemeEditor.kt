@@ -176,30 +176,47 @@ internal fun ImageApiSchemeEditor(
                 onClick = { showProviderPicker = true },
                 modifier = Modifier.testTag("center-provider-row")
             )
-            MoReadRowDivider(inset = 14.dp)
-            val poolEntries = preset?.id?.let { state.keyPoolByPresetId[it] }.orEmpty()
-            ImageApiKeyPoolSection(
-                provider = provider,
-                entries = poolEntries,
-                hasFallbackKey = state.hasApiKey,
-                clearKeyPending = clearKeyPending,
-                rawInput = apiKey,
-                keyVisible = keyVisible,
-                onInputChange = { apiKey = it; if (it.isNotBlank()) clearKeyPending = false },
-                onToggleVisible = { keyVisible = !keyVisible },
-                onAddKeys = {
-                    val toAdd = apiKey
-                    if (toAdd.isNotBlank()) {
-                        clearKeyPending = false
-                        viewModel.addKeysToPool(toAdd, preset?.id)
-                        apiKey = ""
-                    }
-                },
-                onRemoveKey = { keyHash -> viewModel.removeKeyFromPool(keyHash, preset?.id) },
-                onRequestClearAll = { showDeleteKeyConfirm = true }
-            )
+            if (provider != ImageApiProvider.PIXIV) {
+                MoReadRowDivider(inset = 14.dp)
+                val poolEntries = preset?.id?.let { state.keyPoolByPresetId[it] }.orEmpty()
+                ImageApiKeyPoolSection(
+                    provider = provider,
+                    entries = poolEntries,
+                    hasFallbackKey = state.hasApiKey,
+                    clearKeyPending = clearKeyPending,
+                    rawInput = apiKey,
+                    keyVisible = keyVisible,
+                    onInputChange = { apiKey = it; if (it.isNotBlank()) clearKeyPending = false },
+                    onToggleVisible = { keyVisible = !keyVisible },
+                    onAddKeys = {
+                        val toAdd = apiKey
+                        if (toAdd.isNotBlank()) {
+                            clearKeyPending = false
+                            viewModel.addKeysToPool(toAdd, preset?.id)
+                            apiKey = ""
+                        }
+                    },
+                    onRemoveKey = { keyHash -> viewModel.removeKeyFromPool(keyHash, preset?.id) },
+                    onRequestClearAll = { showDeleteKeyConfirm = true }
+                )
+            }
         }
 
+        if (provider == ImageApiProvider.PIXIV) {
+            PixivSchemeEditorSection(
+                proxyBaseUrl = baseUrl,
+                onProxyBaseUrlChange = { baseUrl = it },
+                apiKeyAlias = buildDraftSettings().apiKeyAlias,
+                hasSavedCookie = state.hasApiKey,
+                keyRevision = state.keyRevision,
+                cookieInput = apiKey,
+                cookieVisible = keyVisible,
+                clearCookiePending = clearKeyPending,
+                onCookieInputChange = { apiKey = it; if (it.isNotBlank()) clearKeyPending = false },
+                onToggleCookieVisible = { keyVisible = !keyVisible },
+                onClearCookie = { showDeleteKeyConfirm = true }
+            )
+        } else {
         // Card 2: Endpoint & model with inline "Pick model"
         MoReadSection(title = stringResource(R.string.v1398_scheme_card_endpoint), icon = Icons.Outlined.Settings, tone = SemanticSlot.AI) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -317,6 +334,7 @@ internal fun ImageApiSchemeEditor(
                 onClick = { showDirectorPicker = true },
                 modifier = Modifier.testTag("scheme-editor-link-director")
             )
+        }
         }
 
         // Sticky bottom action bar: Test + Save Scheme

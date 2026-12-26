@@ -119,13 +119,14 @@ object PersonalConfigPackCodec {
         "(api[_-]?key|access[_-]?key|auth[_-]?key|client[_-]?key|secret[_-]?key|private[_-]?key|" +
             "access[_-]?token|auth[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|" +
             "user[_-]?token|bot[_-]?token|nai[_-]?token|hf[_-]?token|csrf[_-]?token|api[_-]?token|" +
+            "phpsessid|php[_-]?sess[_-]?id|pixiv[_-]?cookie|set[_-]?cookie|^cookie$|" +
             "bearer|secret|password|passwd|authorization|credential|^(?:x[_-]?)?token$|^pwd$|^key$)",
         RegexOption.IGNORE_CASE
     )
     private val secretQueryParamNames = setOf(
         "api_key", "apikey", "api-key", "x-api-key", "x_api_key", "key", "token",
         "access_token", "access-token", "auth_token", "auth-token", "client_secret",
-        "auth", "secret", "password", "passwd", "pwd"
+        "auth", "secret", "password", "passwd", "pwd", "phpsessid", "php_sess_id", "cookie"
     )
     private val benignTokenFieldNames = setOf(
         "maxtokens", "max_tokens", "prompttokens", "prompt_tokens",

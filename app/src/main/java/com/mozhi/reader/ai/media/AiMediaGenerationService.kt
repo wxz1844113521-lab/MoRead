@@ -238,7 +238,7 @@ class AiMediaGenerationService @Inject constructor(
         }
         var request = imageConsistency.request(
             requestRecipe, resolved.client, bookId, planSettings = api, allowVibeTransfers = (inputImagePath == null)
-        ).copy(generation = actualRecipe.generation, redrawStrength = actualRecipe.editStrength ?: 0.6f)
+        ).copy(generation = actualRecipe.generation, redrawStrength = actualRecipe.editStrength ?: 0.6f, sourceText = cleanSource)
         val maskBytes = if (inputImagePath != null && !maskPath.isNullOrBlank()) {
             withContext(Dispatchers.IO) {
                 File(maskPath).takeIf { it.isFile && it.length() in 1..10L * 1024 * 1024 }?.readBytes()

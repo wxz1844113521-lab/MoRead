@@ -140,9 +140,17 @@ internal suspend fun saveSchemeDraftWithPool(
     if (clearKey) {
         SharedImageKeyPoolCoordinator.instance.resetTrips(poolStore.loadKeys(savedAlias))
         poolStore.clearPool(savedAlias)
+        if (settings.provider == com.mozhi.reader.core.media.ImageApiProvider.PIXIV) {
+            com.mozhi.reader.ai.client.PixivPoolCache.shared.clear()
+        }
         store.notePresetKeySeeded(saved.id)
     } else if (!newApiKey.isNullOrBlank()) {
-        val (updated, _) = poolStore.appendRawKeys(savedAlias, newApiKey)
+        val updated = if (settings.provider == com.mozhi.reader.core.media.ImageApiProvider.PIXIV) {
+            com.mozhi.reader.ai.client.PixivPoolCache.shared.clear()
+            poolStore.saveKeys(savedAlias, listOf(newApiKey.trim()))
+        } else {
+            poolStore.appendRawKeys(savedAlias, newApiKey).first
+        }
         SharedImageKeyPoolCoordinator.instance.resetTrips(updated)
         store.notePresetKeySeeded(saved.id)
     }

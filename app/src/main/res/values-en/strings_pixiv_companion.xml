@@ -1,0 +1,59 @@
+<resources>
+    <!-- Pixiv Companion Illustration (Phase 1 MVP) -->
+    <string name="pixiv_provider_name">Pixiv Companion</string>
+    <string name="pixiv_provider_desc">Matches Pixiv illustrations from story scenes, direct by default with instant pool cycling</string>
+    <string name="pixiv_model_catalog_none">Pixiv Companion does not require a model name</string>
+
+    <string name="pixiv_section_connection">Connection &amp; Account</string>
+    <string name="pixiv_proxy_url_label">Proxy URL (optional, blank for direct)</string>
+    <string name="pixiv_proxy_url_hint">Compatible with proxy-pixiv (e.g. http://127.0.0.1:8787); leave blank for direct Pixiv Web Ajax API</string>
+    <string name="pixiv_cookie_label">PHPSESSID (optional)</string>
+    <string name="pixiv_cookie_hint">Stored encrypted locally for R-18, bookmarks, followed artists, and popular sort; never logged or exported</string>
+    <string name="pixiv_cookie_saved">PHPSESSID saved (%1$s)</string>
+    <string name="pixiv_cookie_missing">No PHPSESSID configured (safe direct mode only)</string>
+    <string name="pixiv_cookie_clear">Clear</string>
+    <string name="pixiv_check_btn">Check Connection / Account</string>
+    <string name="pixiv_checking">Checking connection…</string>
+    <string name="pixiv_check_direct_ok_guest">Direct OK · Not signed in (safe only)</string>
+    <string name="pixiv_check_direct_ok_user">Direct OK · Signed in: %1$s (UID %2$s)</string>
+    <string name="pixiv_check_proxy_ok_guest">Proxy OK · Not signed in (safe only)</string>
+    <string name="pixiv_check_proxy_ok_user">Proxy OK · Signed in: %1$s (UID %2$s)</string>
+    <string name="pixiv_check_failed">Check failed: %1$s</string>
+
+    <string name="pixiv_section_source">Source &amp; Rating</string>
+    <string name="pixiv_fetch_mode_title">Fetch Mode</string>
+    <string name="pixiv_fetch_tag_search">Smart Tag Search</string>
+    <string name="pixiv_fetch_bookmarks">Bookmarks Only</string>
+    <string name="pixiv_fetch_followed">Followed Artists Only</string>
+    <string name="pixiv_fetch_discovery">Discovery Only</string>
+
+    <string name="pixiv_rating_mode_title">Rating</string>
+    <string name="pixiv_rating_safe">Safe</string>
+    <string name="pixiv_rating_all">All</string>
+    <string name="pixiv_rating_r18">R-18</string>
+
+    <string name="pixiv_order_title">Sort Order</string>
+    <string name="pixiv_order_date_d">Latest</string>
+    <string name="pixiv_order_popular_d">Popular</string>
+
+    <string name="pixiv_quality_boost_title">Quality Threshold</string>
+    <string name="pixiv_quality_boost_desc">Append bookmark threshold tag to filter low-quality works</string>
+    <string name="pixiv_quality_threshold_title">Threshold Tier</string>
+
+    <string name="pixiv_section_filter">Purification &amp; Filters</string>
+    <string name="pixiv_ai_filter_title">AI Works Filter</string>
+    <string name="pixiv_ai_all">All</string>
+    <string name="pixiv_ai_hide">Hide AI</string>
+    <string name="pixiv_ai_only">Only AI</string>
+
+    <string name="pixiv_hide_manga_title">Hide Manga</string>
+    <string name="pixiv_hide_ugoira_title">Hide Ugoira</string>
+    <string name="pixiv_scene_purify_title">Empty Scene Purification</string>
+    <string name="pixiv_scene_purify_desc">Exclude character tags and boost scenery tags for background shots</string>
+    <string name="pixiv_cg_force_r18_title">Force R-18 for Intimate/CG</string>
+    <string name="pixiv_cg_force_r18_desc">If enabled without a valid PHPSESSID, requests fail explicitly instead of downgrading to safe</string>
+
+    <string name="pixiv_blocked_tags_label">Blocked Tags (comma-separated)</string>
+    <string name="pixiv_blocked_tags_hint">e.g. manga,4koma,R-18G</string>
+    <string name="pixiv_pool_hint">Same-query results are cached as a shuffled pool; tapping Redraw cycles instantly to the next artwork</string>
+</resources>

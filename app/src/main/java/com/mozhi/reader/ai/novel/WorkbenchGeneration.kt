@@ -52,7 +52,7 @@ internal fun com.mozhi.reader.core.database.entity.NovelWorkbenchTaskEntity.forC
 
 /** Matches the pixel alignment applied by the actual provider client, before user confirmation. */
 internal fun ImageApiSettings.workbenchSize(requested: String): String {
-    if (provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK)) return ""
+    if (provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK, ImageApiProvider.PIXIV)) return ""
     val raw = requested.ifBlank { effectiveSize }
     val parts = raw.lowercase().split('x', '×')
     val width = parts.getOrNull(0)?.trim()?.toIntOrNull()?.takeIf { it > 0 } ?: return ""

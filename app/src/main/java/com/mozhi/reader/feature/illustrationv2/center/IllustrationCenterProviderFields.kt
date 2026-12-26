@@ -64,7 +64,8 @@ internal val providerChoices = listOf(
     ImageApiProvider.GEMINI,
     ImageApiProvider.GROK,
     ImageApiProvider.SD_WEBUI,
-    ImageApiProvider.COMFYUI
+    ImageApiProvider.COMFYUI,
+    ImageApiProvider.PIXIV
 )
 
 @StringRes
@@ -76,6 +77,7 @@ internal fun providerNameRes(provider: ImageApiProvider): Int = when (provider) 
     ImageApiProvider.GROK -> R.string.multiprovider_center_provider_grok
     ImageApiProvider.SD_WEBUI -> R.string.multiprovider_center_provider_sd_webui
     ImageApiProvider.COMFYUI -> R.string.multiprovider_center_provider_comfyui
+    ImageApiProvider.PIXIV -> R.string.pixiv_provider_name
 }
 
 @StringRes
@@ -87,6 +89,7 @@ internal fun providerDescRes(provider: ImageApiProvider): Int = when (provider) 
     ImageApiProvider.GROK -> R.string.multiprovider_center_provider_grok_desc
     ImageApiProvider.SD_WEBUI -> R.string.multiprovider_center_provider_sd_webui_desc
     ImageApiProvider.COMFYUI -> R.string.multiprovider_center_provider_comfyui_desc
+    ImageApiProvider.PIXIV -> R.string.pixiv_provider_desc
 }
 
 /** Compact provider chooser shown by the「＋ 新建」action; picking one creates a scheme with a suggested name. */

@@ -12,9 +12,10 @@ import kotlinx.serialization.Serializable
  * - GEMINI：Google Gemini 原生 `:generateContent`
  * - GROK：xAI Grok `/images/generations`
  * - COMFYUI：本地 ComfyUI `/prompt` + `/history` 轮询
+ * - PIXIV：Pixiv 伴读配图（默认直连 Web Ajax API，可选 proxy-pixiv 独立代理）
  */
 enum class ImageApiProvider {
-    OPENAI_IMAGES, OPENAI_CHAT, NOVELAI, SD_WEBUI, GEMINI, GROK, COMFYUI
+    OPENAI_IMAGES, OPENAI_CHAT, NOVELAI, SD_WEBUI, GEMINI, GROK, COMFYUI, PIXIV
 }
 
 fun ImageApiProvider.defaultBaseUrl(): String = when (this) {
@@ -24,13 +25,14 @@ fun ImageApiProvider.defaultBaseUrl(): String = when (this) {
     ImageApiProvider.GEMINI -> "https://generativelanguage.googleapis.com/v1beta"
     ImageApiProvider.GROK -> "https://api.x.ai/v1"
     ImageApiProvider.COMFYUI -> "http://127.0.0.1:8188"
+    ImageApiProvider.PIXIV -> ""
 }
 
 fun ImageApiProvider.defaultModel(): String = when (this) {
     ImageApiProvider.OPENAI_IMAGES, ImageApiProvider.OPENAI_CHAT -> "gpt-image-1"
     ImageApiProvider.NOVELAI -> "nai-diffusion-4-5-full"
     // SD-WebUI 的 checkpoint 与 ComfyUI 的模型都在工作流里，留空即用服务端当前设置。
-    ImageApiProvider.SD_WEBUI, ImageApiProvider.COMFYUI -> ""
+    ImageApiProvider.SD_WEBUI, ImageApiProvider.COMFYUI, ImageApiProvider.PIXIV -> ""
     ImageApiProvider.GEMINI -> "gemini-2.5-flash-image"
     ImageApiProvider.GROK -> "grok-imagine-image"
 }
@@ -41,8 +43,8 @@ fun ImageApiProvider.sizeOptions(): List<String> = when (this) {
     ImageApiProvider.NOVELAI -> listOf("832x1216", "1216x832", "1024x1024", "1024x1536", "1536x1024")
     ImageApiProvider.SD_WEBUI, ImageApiProvider.COMFYUI ->
         listOf("832x1216", "1216x832", "1024x1024", "1024x1536", "1536x1024")
-    // Gemini 与 Grok 用宽高比 + 分辨率档位，不传像素尺寸。
-    ImageApiProvider.GEMINI, ImageApiProvider.GROK -> emptyList()
+    // Gemini / Grok 用宽高比 + 分辨率档位，Pixiv 按原图比例，均不传像素尺寸。
+    ImageApiProvider.GEMINI, ImageApiProvider.GROK, ImageApiProvider.PIXIV -> emptyList()
 }
 
 /** Gemini / Grok 的宽高比；auto 表示交给模型决定。 */
@@ -67,15 +69,15 @@ fun ImageApiProvider.samplerOptions(): List<String> = when (this) {
     else -> emptyList()
 }
 
-/** 本地服务（SD-WebUI / ComfyUI）允许不填 Key。 */
+/** 本地服务（SD-WebUI / ComfyUI）与 Pixiv 全年龄直连允许不填 Key/Cookie。 */
 fun ImageApiProvider.requiresApiKey(): Boolean = when (this) {
-    ImageApiProvider.SD_WEBUI, ImageApiProvider.COMFYUI -> false
+    ImageApiProvider.SD_WEBUI, ImageApiProvider.COMFYUI, ImageApiProvider.PIXIV -> false
     else -> true
 }
 
-/** 模型名必填的服务商；本地工作流类留空即可。 */
+/** 模型名必填的服务商；本地工作流与 Pixiv 伴读留空即可。 */
 fun ImageApiProvider.requiresModel(): Boolean = when (this) {
-    ImageApiProvider.SD_WEBUI, ImageApiProvider.COMFYUI -> false
+    ImageApiProvider.SD_WEBUI, ImageApiProvider.COMFYUI, ImageApiProvider.PIXIV -> false
     else -> true
 }
 
@@ -169,8 +171,8 @@ data class ImageApiSettings(
         get() = activePresetId?.let(ImageApiSettingsStore::presetApiKeyAlias)
             ?: ImageApiSettingsStore.apiKeyAlias(provider)
     val configured: Boolean
-        get() = baseUrl.isNotBlank() && (model.isNotBlank() || !provider.requiresModel() ||
-            (provider == ImageApiProvider.OPENAI_IMAGES && baseUrl.trimEnd('/').endsWith("/images/generations")))
+        get() = provider == ImageApiProvider.PIXIV || (baseUrl.isNotBlank() && (model.isNotBlank() || !provider.requiresModel() ||
+            (provider == ImageApiProvider.OPENAI_IMAGES && baseUrl.trimEnd('/').endsWith("/images/generations"))))
 
     val effectiveSize: String
         get() {

@@ -440,6 +440,7 @@ class ImageConsistencyRepository @Inject constructor(
         }
         return ImageRequest(prompt, characterPrompts, negative, refs, recipe.seed, recipe.size, generation = recipe.generation,
             characterCenters = assembled.characterCenters, vibeTransfers = vibeTransfers, characterNegativePrompts = characterNegatives,
+            nsfw = recipe.nsfw, purpose = recipe.purpose,
             evidence = CharacterAnchorResolver.appendEvidence(requestEvidence(recipe, converted, assembled.prompt), anchorRes),
             preparation = PromptPreparationReport(sourceLength = recipe.evidence.firstOrNull { it.kind == ImageEvidenceKind.Passage }?.value?.length ?: 0,
                 plannerInputLimit = MAX_PLANNER_SOURCE_CHARS,

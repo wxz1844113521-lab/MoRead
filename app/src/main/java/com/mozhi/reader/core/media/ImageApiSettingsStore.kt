@@ -47,6 +47,21 @@ class ImageApiSettingsStore @Inject constructor(
         readGenerationDispatchSettings(it)
     }
 
+    val pixivCompanionSettings: Flow<PixivCompanionSettings> = dataStore.data.map {
+        PixivCompanionSettings.readFrom(it)
+    }
+
+    suspend fun currentPixivCompanionSettings(): PixivCompanionSettings =
+        pixivCompanionSettings.first()
+
+    suspend fun updatePixivCompanionSettings(
+        transform: (PixivCompanionSettings) -> PixivCompanionSettings
+    ) {
+        dataStore.edit { prefs ->
+            PixivCompanionSettings.writeTo(prefs, transform(PixivCompanionSettings.readFrom(prefs)))
+        }
+    }
+
     /**
      * Moves the old shared key into the active provider alias, infers the legacy selected preset
      * once, and keeps backfilling legacy provider keys into presets that never received their own
@@ -603,6 +618,7 @@ class ImageApiSettingsStore @Inject constructor(
                 ImageApiProvider.GEMINI -> "Gemini"
                 ImageApiProvider.GROK -> "Grok"
                 ImageApiProvider.COMFYUI -> "ComfyUI"
+                ImageApiProvider.PIXIV -> "Pixiv 伴读"
             }
             val prefix = "$providerName 方案"
             val existingNumbers = presets.asSequence()

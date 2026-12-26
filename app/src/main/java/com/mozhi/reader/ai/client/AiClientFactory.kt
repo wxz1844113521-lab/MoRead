@@ -196,7 +196,7 @@ class AiClientFactory @Inject constructor(
     ): ResolvedImageGeneration = buildImageGenerationWithKey(
         imageApiSettingsStore, apiKeyStore, presetId, apiKeyOverride, keySlotHash, fastFailOnRateLimit,
         request, fallbackResolved,
-        { cfg, key, exact, ff -> standaloneImageGeneration(cfg, key, exactPrompts = exact, fastFailOnRateLimit = ff) },
+        { cfg, key, exact, ff -> standaloneImageGeneration(cfg, key, exactPrompts = exact, fastFailOnRateLimit = ff, pixivSettings = if (cfg.provider == ImageApiProvider.PIXIV) imageApiSettingsStore.currentPixivCompanionSettings() else null) },
         { cfg, exact -> imageGenerationFromAssignedModel(cfg, exactPrompts = exact) }
     )
     /** The caller has already verified the saved configuration hash. Keys remain in encrypted storage. */
@@ -210,28 +210,18 @@ class AiClientFactory @Inject constructor(
         if (!config.configured) return imageGenerationFromAssignedModel(config, exactPrompts = true)
         val key = keyPoolStore().loadKeys(config.apiKeyAlias).firstOrNull().orEmpty()
         if (config.provider.requiresApiKey() && key.isBlank()) throw AiClientException.MissingKey("Image preset")
-        return standaloneImageGeneration(config, key, exactPrompts = true)
+        return standaloneImageGeneration(config, key, exactPrompts = true, pixivSettings = if (config.provider == ImageApiProvider.PIXIV) imageApiSettingsStore.currentPixivCompanionSettings() else null)
     }
 
     private suspend fun imageGeneration(config: ImageApiSettings, includeLegacyFixedPrompts: Boolean = false): ResolvedImageGeneration {
         if (config.configured) {
-            if (config.provider == ImageApiProvider.COMFYUI) {
-                throw AiClientException.Unsupported(
-                    "ComfyUI 生图当前暂未支持；请改用 OpenAI 兼容、NovelAI、SD-WebUI、Gemini 或 Grok"
-                )
-            }
+            if (config.provider == ImageApiProvider.COMFYUI) throw AiClientException.Unsupported("ComfyUI 生图当前暂未支持；请改用 OpenAI 兼容、NovelAI、SD-WebUI、Gemini、Grok 或 Pixiv")
             val savedKey = keyPoolStore().loadKeys(config.apiKeyAlias).firstOrNull()
-            val apiKey = if (config.provider.requiresApiKey()) {
-                savedKey?.takeIf(String::isNotBlank)
-                    ?: throw AiClientException.MissingKey("生图 API")
-            } else {
-                savedKey.orEmpty()
-            }
-            return standaloneImageGeneration(config, apiKey, includeLegacyFixedPrompts = includeLegacyFixedPrompts)
+            val apiKey = if (config.provider.requiresApiKey()) savedKey?.takeIf(String::isNotBlank) ?: throw AiClientException.MissingKey("生图 API") else savedKey.orEmpty()
+            val pixivCfg = if (config.provider == ImageApiProvider.PIXIV) imageApiSettingsStore.currentPixivCompanionSettings() else null
+            return standaloneImageGeneration(config, apiKey, includeLegacyFixedPrompts = includeLegacyFixedPrompts, pixivSettings = pixivCfg)
         }
-        if (config.activePresetId != null) {
-            throw AiClientException.NotConfigured("生图方案")
-        }
+        if (config.activePresetId != null) throw AiClientException.NotConfigured("生图方案")
         return imageGenerationFromAssignedModel(config, includeLegacyFixedPrompts = includeLegacyFixedPrompts)
     }
 
@@ -263,13 +253,11 @@ class AiClientFactory @Inject constructor(
         apiKey: String,
         exactPrompts: Boolean = false,
         includeLegacyFixedPrompts: Boolean = false,
-        fastFailOnRateLimit: Boolean = false
+        fastFailOnRateLimit: Boolean = false,
+        pixivSettings: com.mozhi.reader.core.media.PixivCompanionSettings? = null
     ): ResolvedImageGeneration {
-        if (config.provider == ImageApiProvider.COMFYUI) {
-            throw AiClientException.Unsupported(
-                "ComfyUI 生图当前暂未支持；请改用 OpenAI 兼容、NovelAI、SD-WebUI、Gemini 或 Grok"
-            )
-        }
+        if (config.provider == ImageApiProvider.PIXIV) return PixivImageClient.resolveForFactory(config, apiKey, pixivSettings ?: com.mozhi.reader.core.media.PixivCompanionSettings(), imageHttpClient)
+        if (config.provider == ImageApiProvider.COMFYUI) throw AiClientException.Unsupported("ComfyUI 生图当前暂未支持；请改用 OpenAI 兼容、NovelAI、SD-WebUI、Gemini、Grok 或 Pixiv")
         if (config.provider == ImageApiProvider.NOVELAI ||
             isNovelAiDialectModel(config.model)) {
             return ResolvedImageGeneration(
