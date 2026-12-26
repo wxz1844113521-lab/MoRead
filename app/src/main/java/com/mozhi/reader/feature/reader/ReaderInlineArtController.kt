@@ -383,14 +383,17 @@ class ReaderInlineArtController @Inject constructor(
             novelAiV5 = ComicPanelPromptSupport.isNovelAiV5(settings)
         )
 
-    private suspend fun activeBookStylePreset(bookId: Long): StylePreset? =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    private suspend fun activeBookStylePreset(bookId: Long): StylePreset? {
+        val dir = runCatching { context.filesDir }.getOrNull() ?: return null
+        val dirPath = runCatching { dir.path }.getOrNull().orEmpty()
+        if (dirPath.isBlank()) return null
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
-                val dir = context.filesDir ?: return@runCatching null
                 val file = File(dir, "nai-vision/style-presets-v1.json")
                 if (!file.isFile) null else StylePresetStore(file).activeStyleForBook(bookId)
             }.getOrNull()
         }
+    }
 
     private suspend fun generateAndReplace(
         bookId: Long,
