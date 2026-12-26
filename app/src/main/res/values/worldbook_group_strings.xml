@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 世界书分组管理与整本导入 -->
+    <string name="worldbook_create_action">新建世界书</string>
+    <string name="worldbook_create_title">新建世界书</string>
+    <string name="worldbook_rename_title">重命名世界书</string>
+    <string name="worldbook_name_label">世界书名称</string>
+    <string name="worldbook_name_placeholder">例如：仙侠服化道、赛博场景设定</string>
+    <string name="worldbook_unnamed">未命名世界书</string>
+    <string name="worldbook_standalone_title">独立设定</string>
+    <string name="worldbook_standalone_summary">启用 %1$d / 共 %2$d 条 · 未归属世界书</string>
+    <string name="worldbook_group_summary">启用 %1$d / 共 %2$d 条 · 蓝灯 %3$d · 绿灯 %4$d</string>
+    <string name="worldbook_group_disabled_summary">整本已停用 · 共 %1$d 条（保留各条原开关）</string>
+    <string name="worldbook_empty_group">这本世界书还没有条目，点击下方「新增条目」添加。</string>
+    <string name="worldbook_add_entry">新增条目</string>
+    <string name="worldbook_enable_all_entries">全部启用条目</string>
+    <string name="worldbook_disable_all_entries">全部停用条目</string>
+    <string name="worldbook_rename">重命名世界书</string>
+    <string name="worldbook_delete">删除整本世界书</string>
+    <string name="worldbook_delete_title">删除世界书？</string>
+    <string name="worldbook_delete_message">将删除「%1$s」及其中的 %2$d 条设定，此操作无法撤销。</string>
+    <string name="worldbook_import_whole_title">导入整本世界书</string>
+    <string name="worldbook_import_whole_desc">整本世界书将作为一个分组完整导入，保留每条原本的开关状态与蓝/绿灯触发规则；导入后可随时开关整本或单条。</string>
+    <string name="worldbook_import_stats">共 %1$d 条 · 蓝灯常驻 %2$d · 绿灯触发 %3$d · 原启用 %4$d / 停用 %5$d</string>
+    <string name="worldbook_import_start_disabled">导入后先暂停整本世界书（方便先挑条目开关）</string>
+    <string name="worldbook_import_whole_confirm">整本导入（%1$d 条）</string>
+    <string name="worldbook_import_preview_header">条目预览（全部导入，保留原状态）</string>
+    <string name="worldbook_import_entry_enabled_tag">原启用</string>
+    <string name="worldbook_import_entry_disabled_tag">原停用</string>
+    <string name="worldbook_light_blue">蓝灯</string>
+    <string name="worldbook_light_green">绿灯</string>
+    <string name="worldbook_light_toggle_cd">切换常驻蓝灯与关键词绿灯</string>
+    <string name="worldbook_filter_constant">蓝灯常驻</string>
+    <string name="worldbook_filter_triggered">绿灯触发</string>
+    <string name="worldbook_search_hint">搜索世界书名、条目标题、触发词或内容</string>
+    <string name="worldbook_no_results">没有符合筛选条件的世界书或条目</string>
+    <string name="worldbook_field_group">所属世界书</string>
+    <string name="worldbook_field_recursion_section">递归触发控制</string>
+    <string name="worldbook_field_prevent_recursion">不触发其他条目（禁止向下递归）</string>
+    <string name="worldbook_field_exclude_recursion">仅正文触发（不响应其他条目递归）</string>
+    <string name="worldbook_notice_created">已新建世界书</string>
+    <string name="worldbook_notice_imported">已整本导入「%1$s」（共 %2$d 条）</string>
+    <string name="worldbook_notice_renamed">已重命名世界书</string>
+    <string name="worldbook_notice_deleted">已删除世界书</string>
+    <string name="worldbook_notice_toggled">已更新世界书状态</string>
+    <string name="worldbook_more_actions">更多世界书操作</string>
+    <string name="worldbook_expand_cd">展开或收起世界书</string>
+    <string name="worldbook_entry_no_keys">绿灯 · 未设触发词</string>
+</resources>

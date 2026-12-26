@@ -110,6 +110,43 @@ class LoreMatcherTest {
         assertTrue(LoreMatcher.validate(entries).single().contains("正则无效"))
     }
 
+    @Test fun recursiveMatchChainsEntriesAndRespectsPreventAndExcludeFlags() {
+        val entries = listOf(
+            entry("a", order = 1, keys = listOf("长剑"), content = "青云宗制式佩剑"),
+            entry("b", order = 2, keys = listOf("青云宗"), content = "白衣剑修制服"),
+            entry("c", order = 3, keys = listOf("白衣剑修"), content = "银丝云纹发冠"),
+            entry("excluded", order = 4, keys = listOf("青云宗"), content = "仅正文触发", excludeRecursion = true),
+            entry("stopped-parent", order = 5, keys = listOf("长剑"), content = "暗影徽记", preventRecursion = true),
+            entry("stopped-child", order = 6, keys = listOf("暗影徽记"), content = "不会被父条目递归触发")
+        )
+
+        val hits = LoreMatcher.match(entries, selection = "他拔出长剑")
+
+        assertEquals(listOf("a", "b", "c", "stopped-parent"), hits.triggered.map { it.id })
+        assertFalse(hits.triggered.first { it.id == "a" }.matchedByRecursion)
+        assertTrue(hits.triggered.first { it.id == "b" }.matchedByRecursion)
+        assertTrue(hits.triggered.first { it.id == "c" }.matchedByRecursion)
+        assertFalse(hits.triggered.any { it.id == "excluded" })
+        assertFalse(hits.triggered.any { it.id == "stopped-child" })
+
+        val noRecursion = LoreMatcher.match(entries, selection = "他拔出长剑", maxRecursionDepth = 0)
+        assertEquals(listOf("a", "stopped-parent"), noRecursion.triggered.map { it.id })
+    }
+
+    @Test fun constantEntriesCanTriggerRecursivelyAndCyclesTerminateSafely() {
+        val entries = listOf(
+            entry("const-1", order = 1, content = "故事发生在霜雪城", isConstant = true),
+            entry("cycle-a", order = 2, keys = listOf("霜雪城", "回路乙"), content = "城中矗立回路甲高塔"),
+            entry("cycle-b", order = 3, keys = listOf("回路甲"), content = "回路乙铭文闪烁")
+        )
+
+        val hits = LoreMatcher.match(entries, selection = "无关键词正文")
+
+        assertEquals(listOf("const-1"), hits.constant.map { it.id })
+        assertEquals(listOf("cycle-a", "cycle-b"), hits.triggered.map { it.id })
+        assertTrue(hits.triggered.all { it.matchedByRecursion })
+    }
+
     private fun entry(
         id: String,
         title: String = id,
@@ -120,7 +157,9 @@ class LoreMatcherTest {
         useRegex: Boolean = false,
         content: String,
         isConstant: Boolean = false,
-        enabled: Boolean = true
+        enabled: Boolean = true,
+        preventRecursion: Boolean = false,
+        excludeRecursion: Boolean = false
     ) = LoreEntry(
         id = id,
         title = title,
@@ -133,6 +172,8 @@ class LoreMatcherTest {
         selectiveLogic = selectiveLogic,
         useRegex = useRegex,
         order = order,
-        content = content
+        content = content,
+        preventRecursion = preventRecursion,
+        excludeRecursion = excludeRecursion
     )
 }

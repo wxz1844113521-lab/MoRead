@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.lorebook.isEffectivelyEnabled
 import com.mozhi.reader.core.director.DirectorPresetFile
 import com.mozhi.reader.core.director.StDirectorPresetFile
 import com.mozhi.reader.core.illustration.vision.effectivePixelSize
@@ -171,13 +172,28 @@ fun ImageGenSettingsScreen(
             lorePage = {
                 GlobalLoreSettingsPageContent(
                     entries = global.globalLore,
+                    worldbooks = global.globalWorldbooks,
                     busy = global.libraryBusy,
                     notice = global.libraryNotice,
                     noticeIsError = global.libraryNoticeIsError,
                     onSave = globalViewModel::saveGlobalLore,
                     onDelete = globalViewModel::deleteGlobalLore,
                     onToggle = globalViewModel::setGlobalLoreEnabled,
-                    onImport = globalViewModel::importGlobalLore
+                    onToggleConstant = globalViewModel::setGlobalLoreConstant,
+                    onImport = globalViewModel::importGlobalLore,
+                    onCreateWorldbook = globalViewModel::createGlobalWorldbook,
+                    onImportWorldbook = { payload ->
+                        globalViewModel.importGlobalWorldbook(
+                            name = payload.name,
+                            entries = payload.entries,
+                            description = payload.description,
+                            enabled = payload.enabled
+                        )
+                    },
+                    onToggleWorldbook = globalViewModel::setGlobalWorldbookEnabled,
+                    onToggleWorldbookEntries = globalViewModel::setGlobalWorldbookEntriesEnabled,
+                    onRenameWorldbook = globalViewModel::renameGlobalWorldbook,
+                    onDeleteWorldbook = globalViewModel::deleteGlobalWorldbook
                 )
             },
             promptModelSection = {
@@ -398,12 +414,15 @@ private fun ImageGenSettingsHome(
                 modifier = Modifier.testTag("image-gen-settings-director")
             )
             MoReadRowDivider()
+            val globalWbMap = remember(global.globalWorldbooks) {
+                global.globalWorldbooks.associateBy { it.id }
+            }
             MoReadRow(
                 icon = Icons.Outlined.Brush,
                 title = stringResource(R.string.v134_settings_lore_title),
                 subtitle = stringResource(
                     R.string.v134_settings_lore_summary,
-                    global.globalLore.count { it.enabled },
+                    global.globalLore.count { it.isEffectivelyEnabled(globalWbMap) },
                     global.globalLore.size
                 ),
                 onClick = { onOpenPage(ImageGenSettingsPage.LORE) },

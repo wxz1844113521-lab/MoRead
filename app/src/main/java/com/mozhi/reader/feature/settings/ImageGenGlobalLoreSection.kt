@@ -2,30 +2,23 @@ package com.mozhi.reader.feature.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,25 +26,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
-import com.mozhi.reader.ai.imports.StMacroHandling
-import com.mozhi.reader.ai.imports.StWorldbookImporter
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
+import com.mozhi.reader.ai.lorebook.LoreWorldbook
 import com.mozhi.reader.feature.illustrationv2.center.CenterBanner
 import com.mozhi.reader.feature.illustrationv2.center.LoreEntryDialog
+import com.mozhi.reader.feature.illustrationv2.center.WorldbookDeleteDialog
+import com.mozhi.reader.feature.illustrationv2.center.WorldbookGroupSection
+import com.mozhi.reader.feature.illustrationv2.center.WorldbookImportPayload
+import com.mozhi.reader.feature.illustrationv2.center.WorldbookNameDialog
+import com.mozhi.reader.feature.illustrationv2.center.matchesWorldbookFilter
+import com.mozhi.reader.feature.illustrationv2.center.readImportDisplayName
 import com.mozhi.reader.feature.illustrationv2.center.readImportText
 import com.mozhi.reader.ui.components.MoReadBlock
-import com.mozhi.reader.ui.components.MoReadBottomSheet
 import com.mozhi.reader.ui.components.MoReadRow
 import com.mozhi.reader.ui.components.MoReadRowDivider
 import com.mozhi.reader.ui.components.MoReadSection
@@ -61,7 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 全局「视觉设定集」子页：跨书常驻/触发设定，支持新增、编辑、启停与导入世界书。 */
+/** 全局「视觉设定集」子页：按世界书分组管理、整本导入、蓝/绿灯快捷切换与独立设定兼容。 */
 @Composable
 internal fun GlobalLoreSettingsPageContent(
     entries: List<LoreEntry>,
@@ -71,22 +66,72 @@ internal fun GlobalLoreSettingsPageContent(
     onSave: (LoreEntry) -> Unit,
     onDelete: (String) -> Unit,
     onToggle: (String, Boolean) -> Unit,
-    onImport: (List<LoreEntry>) -> Unit
+    onImport: (List<LoreEntry>) -> Unit,
+    worldbooks: List<LoreWorldbook> = emptyList(),
+    onToggleConstant: (String, Boolean) -> Unit = { _, _ -> },
+    onCreateWorldbook: (String) -> Unit = {},
+    onImportWorldbook: ((WorldbookImportPayload) -> Unit)? = null,
+    onToggleWorldbook: (String, Boolean) -> Unit = { _, _ -> },
+    onToggleWorldbookEntries: (String, Boolean) -> Unit = { _, _ -> },
+    onRenameWorldbook: (String, String) -> Unit = { _, _ -> },
+    onDeleteWorldbook: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<LoreEntry?>(null) }
     var pendingDelete by remember { mutableStateOf<LoreEntry?>(null) }
-    var worldbookSource by remember { mutableStateOf<String?>(null) }
+    var pendingWorldbookImport by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var creatingWorldbook by remember { mutableStateOf(false) }
+    var renamingWorldbook by remember { mutableStateOf<LoreWorldbook?>(null) }
+    var pendingDeleteWorldbook by remember { mutableStateOf<LoreWorldbook?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("all") }
+    var expandedOverrides by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
 
     val worldbookPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) coroutineScope.launch {
-            runCatching { withContext(Dispatchers.IO) { context.readImportText(uri) } }
-                .onSuccess { text -> importError = null; worldbookSource = text }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.readImportText(uri) to context.readImportDisplayName(uri, "")
+                }
+            }
+                .onSuccess { pair -> importError = null; pendingWorldbookImport = pair }
                 .onFailure { importError = it.message ?: context.getString(R.string.st_import_invalid) }
         }
     }
+
+    val globalWorldbooks = remember(worldbooks) {
+        worldbooks.filter { it.scope == LoreScope.GLOBAL }
+            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+    }
+    val validWorldbookIds = remember(globalWorldbooks) { globalWorldbooks.mapTo(mutableSetOf()) { it.id } }
+    val entriesByWorldbook = remember(entries, validWorldbookIds) {
+        entries.filter { it.worldbookId != null && it.worldbookId in validWorldbookIds }
+            .groupBy { it.worldbookId!! }
+    }
+    val standaloneEntries = remember(entries, validWorldbookIds) {
+        entries.filter { it.worldbookId == null || it.worldbookId !in validWorldbookIds }
+    }
+
+    val query = search.trim()
+    val hasActiveFilter = query.isNotEmpty() || filter != "all"
+    val visibleWorldbooks = globalWorldbooks.mapNotNull { wb ->
+        val groupEntries = entriesByWorldbook[wb.id].orEmpty()
+        val matched = groupEntries.filter { it.matchesWorldbookFilter(query, filter, wb.name, wb.enabled) }
+        val titleMatches = query.isNotEmpty() && wb.name.contains(query, ignoreCase = true)
+        val keep = when {
+            !hasActiveFilter -> true
+            matched.isNotEmpty() -> true
+            titleMatches && filter == "all" -> true
+            filter == "disabled" && !wb.enabled -> true
+            else -> false
+        }
+        if (keep) Triple(wb, groupEntries, if (titleMatches && matched.isEmpty()) groupEntries else matched) else null
+    }
+    val visibleStandalone = standaloneEntries.filter { it.matchesWorldbookFilter(query, filter) }
+    val totalEmpty = globalWorldbooks.isEmpty() && entries.isEmpty()
+    val noResults = !totalEmpty && visibleWorldbooks.isEmpty() && visibleStandalone.isEmpty()
 
     Column(
         modifier = Modifier.fillMaxWidth().testTag("image-gen-lore-page-content"),
@@ -101,15 +146,6 @@ internal fun GlobalLoreSettingsPageContent(
             footer = stringResource(R.string.v134_lore_page_desc)
         ) {
             MoReadRow(
-                icon = Icons.Outlined.Add,
-                title = stringResource(R.string.v134_lore_add),
-                onClick = if (!busy) {
-                    { editing = newGlobalLoreEntry() }
-                } else null,
-                modifier = Modifier.testTag("global-lore-add")
-            )
-            MoReadRowDivider()
-            MoReadRow(
                 icon = Icons.Outlined.UploadFile,
                 title = stringResource(R.string.v134_lore_import),
                 onClick = if (!busy) {
@@ -120,8 +156,57 @@ internal fun GlobalLoreSettingsPageContent(
                 } else null,
                 modifier = Modifier.testTag("global-lore-import")
             )
-            if (entries.isEmpty()) {
-                MoReadRowDivider()
+            MoReadRowDivider()
+            MoReadRow(
+                icon = Icons.Outlined.CreateNewFolder,
+                title = stringResource(R.string.worldbook_create_action),
+                onClick = if (!busy) { { creatingWorldbook = true } } else null,
+                modifier = Modifier.testTag("global-worldbook-create")
+            )
+            MoReadRowDivider()
+            MoReadRow(
+                icon = Icons.Outlined.Add,
+                title = stringResource(R.string.v134_lore_add),
+                onClick = if (!busy) { { editing = newGlobalLoreEntry() } } else null,
+                modifier = Modifier.testTag("global-lore-add")
+            )
+        }
+
+        if (!totalEmpty) {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                textStyle = MaterialTheme.typography.bodyMedium,
+                placeholder = {
+                    Text(stringResource(R.string.worldbook_search_hint), style = MaterialTheme.typography.bodyMedium)
+                },
+                modifier = Modifier.fillMaxWidth().testTag("global-lore-search")
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "all" to stringResource(R.string.v135_book_lore_filter_all),
+                    "enabled" to stringResource(R.string.v135_book_lore_filter_enabled),
+                    "disabled" to stringResource(R.string.v135_book_lore_filter_disabled),
+                    "constant" to stringResource(R.string.worldbook_filter_constant),
+                    "triggered" to stringResource(R.string.worldbook_filter_triggered)
+                ).forEach { (key, label) ->
+                    FilterChip(
+                        selected = filter == key,
+                        onClick = { filter = key },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("global-lore-filter-$key")
+                    )
+                }
+            }
+        }
+
+        when {
+            totalEmpty -> MoReadSection(tone = SemanticSlot.KNOWLEDGE) {
                 MoReadBlock {
                     Text(
                         stringResource(R.string.v134_lore_empty),
@@ -131,42 +216,64 @@ internal fun GlobalLoreSettingsPageContent(
                     )
                 }
             }
-            entries.forEach { entry ->
-                MoReadRowDivider()
-                val badge = if (entry.isConstant) {
-                    stringResource(R.string.v134_lore_constant_badge)
-                } else {
-                    stringResource(R.string.v134_lore_trigger_badge, entry.keys.size)
+            noResults -> MoReadSection(tone = SemanticSlot.KNOWLEDGE) {
+                MoReadBlock {
+                    Text(
+                        stringResource(R.string.worldbook_no_results),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("global-lore-no-results")
+                    )
                 }
-                val preview = entry.content.replace(Regex("\\s+"), " ").trim().take(60)
-                MoReadRow(
-                    title = entry.title.ifBlank { stringResource(R.string.v134_lore_unnamed) },
-                    subtitle = if (preview.isBlank()) badge else "$badge · $preview",
-                    onClick = if (!busy) {
-                        { editing = entry }
-                    } else null,
-                    trailing = {
-                        Switch(
-                            checked = entry.enabled,
-                            onCheckedChange = { onToggle(entry.id, it) },
-                            enabled = !busy,
-                            modifier = Modifier.testTag("global-lore-enabled-${entry.id}")
-                        )
-                        IconButton(
-                            enabled = !busy,
-                            onClick = { pendingDelete = entry },
-                            modifier = Modifier.size(40.dp).testTag("global-lore-delete-${entry.id}")
-                        ) {
-                            Icon(
-                                Icons.Outlined.DeleteOutline,
-                                contentDescription = stringResource(R.string.visual_lore_delete_confirm),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+            }
+            else -> {
+                visibleWorldbooks.forEach { (wb, allGroupEntries, visibleGroupEntries) ->
+                    val isExpanded = if (hasActiveFilter) true else (expandedOverrides[wb.id] ?: (globalWorldbooks.size == 1))
+                    WorldbookGroupSection(
+                        worldbook = wb,
+                        allGroupEntries = allGroupEntries,
+                        visibleEntries = visibleGroupEntries,
+                        expanded = isExpanded,
+                        busy = busy,
+                        tagPrefix = "global",
+                        onToggleExpand = { expandedOverrides = expandedOverrides + (wb.id to !isExpanded) },
+                        onToggleWorldbook = { onToggleWorldbook(wb.id, it) },
+                        onAddEntry = { editing = newGlobalLoreEntry(worldbookId = wb.id) },
+                        onToggleAllEntries = { onToggleWorldbookEntries(wb.id, it) },
+                        onRename = { renamingWorldbook = wb },
+                        onDelete = { pendingDeleteWorldbook = wb },
+                        entryRow = { entry, groupEnabled ->
+                            GlobalLoreEntryRow(
+                                entry = entry,
+                                groupEnabled = groupEnabled,
+                                busy = busy,
+                                onEdit = { editing = entry },
+                                onToggle = { onToggle(entry.id, it) },
+                                onToggleConstant = { onToggleConstant(entry.id, !entry.isConstant) },
+                                onDelete = { pendingDelete = entry }
                             )
                         }
-                    },
-                    modifier = Modifier.testTag("global-lore-row-${entry.id}")
-                )
+                    )
+                }
+                if (visibleStandalone.isNotEmpty()) {
+                    MoReadSection(
+                        title = if (globalWorldbooks.isNotEmpty()) stringResource(R.string.worldbook_standalone_title) else null,
+                        tone = SemanticSlot.KNOWLEDGE
+                    ) {
+                        visibleStandalone.forEachIndexed { index, entry ->
+                            if (index > 0) MoReadRowDivider()
+                            GlobalLoreEntryRow(
+                                entry = entry,
+                                groupEnabled = true,
+                                busy = busy,
+                                onEdit = { editing = entry },
+                                onToggle = { onToggle(entry.id, it) },
+                                onToggleConstant = { onToggleConstant(entry.id, !entry.isConstant) },
+                                onDelete = { pendingDelete = entry }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -178,6 +285,7 @@ internal fun GlobalLoreSettingsPageContent(
             currentBookId = 0L,
             busy = busy,
             error = null,
+            worldbooks = globalWorldbooks,
             onDismiss = { if (!busy) editing = null },
             onSave = { updated ->
                 editing = null
@@ -206,129 +314,62 @@ internal fun GlobalLoreSettingsPageContent(
                 TextButton(
                     enabled = !busy,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    onClick = {
-                        pendingDelete = null
-                        onDelete(entry.id)
-                    },
+                    onClick = { pendingDelete = null; onDelete(entry.id) },
                     modifier = Modifier.testTag("global-lore-delete-confirm")
                 ) { Text(stringResource(R.string.visual_lore_delete_confirm)) }
             }
         )
     }
-    worldbookSource?.let { source ->
+    if (creatingWorldbook) {
+        WorldbookNameDialog(
+            title = stringResource(R.string.worldbook_create_title),
+            initialName = "",
+            busy = busy,
+            onDismiss = { creatingWorldbook = false },
+            onConfirm = { name -> creatingWorldbook = false; onCreateWorldbook(name) }
+        )
+    }
+    renamingWorldbook?.let { wb ->
+        WorldbookNameDialog(
+            title = stringResource(R.string.worldbook_rename_title),
+            initialName = wb.name,
+            busy = busy,
+            onDismiss = { renamingWorldbook = null },
+            onConfirm = { name -> renamingWorldbook = null; onRenameWorldbook(wb.id, name) }
+        )
+    }
+    pendingDeleteWorldbook?.let { wb ->
+        WorldbookDeleteDialog(
+            worldbook = wb,
+            entryCount = entriesByWorldbook[wb.id]?.size ?: 0,
+            busy = busy,
+            onDismiss = { pendingDeleteWorldbook = null },
+            onConfirm = { pendingDeleteWorldbook = null; onDeleteWorldbook(wb.id) }
+        )
+    }
+    pendingWorldbookImport?.let { (source, fileName) ->
         GlobalWorldbookImportSheet(
             source = source,
+            defaultFileName = fileName,
             busy = busy,
-            onDismiss = { if (!busy) worldbookSource = null },
-            onImport = { selected ->
-                worldbookSource = null
-                onImport(selected.map { it.copy(scope = LoreScope.GLOBAL, bookId = null) })
+            onDismiss = { if (!busy) pendingWorldbookImport = null },
+            onImportPayload = { payload ->
+                pendingWorldbookImport = null
+                if (onImportWorldbook != null) onImportWorldbook(payload) else onImport(payload.entries)
             }
         )
     }
 }
 
-private fun newGlobalLoreEntry(): LoreEntry {
+private fun newGlobalLoreEntry(worldbookId: String? = null): LoreEntry {
     val now = System.currentTimeMillis()
     return LoreEntry(
         id = "lore-${UUID.randomUUID()}",
         scope = LoreScope.GLOBAL,
         bookId = null,
+        worldbookId = worldbookId,
         content = "",
         createdAt = now,
         updatedAt = now
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GlobalWorldbookImportSheet(
-    source: String,
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onImport: (List<LoreEntry>) -> Unit
-) {
-    val parsed = remember(source) {
-        runCatching {
-            StWorldbookImporter.parse(
-                source,
-                scope = LoreScope.GLOBAL,
-                bookId = null,
-                macroHandling = StMacroHandling.KEEP_WITH_WARNING
-            )
-        }
-    }
-    val entries = parsed.getOrNull()?.entries.orEmpty()
-        .sortedWith(compareByDescending<LoreEntry> { it.isConstant }.thenBy { it.order }.thenBy { it.id })
-    var selectedIds by remember(source, entries) {
-        mutableStateOf(entries.filter { it.content.length <= 4_000 }.map { it.id }.toSet())
-    }
-    MoReadBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
-        Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .navigationBarsPadding().padding(horizontal = 8.dp).padding(bottom = 16.dp)
-                .testTag("global-lore-import-sheet"),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                stringResource(R.string.st_import_worldbook_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                stringResource(R.string.v134_lore_page_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            parsed.exceptionOrNull()?.let {
-                Text(it.message ?: stringResource(R.string.st_import_invalid),
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            parsed.getOrNull()?.warnings?.forEach {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-            }
-            Text(
-                stringResource(R.string.st_import_selected_count, selectedIds.size, entries.size),
-                style = MaterialTheme.typography.labelMedium
-            )
-            entries.forEach { entry ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = entry.id in selectedIds,
-                        enabled = !busy,
-                        onCheckedChange = { checked ->
-                            selectedIds = if (checked) selectedIds + entry.id else selectedIds - entry.id
-                        }
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            entry.title.ifBlank { stringResource(R.string.v134_lore_unnamed) },
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            entry.content.replace(Regex("\\s+"), " ").trim().take(80),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    enabled = !busy,
-                    modifier = Modifier.weight(1f).testTag("global-lore-import-cancel")
-                ) { Text(stringResource(R.string.common_cancel)) }
-                Button(
-                    onClick = { onImport(entries.filter { it.id in selectedIds }) },
-                    enabled = !busy && selectedIds.isNotEmpty() && parsed.isSuccess,
-                    modifier = Modifier.weight(1f).testTag("global-lore-import-confirm")
-                ) { Text(stringResource(R.string.i18n_cleanup_import)) }
-            }
-        }
-    }
 }

@@ -139,4 +139,35 @@ class StWorldbookImporterTest {
         assertTrue(message.contains("不包含可直接导入的静态世界书条目"))
         assertTrue(message.contains("不会执行任何脚本"))
     }
+
+    @Test fun extractsWorldbookNameRecursionFlagsAndDeduplicatesCollidingUids() {
+        val source = """
+            {
+              "name": "仙侠视觉世界书",
+              "description": "服装与场景",
+              "entries": [
+                {"uid": 1, "comment": "甲", "key": ["剑"], "preventRecursion": true, "excludeRecursion": 0, "disable": false, "content": "青锋剑"},
+                {"uid": 1, "comment": "乙", "key": ["塔"], "prevent_recursion": 0, "exclude_recursion": true, "disable": true, "content": "锁妖塔"}
+              ]
+            }
+        """.trimIndent()
+        val parsed = StWorldbookImporter.parse(source, scope = LoreScope.GLOBAL, defaultWorldbookName = "fallback")
+        assertEquals("仙侠视觉世界书", parsed.worldbookName)
+        assertEquals("服装与场景", parsed.description)
+        assertEquals(2, parsed.entries.size)
+        assertEquals(2, parsed.entries.map { it.id }.distinct().size)
+        assertTrue(parsed.entries[0].preventRecursion)
+        assertFalse(parsed.entries[0].excludeRecursion)
+        assertTrue(parsed.entries[0].enabled)
+        assertFalse(parsed.entries[1].preventRecursion)
+        assertTrue(parsed.entries[1].excludeRecursion)
+        assertFalse(parsed.entries[1].enabled)
+
+        val fallbackParsed = StWorldbookImporter.parse(
+            """{"entries":[{"uid":2,"comment":"丙","content":"月色"}]}""",
+            scope = LoreScope.GLOBAL,
+            defaultWorldbookName = "文件名兜底"
+        )
+        assertEquals("文件名兜底", fallbackParsed.worldbookName)
+    }
 }

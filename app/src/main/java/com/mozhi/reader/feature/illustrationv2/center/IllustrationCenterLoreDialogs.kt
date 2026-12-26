@@ -44,6 +44,7 @@ import com.mozhi.reader.ai.director.DirectorPreset
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreMatcher
 import com.mozhi.reader.ai.lorebook.LoreScope
+import com.mozhi.reader.ai.lorebook.LoreWorldbook
 import com.mozhi.reader.ai.lorebook.SelectiveLogic
 import com.mozhi.reader.ui.components.MoReadBottomSheet
 
@@ -55,11 +56,13 @@ internal fun LoreEntryDialog(
     busy: Boolean,
     error: String?,
     onDismiss: () -> Unit,
-    onSave: (LoreEntry) -> Unit
+    onSave: (LoreEntry) -> Unit,
+    worldbooks: List<LoreWorldbook> = emptyList()
 ) {
     var title by remember(entry.id) { mutableStateOf(entry.title) }
     var content by remember(entry.id) { mutableStateOf(entry.content) }
     var scope by remember(entry.id) { mutableStateOf(entry.scope) }
+    var worldbookId by remember(entry.id) { mutableStateOf(entry.worldbookId) }
     var isConstant by remember(entry.id) { mutableStateOf(entry.isConstant) }
     var enabled by remember(entry.id) { mutableStateOf(entry.enabled) }
     var keysText by remember(entry.id) { mutableStateOf(entry.keys.joinToString(", ")) }
@@ -67,9 +70,17 @@ internal fun LoreEntryDialog(
         mutableStateOf(entry.secondaryKeys.joinToString(", "))
     }
     var useRegex by remember(entry.id) { mutableStateOf(entry.useRegex) }
+    var preventRecursion by remember(entry.id) { mutableStateOf(entry.preventRecursion) }
+    var excludeRecursion by remember(entry.id) { mutableStateOf(entry.excludeRecursion) }
     var logic by remember(entry.id) { mutableStateOf(entry.selectiveLogic) }
     var orderText by remember(entry.id) { mutableStateOf(entry.order.toString()) }
 
+    val availableWorldbooks = remember(worldbooks, scope, currentBookId) {
+        worldbooks.filter { wb ->
+            wb.scope == scope && (scope == LoreScope.GLOBAL || wb.bookId == currentBookId)
+        }
+    }
+    val effectiveWorldbookId = worldbookId?.takeIf { id -> availableWorldbooks.any { it.id == id } }
     val keys = remember(keysText) { splitLoreKeys(keysText) }
     val secondaryKeys = remember(secondaryKeysText) { splitLoreKeys(secondaryKeysText) }
     val order = orderText.trim().toIntOrNull()
@@ -80,12 +91,15 @@ internal fun LoreEntryDialog(
         content = content.trim(),
         scope = scope,
         bookId = if (scope == LoreScope.BOOK) currentBookId else null,
+        worldbookId = effectiveWorldbookId,
         isConstant = isConstant,
         enabled = enabled,
         keys = keys,
         secondaryKeys = secondaryKeys,
         selectiveLogic = logic,
         useRegex = useRegex,
+        preventRecursion = preventRecursion,
+        excludeRecursion = excludeRecursion,
         order = order ?: entry.order
     )
     val warnings = remember(draft) { LoreMatcher.validate(listOf(draft)) }
@@ -147,6 +161,33 @@ internal fun LoreEntryDialog(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                if (availableWorldbooks.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.worldbook_field_group),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = effectiveWorldbookId == null,
+                            enabled = !busy,
+                            onClick = { worldbookId = null },
+                            label = { Text(stringResource(R.string.worldbook_standalone_title)) },
+                            modifier = Modifier.testTag("lore-worldbook-standalone")
+                        )
+                        availableWorldbooks.forEach { wb ->
+                            FilterChip(
+                                selected = effectiveWorldbookId == wb.id,
+                                enabled = !busy,
+                                onClick = { worldbookId = wb.id },
+                                label = { Text(wb.name.ifBlank { stringResource(R.string.worldbook_unnamed) }) },
+                                modifier = Modifier.testTag("lore-worldbook-${wb.id}")
+                            )
+                        }
+                    }
+                }
                 CheckRow(
                     checked = isConstant,
                     enabled = !busy,
@@ -206,6 +247,26 @@ internal fun LoreEntryDialog(
                             )
                         }
                     }
+                }
+                Text(
+                    stringResource(R.string.worldbook_field_recursion_section),
+                    style = MaterialTheme.typography.labelMedium
+                )
+                CheckRow(
+                    checked = preventRecursion,
+                    enabled = !busy,
+                    label = stringResource(R.string.worldbook_field_prevent_recursion),
+                    onChange = { preventRecursion = it },
+                    modifier = Modifier.testTag("lore-field-prevent-recursion")
+                )
+                if (!isConstant) {
+                    CheckRow(
+                        checked = excludeRecursion,
+                        enabled = !busy,
+                        label = stringResource(R.string.worldbook_field_exclude_recursion),
+                        onChange = { excludeRecursion = it },
+                        modifier = Modifier.testTag("lore-field-exclude-recursion")
+                    )
                 }
                 OutlinedTextField(
                     value = orderText,
@@ -276,9 +337,10 @@ private fun CheckRow(
     checked: Boolean,
     enabled: Boolean,
     label: String,
-    onChange: (Boolean) -> Unit
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = onChange, enabled = enabled)
         Text(label, style = MaterialTheme.typography.bodyMedium)
     }

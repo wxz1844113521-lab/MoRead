@@ -9,6 +9,8 @@ package com.mozhi.reader.ai.lorebook
 object LoreMatcher {
     const val DEFAULT_WINDOW_CHARS = 400
     const val DEFAULT_MAX_PARAGRAPHS = 3
+    const val DEFAULT_MAX_RECURSION_DEPTH = 3
+    const val MAX_RECURSION_DEPTH = 5
     const val MAX_KEY_CHARS = 64
     const val MAX_REGEX_CHARS = 200
 
@@ -35,28 +37,75 @@ object LoreMatcher {
         return complete.takeLast(maxParagraphs.coerceAtLeast(1)).joinToString("\n")
     }
 
-    fun match(entries: List<LoreEntry>, selection: String, window: String = ""): LoreHits {
+    fun match(
+        entries: List<LoreEntry>,
+        selection: String,
+        window: String = "",
+        maxRecursionDepth: Int = DEFAULT_MAX_RECURSION_DEPTH
+    ): LoreHits {
         val selectionText = selection.trim()
         val windowText = window.trim()
         val constant = mutableListOf<ActiveLore>()
         val triggered = mutableListOf<ActiveLore>()
         val warnings = mutableListOf<String>()
+        val triggeredIds = mutableSetOf<String>()
+        val frontier = mutableListOf<String>()
+        val candidates = mutableListOf<LoreEntry>()
+
         for (entry in entries) {
             if (!entry.enabled || entry.content.isBlank()) continue
             if (entry.isConstant) {
                 constant += ActiveLore(entry.id, entry.title, entry.order, entry.content, constant = true)
+                if (!entry.preventRecursion) frontier += entry.content.trim()
                 continue
             }
             if (entry.keys.isEmpty()) continue
             val primary = matchedKeys(entry, entry.keys, selectionText, windowText, warnings)
-            if (primary.isEmpty()) continue
-            if (!secondaryPasses(entry, selectionText, windowText, warnings)) continue
-            triggered += ActiveLore(
-                id = entry.id, title = entry.title, order = entry.order, content = entry.content,
-                constant = false, matchedKeys = primary.map { it.first }.distinct(),
-                matchedInWindow = primary.any { it.second }
-            )
+            if (primary.isNotEmpty() && secondaryPasses(entry, selectionText, windowText, warnings)) {
+                triggered += ActiveLore(
+                    id = entry.id, title = entry.title, order = entry.order, content = entry.content,
+                    constant = false, matchedKeys = primary.map { it.first }.distinct(),
+                    matchedInWindow = primary.any { it.second },
+                    matchedByRecursion = false
+                )
+                triggeredIds += entry.id
+                if (!entry.preventRecursion) frontier += entry.content.trim()
+            } else {
+                candidates += entry
+            }
         }
+
+        val clampedDepth = maxRecursionDepth.coerceIn(0, MAX_RECURSION_DEPTH)
+        if (clampedDepth > 0 && candidates.isNotEmpty()) {
+            val accumulatedRecursion = StringBuilder()
+            for (depth in 1..clampedDepth) {
+                val newlyAdded = frontier.filter(String::isNotBlank)
+                if (newlyAdded.isEmpty()) break
+                if (accumulatedRecursion.isNotEmpty()) accumulatedRecursion.append('\n')
+                accumulatedRecursion.append(newlyAdded.joinToString("\n"))
+                frontier.clear()
+                val combinedWindow = if (windowText.isEmpty()) {
+                    accumulatedRecursion.toString()
+                } else {
+                    "$windowText\n$accumulatedRecursion"
+                }
+                for (entry in candidates) {
+                    if (entry.id in triggeredIds || entry.excludeRecursion) continue
+                    val primary = matchedKeys(entry, entry.keys, selectionText, combinedWindow, warnings)
+                    if (primary.isEmpty()) continue
+                    if (!secondaryPasses(entry, selectionText, combinedWindow, warnings)) continue
+                    triggered += ActiveLore(
+                        id = entry.id, title = entry.title, order = entry.order, content = entry.content,
+                        constant = false, matchedKeys = primary.map { it.first }.distinct(),
+                        matchedInWindow = true,
+                        matchedByRecursion = true
+                    )
+                    triggeredIds += entry.id
+                    if (!entry.preventRecursion) frontier += entry.content.trim()
+                }
+            }
+        }
+
         return LoreHits(
             constant = constant.sortedWith(compareBy({ it.order }, { it.id })),
             triggered = triggered.sortedWith(compareBy({ it.order }, { it.id })),

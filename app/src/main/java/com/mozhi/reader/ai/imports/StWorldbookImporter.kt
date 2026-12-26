@@ -15,7 +15,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
-data class StWorldbookImportPreview(val entries: List<LoreEntry>, val warnings: List<String>)
+data class StWorldbookImportPreview(
+    val entries: List<LoreEntry>,
+    val warnings: List<String>,
+    val worldbookName: String = "",
+    val description: String = ""
+)
 
 enum class StMacroHandling { KEEP_WITH_WARNING, REMOVE }
 
@@ -32,19 +37,33 @@ object StWorldbookImporter {
         source: String,
         scope: LoreScope = LoreScope.BOOK,
         bookId: Long? = null,
-        macroHandling: StMacroHandling = StMacroHandling.KEEP_WITH_WARNING
+        macroHandling: StMacroHandling = StMacroHandling.KEEP_WITH_WARNING,
+        defaultWorldbookName: String = ""
     ): StWorldbookImportPreview {
         require(source.isNotBlank()) { "世界书文件为空" }
         require(source.length <= MAX_SOURCE_CHARS) { "世界书文件超过 8 MB 上限" }
         require(scope != LoreScope.BOOK || bookId != null) { "导入到本书时必须提供 bookId" }
         val root = runCatching { json.parseToJsonElement(source).jsonObject }
             .getOrElse { throw IllegalArgumentException("世界书 JSON 格式无效", it) }
+        val fallbackName = defaultWorldbookName.trim()
+        var wrapperObject: JsonObject? = null
         val entriesElement = root["entries"] ?: run {
             if (TavernHelperScriptPackage.looksLikeScriptPackage(root)) {
-                return parseTavernHelperPackage(root, scope, bookId, macroHandling)
+                return parseTavernHelperPackage(root, scope, bookId, macroHandling, fallbackName)
             }
-            root.values.firstNotNullOfOrNull { value -> (value as? JsonObject)?.get("entries") }
+            root.values.firstNotNullOfOrNull { value ->
+                val obj = value as? JsonObject ?: return@firstNotNullOfOrNull null
+                obj["entries"]?.also { wrapperObject = obj }
+            }
         } ?: throw IllegalArgumentException("未找到 entries 世界书条目")
+        val worldbookName = root.string("name")
+            .ifBlank { wrapperObject?.string("name").orEmpty() }
+            .ifBlank { root.string("title") }
+            .ifBlank { fallbackName }
+            .trim()
+        val description = root.string("description")
+            .ifBlank { wrapperObject?.string("description").orEmpty() }
+            .trim()
         val rows = when (entriesElement) {
             is JsonObject -> entriesElement.entries.sortedWith(compareBy({ (it.value as? JsonPrimitive)?.intOrNull ?: it.key.toIntOrNull() ?: Int.MAX_VALUE }, { it.key }))
                 .map { it.value }
@@ -53,12 +72,20 @@ object StWorldbookImporter {
         }
         require(rows.size <= MAX_ENTRIES) { "世界书条目超过 $MAX_ENTRIES 条上限" }
         val warnings = linkedSetOf<String>()
+        val usedIds = mutableSetOf<String>()
         val imported = rows.mapNotNull { row ->
             val item = row as? JsonObject ?: run { warnings += "已跳过非对象条目"; return@mapNotNull null }
-            mapEntryItem(item, scope, bookId, macroHandling, warnings)
+            mapEntryItem(item, scope, bookId, macroHandling, warnings)?.let { entry ->
+                deduplicateEntryId(entry, usedIds)
+            }
         }
         if (imported.isEmpty()) warnings += "没有可导入的有效条目"
-        return StWorldbookImportPreview(imported, warnings.toList())
+        return StWorldbookImportPreview(
+            entries = imported,
+            warnings = warnings.toList(),
+            worldbookName = worldbookName,
+            description = description
+        )
     }
 
     /**
@@ -69,10 +96,12 @@ object StWorldbookImporter {
         root: JsonObject,
         scope: LoreScope,
         bookId: Long?,
-        macroHandling: StMacroHandling
+        macroHandling: StMacroHandling,
+        defaultWorldbookName: String = ""
     ): StWorldbookImportPreview {
         val extraction = TavernHelperScriptPackage.extract(root)
         val warnings = linkedSetOf(TavernHelperScriptPackage.EXTRACTED_WARNING)
+        val usedIds = mutableSetOf<String>()
         val imported = mutableListOf<LoreEntry>()
         extraction.embeddedEntries.forEach { embedded ->
             val entry = mapEntryItem(
@@ -89,7 +118,7 @@ object StWorldbookImporter {
                     "tavernHelperScript" to JsonPrimitive(embedded.scriptName)
                 )
             )
-            if (entry != null) imported += entry
+            if (entry != null) imported += deduplicateEntryId(entry, usedIds)
         }
         extraction.staticTexts.forEachIndexed { index, text ->
             val hasMacros = macroPattern.containsMatchIn(text.text)
@@ -123,7 +152,9 @@ object StWorldbookImporter {
         }
         if (imported.isEmpty()) throw IllegalArgumentException(TavernHelperScriptPackage.PURE_SCRIPT_ERROR)
         require(imported.size <= MAX_ENTRIES) { "世界书条目超过 $MAX_ENTRIES 条上限" }
-        return StWorldbookImportPreview(imported, warnings.toList())
+        val worldbookName = root.string("name").ifBlank { defaultWorldbookName }.trim()
+        val description = root.string("description").trim()
+        return StWorldbookImportPreview(imported, warnings.toList(), worldbookName, description)
     }
 
     private fun mapEntryItem(
@@ -153,6 +184,8 @@ object StWorldbookImporter {
         if (item.boolean("use_regex") == true) warnings += "正则触发条目已保留；请在导入预览中确认规则"
         val sourceMetadata = item.filterKeys { it !in MAPPED_FIELDS }
         if (sourceMetadata.isNotEmpty()) warnings += "部分酒馆字段已保留为源数据，但对应的触发/递归语义不会执行"
+        val preventRecursion = item.boolean("preventRecursion") ?: item.boolean("prevent_recursion") ?: false
+        val excludeRecursion = item.boolean("excludeRecursion") ?: item.boolean("exclude_recursion") ?: false
         return LoreEntry(
             id = idPrefix + item.string("uid").ifBlank { UUID.randomUUID().toString() },
             title = item.string("comment").ifBlank { item.string("name") }.ifBlank { "未命名条目" },
@@ -164,6 +197,8 @@ object StWorldbookImporter {
             secondaryKeys = item["keysecondary"].strings(),
             selectiveLogic = selectiveLogic,
             useRegex = item.boolean("use_regex") ?: false,
+            preventRecursion = preventRecursion,
+            excludeRecursion = excludeRecursion,
             order = item.int("order") ?: 100,
             content = cleaned,
             source = LoreSource.ST_IMPORT,
@@ -188,9 +223,26 @@ object StWorldbookImporter {
         return cleaned.replace(Regex("[\\t ]+"), " ").replace(Regex(" *\\n *"), "\n").trim()
     }
 
+    private fun deduplicateEntryId(entry: LoreEntry, usedIds: MutableSet<String>): LoreEntry {
+        if (usedIds.add(entry.id)) return entry
+        var index = 2
+        while (true) {
+            val candidate = "${entry.id}-$index"
+            if (usedIds.add(candidate)) return entry.copy(id = candidate)
+            index++
+        }
+    }
+
     private fun JsonObject.string(key: String): String = this[key]?.let { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
     private fun JsonObject.int(key: String): Int? = this[key]?.let { (it as? JsonPrimitive)?.intOrNull }
-    private fun JsonObject.boolean(key: String): Boolean? = this[key]?.let { (it as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull() }
+    private fun JsonObject.boolean(key: String): Boolean? = this[key]?.let { element ->
+        val raw = (element as? JsonPrimitive)?.contentOrNull?.trim() ?: return@let null
+        raw.toBooleanStrictOrNull() ?: when (raw) {
+            "1" -> true
+            "0" -> false
+            else -> null
+        }
+    }
     private fun JsonElement?.strings(): List<String> = when (this) {
         is JsonArray -> mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.filter(String::isNotBlank)
         is JsonPrimitive -> contentOrNull.orEmpty().split(',').map(String::trim).filter(String::isNotBlank)
@@ -202,6 +254,7 @@ object StWorldbookImporter {
     private const val LARGE_ENTRY_CHARS = 4_000
     private val MAPPED_FIELDS = setOf(
         "uid", "comment", "name", "constant", "disable", "enabled", "key", "keysecondary",
-        "selectiveLogic", "use_regex", "order", "content"
+        "selectiveLogic", "use_regex", "preventRecursion", "prevent_recursion",
+        "excludeRecursion", "exclude_recursion", "order", "content"
     )
 }

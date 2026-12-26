@@ -29,6 +29,7 @@ internal fun LoreSectionDialogs(
     presetImportWarnings: String?,
     pendingStImport: StPresetDocument?,
     worldbookSource: String?,
+    worldbookFileName: String = "",
     pendingDeletePreset: DirectorPreset?,
     pendingDelete: LoreEntry?,
     onDismissDeletePreset: () -> Unit,
@@ -41,6 +42,7 @@ internal fun LoreSectionDialogs(
     onConfirmStImport: (StPresetDocument) -> Unit,
     onDismissWorldbook: () -> Unit,
     onImportWorldbook: (List<LoreEntry>) -> Unit,
+    onImportWorldbookPayload: ((WorldbookImportPayload) -> Unit)? = null,
     onDismissDeleteLore: () -> Unit,
     onConfirmDeleteLore: (LoreEntry) -> Unit
 ) {
@@ -99,8 +101,10 @@ internal fun LoreSectionDialogs(
             source = source,
             bookId = bookId,
             busy = busy,
+            defaultWorldbookName = worldbookFileName,
             onDismiss = onDismissWorldbook,
-            onImport = onImportWorldbook
+            onImport = onImportWorldbook,
+            onImportWorldbook = onImportWorldbookPayload
         )
     }
 

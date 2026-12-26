@@ -7,7 +7,7 @@ import com.mozhi.reader.R
 import com.mozhi.reader.ai.director.DirectorPreset
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
-import com.mozhi.reader.ai.media.ImageCapabilities
+import com.mozhi.reader.ai.lorebook.LoreWorldbook
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.core.characteranalysis.AutoAnalysisSettings
 import com.mozhi.reader.core.database.dao.AiProviderDao
@@ -36,50 +36,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 全局生图设置页状态：默认策略、角色分析总开关，以及外移承接的画风 / 导演 / ST / 全局设定集。 */
-data class ImageGenGlobalState(
-    val loaded: Boolean = false,
-    val configuredPolicy: IllustrationAutomationPolicy? = null,
-    val analysis: AutoAnalysisSettings = AutoAnalysisSettings(),
-    val saving: Boolean = false,
-    val analysisBusy: Boolean = false,
-    val notice: String? = null,
-    val noticeIsError: Boolean = false,
-    val styles: StylePresetState = StylePresetState(),
-    val directorFile: DirectorPresetFile = DirectorPresetFile(),
-    val stFile: StDirectorPresetFile = StDirectorPresetFile(),
-    val globalLore: List<LoreEntry> = emptyList(),
-    val libraryBusy: Boolean = false,
-    val libraryNotice: String? = null,
-    val libraryNoticeIsError: Boolean = false,
-    val regularPromptModelLabel: String = "",
-    val regularPromptProviderId: Long? = null,
-    val regularPromptModelName: String = "",
-    val uncensoredSettings: UncensoredPromptSettings = UncensoredPromptSettings(),
-    val availablePromptModels: List<PromptModelOption> = emptyList(),
-    val imageConcurrency: Int = 1,
-    val maxShotsPerChapter: Int = 0,
-    val planningConcurrency: Int = 1,
-    val activeChannelCapabilities: ImageCapabilities? = null
-)
-
-private data class ImageGenGlobalSnapshot(
-    val policy: IllustrationAutomationPolicy?,
-    val analysis: AutoAnalysisSettings,
-    val styles: StylePresetState,
-    val directorFile: DirectorPresetFile,
-    val stFile: StDirectorPresetFile,
-    val globalLore: List<LoreEntry>,
-    val regularPromptModelLabel: String,
-    val regularPromptProviderId: Long? = null,
-    val regularPromptModelName: String = "",
-    val uncensoredSettings: UncensoredPromptSettings,
-    val availablePromptModels: List<PromptModelOption>,
-    val imageConcurrency: Int,
-    val maxShotsPerChapter: Int,
-    val planningConcurrency: Int
-)
-
 @HiltViewModel
 class ImageGenGlobalSettingsViewModel @Inject constructor(
     private val defaults: IllustrationAutomationDefaultsStore,
@@ -99,13 +55,15 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                 runCatching {
                     val exec = executionSettings.current()
                     val regular = loadRegularPromptInfo()
+                    val lorePair = loadGlobalLoreData()
                     ImageGenGlobalSnapshot(
                         policy = defaults.configuredDefaultPolicy(),
                         analysis = runtime.characterAnalysis.document().settings,
                         styles = loadStyles(),
                         directorFile = loadDirectors(),
                         stFile = loadStPresets(),
-                        globalLore = loadGlobalLore(),
+                        globalWorldbooks = lorePair.first,
+                        globalLore = lorePair.second,
                         regularPromptModelLabel = regular.first,
                         regularPromptProviderId = regular.second,
                         regularPromptModelName = regular.third,
@@ -127,6 +85,7 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
                     styles = loaded.styles,
                     directorFile = loaded.directorFile,
                     stFile = loaded.stFile,
+                    globalWorldbooks = loaded.globalWorldbooks,
                     globalLore = loaded.globalLore,
                     regularPromptModelLabel = loaded.regularPromptModelLabel,
                     regularPromptProviderId = loaded.regularPromptProviderId,
@@ -364,6 +323,54 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
     fun setGlobalLoreEnabled(id: String, enabled: Boolean) =
         libraryOp(R.string.v134_lore_saved) { runtime.lore.setEnabled(id, enabled) }
 
+    fun setGlobalLoreConstant(id: String, isConstant: Boolean) =
+        libraryOp(R.string.v134_lore_saved) { runtime.lore.setConstant(id, isConstant) }
+
+    fun createGlobalWorldbook(name: String) =
+        libraryOp(R.string.worldbook_notice_created) {
+            runtime.lore.createWorldbook(name = name, scope = LoreScope.GLOBAL)
+        }
+
+    fun importGlobalWorldbook(
+        name: String,
+        entries: List<LoreEntry>,
+        description: String = "",
+        enabled: Boolean = true
+    ) {
+        val resolvedName = name.trim().ifBlank { context.getString(R.string.worldbook_unnamed) }
+        val message = context.getString(R.string.worldbook_notice_imported, resolvedName, entries.size)
+        libraryOp(message) {
+            runtime.lore.importWorldbook(
+                name = resolvedName,
+                scope = LoreScope.GLOBAL,
+                bookId = null,
+                entries = entries,
+                description = description,
+                enabled = enabled
+            )
+        }
+    }
+
+    fun setGlobalWorldbookEnabled(worldbookId: String, enabled: Boolean) =
+        libraryOp(R.string.worldbook_notice_toggled) {
+            runtime.lore.setWorldbookEnabled(worldbookId, enabled)
+        }
+
+    fun setGlobalWorldbookEntriesEnabled(worldbookId: String, enabled: Boolean) =
+        libraryOp(R.string.worldbook_notice_toggled) {
+            runtime.lore.setWorldbookEntriesEnabled(worldbookId, enabled)
+        }
+
+    fun renameGlobalWorldbook(worldbookId: String, name: String) =
+        libraryOp(R.string.worldbook_notice_renamed) {
+            runtime.lore.renameWorldbook(worldbookId, name)
+        }
+
+    fun deleteGlobalWorldbook(worldbookId: String) =
+        libraryOp(R.string.worldbook_notice_deleted) {
+            runtime.lore.deleteWorldbook(worldbookId)
+        }
+
     fun importGlobalLore(entries: List<LoreEntry>) {
         val message = context.getString(R.string.v134_lore_imported, entries.size)
         libraryOp(message) {
@@ -415,14 +422,15 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
     private suspend fun refreshLibrary() {
         val refreshed = withContext(Dispatchers.IO) {
             runCatching {
-                Triple(loadStyles(), loadDirectors(), loadStPresets()) to loadGlobalLore()
+                Triple(loadStyles(), loadDirectors(), loadStPresets()) to loadGlobalLoreData()
             }.getOrNull()
         } ?: return
         mutable.value = mutable.value.copy(
             styles = refreshed.first.first,
             directorFile = refreshed.first.second,
             stFile = refreshed.first.third,
-            globalLore = refreshed.second
+            globalWorldbooks = refreshed.second.first,
+            globalLore = refreshed.second.second
         )
     }
 
@@ -435,11 +443,16 @@ class ImageGenGlobalSettingsViewModel @Inject constructor(
     private fun loadStPresets(): StDirectorPresetFile = runCatching { runtime.stDirectorPresets.load() }
         .getOrDefault(StDirectorPresetFile())
 
-    private fun loadGlobalLore(): List<LoreEntry> = runCatching {
-        runtime.lore.list().entries
+    private fun loadGlobalLoreData(): Pair<List<LoreWorldbook>, List<LoreEntry>> = runCatching {
+        val library = runtime.lore.list()
+        val worldbooks = library.worldbooks
+            .filter { it.scope == LoreScope.GLOBAL }
+            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+        val entries = library.entries
             .filter { it.scope == LoreScope.GLOBAL }
             .sortedWith(compareBy({ it.order }, { it.id }))
-    }.getOrDefault(emptyList())
+        worldbooks to entries
+    }.getOrDefault(emptyList<LoreWorldbook>() to emptyList())
 
     private suspend fun loadRegularPromptInfo(): Triple<String, Long?, String> = runCatching {
         val assignment = providerDao.getAssignment(ModelRole.IMAGE_PROMPT)

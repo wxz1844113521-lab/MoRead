@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Worldbook group management and full-book import -->
+    <string name="worldbook_create_action">New worldbook</string>
+    <string name="worldbook_create_title">New worldbook</string>
+    <string name="worldbook_rename_title">Rename worldbook</string>
+    <string name="worldbook_name_label">Worldbook name</string>
+    <string name="worldbook_name_placeholder">e.g. Xianxia costumes, Cyberpunk scenes</string>
+    <string name="worldbook_unnamed">Untitled worldbook</string>
+    <string name="worldbook_standalone_title">Standalone entries</string>
+    <string name="worldbook_standalone_summary">%1$d enabled / %2$d total · Unassigned</string>
+    <string name="worldbook_group_summary">%1$d enabled / %2$d total · Blue %3$d · Green %4$d</string>
+    <string name="worldbook_group_disabled_summary">Worldbook disabled · %1$d entries (per-entry toggles kept)</string>
+    <string name="worldbook_empty_group">No entries in this worldbook yet. Tap “Add entry” below.</string>
+    <string name="worldbook_add_entry">Add entry</string>
+    <string name="worldbook_enable_all_entries">Enable all entries</string>
+    <string name="worldbook_disable_all_entries">Disable all entries</string>
+    <string name="worldbook_rename">Rename worldbook</string>
+    <string name="worldbook_delete">Delete worldbook</string>
+    <string name="worldbook_delete_title">Delete worldbook?</string>
+    <string name="worldbook_delete_message">This will delete “%1$s” and its %2$d entries. This cannot be undone.</string>
+    <string name="worldbook_import_whole_title">Import full worldbook</string>
+    <string name="worldbook_import_whole_desc">Imports the entire worldbook as one group, preserving each entry’s toggle and blue/green trigger rules. Toggle the book or any entry anytime after import.</string>
+    <string name="worldbook_import_stats">%1$d entries · %2$d blue (constant) · %3$d green (triggered) · %4$d on / %5$d off</string>
+    <string name="worldbook_import_start_disabled">Start worldbook disabled after import (review entry toggles first)</string>
+    <string name="worldbook_import_whole_confirm">Import all (%1$d)</string>
+    <string name="worldbook_import_preview_header">Entry preview (all entries imported with original state)</string>
+    <string name="worldbook_import_entry_enabled_tag">On</string>
+    <string name="worldbook_import_entry_disabled_tag">Off</string>
+    <string name="worldbook_light_blue">Blue</string>
+    <string name="worldbook_light_green">Green</string>
+    <string name="worldbook_light_toggle_cd">Toggle constant blue light and keyword green light</string>
+    <string name="worldbook_filter_constant">Blue (constant)</string>
+    <string name="worldbook_filter_triggered">Green (triggered)</string>
+    <string name="worldbook_search_hint">Search worldbooks, titles, trigger keys or content</string>
+    <string name="worldbook_no_results">No worldbooks or entries match the filter</string>
+    <string name="worldbook_field_group">Worldbook group</string>
+    <string name="worldbook_field_recursion_section">Recursive trigger control</string>
+    <string name="worldbook_field_prevent_recursion">Prevent further recursion (do not trigger other entries)</string>
+    <string name="worldbook_field_exclude_recursion">Exclude from recursion (only trigger from story text)</string>
+    <string name="worldbook_notice_created">Worldbook created</string>
+    <string name="worldbook_notice_imported">Imported worldbook “%1$s” (%2$d entries)</string>
+    <string name="worldbook_notice_renamed">Worldbook renamed</string>
+    <string name="worldbook_notice_deleted">Worldbook deleted</string>
+    <string name="worldbook_notice_toggled">Worldbook updated</string>
+    <string name="worldbook_more_actions">More worldbook actions</string>
+    <string name="worldbook_expand_cd">Expand or collapse worldbook</string>
+    <string name="worldbook_entry_no_keys">Green · No keys</string>
+</resources>

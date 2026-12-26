@@ -117,6 +117,74 @@ class LoreRepositoryTest {
         }.exceptionOrNull()?.message.orEmpty().contains("损坏或版本不兼容"))
     }
 
+    @Test fun worldbookImportToggleRenameDeleteAndDeduplicationWorkCleanly() {
+        val repository = LoreRepository(temporary.newFolder("wb"))
+        repository.upsert(entry("standalone", LoreScope.GLOBAL, null, content = "散条常驻"))
+
+        val firstImport = repository.importWorldbook(
+            name = "古风服化道",
+            scope = LoreScope.GLOBAL,
+            entries = listOf(
+                entry("st-1", LoreScope.GLOBAL, null, content = "广袖长衫", enabled = true),
+                entry("st-2", LoreScope.GLOBAL, null, content = "原停用条目", enabled = false)
+            )
+        )
+        val wb1 = firstImport.worldbooks.single()
+        assertEquals("古风服化道", wb1.name)
+        assertTrue(wb1.enabled)
+        assertEquals(3, firstImport.entries.size)
+        assertEquals(listOf("standalone", "st-1"), repository.snapshot(7).entries.map { it.id })
+
+        // Re-importing with identical entry IDs creates a second group without ID collision.
+        val secondImport = repository.importWorldbook(
+            name = "古风服化道二",
+            scope = LoreScope.GLOBAL,
+            entries = listOf(entry("st-1", LoreScope.GLOBAL, null, content = "副本条目", enabled = true))
+        )
+        assertEquals(2, secondImport.worldbooks.size)
+        assertEquals(4, secondImport.entries.size)
+        assertEquals(4, secondImport.entries.map { it.id }.distinct().size)
+
+        // Disabling a worldbook suppresses its entries in snapshot while keeping per-entry toggles intact.
+        repository.setWorldbookEnabled(wb1.id, false)
+        val pausedSnap = repository.snapshot(7)
+        assertFalse(pausedSnap.entries.any { it.worldbookId == wb1.id })
+        assertTrue(repository.list().entries.single { it.id == "st-1" }.enabled)
+        assertFalse(repository.list().entries.single { it.id == "st-2" }.enabled)
+
+        // Re-enabling restores st-1 while st-2 remains disabled.
+        repository.setWorldbookEnabled(wb1.id, true)
+        val resumedSnap = repository.snapshot(7)
+        assertTrue(resumedSnap.entries.any { it.id == "st-1" })
+        assertFalse(resumedSnap.entries.any { it.id == "st-2" })
+
+        // Batch toggle all entries & quick constant toggle & rename & delete.
+        repository.setWorldbookEntriesEnabled(wb1.id, true)
+        assertTrue(repository.snapshot(7).entries.any { it.id == "st-2" })
+        repository.setConstant("st-1", true)
+        assertTrue(repository.list().entries.single { it.id == "st-1" }.isConstant)
+        repository.renameWorldbook(wb1.id, "古风总集")
+        assertEquals("古风总集", repository.list().worldbooks.single { it.id == wb1.id }.name)
+        repository.deleteWorldbook(wb1.id)
+        val afterDelete = repository.list()
+        assertEquals(1, afterDelete.worldbooks.size)
+        assertFalse(afterDelete.entries.any { it.worldbookId == wb1.id })
+        assertTrue(afterDelete.entries.any { it.id == "standalone" })
+    }
+
+    @Test fun legacyLoreJsonWithoutWorldbooksLoadsCleanly() {
+        val dir = temporary.newFolder("legacy")
+        File(dir, "lore-v1.json").writeText(
+            """{"schemaVersion":1,"entries":[{"id":"old-1","title":"旧条目","scope":"GLOBAL","bookId":null,"isConstant":true,"enabled":true,"keys":[],"secondaryKeys":[],"selectiveLogic":"AND_ANY","useRegex":false,"order":100,"content":"旧内容","source":"MANUAL","macroWarnings":[],"sourceMetadata":{},"createdAt":1,"updatedAt":1}],"version":2,"warning":null}"""
+        )
+        val repo = LoreRepository(dir)
+        val lib = repo.list()
+        assertTrue(lib.worldbooks.isEmpty())
+        assertEquals(1, lib.entries.size)
+        assertEquals("old-1", lib.entries.single().id)
+        assertEquals(null, lib.entries.single().worldbookId)
+    }
+
     private fun entry(
         id: String,
         scope: LoreScope,

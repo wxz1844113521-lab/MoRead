@@ -46,6 +46,7 @@ import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
+import com.mozhi.reader.feature.illustrationv2.host.importWorldbook
 import com.mozhi.reader.feature.settings.resolveAuditCapabilitiesSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,6 +85,7 @@ internal fun IllustrationCenterLoreSection(
     var presetSaveError by remember { mutableStateOf<String?>(null) }
     var presetImportWarnings by remember { mutableStateOf<String?>(null) }
     var worldbookSource by remember { mutableStateOf<String?>(null) }
+    var worldbookFileName by remember { mutableStateOf("") }
     var isWorldbookImport by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
     var pendingDeletePreset by remember { mutableStateOf<DirectorPreset?>(null) }
@@ -93,8 +95,12 @@ internal fun IllustrationCenterLoreSection(
     val coroutineScope = rememberCoroutineScope()
     val worldbookPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) coroutineScope.launch {
-            runCatching { withContext(Dispatchers.IO) { context.readImportText(uri) } }
-                .onSuccess { text -> worldbookSource = text; importError = null }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.readImportText(uri) to context.readImportDisplayName(uri, "")
+                }
+            }
+                .onSuccess { (text, name) -> worldbookSource = text; worldbookFileName = name; importError = null }
                 .onFailure {
                     importError = it.message ?: context.getString(R.string.st_import_invalid)
                 }
@@ -441,6 +447,7 @@ internal fun IllustrationCenterLoreSection(
         presetImportWarnings = presetImportWarnings,
         pendingStImport = pendingStImport,
         worldbookSource = worldbookSource,
+        worldbookFileName = worldbookFileName,
         pendingDeletePreset = pendingDeletePreset,
         pendingDelete = pendingDelete,
         onDismissDeletePreset = { if (!state.busy) pendingDeletePreset = null },
@@ -475,6 +482,10 @@ internal fun IllustrationCenterLoreSection(
             isWorldbookImport = true
             savingLore = true
             viewModel.importLore(selected)
+        },
+        onImportWorldbookPayload = { p ->
+            isWorldbookImport = true; savingLore = true
+            viewModel.importWorldbook(p.name, p.scope, p.bookId, p.entries, p.description, p.enabled)
         },
         onDismissDeleteLore = { if (!state.busy) pendingDelete = null },
         onConfirmDeleteLore = { entry ->

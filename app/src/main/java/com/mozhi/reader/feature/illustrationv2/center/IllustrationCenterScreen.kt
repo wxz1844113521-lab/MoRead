@@ -48,7 +48,15 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.lorebook.LoreScope
+import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.feature.illustrationv2.host.NovelAiIllustrationViewModel
+import com.mozhi.reader.feature.illustrationv2.host.createWorldbook
+import com.mozhi.reader.feature.illustrationv2.host.deleteWorldbook
+import com.mozhi.reader.feature.illustrationv2.host.importWorldbook
+import com.mozhi.reader.feature.illustrationv2.host.renameWorldbook
+import com.mozhi.reader.feature.illustrationv2.host.setLoreConstant
+import com.mozhi.reader.feature.illustrationv2.host.setWorldbookEnabled
+import com.mozhi.reader.feature.illustrationv2.host.setWorldbookEntriesEnabled
 import com.mozhi.reader.feature.reader.ReaderIllustrationRequest
 import com.mozhi.reader.feature.reader.characters.ReaderCharacterLibraryViewModel
 import com.mozhi.reader.feature.settings.ImageGenSettingsScreen
@@ -250,6 +258,9 @@ fun IllustrationCenterScreen(
                 bookLoreEntries = create.lore.entries.filter {
                     it.scope == LoreScope.BOOK && it.bookId == center.bookId
                 },
+                bookWorldbooks = create.lore.worldbooks.filter {
+                    it.scope == LoreScope.BOOK && it.bookId == center.bookId
+                },
                 onOpenBookLore = {
                     bookSettingsOpen = false
                     bookLoreOpen = true
@@ -267,13 +278,32 @@ fun IllustrationCenterScreen(
             BookLoreSettingsSheet(
                 bookId = center.bookId,
                 entries = create.lore.entries,
+                worldbooks = create.lore.worldbooks,
                 busy = create.busy,
                 error = create.error,
                 onSave = createViewModel::saveLore,
                 onDelete = createViewModel::deleteLore,
                 onToggle = createViewModel::setLoreEnabled,
+                onToggleConstant = createViewModel::setLoreConstant,
                 onDuplicate = { entry -> createViewModel.duplicateLore(entry, entry.order + 1) },
                 onImport = createViewModel::importLore,
+                onCreateWorldbook = { name ->
+                    createViewModel.createWorldbook(name = name, scope = LoreScope.BOOK, bookId = center.bookId)
+                },
+                onImportWorldbook = { payload ->
+                    createViewModel.importWorldbook(
+                        name = payload.name,
+                        scope = LoreScope.BOOK,
+                        bookId = center.bookId,
+                        entries = payload.entries,
+                        description = payload.description,
+                        enabled = payload.enabled
+                    )
+                },
+                onToggleWorldbook = createViewModel::setWorldbookEnabled,
+                onToggleWorldbookEntries = createViewModel::setWorldbookEntriesEnabled,
+                onRenameWorldbook = createViewModel::renameWorldbook,
+                onDeleteWorldbook = createViewModel::deleteWorldbook,
                 onDismiss = { bookLoreOpen = false }
             )
         }

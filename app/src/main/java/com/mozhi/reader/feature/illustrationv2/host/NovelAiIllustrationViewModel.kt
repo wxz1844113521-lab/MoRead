@@ -167,10 +167,11 @@ class NovelAiIllustrationViewModel @Inject constructor(
         val stFile = runCatching { runtime.stDirectorPresets.load() }.getOrNull()
         mutable.value = mutable.value.copy(lore = LoreUiState(library.entries, library.warning, director.name,
             file.presets, file.activePresetId, file.followModelType,
-            stFile?.presets.orEmpty(), stFile?.activePresetId))
+            stFile?.presets.orEmpty(), stFile?.activePresetId, library.worldbooks))
     }
 
     fun loreAction(action: suspend () -> Unit) = execute { withContext(Dispatchers.IO) { action() }; refreshLore(); refresh() }
+    internal fun mutateLore(action: suspend (com.mozhi.reader.core.lorebook.LoreRepository) -> Unit) = loreAction { action(runtime.lore) }
     fun saveLore(entry: LoreEntry) = loreAction { runtime.lore.upsert(entry) }
     fun importLore(entries: List<LoreEntry>) = loreAction { runtime.lore.importEntries(entries) }
     fun deleteLore(id: String) = loreAction { runtime.lore.delete(id) }

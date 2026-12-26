@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.lorebook.LoreEntry
 import com.mozhi.reader.ai.lorebook.LoreScope
+import com.mozhi.reader.ai.lorebook.LoreWorldbook
+import com.mozhi.reader.ai.lorebook.isEffectivelyEnabled
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.toSimpleState
 import com.mozhi.reader.core.illustration.vision.StylePresetState
@@ -81,6 +83,7 @@ internal fun BookIllustrationSettingsSheet(
     onReconfigure: () -> Unit,
     onSaveAsDefault: () -> Unit,
     bookLoreEntries: List<LoreEntry> = emptyList(),
+    bookWorldbooks: List<LoreWorldbook> = emptyList(),
     onOpenBookLore: (() -> Unit)? = null,
     onSavePolicy: ((IllustrationAutomationPolicy) -> Unit)? = null
 ) {
@@ -96,6 +99,7 @@ internal fun BookIllustrationSettingsSheet(
             onReconfigure = onReconfigure,
             onSaveAsDefault = onSaveAsDefault,
             bookLoreEntries = bookLoreEntries,
+            bookWorldbooks = bookWorldbooks,
             onOpenBookLore = onOpenBookLore,
             onSavePolicy = onSavePolicy
         )
@@ -116,6 +120,7 @@ internal fun BookIllustrationSettingsContent(
     styleStore: StylePresetStore? = null,
     onStyleChanged: () -> Unit = {},
     bookLoreEntries: List<LoreEntry> = emptyList(),
+    bookWorldbooks: List<LoreWorldbook> = emptyList(),
     onOpenBookLore: (() -> Unit)? = null,
     onSavePolicy: ((IllustrationAutomationPolicy) -> Unit)? = null
 ) {
@@ -146,8 +151,14 @@ internal fun BookIllustrationSettingsContent(
             )
         }
         if (onOpenBookLore != null) {
+            val wbMap = remember(bookWorldbooks, center.bookId) {
+                bookWorldbooks.filter { it.scope == LoreScope.BOOK && it.bookId == center.bookId }
+                    .associateBy { it.id }
+            }
             val total = bookLoreEntries.count { it.scope == LoreScope.BOOK && it.bookId == center.bookId }
-            val enabled = bookLoreEntries.count { it.scope == LoreScope.BOOK && it.bookId == center.bookId && it.enabled }
+            val enabled = bookLoreEntries.count {
+                it.scope == LoreScope.BOOK && it.bookId == center.bookId && it.isEffectivelyEnabled(wbMap)
+            }
             MoReadSection(tone = SemanticSlot.KNOWLEDGE) {
                 MoReadRow(
                     icon = Icons.Outlined.MenuBook,

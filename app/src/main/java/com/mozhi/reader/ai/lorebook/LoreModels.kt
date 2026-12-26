@@ -14,9 +14,27 @@ enum class SelectiveLogic { AND_ANY, AND_ALL, NOT_ANY, NOT_ALL }
 enum class LoreSource { MANUAL, ST_IMPORT, AI_EXTRACT }
 
 /**
+ * A named worldbook group (like SillyTavern's World Info book).
+ * Disabling a worldbook suppresses all its entries in snapshots without overwriting each entry's own toggle.
+ */
+@Serializable
+data class LoreWorldbook(
+    val id: String,
+    val name: String,
+    val scope: LoreScope = LoreScope.GLOBAL,
+    val bookId: Long? = null,
+    val enabled: Boolean = true,
+    val description: String = "",
+    val source: LoreSource = LoreSource.MANUAL,
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0
+)
+
+/**
  * One entry of the Visual Lorebook (replaces the removed stage-mapped worldbook feature).
  * Constants ("蓝灯", [isConstant]) are always injected; green-light entries ("绿灯") are injected when
- * one of [keys] matches the selection or its sliding context window and [secondaryKeys] pass [selectiveLogic].
+ * one of [keys] matches the selection or its sliding context window (or recursively via activated entries)
+ * and [secondaryKeys] pass [selectiveLogic].
  */
 @Serializable
 data class LoreEntry(
@@ -36,15 +54,22 @@ data class LoreEntry(
     val macroWarnings: List<String> = emptyList(),
     val sourceMetadata: Map<String, JsonElement> = emptyMap(),
     val createdAt: Long = 0,
-    val updatedAt: Long = 0
+    val updatedAt: Long = 0,
+    val worldbookId: String? = null,
+    val preventRecursion: Boolean = false,
+    val excludeRecursion: Boolean = false
 )
+
+fun LoreEntry.isEffectivelyEnabled(worldbooksById: Map<String, LoreWorldbook>): Boolean =
+    enabled && (worldbookId == null || worldbooksById[worldbookId]?.enabled != false)
 
 @Serializable
 data class LoreLibrary(
     val schemaVersion: Int = 1,
     val entries: List<LoreEntry> = emptyList(),
     val version: Long = 0,
-    val warning: String? = null
+    val warning: String? = null,
+    val worldbooks: List<LoreWorldbook> = emptyList()
 )
 
 /** A lorebook entry that will be injected into the director prompt for one shot. */
@@ -56,7 +81,8 @@ data class ActiveLore(
     val content: String,
     val constant: Boolean,
     val matchedKeys: List<String> = emptyList(),
-    val matchedInWindow: Boolean = false
+    val matchedInWindow: Boolean = false,
+    val matchedByRecursion: Boolean = false
 )
 
 /** Frozen lorebook context for one generation session (global + book-scoped enabled entries). */

@@ -5,6 +5,7 @@ import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.director.DirectorPresets
 import com.mozhi.reader.ai.lorebook.ActiveLore
 import com.mozhi.reader.ai.lorebook.LoreEntry
+import com.mozhi.reader.ai.lorebook.LoreWorldbook
 import com.mozhi.reader.ai.lorebook.LoreScope
 import com.mozhi.reader.ai.illustrationv2.*
 import com.mozhi.reader.core.illustrationv2.IllustrationSessionRepository
@@ -47,7 +48,8 @@ data class LoreUiState(
     val activeDirectorId: String? = null,
     val followModelType: Boolean = true,
     val stDirectorPresets: List<com.mozhi.reader.ai.stpreset.StPresetDocument> = emptyList(),
-    val activeStDirectorId: String? = null
+    val activeStDirectorId: String? = null,
+    val worldbooks: List<LoreWorldbook> = emptyList()
 )
 
 data class GenerateConfirmTarget(
