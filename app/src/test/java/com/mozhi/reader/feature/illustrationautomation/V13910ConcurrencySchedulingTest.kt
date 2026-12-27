@@ -318,28 +318,32 @@ class V13910ConcurrencySchedulingTest {
     }
 
     @Test
-    fun priorityGateCapsPregenerateToSingleSlotWhenMaxPermitsIsFourAndCurrentIsActive() = runBlocking {
+    fun priorityGateSharesHalfSlotsWithPregenerateWhenMaxPermitsIsFourAndCurrentIsActive() = runBlocking {
         val gate = ChapterImagePriorityGate()
         gate.registerCurrentChapterActive(bookId = 7L, chapterIndex = 148)
         val pregen1In = CompletableDeferred<Unit>()
         val pregen2In = CompletableDeferred<Unit>()
         val pregen3In = CompletableDeferred<Unit>()
-        val releasePregen1 = CompletableDeferred<Unit>()
+        val releasePregen = CompletableDeferred<Unit>()
         val currentEntered = AtomicInteger(0)
         val releaseCurrent = CompletableDeferred<Unit>()
-        val allThreeCurrentIn = CompletableDeferred<Unit>()
+        val bothCurrentIn = CompletableDeferred<Unit>()
 
         val p1 = launch(Dispatchers.Default) {
             gate.withPermit(4, ImagePriorityRequest(false, 149, bookId = 7L)) {
                 pregen1In.complete(Unit)
-                releasePregen1.await()
+                releasePregen.await()
             }
         }
-        withTimeout(3_000L) { pregen1In.await() }
         val p2 = launch(Dispatchers.Default) {
             gate.withPermit(4, ImagePriorityRequest(false, 149, bookId = 7L)) {
                 pregen2In.complete(Unit)
+                releasePregen.await()
             }
+        }
+        withTimeout(3_000L) {
+            pregen1In.await()
+            pregen2In.await()
         }
         val p3 = launch(Dispatchers.Default) {
             gate.withPermit(4, ImagePriorityRequest(false, 150, bookId = 7L)) {
@@ -347,31 +351,27 @@ class V13910ConcurrencySchedulingTest {
             }
         }
         delay(40)
-        assertTrue("Second PREGENERATE must wait when CURRENT is active (maxPermits=4)", !pregen2In.isCompleted)
-        assertTrue("Third PREGENERATE must wait when CURRENT is active (maxPermits=4)", !pregen3In.isCompleted)
-        assertEquals(1, gate.activePermits)
+        assertTrue("Third PREGENERATE must wait when CURRENT is active (maxPermits=4, allowance=2)", !pregen3In.isCompleted)
+        assertEquals(2, gate.activePermits)
 
-        // All 3 remaining slots must be immediately usable by CURRENT concurrently.
-        val currentJobs = List(3) {
+        // The remaining 2 slots must be immediately usable by CURRENT concurrently.
+        val currentJobs = List(2) {
             launch(Dispatchers.Default) {
                 gate.withPermit(4, ImagePriorityRequest(true, 148, bookId = 7L)) {
-                    if (currentEntered.incrementAndGet() == 3) allThreeCurrentIn.complete(Unit)
+                    if (currentEntered.incrementAndGet() == 2) bothCurrentIn.complete(Unit)
                     releaseCurrent.await()
                 }
             }
         }
-        withTimeout(3_000L) { allThreeCurrentIn.await() }
+        withTimeout(3_000L) { bothCurrentIn.await() }
         assertEquals(4, gate.activePermits)
         releaseCurrent.complete(Unit)
         currentJobs.joinAll()
 
         // Once CURRENT finishes, waiting PREGENERATE tasks immediately unlock full concurrency.
         gate.unregisterCurrentChapterActive(bookId = 7L, chapterIndex = 148)
-        withTimeout(3_000L) {
-            pregen2In.await()
-            pregen3In.await()
-        }
-        releasePregen1.complete(Unit)
+        withTimeout(3_000L) { pregen3In.await() }
+        releasePregen.complete(Unit)
         listOf(p1, p2, p3).joinAll()
         assertEquals(0, gate.activePermits)
     }
