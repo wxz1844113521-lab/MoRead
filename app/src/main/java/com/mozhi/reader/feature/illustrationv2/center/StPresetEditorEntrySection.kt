@@ -52,18 +52,37 @@ internal fun EntryList(
     onWorkingChange: (StPresetDocument) -> Unit,
     onAdd: () -> Unit,
     onMove: (Int, Boolean) -> Unit,
-    onRemove: (Int) -> Unit
+    onRemove: (Int) -> Unit,
+    onManageMutexGroups: (() -> Unit)? = null
 ) {
     val enabledCount = doc.entries.count { it.enabled && it.content.isNotBlank() }
     val totalChars = doc.entries.filter { it.enabled }.sumOf { it.content.length }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Text(
                 stringResource(R.string.st_editor_entries_summary, enabledCount, doc.entries.size, totalChars),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            if (onManageMutexGroups != null && doc.entries.size >= 2) {
+                TextButton(
+                    onClick = onManageMutexGroups,
+                    enabled = !busy,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.height(32.dp).testTag("st-editor-manage-mutex")
+                ) {
+                    Text(
+                        stringResource(R.string.st_quick_manage_mutex_action),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
             FilledTonalButton(
                 onClick = onAdd,
                 enabled = !busy,

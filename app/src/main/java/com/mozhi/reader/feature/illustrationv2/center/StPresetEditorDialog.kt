@@ -38,6 +38,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetEntry
+import com.mozhi.reader.ai.stpreset.StPresetQuickControlAnalyzer
 
 /**
  * 酒馆（SillyTavern）风格的预设/提示词管理器：在本地 working 副本上编辑条目、顺序与变量覆盖，
@@ -64,13 +65,21 @@ fun StPresetEditorDialog(
     var renameTarget by remember { mutableStateOf<StPresetDocument?>(null) }
     var deleteTarget by remember { mutableStateOf<StPresetDocument?>(null) }
     var showPreview by remember { mutableStateOf(false) }
+    var showManageMutex by remember { mutableStateOf(false) }
+    var modeTab by remember { mutableStateOf(StEditorModeTab.QUICK) }
 
     LaunchedEffect(presets, activePresetId, initialSelectedId) {
         if (presets.none { it.id == selectedId }) {
             selectedId = initialSelectedId?.takeIf { id -> presets.any { it.id == id } }
                 ?: activePresetId
                 ?: presets.firstOrNull()?.id
-            working = presets.firstOrNull { it.id == selectedId }
+            val nextDoc = presets.firstOrNull { it.id == selectedId }
+            working = nextDoc
+            modeTab = if (nextDoc != null && StPresetQuickControlAnalyzer.analyze(nextDoc).hasQuickControls) {
+                StEditorModeTab.QUICK
+            } else {
+                StEditorModeTab.ENTRIES
+            }
         }
     }
 
@@ -78,6 +87,11 @@ fun StPresetEditorDialog(
         selectedId = doc.id
         working = doc
         editingIndex = null
+        modeTab = if (StPresetQuickControlAnalyzer.analyze(doc).hasQuickControls) {
+            StEditorModeTab.QUICK
+        } else {
+            StEditorModeTab.ENTRIES
+        }
     }
 
     Dialog(
@@ -140,22 +154,40 @@ fun StPresetEditorDialog(
                             onImport = onImportPreset
                         )
                         working?.let { doc ->
-                            val newEntryLabel = stringResource(R.string.st_editor_entry_new_name)
-                            EntryList(
-                                doc = doc,
-                                busy = busy,
-                                editingIndex = editingIndex,
-                                onEditIndexChange = { editingIndex = it },
-                                onWorkingChange = { working = it },
-                                onAdd = { working = addEntry(doc, newEntryLabel) },
-                                onMove = { index, down -> working = moveEntry(doc, index, down) },
-                                onRemove = { index ->
-                                    working = removeEntry(doc, index)
-                                    if (editingIndex == index) editingIndex = null
-                                }
-                            )
-                            MergeSystemUserSection(doc = doc, onWorkingChange = { working = it })
-                            VariableSection(doc = doc, onWorkingChange = { working = it })
+                            val summary = remember(doc) { StPresetQuickControlAnalyzer.analyze(doc) }
+                            val effectiveTab = if (summary.hasQuickControls) modeTab else StEditorModeTab.ENTRIES
+                            if (summary.hasQuickControls) {
+                                StEditorModeSwitcher(
+                                    selectedTab = effectiveTab,
+                                    onSelect = { modeTab = it }
+                                )
+                            }
+                            if (effectiveTab == StEditorModeTab.QUICK) {
+                                StPresetQuickControlsTab(
+                                    doc = doc,
+                                    summary = summary,
+                                    busy = busy,
+                                    onWorkingChange = { working = it }
+                                )
+                            } else {
+                                val newEntryLabel = stringResource(R.string.st_editor_entry_new_name)
+                                EntryList(
+                                    doc = doc,
+                                    busy = busy,
+                                    editingIndex = editingIndex,
+                                    onEditIndexChange = { editingIndex = it },
+                                    onWorkingChange = { working = it },
+                                    onAdd = { working = addEntry(doc, newEntryLabel) },
+                                    onMove = { index, down -> working = moveEntry(doc, index, down) },
+                                    onRemove = { index ->
+                                        working = removeEntry(doc, index)
+                                        if (editingIndex == index) editingIndex = null
+                                    },
+                                    onManageMutexGroups = { showManageMutex = true }
+                                )
+                                MergeSystemUserSection(doc = doc, onWorkingChange = { working = it })
+                                VariableSection(doc = doc, onWorkingChange = { working = it })
+                            }
                         }
                     }
                 }
@@ -230,6 +262,16 @@ fun StPresetEditorDialog(
     if (showPreview) {
         working?.let { doc ->
             StPresetPreviewDialog(document = doc, onDismiss = { showPreview = false })
+        }
+    }
+    if (showManageMutex) {
+        working?.let { doc ->
+            StPresetCustomMutexDialog(
+                doc = doc,
+                busy = busy,
+                onDismiss = { showManageMutex = false },
+                onWorkingChange = { working = it }
+            )
         }
     }
 }

@@ -20,6 +20,28 @@ data class StPresetEntry(
 )
 
 /**
+ * 用户自定义的互斥单选组：切换组内选项时自动开启目标条目并关闭同组其余条目。
+ */
+@Serializable
+data class StPresetMutexGroup(
+    val id: String = "",
+    val label: String = "",
+    val entryIdentifiers: List<String> = emptyList()
+)
+
+/**
+ * 常用搭配快照：保存某一刻的启用条目集合与变量覆盖，支持一键回切。
+ */
+@Serializable
+data class StPresetSnapshot(
+    val id: String = "",
+    val name: String = "",
+    val enabledEntryIds: Set<String> = emptySet(),
+    val variableOverrides: Map<String, String> = emptyMap(),
+    val createdAt: Long = 0L
+)
+
+/**
  * Persisted ST multi-image director preset. Kept separate from [com.mozhi.reader.ai.director.DirectorPreset]
  * because its message list is multi-turn and its reply is an <images> XML payload, not one tag line.
  */
@@ -33,7 +55,11 @@ data class StPresetDocument(
     /** User-edited values for `{@setvar::key::value@}` variables (e.g. 生图数量 / 彩蛋开关); these win over setvar. */
     val variableOverrides: Map<String, String> = emptyMap(),
     /** 对齐智绘姬的可选开关：发送前把 system 消息并入 user 再合并相邻同角色消息。 */
-    val mergeSystemUser: Boolean = false
+    val mergeSystemUser: Boolean = false,
+    /** 用户手动圈选的自定义互斥单选组（可选扩展字段，默认空集合以兼容旧版 JSON）。 */
+    val customMutexGroups: List<StPresetMutexGroup> = emptyList(),
+    /** 用户保存的常用搭配快照（可选扩展字段，默认空集合以兼容旧版 JSON）。 */
+    val snapshots: List<StPresetSnapshot> = emptyList()
 ) {
     val enabledEntries: List<StPresetEntry>
         get() = entries.filter { it.enabled && it.content.isNotBlank() }

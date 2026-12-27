@@ -135,7 +135,8 @@ internal fun GlobalStPresetFlatSection(
     onEditEntries: (StPresetDocument) -> Unit,
     onRename: (StPresetDocument) -> Unit,
     onExport: (StPresetDocument) -> Unit,
-    onDelete: (StPresetDocument) -> Unit
+    onDelete: (StPresetDocument) -> Unit,
+    onQuickSwitchSnapshot: ((StPresetDocument) -> Unit)? = null
 ) {
     val canEdit = !busy
     MoReadSection(
@@ -196,6 +197,7 @@ internal fun GlobalStPresetFlatSection(
                         canEdit = canEdit,
                         onSelect = { onSelect(doc.id) },
                         onEditEntries = { onEditEntries(doc) },
+                        onQuickSwitchSnapshot = onQuickSwitchSnapshot?.let { switch -> { switch(doc) } },
                         onRename = { onRename(doc) },
                         onExport = { onExport(doc) },
                         onDelete = { onDelete(doc) }
@@ -213,6 +215,7 @@ private fun GlobalStPresetRow(
     canEdit: Boolean,
     onSelect: () -> Unit,
     onEditEntries: () -> Unit,
+    onQuickSwitchSnapshot: (() -> Unit)?,
     onRename: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit
@@ -279,6 +282,13 @@ private fun GlobalStPresetRow(
                     onClick = { menuOpen = false; onEditEntries() },
                     modifier = Modifier.testTag("global-st-edit-${document.id}")
                 )
+                if (document.snapshots.isNotEmpty() && onQuickSwitchSnapshot != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.st_quick_menu_switch_snapshot)) },
+                        onClick = { menuOpen = false; onQuickSwitchSnapshot() },
+                        modifier = Modifier.testTag("global-st-switch-snapshot-${document.id}")
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.v144_st_action_rename)) },
                     onClick = { menuOpen = false; onRename() },

@@ -1,0 +1,51 @@
+<resources>
+    <!-- ST Preset Quick Controls -->
+    <string name="st_quick_tab_quick">Quick Controls</string>
+    <string name="st_quick_tab_entries">All Entries</string>
+    <string name="st_quick_menu_switch_snapshot">Quick Switch Setup</string>
+
+    <string name="st_quick_snapshot_section_title">Saved Setups</string>
+    <string name="st_quick_snapshot_row_title">Active Setup</string>
+    <string name="st_quick_snapshot_custom">Custom</string>
+    <string name="st_quick_snapshot_empty">No saved setups</string>
+    <string name="st_quick_snapshot_picker_title">Switch Saved Setup</string>
+    <string name="st_quick_snapshot_picker_hint">Confirm to restore the corresponding entries and parameters</string>
+    <string name="st_quick_snapshot_save_action">Save Setup</string>
+    <string name="st_quick_snapshot_save_title">Save Current Setup</string>
+    <string name="st_quick_snapshot_save_label">Setup Name</string>
+    <string name="st_quick_snapshot_save_hint">e.g. Daily Single, Climax Comic</string>
+    <string name="st_quick_snapshot_save_confirm">Save</string>
+    <string name="st_quick_snapshot_delete_action">Delete Current Setup</string>
+    <string name="st_quick_snapshot_actions_desc">Saved setup actions</string>
+    <string name="st_quick_snapshot_summary_entries">%1$d entries enabled · %2$d overrides</string>
+
+    <string name="st_quick_mutex_section_title">Modes &amp; Options</string>
+    <string name="st_quick_mutex_mixed">Mixed</string>
+    <string name="st_quick_mutex_none">Off</string>
+    <string name="st_quick_mutex_picker_hint">Automatically toggles mutually exclusive entries in this group</string>
+    <string name="st_quick_mutex_option_slots">Syncs %1$d entries</string>
+    <string name="st_quick_mutex_custom_tag">Custom Group</string>
+
+    <string name="st_quick_vars_section_title">Quick Parameters</string>
+    <string name="st_quick_var_number_picker_hint">Default value: %1$s</string>
+    <string name="st_quick_var_choice_picker_hint">Choose active value for this parameter</string>
+    <string name="st_quick_var_edit_title">Edit Parameter</string>
+    <string name="st_quick_var_edit_label">Value</string>
+    <string name="st_quick_var_edit_confirm">Apply</string>
+    <string name="st_quick_var_empty_value">Unset</string>
+
+    <string name="st_quick_advanced_title">Advanced Parameters</string>
+    <string name="st_quick_advanced_summary">%1$d long-text rules</string>
+
+    <string name="st_quick_manage_mutex_action">Mutex Groups</string>
+    <string name="st_quick_manage_mutex_title">Custom Mutex Groups</string>
+    <string name="st_quick_manage_mutex_existing">Existing Groups</string>
+    <string name="st_quick_manage_mutex_empty">No custom groups yet. Select at least 2 entries below to group them.</string>
+    <string name="st_quick_manage_mutex_create_title">Create Mutex Group</string>
+    <string name="st_quick_manage_mutex_name_label">Group Name</string>
+    <string name="st_quick_manage_mutex_name_hint">e.g. Art Style, Perspective</string>
+    <string name="st_quick_manage_mutex_pick_hint">Select at least 2 entries (%1$d selected)</string>
+    <string name="st_quick_manage_mutex_create_confirm">Create</string>
+    <string name="st_quick_manage_mutex_delete_desc">Delete group</string>
+    <string name="st_quick_manage_mutex_group_count">%1$d entries</string>
+</resources>

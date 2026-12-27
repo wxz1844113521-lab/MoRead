@@ -1,0 +1,51 @@
+<resources>
+    <!-- ST Preset Quick Controls -->
+    <string name="st_quick_tab_quick">快捷调节</string>
+    <string name="st_quick_tab_entries">全部词条</string>
+    <string name="st_quick_menu_switch_snapshot">快速切换搭配</string>
+
+    <string name="st_quick_snapshot_section_title">常用搭配</string>
+    <string name="st_quick_snapshot_row_title">当前搭配</string>
+    <string name="st_quick_snapshot_custom">自定义</string>
+    <string name="st_quick_snapshot_empty">暂无保存搭配</string>
+    <string name="st_quick_snapshot_picker_title">切换常用搭配</string>
+    <string name="st_quick_snapshot_picker_hint">滚动选择后确认，将同步恢复对应词条与参数</string>
+    <string name="st_quick_snapshot_save_action">存为搭配</string>
+    <string name="st_quick_snapshot_save_title">保存当前搭配</string>
+    <string name="st_quick_snapshot_save_label">搭配名称</string>
+    <string name="st_quick_snapshot_save_hint">例如：日常单格、漫画高潮</string>
+    <string name="st_quick_snapshot_save_confirm">保存搭配</string>
+    <string name="st_quick_snapshot_delete_action">删除当前搭配</string>
+    <string name="st_quick_snapshot_actions_desc">常用搭配操作</string>
+    <string name="st_quick_snapshot_summary_entries">启用 %1$d 条词条 · %2$d 项参数覆盖</string>
+
+    <string name="st_quick_mutex_section_title">模式与选项</string>
+    <string name="st_quick_mutex_mixed">混合状态</string>
+    <string name="st_quick_mutex_none">未启用</string>
+    <string name="st_quick_mutex_picker_hint">切换后自动启停同组互斥词条</string>
+    <string name="st_quick_mutex_option_slots">联动 %1$d 条词条</string>
+    <string name="st_quick_mutex_custom_tag">自定义分组</string>
+
+    <string name="st_quick_vars_section_title">快捷参数</string>
+    <string name="st_quick_var_number_picker_hint">默认值为 %1$s</string>
+    <string name="st_quick_var_choice_picker_hint">选择该参数的生效值</string>
+    <string name="st_quick_var_edit_title">修改参数</string>
+    <string name="st_quick_var_edit_label">参数值</string>
+    <string name="st_quick_var_edit_confirm">应用</string>
+    <string name="st_quick_var_empty_value">未设置</string>
+
+    <string name="st_quick_advanced_title">高级参数</string>
+    <string name="st_quick_advanced_summary">%1$d 项长文本规则</string>
+
+    <string name="st_quick_manage_mutex_action">归为互斥组</string>
+    <string name="st_quick_manage_mutex_title">自定义互斥组</string>
+    <string name="st_quick_manage_mutex_existing">已有分组</string>
+    <string name="st_quick_manage_mutex_empty">还没有自定义互斥组，勾选 2 条以上词条即可归组</string>
+    <string name="st_quick_manage_mutex_create_title">新建互斥组</string>
+    <string name="st_quick_manage_mutex_name_label">分组名称</string>
+    <string name="st_quick_manage_mutex_name_hint">例如：画风切换、叙事视角</string>
+    <string name="st_quick_manage_mutex_pick_hint">勾选至少 2 条互斥词条（已选 %1$d 条）</string>
+    <string name="st_quick_manage_mutex_create_confirm">创建分组</string>
+    <string name="st_quick_manage_mutex_delete_desc">删除分组</string>
+    <string name="st_quick_manage_mutex_group_count">%1$d 条词条</string>
+</resources>

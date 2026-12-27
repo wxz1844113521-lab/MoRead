@@ -27,6 +27,7 @@ import com.mozhi.reader.ai.imports.StPresetImportResult
 import com.mozhi.reader.ai.imports.StPresetImportRouter
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetExport
+import com.mozhi.reader.ai.stpreset.StPresetQuickControlApplier
 import com.mozhi.reader.core.director.DirectorPresetFile
 import com.mozhi.reader.core.director.StDirectorPresetFile
 import com.mozhi.reader.feature.illustrationv2.center.CenterBanner
@@ -40,6 +41,8 @@ import com.mozhi.reader.feature.illustrationv2.center.readImportDisplayName
 import com.mozhi.reader.feature.illustrationv2.center.readImportText
 import com.mozhi.reader.ui.components.MoReadBlock
 import com.mozhi.reader.ui.components.MoReadSection
+import com.mozhi.reader.ui.components.MoReadWheelOption
+import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
 import com.mozhi.reader.ui.theme.SemanticSlot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -78,6 +81,7 @@ internal fun GlobalDirectorPresetPageContent(
     var pendingImport by remember { mutableStateOf<PendingPresetImport?>(null) }
     var pendingStImport by remember { mutableStateOf<StPresetDocument?>(null) }
     var editingStPresetId by remember { mutableStateOf<String?>(null) }
+    var snapshotPickerSt by remember { mutableStateOf<StPresetDocument?>(null) }
     var pendingRenameSt by remember { mutableStateOf<StPresetDocument?>(null) }
     var pendingDeleteSt by remember { mutableStateOf<StPresetDocument?>(null) }
     var pendingExportSt by remember { mutableStateOf<StPresetDocument?>(null) }
@@ -190,7 +194,8 @@ internal fun GlobalDirectorPresetPageContent(
                         pendingExportSt = doc
                         exportLauncher.launch(StPresetExport.suggestedFileName(doc))
                     },
-                    onDelete = { doc -> pendingDeleteSt = doc }
+                    onDelete = { doc -> pendingDeleteSt = doc },
+                    onQuickSwitchSnapshot = { doc -> snapshotPickerSt = doc }
                 )
             }
         }
@@ -275,6 +280,40 @@ internal fun GlobalDirectorPresetPageContent(
                 onDeleteSt(target.id)
             }
         )
+    }
+
+    snapshotPickerSt?.let { target ->
+        if (target.snapshots.isNotEmpty()) {
+            val matchedId = StPresetQuickControlApplier.findMatchedSnapshotId(target)
+            val selectedIdx = target.snapshots.indexOfFirst { it.id == matchedId }.coerceAtLeast(0)
+            val options = target.snapshots.mapIndexed { idx, snap ->
+                MoReadWheelOption(
+                    value = idx,
+                    label = snap.name,
+                    subtitle = stringResource(
+                        R.string.st_quick_snapshot_summary_entries,
+                        snap.enabledEntryIds.size,
+                        snap.variableOverrides.size
+                    )
+                )
+            }
+            MoReadWheelPickerSheet(
+                title = stringResource(R.string.st_quick_snapshot_picker_title),
+                options = options,
+                selectedValue = selectedIdx,
+                hint = stringResource(R.string.st_quick_snapshot_picker_hint),
+                onDismiss = { if (!busy) snapshotPickerSt = null },
+                onConfirm = { idx ->
+                    val chosen = target.snapshots.getOrNull(idx)
+                    snapshotPickerSt = null
+                    if (chosen != null) {
+                        onSaveSt(StPresetQuickControlApplier.applySnapshot(target, chosen.id))
+                    }
+                }
+            )
+        } else {
+            snapshotPickerSt = null
+        }
     }
 
     editingPreset?.let { preset ->
