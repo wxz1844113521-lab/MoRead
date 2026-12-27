@@ -1,6 +1,39 @@
 # MoRead AI 交接文档
 
-## 当前快照（2026-12-25 · V141 七路分支合入 + 6 项真机体验/一致性修复全绿已发包）
+## 当前快照（2026-12-27 · `feature/pixiv-companion` 合入 `main` + 三轮深度 Review 修复全绿）
+
+- **主分支与远端**：`main`（合并提交 `758de42` → 文案外置与基线 Mock 修复 `aa74832` → 本次交接同步 `[skip ci]`）跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。零 Room 表结构/版本变更。
+- **合并范围与残留剥离**：基于 `80775a6` 以 `--no-ff` 合入 `feature/pixiv-companion`（源提交 `4606dde`），已彻底剥离实验共存隔离提交 `5d95ed9`（`app/build.gradle.kts` 与 `app/src/performance/` 零 `.pixiv` / `-pixiv` / 「墨知 Pixiv / MoRead Pixiv」残留）；与 `main` 最新世界书分组/导入/递归触发改动（`4d41cdd..80775a6`）零文件冲突、零符号冲突。未触碰主目录 `feature/st-preset-quick-controls`。
+- **三轮深度 Review 修复汇总**：
+  1. **第一轮（全仓 `ImageApiProvider.PIXIV` 接入与管线一致性）**：
+     - `ReaderInlineArtPrompts.requiresTranslation`：跳过 `PIXIV` 渠道，避免将日文漢字 Pixiv 标签（如 `<pic tags="銀髪, 笑顔, カフェ" />`）误送去英文翻译；
+     - `ImageApiSettings.billingSummary`：为 `PIXIV` 返回直连/代理摘要，避免误显 `默认 · 23步`；
+     - `ImageGenSettingsViewModelSupport.clearSchemePoolAndReset` / `saveSchemeDraftWithPool`：清除或更新 Pixiv Cookie 时同步清空 `PixivPoolCache` 与 `PixivProxyCookieSync`；
+     - `ImageGenSettingsViewModel.newPreset`：新建 Pixiv 方案文案外置为 `R.string.pixiv_preset_created_hint`（中英 53/53 对齐，不新增硬编码中文）。
+  2. **第二轮（实验残留、隐私脱敏与兼容性）**：
+     - `PersonalConfigPackRepository.collectSecrets` & `PersonalConfigPackCodec.sanitize`：即使勾选 `includeSecrets = true`，也强制剔除 Pixiv 全局与预设别名（复用 `ImageApiSettingsStore.apiKeyAlias` / `presetApiKeyAlias` 单源），确保 `PHPSESSID` 登录 Cookie 绝不写入备份包；
+     - `ImageKeyPoolCoordinator.sanitizeThrowable/sanitizeText`：针对 `PIXIV` 复用 `PixivCompanionSettings.scrubCookieSecret`，额外脱敏 `PHPSESSID` 中下划线后的密钥段；
+     - `PixivApiTransport.scrubError`：补全 `InvalidKey`、`Unsupported`、`ContentFiltered` 与兜底异常的 Cookie 脱敏。
+  3. **第三轮（运行期边界、取消机制与单测门禁）**：
+     - `AiError.mapTransportError`、`PixivApiTransport`（`syncProxyCookieBlocking`、`checkProxyConnection`、`checkDirectConnection` 及资料查询）：补齐 `CancellationException` 透传，严禁吞掉协程取消；
+     - `PixivCompanionViewModel.checkConnection`：补齐 `try / catch (CancellationException) / finally`，避免取消或异常后按钮卡在「检测中」；
+     - `PixivApiTransport.requireValidProxyBase`：校验代理地址协议（仅 `http://` / `https://`），拒绝含账号信息、query 或 fragment 的畸形地址；
+     - `PixivImageClient.buildPoolCacheKey`：`FOLLOWED_ARTISTS` 与 `BOOKMARKS` / `DISCOVERY` 统一复用候选池；
+     - 新增回归测试 `PixivMergeReviewRegressionTest`（5/5）、`PersonalConfigPackTest`（+2 用例覆盖 `PHPSESSID` 脱敏与旧备份兼容），并补齐 `ChapterNsfwAndHighFidelityPipelineTest` 既有基线 `wardrobeOutfitPrompt` mock stub。
+- **云端验收与本地门禁（100% 全绿）**：
+  - 本地门禁：`python scripts/check_governance.py` → `PASS: _wt_main_pixiv_merge governance (2184 source files)`（0 违规；`strings_pixiv_companion.xml` 中英 **53/53** 对齐；零冲突标记；零硬编码中文新增）。
+  - 云端首轮 `#52128832192`（`758de42`）：216/218 通过（发现 `ImageGenSettingsViewModel.kt` 1 条硬编码棘轮与 `ChapterNsfwAndHighFidelityPipelineTest` 1 个既有 `wardrobeOutfitPrompt` stub 缺失），已于 `aa74832` 修复。
+  - 云端最终验收 `#52130235796`（`aa74832`，`filtered-tests`，`conclusion=success`）：**31 套件 / 218 测试：218 通过 / 0 失败 / 0 错误 / 0 跳过**：
+    - Pixiv 全部套件：`PixivImageClientTest`(9/9)、`PixivMergeReviewRegressionTest`(5/5)、`PixivReviewFixesTest`(7/7)、`PixivSearchPromptAndFallbackTest`(3/3)、`PixivTagQueryPlannerTest`(12/12)；
+    - 兼容与安全：`MultiProviderSessionSupportTest`(5/5)、`PersonalConfigPackTest`(9/9)、`ChapterNsfwAndCompositionUpgradeTest`(5/5)、`ChapterNsfwAndHighFidelityPipelineTest`(3/3)、`CrossSchemeRotationIntegrationTest`(4/4)、`ImageKeyPoolCoordinatorTest`(4/4)、`HardcodedTextRatchetTest`(2/2)；
+    - 全部 19 个 `*Ui*PreviewTest` 套件 100% 通过。
+- **收尾与下一步**：已更新本快照并准备移除临时 worktree `_wt_main_pixiv_merge`（主目录 `MoRead` 保持在 `feature/st-preset-quick-controls` 原状不动）；如主人需要真机体验合并后的 Pixiv 伴读功能，可在 `fork/main` 上触发云端 `apk-only` 构建性能包。
+
+---
+
+## 历史记录
+
+### 快照（2026-12-25 · V141 七路分支合入 + 6 项真机体验/一致性修复全绿已发包）
 
 - **主分支与远端**：`main`（`fork/main` HEAD `73a9d37`；本地 `main` 等价提交 `9be2a9d`，因本机瞬时 443 断连最后 3 文件经 GitHub MCP 推至 `fork/main`，下次本机操作前执行 `git fetch fork main && git reset --hard fork/main` 对齐）跟踪 `fork/main`（`wxz1844113521-lab/MoRead`）；原上游 `ovo066/MoRead` 为 `upstream` 且推送锁定 `DISABLED`，严禁推送。零 Room 表结构/版本变更。
 - **合入与修复提交链路**：基于 `d9f506a` 零冲突合入 7 路分支（`105 files changed, +6158 / -685`）→ 编译修复 `e178186` → 单测字符串插值修复 `937a0c0` → 空配方默认 `StyleSpec` 防污染与单测 mock 对齐 `c1f1608` → `CharacterAnchorStore.forContext` 路径构造容错与 2 个单测 Key 池 stub 补齐 `73a9d37`（本地等价 `9be2a9d`）。
