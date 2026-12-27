@@ -11,11 +11,12 @@ import com.mozhi.reader.ai.media.ImageGenerationChannelRequirements
 import com.mozhi.reader.ai.media.ImageKeyPoolCoordinator
 import com.mozhi.reader.ai.media.PerSchemePacingGate
 import com.mozhi.reader.ai.media.analyzeRotationCompatibility
-import com.mozhi.reader.ai.provider.DiscoveredModel
+import com.mozhi.reader.ai.provider.CatalogModel
 import com.mozhi.reader.ai.provider.ImageModelCatalogFetcher
 import com.mozhi.reader.ai.provider.ModelCatalogResult
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetEntry
+import com.mozhi.reader.core.database.entity.AiModelType
 import com.mozhi.reader.core.director.DirectorPresetStore
 import com.mozhi.reader.core.director.StDirectorPresetStore
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode
@@ -309,7 +310,10 @@ class V145FeedbackFixesTest {
 
         val fetcher = mockk<ImageModelCatalogFetcher>()
         coEvery { fetcher.fetch(any(), any()) } returns ModelCatalogResult.Success(
-            listOf(DiscoveredModel("gpt-image-1", "gpt-image-1"), DiscoveredModel("flux-pro", "flux-pro"))
+            listOf(
+                CatalogModel("gpt-image-1", AiModelType.IMAGE),
+                CatalogModel("flux-pro", AiModelType.IMAGE)
+            )
         )
 
         val holder = ViewModelStore()
