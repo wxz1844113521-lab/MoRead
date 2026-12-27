@@ -13,7 +13,7 @@ internal object StPresetMutexLabelCleaner {
         RegexOption.IGNORE_CASE
     )
     internal val slotTokenRegex = Regex(
-        """(?:^|[\s·・\-|/])(?:#\d+|槽位\s*\d+|slot\s*\d+|S\d{1,3})(?=$|[\s·・\-|/:：])""",
+        """(?:^|[\[\]【】\s·・\-|/])(?:#\d+|槽位\s*\d+|slot\s*\d+|S\d{1,3})(?=$|[\[\]【】\s·・\-|/:：])""",
         RegexOption.IGNORE_CASE
     )
     private val doNotTouchTagRegex = Regex("""[\[\]【】()（）]\s*勿动\s*[\[\]【】()（）]|勿动""")
@@ -89,7 +89,9 @@ internal object StPresetMutexLabelCleaner {
         val raw = rawName.trim()
         if (raw.isEmpty()) return null
         val hasMutex = explicitMutexRegex.containsMatchIn(raw)
-        val slotMatch = slotTokenRegex.find(raw)?.value?.trim(' ', '·', '・', '-', '|', '/').orEmpty()
+        val slotMatch = slotTokenRegex.find(raw)?.value
+            ?.trim(' ', '[', ']', '【', '】', '·', '・', '-', '|', '/')
+            .orEmpty()
         val stripped = stripNoisePrefix(raw)
         if (stripped.isEmpty()) return null
 
