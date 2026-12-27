@@ -216,10 +216,12 @@ class V145PhoneDiagFixesTest {
         every { runtime.sessions } returns fixture.repository
         every { runtime.service } returns service
         coEvery { runtime.context(7L, 16, true, true) } returns HostChapterContext(
-            "第16章", body, body.length, emptyList(), emptyList(), emptyList(), emptyList()
+            chapterTitle = "第16章", body = body, readableEnd = body.length,
+            characters = emptyList(), outfits = emptyList(), schemes = emptyList(), notices = emptyList()
         )
         coEvery { runtime.context(7L, 16, true) } returns HostChapterContext(
-            "第16章", body, body.length, emptyList(), emptyList(), emptyList(), emptyList()
+            chapterTitle = "第16章", body = body, readableEnd = body.length,
+            characters = emptyList(), outfits = emptyList(), schemes = emptyList(), notices = emptyList()
         )
         coEvery { runtime.activeNovelAiSchemeId(any()) } returns expiredSession.input.schemeId
         every { runtime.activeStDirectorPreset() } returns mockk<StPresetDocument>(relaxed = true)
@@ -305,7 +307,12 @@ class V145PhoneDiagFixesTest {
             every { client.capabilities } returns ImageCapabilities(tags = tags)
             return ImageGenerationChannel(
                 id, id,
-                ResolvedImageGeneration(client, label, id, ImageApiSettings(model = label, activePresetId = id))
+                ResolvedImageGeneration(
+                    client = client,
+                    label = label,
+                    presetId = id,
+                    settings = ImageApiSettings(model = label, activePresetId = id)
+                )
             )
         }
         val candidates = listOf(
