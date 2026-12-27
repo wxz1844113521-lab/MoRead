@@ -144,7 +144,7 @@ class NovelWorkbenchRepository @Inject constructor(
                 config.copy(steps = generation?.steps ?: config.steps, sampler = generation?.sampler ?: config.sampler,
                     scale = generation?.scale ?: config.scale) }.let { it.copy(aspectRatio = draft.aspectRatio.ifBlank { it.aspectRatio }, resolution = draft.resolution.ifBlank { it.resolution }) }
             val effectiveSize = cfg.workbenchSize(draft.size)
-            require(cfg.provider in setOf(com.mozhi.reader.core.media.ImageApiProvider.GEMINI, com.mozhi.reader.core.media.ImageApiProvider.GROK) || effectiveSize.isNotBlank()) { text(R.string.wb_size_invalid) }
+            require(cfg.provider in setOf(com.mozhi.reader.core.media.ImageApiProvider.GEMINI, com.mozhi.reader.core.media.ImageApiProvider.GROK, com.mozhi.reader.core.media.ImageApiProvider.PIXIV) || effectiveSize.isNotBlank()) { text(R.string.wb_size_invalid) }
             require(cfg.aspectRatio.isBlank() || cfg.aspectRatio in cfg.provider.aspectRatioOptions()) { text(R.string.wb_size_invalid) }
             require(cfg.resolution.isBlank() || cfg.resolution in cfg.provider.resolutionOptions()) { text(R.string.wb_size_invalid) }
             if (draft.imageToImage) require(draft.sourceImagePath != null && java.io.File(draft.sourceImagePath).isFile &&

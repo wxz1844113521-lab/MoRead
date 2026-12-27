@@ -4,6 +4,7 @@ import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.NovelAiPromptBudgeter
+import com.mozhi.reader.ai.client.PixivSearchPromptSupport
 import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.director.MultiCharacterInteractionSupport
@@ -99,8 +100,10 @@ internal object BuiltinMultiShotChapterRunner {
             runtime.snapshot(bookId, chapterIndex, passages, selections, schemeId, effectiveInstruction, fullChapterAuthorized),
             isNsfw
         )
-        val capabilities = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities }
-            .getOrElse { ImageCapabilities(tags = true) }
+        val capabilities = runCatching {
+            val resolved = runtime.clients.imageGeneration(schemeId)
+            PixivSearchPromptSupport.effectiveCapabilities(resolved.settings?.provider, resolved.client.capabilities)
+        }.getOrElse { ImageCapabilities(tags = true) }
         val input = base.copy(stDirector = buildSnapshot(compiled, loreHits, capabilities))
         val proposals = compiled.map { shot ->
             ProposedShot(
@@ -184,10 +187,14 @@ internal object BuiltinMultiShotChapterRunner {
     ): List<CompiledBuiltinShot> {
         val readableEnd = current.readableEnd
         val resolvedImage = runCatching { runtime.clients.imageGeneration(schemeId) }.getOrNull()
-        val capabilities = resolvedImage?.client?.capabilities ?: ImageCapabilities(tags = true)
         val apiSettings = resolvedImage?.settings ?: runCatching { runtime.apiSettings.current() }.getOrNull()
-        val activeStyle = runCatching { runtime.stylePresets.activeStyleForBook(bookId) }.getOrNull()
-        val bookDefaultSize = apiSettings?.let { stylePresetTargetSize(activeStyle, it) }
+        val capabilities = PixivSearchPromptSupport.effectiveCapabilities(
+            apiSettings?.provider,
+            resolvedImage?.client?.capabilities ?: ImageCapabilities(tags = true)
+        )
+        val isPixiv = capabilities.pixivTagSearch
+        val activeStyle = if (isPixiv) null else runCatching { runtime.stylePresets.activeStyleForBook(bookId) }.getOrNull()
+        val bookDefaultSize = if (isPixiv) null else apiSettings?.let { stylePresetTargetSize(activeStyle, it) }
         val freeTierOnly = apiSettings?.usesSafeSizeLock() == true
         val promptMaxChars = capabilities.maxPromptChars ?: NovelAiPromptBudgeter.DEFAULT_MAX_CHARS
         val comicPanelMode = ComicPanelMode.SINGLE
@@ -207,7 +214,7 @@ internal object BuiltinMultiShotChapterRunner {
             stableAnchor = "", startOrder = nextOrder, useTags = capabilities.tags, requireEnglish = !capabilities.multilingual,
             isNsfw = isNsfw, initialLastStart = lastAnchorStart, streamingOrder = true, comicPanelMode = comicPanelMode,
             stylePrefix = "", bookDefaultSize = bookDefaultSize, preserveExactStylePrefix = false,
-            promptMaxChars = promptMaxChars, freeTierOnly = freeTierOnly
+            promptMaxChars = promptMaxChars, freeTierOnly = freeTierOnly, pixivSearchMode = isPixiv
         )
         for ((index, floor) in floors.withIndex()) {
             val remaining = totalLimit - allCompiled.size
@@ -218,7 +225,8 @@ internal object BuiltinMultiShotChapterRunner {
                 hasMultipleCharacters = cast.size >= 2,
                 explicitUserInstruction = instruction
             )
-            val floorInstruction = ShotPacingPlanner.appendGuidance(instruction, pacingSuggestion, pacingTracker.recent())
+            val floorInstruction = if (isPixiv) instruction
+            else ShotPacingPlanner.appendGuidance(instruction, pacingSuggestion, pacingTracker.recent())
             val request = BuiltinPlanRequest(
                 text = floor.text,
                 imageLimit = floorLimit,
@@ -229,7 +237,8 @@ internal object BuiltinMultiShotChapterRunner {
                 visualLore = visualLore,
                 useTags = capabilities.tags,
                 isNsfw = isNsfw,
-                previousCompositions = (previousCompositions + pacingTracker.previousCompositionSummaries()).distinct().takeLast(6)
+                previousCompositions = if (isPixiv) emptyList() else (previousCompositions + pacingTracker.previousCompositionSummaries()).distinct().takeLast(6),
+                pixivSearchMode = isPixiv
             )
             val messages = BuiltinMultiShotPlanner.buildMessages(request)
             val options = chat.options.copy(reasoning = null)
@@ -362,7 +371,8 @@ internal object BuiltinMultiShotChapterRunner {
                 shot = shot,
                 perCharacterPrompt = capabilities.perCharacterPrompt,
                 useTags = capabilities.tags,
-                multilingual = capabilities.multilingual
+                multilingual = capabilities.multilingual,
+                pixivSearchMode = capabilities.pixivTagSearch
             )
         }
     )
@@ -371,8 +381,21 @@ internal object BuiltinMultiShotChapterRunner {
         shot: CompiledBuiltinShot,
         perCharacterPrompt: Boolean = true,
         useTags: Boolean = true,
-        multilingual: Boolean = false
+        multilingual: Boolean = false,
+        pixivSearchMode: Boolean = false
     ): StDirectorImage {
+        if (pixivSearchMode) {
+            return StDirectorImage(
+                order = shot.order,
+                regex = shot.anchorText,
+                titleStyled = shot.title,
+                size = "",
+                sceneComposition = shot.positive,
+                characters = emptyList(),
+                characterKeys = shot.characterKeys,
+                characterKeysResolved = true
+            )
+        }
         val refined = MultiCharacterInteractionSupport.refineShot(
             positive = shot.positive,
             characters = shot.characterPrompts,

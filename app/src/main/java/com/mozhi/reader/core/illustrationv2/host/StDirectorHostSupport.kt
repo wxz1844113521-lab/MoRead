@@ -91,9 +91,10 @@ internal object StDirectorHostSupport {
             chosenOutfits.map { "服装·${it.name}: ${it.detail}" }
         val genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe)
         val genericOutfits = if (effectiveNsfw) emptyList() else current.outfits.map { "${it.name}: ${it.detail}" }
-        val effectiveInstruction = ChapterNsfwRoutingSupport.appendNsfwGuidance(instruction, effectiveNsfw)
-        val multilingual = runCatching { runtime.clients.imageGeneration(effectiveSchemeId).client.capabilities.multilingual }
-            .getOrDefault(false)
+        val resolvedImg = runCatching { runtime.clients.imageGeneration(effectiveSchemeId) }.getOrNull()
+        val isPixiv = resolvedImg?.settings?.provider == com.mozhi.reader.core.media.ImageApiProvider.PIXIV || resolvedImg?.client?.capabilities?.pixivTagSearch == true
+        val effectiveInstruction = com.mozhi.reader.ai.client.PixivSearchPromptSupport.decorateInstructionIfPixiv(ChapterNsfwRoutingSupport.appendNsfwGuidance(instruction, effectiveNsfw), isPixiv, effectiveNsfw)
+        val multilingual = isPixiv || resolvedImg?.client?.capabilities?.multilingual == true
         val floors = StDirectorFloorSupport.splitFloors(body, readableEnd, maxFloorChars)
         if (floors.isEmpty()) return@withContext emptyList()
         val emittedShots = ArrayList<StreamedStShot>()
@@ -201,9 +202,7 @@ internal object StDirectorHostSupport {
                 throw missing
             } catch (error: Exception) {
                 if (floors.size > 1 && emittedShots.isNotEmpty()) {
-                    runCatching {
-                        android.util.Log.w("StDirectorHost", "Skipping failed slice ${floorIndex + 1}/${floors.size}: ${error.message}")
-                    }
+                    runCatching { android.util.Log.w("StDirectorHost", "Skipping failed slice ${floorIndex + 1}/${floors.size}: ${error.message}") }
                     rollingTailContext = StDirectorFloorSupport.nextTailContext(floor.text)
                     continue
                 }
@@ -268,7 +267,9 @@ internal object StDirectorHostSupport {
             chosenOutfits.map { "服装·${it.name}: ${it.detail}" }
         val genericCharacters = current.characters.filter { it.key !in selectedKeys }.map(::describe)
         val genericOutfits = if (effectiveNsfw) emptyList() else current.outfits.map { "${it.name}: ${it.detail}" }
-        val effectiveInstruction = ChapterNsfwRoutingSupport.appendNsfwGuidance(instruction, effectiveNsfw)
+        val resolvedImg = runCatching { runtime.clients.imageGeneration(effectiveSchemeId) }.getOrNull()
+        val isPixiv = resolvedImg?.settings?.provider == com.mozhi.reader.core.media.ImageApiProvider.PIXIV || resolvedImg?.client?.capabilities?.pixivTagSearch == true
+        val effectiveInstruction = com.mozhi.reader.ai.client.PixivSearchPromptSupport.decorateInstructionIfPixiv(ChapterNsfwRoutingSupport.appendNsfwGuidance(instruction, effectiveNsfw), isPixiv, effectiveNsfw)
         val floors = StDirectorFloorSupport.splitFloors(body, readableEnd, maxFloorChars)
         val allImages = ArrayList<StDirectorImage>()
         val allPassages = ArrayList<SelectedPassage>()
@@ -358,9 +359,7 @@ internal object StDirectorHostSupport {
                 throw missing
             } catch (error: Exception) {
                 if (floors.size > 1 && allPassages.isNotEmpty()) {
-                    runCatching {
-                        android.util.Log.w("StDirectorHost", "Skipping failed slice ${floorIndex + 1}/${floors.size}: ${error.message}")
-                    }
+                    runCatching { android.util.Log.w("StDirectorHost", "Skipping failed slice ${floorIndex + 1}/${floors.size}: ${error.message}") }
                     rollingTailContext = StDirectorFloorSupport.nextTailContext(floor.text)
                     continue
                 }
@@ -369,8 +368,7 @@ internal object StDirectorHostSupport {
         }
         if (floors.size > 1) require(allPassages.isNotEmpty()) { "ST 导演未返回可用分镜。" }
         runtime.chapterLedgers.save(bookId, chapterIndex, latestLedgerToSave)
-        val multilingual = runCatching { runtime.clients.imageGeneration(effectiveSchemeId).client.capabilities.multilingual }
-            .getOrDefault(false)
+        val multilingual = isPixiv || resolvedImg?.client?.capabilities?.multilingual == true
         val rawSnapshot = StDirectorSnapshot(document.id, document.name, allImages, loreHits = mergedLoreHits)
         val expanded = expandDollarMarkers(
             rawSnapshot, current.characters, current.outfits, selections,

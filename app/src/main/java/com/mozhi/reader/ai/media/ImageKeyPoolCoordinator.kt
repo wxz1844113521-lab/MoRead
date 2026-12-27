@@ -134,7 +134,7 @@ class ImageKeyPoolCoordinator(
                     throw cancelled
                 } catch (error: Throwable) {
                     markFinished(slotKey)
-                    val safeError = sanitizeThrowable(error, cleanKeys)
+                    val safeError = sanitizeThrowable(error, cleanKeys, isPixiv = provider == ImageApiProvider.PIXIV)
                     when {
                         isRateLimitError(error) -> {
                             val retryAfter = extractRetryAfterSeconds(error)
@@ -369,65 +369,64 @@ class ImageKeyPoolCoordinator(
             else -> null
         }
 
-        internal fun sanitizeText(text: String, keys: Iterable<String>): String {
+        internal fun sanitizeText(text: String, keys: Iterable<String>, isPixiv: Boolean = false): String {
             var sanitized = text
             keys.forEach { raw ->
                 val key = raw.trim()
-                if (key.length >= 6 && key in sanitized) {
-                    sanitized = sanitized.replace(key, ImageApiKeyPoolStore.maskApiKey(key))
-                }
+                if (isPixiv) sanitized = com.mozhi.reader.core.media.PixivCompanionSettings.scrubCookieSecret(sanitized, key)
+                else if (key.length >= 6 && key in sanitized) sanitized = sanitized.replace(key, ImageApiKeyPoolStore.maskApiKey(key))
             }
             return sanitized
         }
 
-        internal fun sanitizeThrowable(error: Throwable, keys: Iterable<String>): Throwable {
+        internal fun sanitizeThrowable(error: Throwable, keys: Iterable<String>, isPixiv: Boolean = false): Throwable {
             return when (error) {
                 is AiClientException.InvalidKey -> {
                     val detail = error.detail ?: return error
-                    val clean = sanitizeText(detail, keys)
+                    val clean = sanitizeText(detail, keys, isPixiv)
                     if (clean == detail) error else AiClientException.InvalidKey(error.code, clean)
                 }
                 is AiClientException.Http -> {
                     val detail = error.detail ?: return error
-                    val clean = sanitizeText(detail, keys)
+                    val clean = sanitizeText(detail, keys, isPixiv)
                     if (clean == detail) error else AiClientException.Http(error.code, clean)
                 }
                 is AiClientException.RateLimited -> error
                 is AiClientException.ContentFiltered -> {
                     val raw = error.message ?: return error
-                    val clean = sanitizeText(raw, keys)
+                    val clean = sanitizeText(raw, keys, isPixiv)
                     if (clean == raw) error
                     else AiClientException.ContentFiltered(clean.removePrefix("内容触发上游安全拦截："))
                 }
                 is AiClientException.Unsupported -> {
                     val raw = error.message ?: return error
-                    val clean = sanitizeText(raw, keys)
+                    val clean = sanitizeText(raw, keys, isPixiv)
                     if (clean == raw) error else AiClientException.Unsupported(clean)
                 }
                 is AiClientException.Malformed -> {
                     val raw = error.message ?: return error
-                    val clean = sanitizeText(raw, keys)
+                    val clean = sanitizeText(raw, keys, isPixiv)
                     if (clean == raw) error
                     else AiClientException.Malformed(clean.removePrefix("服务响应格式异常："))
                 }
                 is AiClientException.FallbackExhausted -> {
-                    val safeOrig = sanitizeThrowable(error.original, keys) as? AiClientException ?: error.original
+                    val safeOrig = sanitizeThrowable(error.original, keys, isPixiv) as? AiClientException ?: error.original
                     val safeFallback = error.fallback?.let {
-                        sanitizeThrowable(it, keys) as? AiClientException ?: it
+                        sanitizeThrowable(it, keys, isPixiv) as? AiClientException ?: it
                     }
                     if (safeOrig === error.original && safeFallback === error.fallback) error
                     else AiClientException.FallbackExhausted(safeOrig, safeFallback)
                 }
                 is AiClientException.PromptPreparation -> {
                     val cause = error.cause ?: return error
-                    val safeCause = sanitizeThrowable(cause, keys)
+                    val safeCause = sanitizeThrowable(cause, keys, isPixiv)
                     if (safeCause === cause) error
-                    else AiClientException.Malformed(sanitizeText(error.message.orEmpty(), keys))
+                    else AiClientException.Malformed(sanitizeText(error.message.orEmpty(), keys, isPixiv))
                 }
                 is AiClientException -> error
                 else -> {
                     val message = error.message ?: return error
-                    val clean = sanitizeText(message, keys)
+                    val clean = sanitizeText(message, keys, isPixiv)
                     if (clean == message) error else when (error) {
                         is java.io.IOException -> java.io.IOException(clean)
                         is IllegalStateException -> IllegalStateException(clean)

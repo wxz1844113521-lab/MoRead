@@ -45,7 +45,7 @@ internal suspend fun automaticGenerationPlan(
         val cfg = requireNotNull(lane.resolved.settings) { text(com.mozhi.reader.R.string.image_routing_save_preset) }
         val supportedSize = cfg.workbenchSize(draft.size)
         val size = supportedSize.ifBlank { cfg.workbenchSize(cfg.provider.workbenchAssetSize(task.kind)) }
-        require(cfg.provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK) || size.isNotBlank()) { text(com.mozhi.reader.R.string.wb_size_invalid) }
+        require(cfg.provider in setOf(ImageApiProvider.GEMINI, ImageApiProvider.GROK, ImageApiProvider.PIXIV) || size.isNotBlank()) { text(com.mozhi.reader.R.string.wb_size_invalid) }
         val ratio = draft.aspectRatio.takeIf { it in cfg.provider.aspectRatioOptions() }
             ?: cfg.provider.workbenchAssetRatio(task.kind)
         val resolution = draft.resolution.takeIf { it in cfg.provider.resolutionOptions() } ?: cfg.resolution

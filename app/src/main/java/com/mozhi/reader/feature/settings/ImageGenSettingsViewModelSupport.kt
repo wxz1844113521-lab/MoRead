@@ -140,9 +140,24 @@ internal suspend fun saveSchemeDraftWithPool(
     if (clearKey) {
         SharedImageKeyPoolCoordinator.instance.resetTrips(poolStore.loadKeys(savedAlias))
         poolStore.clearPool(savedAlias)
+        if (settings.provider == com.mozhi.reader.core.media.ImageApiProvider.PIXIV) {
+            com.mozhi.reader.ai.client.PixivPoolCache.shared.clear()
+            com.mozhi.reader.ai.client.PixivProxyCookieSync.shared.clear()
+        }
         store.notePresetKeySeeded(saved.id)
     } else if (!newApiKey.isNullOrBlank()) {
-        val (updated, _) = poolStore.appendRawKeys(savedAlias, newApiKey)
+        val updated = if (settings.provider == com.mozhi.reader.core.media.ImageApiProvider.PIXIV) {
+            val cleanedCookie = com.mozhi.reader.core.media.PixivCompanionSettings.sanitizePhpSessId(newApiKey)
+            com.mozhi.reader.ai.client.PixivPoolCache.shared.clear()
+            com.mozhi.reader.ai.client.PixivProxyCookieSync.shared.clear()
+            if (cleanedCookie.isNotEmpty()) {
+                poolStore.saveKeys(savedAlias, listOf(cleanedCookie))
+            } else {
+                poolStore.loadKeys(savedAlias)
+            }
+        } else {
+            poolStore.appendRawKeys(savedAlias, newApiKey).first
+        }
         SharedImageKeyPoolCoordinator.instance.resetTrips(updated)
         store.notePresetKeySeeded(saved.id)
     }
@@ -157,5 +172,9 @@ internal suspend fun clearSchemePoolAndReset(
     val poolStore = ImageApiKeyPoolStore(apiKeyStore)
     SharedImageKeyPoolCoordinator.instance.resetTrips(poolStore.loadKeys(config.apiKeyAlias))
     poolStore.clearPool(config.apiKeyAlias)
+    if (config.provider == com.mozhi.reader.core.media.ImageApiProvider.PIXIV) {
+        com.mozhi.reader.ai.client.PixivPoolCache.shared.clear()
+        com.mozhi.reader.ai.client.PixivProxyCookieSync.shared.clear()
+    }
     store.notePresetKeySeeded(config.activePresetId)
 }

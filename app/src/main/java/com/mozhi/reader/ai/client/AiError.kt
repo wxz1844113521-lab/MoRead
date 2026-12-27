@@ -95,6 +95,7 @@ private fun AiClientException.diagnosticSummary(): String {
 }
 
 internal fun mapTransportError(error: Throwable): AiClientException = when (error) {
+    is kotlinx.coroutines.CancellationException -> throw error
     is AiClientException -> error
     is SocketTimeoutException -> AiClientException.Timeout()
     is IOException -> AiClientException.Network()

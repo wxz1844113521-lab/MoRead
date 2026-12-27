@@ -2,7 +2,9 @@ package com.mozhi.reader.core.illustrationv2.host
 
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.PixivSearchPromptSupport
 import com.mozhi.reader.ai.client.ThinkingBlockStripper
+import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.ai.media.AutoComicStrategy
 import com.mozhi.reader.ai.media.ComicPanelMode
 import com.mozhi.reader.ai.media.ComicPanelPromptSupport
@@ -187,11 +189,27 @@ internal object SelectionDirectComicSupport {
     ): String {
         val resolvedImage = runtime.clients.imageGeneration(draft.schemeId)
         val settingsApi = resolvedImage.settings
+        val isPixiv = PixivSearchPromptSupport.isPixivProvider(settingsApi?.provider) || resolvedImage.client.capabilities.pixivTagSearch
         val useTags = resolvedImage.client.capabilities.tags
         val isV5 = ComicPanelPromptSupport.isNovelAiV5(settingsApi)
         val cleanText = if (panelMode.isMultiPanel) {
             ComicPanelPromptSupport.composeComicDraftText(panelMode, editedPanels)
         } else editedChineseOverview.trim()
+        if (isPixiv) {
+            return runCatching {
+                val msgs = PixivSearchPromptSupport.buildChineseDraftToPixivMessages(cleanText, draft.isNsfw)
+                val raw = promptResolver.runWithContentFilterFallback(
+                    isNsfw = draft.isNsfw,
+                    role = com.mozhi.reader.core.database.entity.ModelRole.IMAGE_PROMPT,
+                    preferUncensored = draft.isNsfw
+                ) { chat ->
+                    com.mozhi.reader.ai.client.ChatStreamSupport.chatStreamingWithRetry(
+                        chat.client, msgs, chat.options.copy(reasoning = null)
+                    )
+                }
+                PixivSearchPromptSupport.cleanDirectorOutput(raw).ifBlank { draft.positive }
+            }.getOrDefault(draft.positive)
+        }
         val translated = if (isV5) {
             cleanText
         } else runCatching {

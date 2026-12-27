@@ -65,7 +65,13 @@ data class ImageRequest(
     /** Optional Vibe Transfer inputs; empty leaves the legacy reference payload completely untouched. */
     val vibeTransfers: List<VibeTransferInput> = emptyList(),
     /** Optional per-character negative prompts aligned 1:1 with [characterPrompts] for NovelAI v4/v5. */
-    val characterNegativePrompts: List<String> = emptyList()
+    val characterNegativePrompts: List<String> = emptyList(),
+    /** Whether the planned shot is intimate/NSFW; used by Pixiv companion for R-18 red-line checks. */
+    val nsfw: Boolean = false,
+    /** Planned illustration purpose (e.g. BACKGROUND / CG); used by Pixiv companion purification. */
+    val purpose: com.mozhi.reader.core.media.ImagePurpose = com.mozhi.reader.core.media.ImagePurpose.GENERAL,
+    /** Optional raw source passage snippet for bilingual tag extraction fallback. */
+    val sourceText: String = ""
 )
 
 // Accept known generation fields only. Arbitrary provider overrides can contain private account data.

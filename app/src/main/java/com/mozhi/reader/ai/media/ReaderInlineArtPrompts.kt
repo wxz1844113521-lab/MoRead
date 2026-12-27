@@ -71,7 +71,7 @@ object ReaderInlineArtPrompts {
             settings.model.trim().startsWith("nai-diffusion-5", ignoreCase = true)
 
     fun requiresTranslation(settings: ImageApiSettings, prompt: String): Boolean =
-        prompt.containsHan() && !supportsDirectChinese(settings)
+        settings.provider != ImageApiProvider.PIXIV && prompt.containsHan() && !supportsDirectChinese(settings)
 
     fun translationAdvice(negative: Boolean): String = if (negative) {
         "Translate any Chinese into concise English negative tags; keep the original meaning and output tags only."

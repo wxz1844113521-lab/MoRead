@@ -208,6 +208,8 @@ data class ImageCapabilities(
     val multilingual: Boolean = false,
     val imageToImage: Boolean = false,
     val supportsRedrawStrength: Boolean = false,
+    /** True for Pixiv tag-search companion mode: skips AI style prefixes, negatives and English-only rules. */
+    val pixivTagSearch: Boolean = false,
     /** Provider-side character budgets; null means the adapter has no verified limit. */
     val maxPromptChars: Int? = null,
     val maxNegativePromptChars: Int? = null,
@@ -265,7 +267,10 @@ data class AssembledPrompt(
 
 object RecipeAssembler {
     fun assemble(recipe: ImageRecipe, capabilities: ImageCapabilities): AssembledPrompt {
-        val style = if (capabilities.tags) recipe.style.tags.ifBlank { recipe.style.natural } else recipe.style.natural.ifBlank { recipe.style.tags }
+        val style = if (capabilities.pixivTagSearch) ""
+        else if (capabilities.tags) recipe.style.tags.ifBlank { recipe.style.natural }
+        else recipe.style.natural.ifBlank { recipe.style.tags }
+        val fixedPositive = if (capabilities.pixivTagSearch) "" else recipe.style.fixedPositive
         val slotsByKey = recipe.shot.characterSlots.associateBy { it.characterKey }
         val characters = recipe.frozenCharacterPrompts ?: recipe.cast.map { look ->
             ImagePromptQuality.mergeCharacterDescription(look, slotsByKey[look.characterKey], capabilities.tags)
@@ -298,9 +303,9 @@ object RecipeAssembler {
             recipe.shot.text()
         }
         val base = if (capabilities.tags) {
-            ImagePromptQuality.mergeUniqueTags(style, recipe.style.fixedPositive, scenePart)
+            ImagePromptQuality.mergeUniqueTags(style, fixedPositive, scenePart)
         } else {
-            listOf(style, recipe.style.fixedPositive, scenePart).filter(String::isNotBlank).joinToString(", ")
+            listOf(style, fixedPositive, scenePart).filter(String::isNotBlank).joinToString(", ")
         }
         val natural = buildString {
             append("Style: ").append(style)
@@ -329,7 +334,9 @@ object RecipeAssembler {
             else if (capabilities.perCharacterPrompt) base
             else ImagePromptQuality.mergeUniqueTags(base, *characters.toTypedArray())
         }
-        val effectiveNegative = if (recipe.exactRequest) {
+        val effectiveNegative = if (capabilities.pixivTagSearch) {
+            ""
+        } else if (recipe.exactRequest) {
             recipe.style.negative
         } else {
             val presetNegative = if (capabilities.tags) {

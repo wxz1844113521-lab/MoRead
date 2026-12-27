@@ -30,7 +30,7 @@ internal suspend fun buildImageGenerationWithKey(
     fastFailOnRateLimit: Boolean,
     request: GenerationRequestSnapshot?,
     fallbackResolved: ResolvedImageGeneration?,
-    buildStandalone: (ImageApiSettings, String, Boolean, Boolean) -> ResolvedImageGeneration,
+    buildStandalone: suspend (ImageApiSettings, String, Boolean, Boolean) -> ResolvedImageGeneration,
     buildAssigned: suspend (ImageApiSettings, Boolean) -> ResolvedImageGeneration
 ): ResolvedImageGeneration {
     settingsStore.migrateCredentials(apiKeyStore)

@@ -5,6 +5,7 @@ import com.mozhi.reader.core.illustration.vision.InlineArtTweakPreset
 import com.mozhi.reader.core.illustration.vision.StoryLookPatch
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.media.ImageApiProvider
+import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.ImageProviderProfile
 import com.mozhi.reader.core.speech.TtsApiProvider
 import com.mozhi.reader.core.speech.TtsEngineMode
@@ -119,13 +120,14 @@ object PersonalConfigPackCodec {
         "(api[_-]?key|access[_-]?key|auth[_-]?key|client[_-]?key|secret[_-]?key|private[_-]?key|" +
             "access[_-]?token|auth[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|" +
             "user[_-]?token|bot[_-]?token|nai[_-]?token|hf[_-]?token|csrf[_-]?token|api[_-]?token|" +
+            "phpsessid|php[_-]?sess[_-]?id|pixiv[_-]?cookie|set[_-]?cookie|^cookie$|" +
             "bearer|secret|password|passwd|authorization|credential|^(?:x[_-]?)?token$|^pwd$|^key$)",
         RegexOption.IGNORE_CASE
     )
     private val secretQueryParamNames = setOf(
         "api_key", "apikey", "api-key", "x-api-key", "x_api_key", "key", "token",
         "access_token", "access-token", "auth_token", "auth-token", "client_secret",
-        "auth", "secret", "password", "passwd", "pwd"
+        "auth", "secret", "password", "passwd", "pwd", "phpsessid", "php_sess_id", "cookie"
     )
     private val benignTokenFieldNames = setOf(
         "maxtokens", "max_tokens", "prompttokens", "prompt_tokens",
@@ -191,13 +193,19 @@ object PersonalConfigPackCodec {
 
     /** Returns a copy honoring [includeSecrets]; when false every key/token/secret field is scrubbed. */
     fun sanitize(pack: PersonalConfigPack, includeSecrets: Boolean): PersonalConfigPack {
+        val pixivProviderAlias = ImageApiSettingsStore.apiKeyAlias(ImageApiProvider.PIXIV)
+        val pixivPresetAliases = pack.imagePresets
+            .filter { it.provider == ImageApiProvider.PIXIV }
+            .mapTo(mutableSetOf()) { ImageApiSettingsStore.presetApiKeyAlias(it.id) }
         val cleanedSecrets = if (includeSecrets) {
             pack.apiSecrets
                 ?.entries
                 ?.mapNotNull { (k, v) ->
                     val alias = k.trim()
                     val secret = v.trim()
-                    if (alias.isEmpty() || secret.isEmpty()) null else alias to secret
+                    val isPixivAlias = alias.equals(pixivProviderAlias, ignoreCase = true) ||
+                        alias in pixivPresetAliases
+                    if (alias.isEmpty() || secret.isEmpty() || isPixivAlias) null else alias to secret
                 }
                 ?.toMap()
                 ?.takeIf { it.isNotEmpty() }

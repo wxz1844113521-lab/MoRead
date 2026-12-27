@@ -210,4 +210,60 @@ class PersonalConfigPackTest {
         assertTrue(safe.contains("safe") && safe.endsWith(".json"))
         assertTrue(keys.contains("with-keys") && keys.endsWith(".json"))
     }
+
+    @Test
+    fun pixivPhpSessIdAliasesAreStrippedEvenWhenIncludeSecretsIsTrue() {
+        val pixivProviderAlias = com.mozhi.reader.core.media.ImageApiSettingsStore.apiKeyAlias(ImageApiProvider.PIXIV)
+        val pixivPresetAlias = com.mozhi.reader.core.media.ImageApiSettingsStore.presetApiKeyAlias("pixiv-1")
+        val pack = samplePack().copy(
+            imagePresets = samplePack().imagePresets + PersonalImagePresetEntry(
+                id = "pixiv-1",
+                name = "Pixiv Companion",
+                provider = ImageApiProvider.PIXIV,
+                profile = ImageProviderProfile(baseUrl = "", model = "")
+            ),
+            apiSecrets = samplePack().apiSecrets.orEmpty() + mapOf(
+                pixivProviderAlias to "12345678_SensitivePixivCookie",
+                pixivPresetAlias to "87654321_SensitivePresetCookie"
+            )
+        )
+
+        val encoded = PersonalConfigPackCodec.encode(pack, includeSecrets = true)
+        assertFalse(encoded.contains("SensitivePixivCookie"))
+        assertFalse(encoded.contains("SensitivePresetCookie"))
+        assertFalse(encoded.contains(pixivProviderAlias))
+        assertFalse(encoded.contains(pixivPresetAlias))
+        assertTrue(encoded.contains("pst-super-secret-value"))
+
+        val decoded = PersonalConfigPackCodec.decode(encoded)
+        assertEquals(2, decoded.apiSecrets?.size)
+        assertNull(decoded.apiSecrets?.get(pixivProviderAlias))
+        assertNull(decoded.apiSecrets?.get(pixivPresetAlias))
+    }
+
+    @Test
+    fun legacyBackupWithoutPixivFieldsStillDecodesCleanly() {
+        val legacyJson = """
+            {
+              "format": "moread-personal-config",
+              "schemaVersion": 1,
+              "includesSecrets": false,
+              "imagePresets": [
+                {
+                  "id": "legacy-nai",
+                  "name": "Legacy NAI",
+                  "provider": "NOVELAI",
+                  "profile": {
+                    "baseUrl": "https://image.novelai.net",
+                    "model": "nai-diffusion-4-5-full"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = PersonalConfigPackCodec.decode(legacyJson)
+        assertEquals(1, decoded.imagePresets.size)
+        assertEquals(ImageApiProvider.NOVELAI, decoded.imagePresets.single().provider)
+        assertFalse(decoded.includesSecrets)
+    }
 }

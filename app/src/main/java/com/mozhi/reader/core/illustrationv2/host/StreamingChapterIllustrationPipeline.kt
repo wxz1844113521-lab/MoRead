@@ -100,7 +100,10 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         }
         val preferredSchemeId = runtime.activeNovelAiSchemeId(effectiveChapter.schemes)
         val schemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(runtime, preferredSchemeId, chapterNsfw)
-        val hasStPreset = runtime.activeStDirectorPreset() != null
+        val resolvedScheme = runCatching { runtime.clients.imageGeneration(schemeId) }.getOrNull()
+        val isPixiv = resolvedScheme?.settings?.provider == com.mozhi.reader.core.media.ImageApiProvider.PIXIV ||
+            resolvedScheme?.client?.capabilities?.pixivTagSearch == true
+        val hasStPreset = !isPixiv && runtime.activeStDirectorPreset() != null
         val configuredLimit = resolveChapterShotLimit(
             runtime.executionSettings.current().maxShotsPerChapter,
             effectiveChapter.body.length,
@@ -171,8 +174,9 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                             }
                         }
                     } else {
-                        val streamCaps = runCatching { runtime.clients.imageGeneration(schemeId).client.capabilities }
-                            .getOrElse { com.mozhi.reader.ai.media.ImageCapabilities(tags = true, perCharacterPrompt = true) }
+                        val streamCaps = resolvedScheme?.let {
+                            com.mozhi.reader.ai.client.PixivSearchPromptSupport.effectiveCapabilities(it.settings?.provider, it.client.capabilities)
+                        } ?: com.mozhi.reader.ai.media.ImageCapabilities(tags = true, perCharacterPrompt = true)
                         throttle.plan(effectivePlanningConcurrency) {
                             promptResolver.runWithContentFilterFallback(isNsfw = chapterNsfw, role = ModelRole.IMAGE_PROMPT) { chat ->
                                 BuiltinMultiShotChapterRunner.runStreaming(
@@ -183,7 +187,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                                 ) { compiled, loreHits, totalLimit ->
                                     emittedAny = true
                                     val stImage = BuiltinMultiShotChapterRunner.toStDirectorImage(
-                                        compiled, streamCaps.perCharacterPrompt, streamCaps.tags, streamCaps.multilingual
+                                        compiled, streamCaps.perCharacterPrompt, streamCaps.tags, streamCaps.multilingual, streamCaps.pixivTagSearch
                                     )
                                     val proposal = ProposedShot(
                                         passageIds = listOf(compiled.passage.id),

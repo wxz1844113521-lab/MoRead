@@ -26,12 +26,15 @@ class ImageModelCatalogFetcher @Inject constructor(
     private val client: OkHttpClient
 ) {
     suspend fun fetch(settings: ImageApiSettings, key: String?): ModelCatalogResult {
-        if (settings.provider == ImageApiProvider.NOVELAI || settings.provider == ImageApiProvider.COMFYUI) {
-            return ModelCatalogResult.Failure(
-                if (settings.provider == ImageApiProvider.NOVELAI) "NovelAI 不提供模型目录，请按服务商文档手动填写模型"
-                else "ComfyUI 的模型由工作流指定，请在工作流中选择模型",
-                UiText.of(if (settings.provider == ImageApiProvider.NOVELAI) R.string.image_model_novelai_manual else R.string.image_model_comfy_workflow)
-            )
+        if (settings.provider == ImageApiProvider.NOVELAI || settings.provider == ImageApiProvider.COMFYUI ||
+            settings.provider == ImageApiProvider.PIXIV
+        ) {
+            val (fallbackMsg, resId) = when (settings.provider) {
+                ImageApiProvider.NOVELAI -> "NovelAI 不提供模型目录，请按服务商文档手动填写模型" to R.string.image_model_novelai_manual
+                ImageApiProvider.PIXIV -> "Pixiv 伴读无需填写模型名称" to R.string.pixiv_model_catalog_none
+                else -> "ComfyUI 的模型由工作流指定，请在工作流中选择模型" to R.string.image_model_comfy_workflow
+            }
+            return ModelCatalogResult.Failure(fallbackMsg, UiText.of(resId))
         }
         val base = try { catalogBaseUrl(settings) } catch (_: IllegalArgumentException) {
             return ModelCatalogResult.Failure("Base URL 格式不正确", UiText.of(R.string.image_model_url_invalid))

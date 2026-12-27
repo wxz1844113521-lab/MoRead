@@ -81,7 +81,9 @@ internal class PersonalConfigPackRepository(
         val ttsPrefs = with(PersonalConfigPackCodec) { ttsSettingsStore.current().toPackPreferences() }
         val imageSnap = imageApiSettingsStore.snapshot.first()
         val imagePresets = imageSnap.presets.map { PersonalImagePresetEntry(it.id, it.name, it.provider, it.profile) }
-        val secrets = if (includeSecrets) collectSecrets(imagePresets.map { it.id }) else null
+        val secrets = if (includeSecrets) {
+            collectSecrets(imagePresets.filterNot { it.provider == ImageApiProvider.PIXIV }.map { it.id })
+        } else null
         return PersonalConfigPackCodec.sanitize(
             PersonalConfigPack(
                 exportedAt = System.currentTimeMillis(),
@@ -210,7 +212,9 @@ internal class PersonalConfigPackRepository(
         val aliases = buildList {
             add(TtsSettingsStore.API_KEY_ALIAS)
             TtsApiProvider.entries.forEach { add(TtsSettingsStore.apiKeyAlias(it)) }
-            ImageApiProvider.entries.forEach { add(ImageApiSettingsStore.apiKeyAlias(it)) }
+            ImageApiProvider.entries
+                .filterNot { it == ImageApiProvider.PIXIV }
+                .forEach { add(ImageApiSettingsStore.apiKeyAlias(it)) }
             imagePresetIds.forEach { add(ImageApiSettingsStore.presetApiKeyAlias(it)) }
         }
         aliases.distinct().forEach { alias ->

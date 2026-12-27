@@ -2,6 +2,7 @@ package com.mozhi.reader.ai.stpreset
 
 import com.mozhi.reader.ai.client.ImageClientSupport
 import com.mozhi.reader.ai.client.NovelAiPromptGuard
+import com.mozhi.reader.ai.client.PixivSearchPromptSupport
 import com.mozhi.reader.ai.director.DirectorPresets
 import com.mozhi.reader.ai.director.DirectorPromptBuilder
 import com.mozhi.reader.ai.director.PromptTriggerEngine
@@ -45,14 +46,16 @@ object StPresetFrozenPrompt {
                 it.copy(prompt = StChatu8Compat.expandDollarPlaceholders(it.prompt, emptyMap(), emptyMap()))
             }
         )
-        val scene = normalizeStPromptText(image.sceneComposition, capabilities.multilingual, tags = capabilities.tags)
+        val isPixiv = capabilities.pixivTagSearch
+        val scene = if (isPixiv) PixivSearchPromptSupport.cleanDirectorOutput(image.sceneComposition)
+        else normalizeStPromptText(image.sceneComposition, capabilities.multilingual, tags = capabilities.tags)
         val sortedCharacters = image.characters.sortedBy { it.index }
-        var characters = sortedCharacters
+        var characters = if (isPixiv) emptyList() else sortedCharacters
             .map { normalizeStPromptText(it.prompt, capabilities.multilingual, tags = capabilities.tags) }
-        var positive = if (capabilities.tags) {
-            DirectorPromptBuilder.composePositive(preset, scene)
-        } else {
-            composeNaturalPositive(preset.qualityPrefix, scene)
+        var positive = when {
+            isPixiv -> scene
+            capabilities.tags -> DirectorPromptBuilder.composePositive(preset, scene)
+            else -> composeNaturalPositive(preset.qualityPrefix, scene)
         }
         if (!capabilities.perCharacterPrompt && characters.isNotEmpty()) {
             positive = if (capabilities.tags) {
@@ -70,7 +73,7 @@ object StPresetFrozenPrompt {
         val isNsfwShot = input.recipe.nsfw || NsfwPromptSanitizer.containsNsfwSignal(
             listOf(positive, image.sceneComposition, characters.joinToString(", ")).joinToString(", ")
         )
-        if (isNsfwShot) {
+        if (!isPixiv && isNsfwShot) {
             positive = NsfwPromptSanitizer.stripConflictingSfwTags(positive)
             characters = characters.map(NsfwPromptSanitizer::stripConflictingSfwTags)
         }
@@ -87,7 +90,7 @@ object StPresetFrozenPrompt {
         }
         val globalUcExtra = if (capabilities.perCharacterPrompt && characters.isNotEmpty()) ""
         else rawUcSlots.filter(String::isNotBlank).joinToString(", ")
-        var negative = if (capabilities.tags) {
+        var negative = if (isPixiv) "" else if (capabilities.tags) {
             val presetNegative = preset.negativePrompt.trim().ifBlank { DirectorPresets.DEFAULT_NEGATIVE }
             ImagePromptQuality.mergeUniqueTags(
                 presetNegative, globalUcExtra, ImagePromptQuality.defaultNegativeFor(capabilities.modelFamily)
@@ -98,10 +101,10 @@ object StPresetFrozenPrompt {
                 .filter(String::isNotBlank)
                 .joinToString(", ")
         }
-        if (isNsfwShot) {
+        if (!isPixiv && isNsfwShot) {
             negative = NsfwPromptSanitizer.sanitizeNegativePrompt(negative)
         }
-        if (preset.ambientTriggersEnabled || preset.promptTriggerRules.isNotEmpty()) {
+        if (!isPixiv && (preset.ambientTriggersEnabled || preset.promptTriggerRules.isNotEmpty())) {
             val triggered = PromptTriggerEngine.apply(
                 positive = positive,
                 negative = negative,
@@ -157,7 +160,7 @@ object StPresetFrozenPrompt {
             evidence = (input.recipe.evidence + trackEvidence).distinctBy { Triple(it.source, it.value, it.reason) },
             exactRequest = true,
             savedAudit = null,
-            lockedStylePositive = preset.qualityPrefix.trim().ifBlank { input.recipe.lockedStylePositive },
+            lockedStylePositive = if (isPixiv) "" else preset.qualityPrefix.trim().ifBlank { input.recipe.lockedStylePositive },
             chinesePromptSummary = zhSummary.ifBlank { input.recipe.chinesePromptSummary }
         )
         val sources = buildList {
@@ -214,7 +217,8 @@ object StPresetFrozenPrompt {
             "当前 NovelAI 模型不支持 ${characters.size} 个角色槽位，请减少人数或切换支持多角色提示词（V4.5）的模型。"
         }
         stPromptChecks(positive, negative, characters, caps).forEach { (label, text, _) ->
-            require(text.none { it == '<' || it == '>' }) { "${label}包含 XML 标签字符，疑似多图输出残留；已停止审核。" }
+            val xmlCheck = if (caps.pixivTagSearch) PixivSearchPromptSupport.stripValidPicTags(text) else text
+            require(xmlCheck.none { it == '<' || it == '>' }) { "${label}包含 XML 标签字符，疑似多图输出残留；已停止审核。" }
         }
     }
 
@@ -318,7 +322,8 @@ object StPresetFrozenPrompt {
             "当前生图模型不支持 ${characters.size} 个角色槽位，请减少人数或切换支持多角色提示词（V4.5）的模型。"
         }
         stPromptChecks(positive, negative, characters, caps).forEach { (label, text, limit) ->
-            require(text.none { it == '<' || it == '>' }) { "${label}包含 XML 标签字符，疑似多图输出残留；已停止审核。" }
+            val xmlCheck = if (caps.pixivTagSearch) PixivSearchPromptSupport.stripValidPicTags(text) else text
+            require(xmlCheck.none { it == '<' || it == '>' }) { "${label}包含 XML 标签字符，疑似多图输出残留；已停止审核。" }
             require(!caps.tags || balancedWeights(text)) {
                 "${label}的 NovelAI 权重语法（1.3::…::）不完整，请修正后重新审核。"
             }

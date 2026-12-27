@@ -7,8 +7,10 @@ import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.ChatStreamSupport
 import com.mozhi.reader.ai.client.IllustrationPromptClientResolver
 import com.mozhi.reader.ai.client.ImageClientSupport
+import com.mozhi.reader.ai.client.PixivSearchPromptSupport
 import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.containsHan
+import com.mozhi.reader.core.media.ImageApiProvider
 import com.mozhi.reader.ai.director.DirectorModelType
 import com.mozhi.reader.ai.director.DirectorPresetSnapshot
 import com.mozhi.reader.ai.director.DirectorPromptBuilder
@@ -147,29 +149,32 @@ class VisualDirectorPlanner(
             }
             snapshot.name.ifBlank { snapshot.key } to note
         }
-        val messages = DirectorPromptBuilder.build(input.director, hits.constant, hits.triggered,
+        val isPixiv = PixivSearchPromptSupport.isPixivDirector(input.director) ||
+            runCatching { clients.imageGeneration(input.schemeId).settings?.provider == ImageApiProvider.PIXIV }.getOrDefault(false)
+        val effectiveDirector = if (isPixiv) PixivSearchPromptSupport.ensurePixivDirector(input.director, input.recipe.nsfw) else input.director
+        val messages = DirectorPromptBuilder.build(effectiveDirector, hits.constant, hits.triggered,
             characterNotes, window, selection, input.recipe.taskInstruction)
         val raw = if (promptResolver != null) {
             promptResolver.runWithContentFilterFallback(isNsfw = input.recipe.nsfw) { chat ->
                 val options = chat.options.copy(
-                    temperature = input.director.temperature ?: chat.options.temperature,
-                    topP = input.director.topP ?: chat.options.topP,
-                    maxTokens = input.director.maxTokens ?: chat.options.maxTokens,
+                    temperature = effectiveDirector.temperature ?: chat.options.temperature,
+                    topP = effectiveDirector.topP ?: chat.options.topP,
+                    maxTokens = effectiveDirector.maxTokens ?: chat.options.maxTokens,
                     reasoning = null
                 )
-                callDirector(chat, messages, options, input.director)
+                callDirector(chat, messages, options, effectiveDirector)
             }
         } else {
             val chat = clients.forRole(ModelRole.IMAGE_PROMPT)
             val options = chat.options.copy(
-                temperature = input.director.temperature ?: chat.options.temperature,
-                topP = input.director.topP ?: chat.options.topP,
-                maxTokens = input.director.maxTokens ?: chat.options.maxTokens,
+                temperature = effectiveDirector.temperature ?: chat.options.temperature,
+                topP = effectiveDirector.topP ?: chat.options.topP,
+                maxTokens = effectiveDirector.maxTokens ?: chat.options.maxTokens,
                 reasoning = null
             )
-            callDirector(chat, messages, options, input.director)
+            callDirector(chat, messages, options, effectiveDirector)
         }
-        val scene = DirectorPromptBuilder.cleanOutput(input.director, raw)
+        val scene = if (isPixiv) PixivSearchPromptSupport.cleanDirectorOutput(raw) else DirectorPromptBuilder.cleanOutput(effectiveDirector, raw)
         AsyncStatusReplyGuard.requireNotStatusReply(scene, "画面描述")
         require(scene.isNotBlank()) { "导演层未返回可用的画面描述，请重试或调整导演预设。" }
         val allowedKeys = input.characterSnapshot.map { it.key }.toSet()
@@ -256,13 +261,15 @@ internal suspend fun freezeDirectedPrompt(
         val overBudget = directedPromptBudgetMessage(positive, negative, capabilities) != null
         return buildFrozen(input, plan, positive, negative, draft || overBudget)
     }
+    val pixivMode = capabilities.pixivTagSearch || PixivSearchPromptSupport.isPixivDirector(preset)
     fun attempt(scene: String, allowDraft: Boolean): FrozenPrompt {
-        var positive = DirectorPromptBuilder.composePositive(preset, scene)
-        var negative = DirectorPromptBuilder.composeNegative(preset, capabilities)
-        if (input.recipe.nsfw || NsfwPromptSanitizer.containsNsfwSignal(scene)) {
+        var positive = if (pixivMode) PixivSearchPromptSupport.cleanDirectorOutput(scene)
+        else DirectorPromptBuilder.composePositive(preset, scene)
+        var negative = if (pixivMode) "" else DirectorPromptBuilder.composeNegative(preset, capabilities)
+        if (!pixivMode && (input.recipe.nsfw || NsfwPromptSanitizer.containsNsfwSignal(scene))) {
             negative = NsfwPromptSanitizer.sanitizeNegativePrompt(negative)
         }
-        if (preset.ambientTriggersEnabled || preset.promptTriggerRules.isNotEmpty()) {
+        if (!pixivMode && (preset.ambientTriggersEnabled || preset.promptTriggerRules.isNotEmpty())) {
             val triggered = com.mozhi.reader.ai.director.PromptTriggerEngine.apply(
                 positive = positive,
                 negative = negative,

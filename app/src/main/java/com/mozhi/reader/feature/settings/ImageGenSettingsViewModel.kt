@@ -417,7 +417,7 @@ class ImageGenSettingsViewModel @Inject constructor(
             )
             createPreset(name, defaults, copyKey = false)
             testImage.value = null
-            message.value = "已新建方案，请填写当前方案的 API Key"
+            message.value = if (provider == ImageApiProvider.PIXIV) "已新建 Pixiv 伴读方案，默认直连即可使用（可选填 PHPSESSID）" else "已新建方案，请填写当前方案的 API Key"
         }
     }
 
