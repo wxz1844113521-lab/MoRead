@@ -60,4 +60,5 @@
     <string name="pixiv_pool_hint">Same-query results are cached as a shuffled pool; tapping Redraw cycles instantly to the next artwork</string>
     <string name="pixiv_save_hint">Changes to Proxy URL or PHPSESSID take effect after tapping Save Scheme below; source and filter options apply immediately.</string>
     <string name="pixiv_save_hint_unsaved">Connection settings modified—tap Save Scheme below to apply (source and filter options apply immediately).</string>
+    <string name="pixiv_preset_created_hint">Pixiv Companion scheme created; ready for direct use (PHPSESSID optional)</string>
 </resources>

@@ -60,4 +60,5 @@
     <string name="pixiv_pool_hint">同条件结果在内存缓存为打乱候选池，阅读中点「重画」可零等待切到下一张</string>
     <string name="pixiv_save_hint">修改代理地址或 PHPSESSID 后需点击底部「保存方案」生效；下方取图与过滤选项即时生效。</string>
     <string name="pixiv_save_hint_unsaved">连接设置已修改，请点击底部「保存方案」后生效（下方取图与过滤选项即时生效）。</string>
+    <string name="pixiv_preset_created_hint">已新建 Pixiv 伴读方案，默认直连即可使用（可选填 PHPSESSID）</string>
 </resources>

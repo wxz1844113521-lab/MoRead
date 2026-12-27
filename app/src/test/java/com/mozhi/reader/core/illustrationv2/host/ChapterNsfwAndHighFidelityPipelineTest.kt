@@ -85,6 +85,7 @@ class ChapterNsfwAndHighFidelityPipelineTest {
         coEvery { consistency.looks(7L) } returns emptyList()
         coEvery { consistency.style(7L) } returns StyleSpec()
         coEvery { consistency.referenceVersions(any()) } returns emptyMap()
+        coEvery { consistency.wardrobeOutfitPrompt(any(), any(), any(), any(), any(), any()) } returns ""
         val db = mockk<MoReadDatabase>(relaxed = true)
         coEvery { db.novelWorkbenchDao().characters(7L) } returns listOf(
             NovelWorkbenchCharacterEntity(
@@ -279,6 +280,7 @@ class ChapterNsfwAndHighFidelityPipelineTest {
         coEvery { consistency.looks(7L) } returns emptyList()
         coEvery { consistency.style(7L) } returns StyleSpec()
         coEvery { consistency.referenceVersions(any()) } returns emptyMap()
+        coEvery { consistency.wardrobeOutfitPrompt(any(), any(), any(), any(), any(), any()) } returns ""
         val db = mockk<MoReadDatabase>(relaxed = true)
         coEvery { db.novelWorkbenchDao().characters(7L) } returns emptyList()
         every { db.studioLibraryDao().observeMaterials(7L) } returns flowOf(emptyList())
