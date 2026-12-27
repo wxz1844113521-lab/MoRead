@@ -29,6 +29,7 @@ class BackgroundLlmGate @Inject constructor() {
 
     private class Waiter(
         val exclusive: Boolean,
+        val maxLimit: Int,
         val deferred: CompletableDeferred<Unit> = CompletableDeferred()
     )
 
@@ -51,15 +52,15 @@ class BackgroundLlmGate @Inject constructor() {
     suspend fun <T> run(block: suspend () -> T): T = runInternal(maxConcurrency = 1, block = block)
 
     /**
-     * Executes [block] with up to [maxConcurrency] (clamped to 1..2) parallel calls sharing the
+     * Executes [block] with up to [maxConcurrency] (clamped to 1..4) parallel calls sharing the
      * unified process-wide permit pool, start stagger, cooldown and transient-failure backoff.
      */
     suspend fun <T> runWithConcurrency(maxConcurrency: Int, block: suspend () -> T): T =
-        runInternal(maxConcurrency = maxConcurrency.coerceIn(1, 2), block = block)
+        runInternal(maxConcurrency = maxConcurrency.coerceIn(1, MAX_CONCURRENCY), block = block)
 
     private suspend fun <T> runInternal(maxConcurrency: Int, block: suspend () -> T): T {
         val exclusive = maxConcurrency <= 1
-        acquireSlot(exclusive)
+        acquireSlot(exclusive, maxConcurrency.coerceIn(1, MAX_CONCURRENCY))
         try {
             pacingMutex.withLock {
                 awaitPacingWindow(advanceStagger = !exclusive)
@@ -70,10 +71,10 @@ class BackgroundLlmGate @Inject constructor() {
         }
     }
 
-    private suspend fun acquireSlot(exclusive: Boolean) {
-        val waiter = Waiter(exclusive)
+    private suspend fun acquireSlot(exclusive: Boolean, maxLimit: Int) {
+        val waiter = Waiter(exclusive, maxLimit)
         val mustWait = synchronized(stateLock) {
-            if (waiters.isEmpty() && canEnterLocked(exclusive)) {
+            if (waiters.isEmpty() && canEnterLocked(exclusive, maxLimit)) {
                 inFlight++
                 if (exclusive) exclusiveInFlight = true
                 false
@@ -109,14 +110,14 @@ class BackgroundLlmGate @Inject constructor() {
         granted.forEach { it.deferred.complete(Unit) }
     }
 
-    private fun canEnterLocked(exclusive: Boolean): Boolean =
-        if (exclusive) inFlight == 0 else !exclusiveInFlight && inFlight < MAX_CONCURRENCY
+    private fun canEnterLocked(exclusive: Boolean, maxLimit: Int): Boolean =
+        if (exclusive) inFlight == 0 else !exclusiveInFlight && inFlight < maxLimit.coerceIn(1, MAX_CONCURRENCY)
 
     private fun collectGrantedWaitersLocked(): List<Waiter> {
         val granted = mutableListOf<Waiter>()
         while (waiters.isNotEmpty()) {
             val head = waiters.first()
-            if (!canEnterLocked(head.exclusive)) break
+            if (!canEnterLocked(head.exclusive, head.maxLimit)) break
             waiters.removeAt(0)
             inFlight++
             if (head.exclusive) exclusiveInFlight = true
@@ -176,7 +177,7 @@ class BackgroundLlmGate @Inject constructor() {
         const val DEFAULT_STAGGER_MILLIS = 800L
         const val TRANSIENT_BACKOFF_BASE_MILLIS = 5_000L
         const val MAX_BACKOFF_MILLIS = 30_000L
-        private const val MAX_CONCURRENCY = 2
+        private const val MAX_CONCURRENCY = 4
         internal val TRANSIENT_STATUS_CODES = setOf(429, 502, 503, 504)
 
         /** Shared gate used by every background LLM caller in the process. */

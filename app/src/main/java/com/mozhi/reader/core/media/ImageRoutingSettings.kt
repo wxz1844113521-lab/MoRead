@@ -27,12 +27,14 @@ data class ImageRoutingSettings(
         purpose: ImagePurpose,
         nsfw: Boolean,
         automatic: Boolean,
-        presetSfwOnly: Boolean? = null
+        presetSfwOnly: Boolean? = null,
+        bypassPurposeAllowlist: Boolean = false
     ): Boolean {
         if (invalid) return false
         if (nsfw && (presetSfwOnly == true || (presetId != null && presetId in sfwOnlyPresetIds))) {
             return false
         }
+        if (bypassPurposeAllowlist) return true
         val rule = purposes[purpose]
         return !automatic || rule?.enabled != true || presetId in rule.presetIds
     }
@@ -41,5 +43,30 @@ data class ImageRoutingSettings(
         purposes = purposes.mapValues { (_, rule) -> rule.copy(presetIds = rule.presetIds - presetId) },
         nsfwPresetIds = nsfwPresetIds - presetId,
         sfwOnlyPresetIds = sfwOnlyPresetIds - presetId
+    )
+}
+
+/**
+ * Evaluates routing permissions while allowing presets in the active multi-scheme rotation pool
+ * (`dispatch.presetIds` or [activePresetId]) to bypass legacy static `purposes` allowlists.
+ * Invalid routing configs and SFW-only NSFW protections are always strictly enforced.
+ */
+fun ImageGenerationDispatchSettings.permitsInActiveRotation(
+    presetId: String?,
+    purpose: ImagePurpose,
+    nsfw: Boolean,
+    automatic: Boolean,
+    presetSfwOnly: Boolean? = null,
+    activePresetId: String? = null
+): Boolean {
+    val inRotationPool = enabled && presetIds.isNotEmpty() && presetId != null &&
+        (presetId in presetIds || presetId == activePresetId)
+    return routing.permits(
+        presetId = presetId,
+        purpose = purpose,
+        nsfw = nsfw,
+        automatic = automatic,
+        presetSfwOnly = presetSfwOnly,
+        bypassPurposeAllowlist = inRotationPool
     )
 }

@@ -211,7 +211,11 @@ class ChapterImagePriorityGate {
         if (inFlightTokens.size >= maxLimit) return false
         if (effectiveIsCurrentLocked(waiter)) return true
         if (waiter.bookId > 0L && hasActiveCurrentLocked(waiter.bookId)) {
-            val pregenAllowance = if (maxLimit >= 2) 1 else 0
+            val pregenAllowance = when {
+                maxLimit <= 1 -> 0
+                maxLimit >= 4 -> (maxLimit / 2).coerceAtLeast(1)
+                else -> 1
+            }
             return pregenInFlightForBookLocked(waiter.bookId) < pregenAllowance
         }
         return true

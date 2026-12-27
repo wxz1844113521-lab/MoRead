@@ -5,6 +5,7 @@ import com.mozhi.reader.ai.client.ResolvedImageGeneration
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.ImageGenerationDispatchSettings
 import com.mozhi.reader.core.media.isSfwOnly
+import com.mozhi.reader.core.media.permitsInActiveRotation
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -144,9 +145,10 @@ class ImageGenerationChannelResolver @Inject constructor(
             )
         }
 
+        val activePresetId = settingsStore.current().activePresetId
         val orderedIds = LinkedHashSet<String>().apply {
             requirements.preferredPresetId?.let(::add)
-            settingsStore.current().activePresetId?.let(::add)
+            activePresetId?.let(::add)
             addAll(dispatch.presetIds)
             dispatch.routing.purposes[requirements.purpose]?.takeIf { it.enabled }?.presetIds?.let(::addAll)
         }
@@ -156,9 +158,10 @@ class ImageGenerationChannelResolver @Inject constructor(
         }
 
         return compatibleGenerationChannels(candidates.filter {
-            dispatch.routing.permits(
+            dispatch.permitsInActiveRotation(
                 it.presetId, requirements.purpose, requirements.nsfw, requirements.automatic,
-                presetSfwOnly = it.resolved.settings?.isSfwOnly
+                presetSfwOnly = it.resolved.settings?.isSfwOnly,
+                activePresetId = activePresetId
             )
         }, requirements)
     }
@@ -227,14 +230,19 @@ internal fun compatibleGenerationChannels(
     requirements: ImageGenerationChannelRequirements
 ): List<ImageGenerationChannel> {
     val expectedFamily = backendFamily(requirements.backend).takeIf(String::isNotBlank)
+    val naturalLanguagePool = requirements.promptDialectTags == false
     val seen = HashSet<String>()
     return candidates.filter { channel ->
         if (!seen.add(channel.identity)) return@filter false
         val capabilities = channel.resolved.client.capabilities
-        val sameFamily = expectedFamily.isNullOrBlank() ||
-            backendFamily(channel.resolved.label).equals(expectedFamily, ignoreCase = true)
-        !(requirements.nsfw && channel.resolved.settings?.isSfwOnly == true) && sameFamily &&
-            (requirements.promptDialectTags == null || capabilities.tags == requirements.promptDialectTags) &&
+        val dialectMatches = requirements.promptDialectTags == null || capabilities.tags == requirements.promptDialectTags
+        val sameFamily = if (naturalLanguagePool) {
+            !capabilities.tags
+        } else {
+            expectedFamily.isNullOrBlank() ||
+                backendFamily(channel.resolved.label).equals(expectedFamily, ignoreCase = true)
+        }
+        !(requirements.nsfw && channel.resolved.settings?.isSfwOnly == true) && sameFamily && dialectMatches &&
             capabilities.maxCharacters >= requirements.characterCount &&
             capabilities.maxReferences >= requirements.referenceCount &&
             capabilities.maxCharacterReferences >= requirements.characterReferenceCount &&
@@ -299,7 +307,9 @@ fun analyzeRotationCompatibility(
     effectivePool.values.forEach { preset ->
         val family = presetBackendFamily(preset.provider, preset.profile.model)
         val tags = presetUsesTagDialect(preset.provider, preset.profile.model)
-        val sameFamily = activeFamily.isBlank() || family.equals(activeFamily, ignoreCase = true)
+        val sameFamily = if (!activeUsesTags) true else {
+            activeFamily.isBlank() || family.equals(activeFamily, ignoreCase = true)
+        }
         val isCompatible = sameFamily && tags == activeUsesTags
         if (isCompatible) {
             compatible++

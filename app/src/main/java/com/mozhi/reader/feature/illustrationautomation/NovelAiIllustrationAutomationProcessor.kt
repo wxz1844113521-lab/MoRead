@@ -75,11 +75,10 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         IllustrationLiveProgressStore.beginStage(task.bookId, task.chapterIndex, ChapterLiveStage.PREPARING)
         try {
             val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
-            val planningConcurrency = effectivePreGenPlanningConcurrency(
-                runtime.executionSettings.current().planningConcurrency,
-                preGenConfig,
-                task.origin
-            )
+            val execSettings = runtime.executionSettings.current()
+            val primaryPresetId = runCatching { runtime.apiSettings.current().activePresetId }.getOrNull()
+            val compat = runCatching { ImageDispatchExecutor.countCompatibleRotationChannels(runtime.clients, runtime.apiSettings, primaryPresetId, false) }.getOrDefault(1)
+            val planningConcurrency = resolveDynamicPipelineLimits(execSettings.planningConcurrency, execSettings.imageConcurrency, preGenConfig, compat, task.origin == IllustrationAutomationTask.Origin.CURRENT, task.origin).planningLimit
             return processInner(task, policy, progress, planningConcurrency, notifyPlanningCompleted)
         } finally {
             notifyPlanningCompleted()
@@ -102,19 +101,27 @@ class NovelAiIllustrationAutomationProcessor private constructor(
                 existing.input.chapterIndex == task.chapterIndex &&
                 existing.input.fullChapterAuthorized
             if (validExisting) {
+                val allExpired = existing!!.shots.isNotEmpty() && existing.shots.all { it.status == ShotStatus.ANCHOR_EXPIRED }
+                val activeSchemeId = runCatching { runtime.context(task.bookId, task.chapterIndex, fullChapterAuthorized = true).let { runtime.activeNovelAiSchemeId(it.schemes) } }.getOrNull().orEmpty()
+                val schemeChanged = activeSchemeId.isNotBlank() && existing.input.schemeId.isNotBlank() && existing.input.schemeId != activeSchemeId
+                if (allExpired || schemeChanged) {
+                    progress.resetSessionForReplan()
+                    return runFreshOrStreaming(task.copy(sessionId = ""), policy, progress, planningConcurrency, onPlanningCompleted)
+                }
                 try {
-                    return processExistingSession(task, existing!!, policy, progress, planningConcurrency, onPlanningCompleted)
+                    return processExistingSession(task, existing, policy, progress, planningConcurrency, onPlanningCompleted)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (missingUncensored: UncensoredModelUnavailableException) {
                     throw missingUncensored
                 } catch (_: SessionInvalidException) {
-                    // Cross-version rule/prompt/scheme change invalidated the old snapshot: replan fresh once
-                    // without deleting previously adopted formal illustrations.
+                    // Cross-version rule/prompt/scheme change invalidated the old snapshot: clear & replan fresh once.
+                    progress.resetSessionForReplan()
                     return runFreshOrStreaming(task.copy(sessionId = ""), policy, progress, planningConcurrency, onPlanningCompleted)
                 }
             }
-            // Orphan or mismatched sessionId (e.g. cleared session file): drop it and replan fresh.
+            // Orphan or mismatched sessionId (e.g. cleared session file): clear it and replan fresh.
+            progress.resetSessionForReplan()
             return runFreshOrStreaming(task.copy(sessionId = ""), policy, progress, planningConcurrency, onPlanningCompleted)
         }
         return runFreshOrStreaming(task, policy, progress, planningConcurrency, onPlanningCompleted)

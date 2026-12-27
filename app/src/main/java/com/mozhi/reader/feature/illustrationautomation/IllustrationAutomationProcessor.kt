@@ -32,6 +32,9 @@ interface IllustrationAutomationProgress {
     suspend fun imagesAdopted(sessionId: String, adoptedImages: Int)
 
     suspend fun beforeAutomaticAdoption()
+
+    /** Clears a stale or invalidated session binding and resets the task back to QUEUED before replanning. */
+    suspend fun resetSessionForReplan() = Unit
 }
 
 interface IllustrationAutomationProcessor {

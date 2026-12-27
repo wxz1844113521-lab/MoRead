@@ -20,6 +20,7 @@ import com.mozhi.reader.core.media.ImageStorageSettingsStore
 import com.mozhi.reader.core.media.ImageStorageTranscoder
 import com.mozhi.reader.core.media.isNovelAiDialectModel
 import com.mozhi.reader.core.media.isSfwOnly
+import com.mozhi.reader.core.media.permitsInActiveRotation
 import com.mozhi.reader.core.speech.SpeechCacheStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -221,10 +222,8 @@ class AiMediaGenerationService @Inject constructor(
             generationChannelBound = true,
             seed = plannedRecipe.seed.takeIf { resolved.client.capabilities.seed || !plannedRecipe.seedIsAutomatic }
         )
-        check(dispatch.routing.permits(
-            resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, effectiveAutoDispatch,
-            presetSfwOnly = api.isSfwOnly
-        )) { context.getString(R.string.image_routing_blocked) }
+        val activePresetId = imageApiSettings.current().activePresetId
+        check(dispatch.permitsInActiveRotation(resolved.presetId, actualRecipe.purpose, actualRecipe.nsfw, effectiveAutoDispatch, api.isSfwOnly, activePresetId)) { context.getString(R.string.image_routing_blocked) }
         imageConsistency.validateRecipe(bookId, actualRecipe, chapterIndex, authorizedScope)
         // 分发到同一模型族的不同中转渠道时，后端 label 不同但请求方言一致；配方仍可按目标能力重新组装。
         require(actualRecipe.backend.isBlank() || actualRecipe.backend == resolved.label ||
@@ -277,8 +276,8 @@ class AiMediaGenerationService @Inject constructor(
                 val latestDispatch = imageApiSettings.currentGenerationDispatchSettings()
                 check(!automaticDispatch || latestDispatch.enabled) { context.getString(R.string.image_routing_blocked) }
                 val latestApi = if (target.presetId != null) imageApiSettings.settingsForPreset(target.presetId) else imageApiSettings.current()
-                check(latestDispatch.routing.permits(target.presetId, actualRecipe.purpose, actualRecipe.nsfw, effectiveAutoDispatch,
-                    presetSfwOnly = latestApi?.isSfwOnly ?: target.settings?.isSfwOnly ?: api.isSfwOnly)) { context.getString(R.string.image_routing_blocked) }
+                val latestActiveId = if (target.presetId != null) imageApiSettings.current().activePresetId else latestApi?.activePresetId
+                check(latestDispatch.permitsInActiveRotation(target.presetId, actualRecipe.purpose, actualRecipe.nsfw, effectiveAutoDispatch, latestApi?.isSfwOnly ?: target.settings?.isSfwOnly ?: api.isSfwOnly, latestActiveId)) { context.getString(R.string.image_routing_blocked) }
                 if (actualRecipe.nsfw) {
                     val checkedLatestApi = latestApi ?: error(context.getString(R.string.image_routing_blocked))
                     check(!(target.settings?.isSfwOnly ?: api.isSfwOnly) && !checkedLatestApi.isSfwOnly) { context.getString(R.string.image_routing_sfw_blocked) }

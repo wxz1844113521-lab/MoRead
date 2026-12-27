@@ -62,6 +62,7 @@ internal suspend fun runAutomationPipeline(
     clearLiveProgress: (Long, Int) -> Unit,
     taskUpdates: Flow<List<IllustrationAutomationTask>>? = null,
     loadPlanningConcurrency: suspend () -> Int = { planningConcurrency },
+    loadMaxActiveChapters: suspend (Int) -> Int = { it + 1 },
     priorityGate: ChapterImagePriorityGate? = null,
     onCurrentChapterChanged: suspend (Int?) -> Unit = {},
     onChapterFinished: suspend (Int) -> Unit = {},
@@ -238,8 +239,8 @@ internal suspend fun runAutomationPipeline(
             }
 
             if (!stopLaunching && !cancelActiveForPolicyOff) {
-                val planningLimit = loadPlanningConcurrency().coerceIn(1, 2)
-                val maxActiveChapters = planningLimit + 1
+                val planningLimit = loadPlanningConcurrency().coerceIn(1, 4)
+                val maxActiveChapters = loadMaxActiveChapters(planningLimit).coerceIn(planningLimit, 6)
                 val latestTasks = loadTasks(bookId)
                 refreshSettledStamps(latestTasks)
                 syncCurrentChapterFrom(latestTasks)
@@ -418,7 +419,11 @@ internal suspend fun executeAutomationPipelineTask(
         val taskCancelled = runCatching {
             repository.task(task.id)?.status == IllustrationAutomationTask.Status.CANCELLED
         }.getOrDefault(false)
-        return if (policyStillOn && taskCancelled) PipelineTaskAction.COMPLETED else PipelineTaskAction.STOP_QUEUE
+        return when {
+            !policyStillOn -> PipelineTaskAction.STOP_QUEUE
+            taskCancelled -> PipelineTaskAction.COMPLETED
+            else -> PipelineTaskAction.SINGLE_CHAPTER_TERMINAL
+        }
     } catch (cancelled: CancellationException) {
         withContext(NonCancellable) { reporter.markUnknownIfRequestMayBeInFlight() }
         throw cancelled

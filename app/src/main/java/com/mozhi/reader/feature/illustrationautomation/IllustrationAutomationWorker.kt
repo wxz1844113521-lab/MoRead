@@ -15,6 +15,8 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.illustration.automation.PreGenStopReason
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.IllustrationExecutionSettingsStore
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -35,6 +37,8 @@ interface IllustrationAutomationEntryPoint {
     fun automationScheduler(): IllustrationAutomationScheduler
     fun libraryRepository(): LibraryRepository
     fun executionSettingsStore(): IllustrationExecutionSettingsStore
+    fun imageApiSettingsStore(): ImageApiSettingsStore
+    fun aiClientFactory(): AiClientFactory
 }
 
 class IllustrationAutomationWorker(
@@ -49,6 +53,7 @@ class IllustrationAutomationWorker(
     }
 
     override suspend fun doWork(): Result {
+        runCatching { setForeground(getForegroundInfo()) }
         val repository = dependencies.automationRepository()
         val taskId = inputData.getString(INPUT_TASK_ID)?.takeIf(String::isNotBlank)
         val bookId = inputData.getLong(INPUT_BOOK_ID, 0L).takeIf { it > 0L }
@@ -59,6 +64,7 @@ class IllustrationAutomationWorker(
         val foregroundArbiter = AutomationForegroundArbiter()
         val bookTitle = resolveBookTitle(bookId)
         val currentChapterActive = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cachedLimits = DynamicPipelineLimitCache()
         val pipelineResult = runAutomationPipeline(
             bookId = bookId,
             planningConcurrency = 1,
@@ -89,10 +95,16 @@ class IllustrationAutomationWorker(
             },
             taskUpdates = repository.observeTasks(bookId),
             loadPlanningConcurrency = {
-                val userPlanning = runCatching { dependencies.executionSettingsStore().current().planningConcurrency }
-                    .getOrDefault(1).coerceIn(1, 2)
-                if (currentChapterActive.get()) userPlanning
-                else effectivePreGenPlanningConcurrency(userPlanning, preGenRegistry.activeConfig(bookId))
+                cachedLimits.resolve(
+                    dependencies.executionSettingsStore(), dependencies.aiClientFactory(),
+                    dependencies.imageApiSettingsStore(), preGenRegistry.activeConfig(bookId), currentChapterActive.get()
+                ).planningLimit
+            },
+            loadMaxActiveChapters = { planningLimit ->
+                cachedLimits.resolve(
+                    dependencies.executionSettingsStore(), dependencies.aiClientFactory(),
+                    dependencies.imageApiSettingsStore(), preGenRegistry.activeConfig(bookId), currentChapterActive.get()
+                ).let { if (it.planningLimit == planningLimit) it.maxActiveChapters else resolveDynamicMaxActiveChapters(planningLimit, it.compatibleSchemes, it.totalImageConcurrency) }
             },
             priorityGate = ChapterImagePriorityGate.shared,
             onCurrentChapterChanged = { chapterIndex ->
@@ -103,8 +115,8 @@ class IllustrationAutomationWorker(
                 foregroundArbiter.remove(chapterIndex)?.let { refreshForeground(it) }
             },
             concurrencyUpdates = dependencies.executionSettingsStore().settingsFlow
-                .map { it.planningConcurrency }
-                .distinctUntilChanged(),
+                .map { it.planningConcurrency to it.imageConcurrency }
+                .distinctUntilChanged().map { it.first },
             isDailyLimitReached = { id ->
                 val cfg = preGenRegistry.activeConfig(id)
                 cfg != null && cfg.dailyImageLimit > 0 && isDailyLimitReached(
@@ -181,17 +193,9 @@ class IllustrationAutomationWorker(
         override suspend fun analysisPrepared(sessionId: String, expectedImages: Int) {
             val stored = requireNotNull(repository.task(latest.id))
             if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
-                latest = stored
-                activeRequests = 0
-                throw AutomationStoppedException()
+                latest = stored; activeRequests = 0; throw AutomationStoppedException()
             }
-            latest = stored.copy(
-                status = IllustrationAutomationTask.Status.PLANNED,
-                sessionId = sessionId,
-                expectedImages = expectedImages.coerceAtLeast(0),
-                error = "",
-                updatedAt = System.currentTimeMillis()
-            )
+            latest = stored.copy(status = IllustrationAutomationTask.Status.PLANNED, sessionId = sessionId, expectedImages = expectedImages.coerceAtLeast(0), error = "", updatedAt = System.currentTimeMillis())
             repository.saveProgress(latest)
             activeRequests = (activeRequests - 1).coerceAtLeast(0)
         }
@@ -217,35 +221,14 @@ class IllustrationAutomationWorker(
             onForeground(AutomationForegroundState(latest.chapterIndex, AutomationForegroundStage.GENERATING, latest.generatedImages, expected, chapterTitle = chapterTitle))
         }
 
-        override suspend fun imageGenerated(
-            sessionId: String,
-            expectedImages: Int,
-            generatedImages: Int
-        ) {
+        override suspend fun imageGenerated(sessionId: String, expectedImages: Int, generatedImages: Int) {
             val stored = requireNotNull(repository.task(latest.id))
-            if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
-                latest = stored
-                activeRequests = 0
-                throw AutomationStoppedException()
-            }
+            if (stored.status == IllustrationAutomationTask.Status.CANCELLED) { latest = stored; activeRequests = 0; throw AutomationStoppedException() }
             val resolvedSessionId = sessionId.ifBlank { stored.sessionId }
-            require(resolvedSessionId.isNotBlank())
-            require(generatedImages > 0)
-            latest = stored.copy(
-                status = IllustrationAutomationTask.Status.GENERATING,
-                sessionId = resolvedSessionId,
-                expectedImages = expectedImages.coerceAtLeast(stored.expectedImages),
-                generatedImages = generatedImages.coerceAtLeast(stored.generatedImages),
-                updatedAt = System.currentTimeMillis()
-            )
+            require(resolvedSessionId.isNotBlank()); require(generatedImages > 0)
+            latest = stored.copy(status = IllustrationAutomationTask.Status.GENERATING, sessionId = resolvedSessionId, expectedImages = expectedImages.coerceAtLeast(stored.expectedImages), generatedImages = generatedImages.coerceAtLeast(stored.generatedImages), updatedAt = System.currentTimeMillis())
             repository.saveProgress(latest)
-            onForeground(AutomationForegroundState(
-                chapterIndex = latest.chapterIndex,
-                stage = AutomationForegroundStage.GENERATING,
-                generated = latest.generatedImages,
-                expected = latest.expectedImages.coerceAtLeast(latest.generatedImages),
-                chapterTitle = chapterTitle
-            ))
+            onForeground(AutomationForegroundState(latest.chapterIndex, AutomationForegroundStage.GENERATING, latest.generatedImages, latest.expectedImages.coerceAtLeast(latest.generatedImages), chapterTitle = chapterTitle))
         }
 
         override suspend fun imageRequestFinished(requestKey: String) {
@@ -410,21 +393,11 @@ class IllustrationAutomationWorker(
             }
             val nextStatus = when (stage) {
                 IllustrationAutomationRequestStage.TEXT_ANALYSIS -> {
-                    if (latest.status !in setOf(
-                            IllustrationAutomationTask.Status.QUEUED,
-                            IllustrationAutomationTask.Status.PLANNED,
-                            IllustrationAutomationTask.Status.PAUSED
-                        )
-                    ) throw AutomationStoppedException()
+                    if (latest.status !in TEXT_ANALYSIS_ALLOWED_STATUSES) throw AutomationStoppedException()
                     IllustrationAutomationTask.Status.ANALYZING
                 }
                 IllustrationAutomationRequestStage.IMAGE_GENERATION -> {
-                    if (latest.status !in setOf(
-                            IllustrationAutomationTask.Status.PLANNED,
-                            IllustrationAutomationTask.Status.PAUSED,
-                            IllustrationAutomationTask.Status.GENERATING
-                        )
-                    ) throw AutomationStoppedException()
+                    if (latest.status !in IMAGE_GENERATION_ALLOWED_STATUSES) throw AutomationStoppedException()
                     IllustrationAutomationTask.Status.GENERATING
                 }
             }
@@ -436,6 +409,13 @@ class IllustrationAutomationWorker(
             )
             repository.saveProgress(latest)
             activeRequests += 1
+        }
+
+        override suspend fun resetSessionForReplan() {
+            val stored = repository.task(latest.id) ?: return
+            if (stored.status == IllustrationAutomationTask.Status.CANCELLED) { latest = stored; activeRequests = 0; throw AutomationStoppedException() }
+            latest = stored.copy(status = IllustrationAutomationTask.Status.QUEUED, sessionId = "", expectedImages = 0, generatedImages = 0, adoptedImages = 0, error = "", updatedAt = System.currentTimeMillis())
+            repository.saveProgress(latest); activeRequests = 0
         }
 
         suspend fun ensureStoppedOutOfActiveState() {
@@ -473,10 +453,9 @@ class IllustrationAutomationWorker(
                 (mode == IllustrationAutomationMode.IMMERSIVE && immersiveAuthorized)
 
         private companion object {
-            val ACTIVE_STATUSES = setOf(
-                IllustrationAutomationTask.Status.ANALYZING,
-                IllustrationAutomationTask.Status.GENERATING
-            )
+            val ACTIVE_STATUSES = setOf(IllustrationAutomationTask.Status.ANALYZING, IllustrationAutomationTask.Status.GENERATING)
+            val TEXT_ANALYSIS_ALLOWED_STATUSES = setOf(IllustrationAutomationTask.Status.QUEUED, IllustrationAutomationTask.Status.PLANNED, IllustrationAutomationTask.Status.PAUSED, IllustrationAutomationTask.Status.ANALYZING)
+            val IMAGE_GENERATION_ALLOWED_STATUSES = setOf(IllustrationAutomationTask.Status.PLANNED, IllustrationAutomationTask.Status.PAUSED, IllustrationAutomationTask.Status.GENERATING, IllustrationAutomationTask.Status.ANALYZING)
         }
     }
 

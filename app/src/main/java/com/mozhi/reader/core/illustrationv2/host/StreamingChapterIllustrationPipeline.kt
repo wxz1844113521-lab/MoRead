@@ -122,9 +122,9 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         val isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT
         val preGenConfig = if (isCurrentOrigin) null else BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
         val effectivePlanningConcurrency = if (preGenConfig != null) {
-            preGenConfig.pacing.effectivePlanningConcurrency()
+            maxOf(preGenConfig.pacing.effectivePlanningConcurrency(), planningConcurrency.coerceIn(1, 4))
         } else {
-            planningConcurrency.coerceIn(1, 2)
+            planningConcurrency.coerceIn(1, 4)
         }
         val effectiveCooldownMillis = if (preGenConfig != null) {
             preGenConfig.pacing.effectiveCooldownMillis(interShotCooldownMillis)

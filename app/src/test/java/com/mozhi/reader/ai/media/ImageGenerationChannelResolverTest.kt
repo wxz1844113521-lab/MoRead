@@ -234,9 +234,9 @@ class ImageGenerationChannelResolverTest {
             ImageGenerationChannelRequirements(purpose = ImagePurpose.SPRITE, nsfw = true)
         )
 
-        assertEquals(listOf("relay-b"), background.map { it.presetId })
-        assertEquals(listOf("relay-c"), sprite.map { it.presetId })
-        assertTrue("SFW-only profiles must never enter the NSFW pool", nsfw.isEmpty())
+        assertEquals(listOf("relay-a", "relay-b", "relay-c"), background.map { it.presetId })
+        assertEquals(listOf("relay-a", "relay-b", "relay-c"), sprite.map { it.presetId })
+        assertEquals("SFW-only profiles must never enter the NSFW pool", listOf("relay-a", "relay-b"), nsfw.map { it.presetId })
     }
 
     @Test
