@@ -100,11 +100,13 @@ def list_runs(repo: str, token: str, branch: str, limit: int = 5) -> list[dict]:
 
 def cmd_dispatch(args, repo: str, token: str) -> int:
     branch = resolve_branch(args.branch)
+    apk_variant = "debug" if args.mode == "fast-apk" else args.apk_variant
     inputs = {
         "mode": args.mode,
         "test_filter": args.test_filter,
         "preview_test": args.preview_test,
         "build_apk": bool(args.build_apk),
+        "apk_variant": apk_variant,
     }
     if getattr(args, "release_tag", ""):
         inputs["release_tag"] = args.release_tag.strip()
@@ -115,7 +117,7 @@ def cmd_dispatch(args, repo: str, token: str) -> int:
         "inputs": inputs,
     }
     api_request("POST", f"/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/dispatches", token, payload=payload)
-    print(f"已触发云端工作流 {WORKFLOW_FILE}（仓库={repo}，分支={branch}，模式={args.mode}）")
+    print(f"已触发云端工作流 {WORKFLOW_FILE}（仓库={repo}，分支={branch}，模式={args.mode}，变体={apk_variant}）")
     return 0
 
 
@@ -192,11 +194,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_disp.add_argument(
         "--mode",
         default="changed-and-preview",
-        choices=["changed-and-preview", "ui-preview-only", "filtered-tests", "full-unit-tests", "apk-only"],
+        choices=["changed-and-preview", "ui-preview-only", "filtered-tests", "full-unit-tests", "apk-only", "fast-apk"],
     )
     p_disp.add_argument("--test-filter", default="")
     p_disp.add_argument("--preview-test", default="")
     p_disp.add_argument("--build-apk", action="store_true")
+    p_disp.add_argument("--apk-variant", default="performance", choices=["performance", "debug"])
     p_disp.add_argument("--release-tag", default="")
     p_disp.add_argument("--release-title", default="")
 

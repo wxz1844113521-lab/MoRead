@@ -47,7 +47,7 @@ MoRead 是为用户量身打造的**纸墨感个人沉浸阅读器**，长期随
 
 - MoRead 使用 `compileSdk = 37` 与 R8/Robolectric（`gradle.properties` 配置了 6 GB Gradle 堆 + 3 GB Kotlin Daemon），每次新建远端会话都会启动全新容器。
 - **在远端沙箱内**：做代码阅读、Kotlin/Compose 编辑、静态门禁校验（`python3 scripts/check_governance.py`）、Git 提交与推送。
-- **在 GitHub Actions（`.github/workflows/cloud-dev-verify.yml`）内**：执行单元测试、Robolectric 离屏 UI 真渲染画廊（`cloud-ui-preview`）以及 `:app:assemblePerformance` 打包并覆盖发布到 fork Releases（`v1.39-preview`）。
+- **在 GitHub Actions（`.github/workflows/cloud-dev-verify.yml`）内**：执行单元测试、Robolectric 离屏 UI 真渲染画廊（`cloud-ui-preview`）以及打包发布到 fork Releases（日常试手感优先用「极速测试包」`debug` / `fast-apk`，定稿合主线长期看书前再打「精简性能包」`performance`）。
 - 本地 16 GB 电脑禁止启动 Java/Gradle；在远端沙箱也仅在确认环境已具备 JDK 21 + Android SDK 37 与足够内存时才本地跑 `./gradlew`，否则一律交给 GitHub Actions。
 
 ## 六、代码治理与工程红线
@@ -62,8 +62,11 @@ MoRead 是为用户量身打造的**纸墨感个人沉浸阅读器**，长期随
 
 - 推送分支后，如环境已配置 `GH_TOKEN` 环境变量，可用纯 Python 助手触发与查询云端验收：
   - 查看状态：`python3 scripts/cloud_verify.py status --limit 5`
-  - 筛选单测 + 云端打 APK 并发布到 fork Releases：
-    `python3 scripts/cloud_verify.py dispatch --mode filtered-tests --test-filter "*目标测试*" --build-apk`
+  - 日常试手感（**优先**，跳过 R8 压缩、复用 Debug 编译缓存提速）：
+    - 仅打极速测试包直出：`python3 scripts/cloud_verify.py dispatch --mode fast-apk --release-tag <tag>`
+    - 定向单测 + 极速测试包：`python3 scripts/cloud_verify.py dispatch --mode filtered-tests --test-filter "*目标测试*" --build-apk --apk-variant debug --release-tag <tag>`
+  - 定稿合主线 / 长期看书（精简性能包，默认 `performance`）：
+    `python3 scripts/cloud_verify.py dispatch --mode filtered-tests --test-filter "*目标测试*" --build-apk --apk-variant performance --release-tag <tag>`
   - 等待完成：`python3 scripts/cloud_verify.py wait`
   - 拉取失败单测报告或 UI 画廊：`python3 scripts/cloud_verify.py download --artifact cloud-test-reports --out /tmp/reports`
 - 纯文档或 `.agents/` 配置改动提交时，可在 commit message 末尾加 `[skip ci]` 避免无谓触发完整 Android 构建。
