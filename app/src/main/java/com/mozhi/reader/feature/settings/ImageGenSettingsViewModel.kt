@@ -182,7 +182,20 @@ class ImageGenSettingsViewModel @Inject constructor(
             val config = store.current()
             if (!modelCatalog.isCurrentRequest(request)) return@launch
             if (config.activePresetId != expectedPresetId || config.provider != expectedProvider) return@launch
-            modelCatalog.fetch(config, apiKeyStore.get(config.apiKeyAlias))
+            modelCatalog.fetch(config, resolveDraftApiKeyForCatalog(null, config, config.activePresetId, apiKeyStore))
+        }
+    }
+
+    /** 未保存草稿态直接拉取模型目录：使用编辑器当前表单配置与未保存 Key（为空回退密钥池/默认 Key）。 */
+    fun fetchModelCatalogForDraft(draftSettings: ImageApiSettings, draftRawApiKey: String?, presetId: String?) {
+        val request = modelCatalog.prepareRequest()
+        viewModelScope.launch {
+            if (!writes.flush()) return@launch
+            store.migrateCredentials(apiKeyStore)
+            if (!modelCatalog.isCurrentRequest(request)) return@launch
+            val effective = draftSettings.copy(activePresetId = presetId ?: draftSettings.activePresetId)
+            val key = resolveDraftApiKeyForCatalog(draftRawApiKey, effective, effective.activePresetId, apiKeyStore)
+            modelCatalog.fetch(effective, key, isDraft = true)
         }
     }
     fun setModel(value: String) = update("setModel") { current ->
@@ -313,40 +326,24 @@ class ImageGenSettingsViewModel @Inject constructor(
         }
     }
 
-    fun duplicatePreset(presetId: String) {
-        writes.enqueue("duplicatePreset") {
-            store.migrateCredentials(apiKeyStore)
-            val source = store.presets.first().firstOrNull { it.id == presetId } ?: return@enqueue
-            val copy = createPreset(
-                name = context.getString(R.string.v1398_scheme_copy_name, source.name),
-                config = source.toLiveSettings(),
-                copyKey = false
-            )
-            com.mozhi.reader.core.security.ImageApiKeyPoolStore(apiKeyStore).copyPool(
-                ImageApiSettingsStore.presetApiKeyAlias(source.id),
-                ImageApiSettingsStore.presetApiKeyAlias(copy.id)
-            )
-            keyRevision.value++
-            message.value = context.getString(R.string.v1398_scheme_duplicated, copy.name)
-        }
+    fun duplicatePreset(presetId: String) = writes.enqueue("duplicatePreset") {
+        store.migrateCredentials(apiKeyStore)
+        val source = store.presets.first().firstOrNull { it.id == presetId } ?: return@enqueue
+        val copy = createPreset(context.getString(R.string.v1398_scheme_copy_name, source.name), source.toLiveSettings(), copyKey = false)
+        com.mozhi.reader.core.security.ImageApiKeyPoolStore(apiKeyStore).copyPool(
+            ImageApiSettingsStore.presetApiKeyAlias(source.id), ImageApiSettingsStore.presetApiKeyAlias(copy.id)
+        )
+        keyRevision.value++
+        message.value = context.getString(R.string.v1398_scheme_duplicated, copy.name)
     }
 
     /** Unified save for the redesigned scheme editor (settings + optional new/cleared API Key). */
-    fun saveSchemeDraft(
-        presetId: String?,
-        name: String,
-        settings: ImageApiSettings,
-        newApiKey: String?,
-        clearKey: Boolean = false
-    ) {
+    fun saveSchemeDraft(presetId: String?, name: String, settings: ImageApiSettings, newApiKey: String?, clearKey: Boolean = false) =
         writes.enqueue("saveSchemeDraft") {
             store.migrateCredentials(apiKeyStore)
-            message.value = saveSchemeDraftWithPool(
-                context, store, apiKeyStore, presetId, name, settings, newApiKey, clearKey, store.presets.first()
-            )
+            message.value = saveSchemeDraftWithPool(context, store, apiKeyStore, presetId, name, settings, newApiKey, clearKey, store.presets.first())
             keyRevision.value++
         }
-    }
 
     fun deletePreset(presetId: String) {
         writes.enqueue("deletePreset") {
@@ -490,10 +487,7 @@ class ImageGenSettingsViewModel @Inject constructor(
     private companion object {
         const val MAX_PROMPT_ASSISTANT_CHARS = 6_000
         const val MAX_WORKFLOW_CHARS = 200_000
-        const val TEST_PROMPT =
-            "a quiet study corner, an open thread-bound book under a warm desk lamp, " +
-                "Chinese ink-wash illustration, no text"
-        const val TEST_NOVELAI_PROMPT =
-            "masterpiece, best quality, absurdres, 1girl, reading, book, indoors, study, warm_lighting, detailed_background"
+        const val TEST_PROMPT = "a quiet study corner, an open thread-bound book under a warm desk lamp, Chinese ink-wash illustration, no text"
+        const val TEST_NOVELAI_PROMPT = "masterpiece, best quality, absurdres, 1girl, reading, book, indoors, study, warm_lighting, detailed_background"
     }
 }

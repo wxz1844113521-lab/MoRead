@@ -36,7 +36,7 @@ internal suspend fun IllustrationSessionService.runGenerateApproved(
     imagePriority: ImagePriorityRequest? = null,
     priorityGate: ChapterImagePriorityGate = ChapterImagePriorityGate.shared
 ) {
-    val limit = concurrency.coerceIn(1, 4)
+    val limit = concurrency.coerceIn(1, com.mozhi.reader.ai.media.ImageDispatchExecutor.MAX_ROTATED_TOTAL_CONCURRENCY)
     val orderedIds = sessionLock(sessionId).withLock {
         require(candidatesPerShot in 1..4) { "每镜候选数只支持 1 到 4 张。" }
         require(shotIds.isNotEmpty() && shotIds.distinct().size == shotIds.size)

@@ -36,11 +36,18 @@ internal fun effectivePreGenPlanningConcurrency(
 internal fun effectivePreGenImageConcurrency(
     userImageConcurrency: Int,
     config: BookPreGenRunState?,
-    origin: IllustrationAutomationTask.Origin = IllustrationAutomationTask.Origin.PREGENERATE
-): Int = if (origin != IllustrationAutomationTask.Origin.CURRENT && config != null && config.active) {
-    config.pacing.effectiveImageConcurrency(userImageConcurrency)
-} else {
-    userImageConcurrency.coerceIn(1, 4)
+    origin: IllustrationAutomationTask.Origin = IllustrationAutomationTask.Origin.PREGENERATE,
+    compatibleSchemeCount: Int = 1
+): Int {
+    val perScheme = if (origin != IllustrationAutomationTask.Origin.CURRENT && config != null && config.active) {
+        config.pacing.effectiveImageConcurrency(userImageConcurrency)
+    } else {
+        userImageConcurrency.coerceIn(1, 4)
+    }
+    return com.mozhi.reader.ai.media.ImageDispatchExecutor.resolveEffectiveTotalConcurrency(
+        singleSchemeConcurrency = perScheme,
+        compatibleSchemeCount = compatibleSchemeCount
+    )
 }
 
 internal fun effectivePreGenCooldownMillis(

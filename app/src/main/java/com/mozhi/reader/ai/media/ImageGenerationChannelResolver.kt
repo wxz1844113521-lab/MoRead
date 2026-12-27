@@ -262,3 +262,78 @@ fun ImageRecipe.generationChannelRequirements(): ImageGenerationChannelRequireme
         promptDialectTags = promptDialectTags,
         imageToImage = false
     )
+
+/** UI & scheduler summary of how many checked rotation schemes can actually execute in parallel. */
+data class RotationCompatibilitySummary(
+    val selectedCount: Int,
+    val compatibleCount: Int,
+    val incompatibleCount: Int,
+    val sfwOnlyCount: Int
+)
+
+/**
+ * Pure heuristic mirroring [compatibleGenerationChannels] for UI transparency:
+ * evaluates active scheme + checked rotation presets by prompt dialect & backend family.
+ */
+fun analyzeRotationCompatibility(
+    activeSettings: com.mozhi.reader.core.media.ImageApiSettings,
+    presets: List<com.mozhi.reader.core.media.ImageApiPreset>,
+    dispatch: ImageGenerationDispatchSettings
+): RotationCompatibilitySummary {
+    val checkedPresets = presets.filter { it.id in dispatch.presetIds }
+    if (checkedPresets.isEmpty()) {
+        return RotationCompatibilitySummary(selectedCount = 0, compatibleCount = 0, incompatibleCount = 0, sfwOnlyCount = 0)
+    }
+    val activeFamily = presetBackendFamily(activeSettings.provider, activeSettings.model)
+    val activeUsesTags = presetUsesTagDialect(activeSettings.provider, activeSettings.model)
+
+    val effectivePool = linkedMapOf<String, com.mozhi.reader.core.media.ImageApiPreset>()
+    activeSettings.activePresetId?.let { activeId ->
+        presets.firstOrNull { it.id == activeId }?.let { effectivePool[it.id] = it }
+    }
+    checkedPresets.forEach { effectivePool[it.id] = it }
+
+    var compatible = 0
+    var incompatible = 0
+    var sfwOnly = 0
+    effectivePool.values.forEach { preset ->
+        val family = presetBackendFamily(preset.provider, preset.profile.model)
+        val tags = presetUsesTagDialect(preset.provider, preset.profile.model)
+        val sameFamily = activeFamily.isBlank() || family.equals(activeFamily, ignoreCase = true)
+        val isCompatible = sameFamily && tags == activeUsesTags
+        if (isCompatible) {
+            compatible++
+            if (preset.profile.sfwOnly) sfwOnly++
+        } else if (preset.id in dispatch.presetIds) {
+            incompatible++
+        }
+    }
+    return RotationCompatibilitySummary(
+        selectedCount = checkedPresets.size,
+        compatibleCount = compatible,
+        incompatibleCount = incompatible,
+        sfwOnlyCount = sfwOnly
+    )
+}
+
+private fun presetUsesTagDialect(
+    provider: com.mozhi.reader.core.media.ImageApiProvider,
+    model: String
+): Boolean = provider in setOf(
+    com.mozhi.reader.core.media.ImageApiProvider.NOVELAI,
+    com.mozhi.reader.core.media.ImageApiProvider.SD_WEBUI,
+    com.mozhi.reader.core.media.ImageApiProvider.COMFYUI
+) || com.mozhi.reader.core.media.isNovelAiDialectModel(model)
+
+private fun presetBackendFamily(
+    provider: com.mozhi.reader.core.media.ImageApiProvider,
+    model: String
+): String = when {
+    provider == com.mozhi.reader.core.media.ImageApiProvider.NOVELAI ||
+        com.mozhi.reader.core.media.isNovelAiDialectModel(model) -> "NovelAI"
+    provider == com.mozhi.reader.core.media.ImageApiProvider.SD_WEBUI -> "SD-WebUI"
+    provider == com.mozhi.reader.core.media.ImageApiProvider.GEMINI -> "Gemini"
+    provider == com.mozhi.reader.core.media.ImageApiProvider.GROK -> "Grok"
+    provider == com.mozhi.reader.core.media.ImageApiProvider.COMFYUI -> "ComfyUI"
+    else -> backendFamily(model)
+}

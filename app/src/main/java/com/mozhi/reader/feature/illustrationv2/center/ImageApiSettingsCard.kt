@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.analyzeRotationCompatibility
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.media.ImageApiPreset
@@ -74,7 +75,6 @@ internal fun ApiSettingsCard(
             stPresets = stPresets,
             onBack = { editingPresetId = null }
         )
-        ModelCatalogDialog(state, viewModel)
         return
     }
 
@@ -294,9 +294,19 @@ private fun MultiSchemeRotationCard(
 ) {
     val dispatch = state.dispatchSettings
     val selectedIds = dispatch.presetIds
+    val compat = remember(state.settings, state.presets, dispatch) {
+        analyzeRotationCompatibility(state.settings, state.presets, dispatch)
+    }
     val subtitle = when {
         !dispatch.enabled -> stringResource(R.string.v1398_rotation_subtitle_off)
-        selectedIds.size >= 2 -> stringResource(R.string.v1398_rotation_subtitle_on, selectedIds.size)
+        compat.compatibleCount >= 2 && compat.incompatibleCount > 0 ->
+            stringResource(R.string.v1398_rotation_parallel_with_incompat, compat.compatibleCount, compat.incompatibleCount)
+        compat.compatibleCount >= 2 && compat.sfwOnlyCount > 0 ->
+            stringResource(R.string.v1398_rotation_parallel_with_sfw, compat.compatibleCount, compat.sfwOnlyCount)
+        compat.compatibleCount >= 2 ->
+            stringResource(R.string.v1398_rotation_parallel_active, compat.compatibleCount)
+        selectedIds.size >= 2 && compat.incompatibleCount > 0 ->
+            stringResource(R.string.v1398_rotation_parallel_incompat_only)
         else -> stringResource(R.string.v1398_rotation_subtitle_need_more)
     }
 

@@ -173,7 +173,7 @@ class ChapterImagePriorityGate {
 
     private fun enqueueAndDrain(maxPermits: Int, waiter: Waiter): Boolean {
         val granted: List<Waiter> = synchronized(lock) {
-            maxLimit = maxPermits.coerceIn(1, 4)
+            maxLimit = maxPermits.coerceIn(1, MAX_PERMITS_CAP)
             queue.add(waiter)
             collectGrantedWaitersLocked()
         }
@@ -239,6 +239,7 @@ class ChapterImagePriorityGate {
 
     companion object {
         const val NO_CURRENT_CHAPTER = -1
+        const val MAX_PERMITS_CAP = 12
         val shared = ChapterImagePriorityGate()
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetEntry
@@ -208,12 +209,104 @@ class StPresetQuickControlsUiPreviewTest {
         capture(name)
     }
 
+    private fun priCrossGateDoc(): StPresetDocument {
+        val base = StPresetDocument(
+            id = "st-pri-24",
+            name = "pri双核全体验24",
+            entries = listOf(
+                StPresetEntry(
+                    identifier = "cfg-01",
+                    name = "[#01·参数面板]",
+                    role = "system",
+                    enabled = true,
+                    content = listOf(
+                        "{@setvar::默认单章张数::2@}",
+                        "{@setvar::气泡开关::开@}",
+                        "{@setvar::彩蛋开关::关@}",
+                        "//* 拍立得三档款式状态（轻小表情[现款默认] / 浓Emo贴纸 / 纯净无字） *//",
+                        "{@setvar::拍立得风味档位::轻小表情@}",
+                        "{@setvar::payload_tag::image_block@}",
+                        "{@setvar::配额后缀英文长::, masterpiece, best quality, highly detailed lighting and framing rules@}"
+                    ).joinToString("\n")
+                ),
+                StPresetEntry("zhjgate__engine_single__05", "[#05·互斥2选1｜引擎：单格]", "system", true, "单格总纲"),
+                StPresetEntry("zhjgate__engine_multi__05", "[#05·互斥2选1｜引擎：多格]", "system", false, "多格总纲"),
+                StPresetEntry("zhjgate__s_egg_on__06", "【勿动】[#06] 单格彩蛋开（含ToolCall）", "system", false, "单格彩蛋开"),
+                StPresetEntry("zhjgate__s_egg_off__06", "【勿动】[#06] 单格彩蛋关（含ToolCall）", "system", true, "单格彩蛋关"),
+                StPresetEntry("zhjgate__m_egg_on__06", "【勿动】[#06] 多格彩蛋开（含ToolCall）", "system", false, "多格彩蛋开"),
+                StPresetEntry("zhjgate__m_egg_off__06", "【勿动】[#06] 多格彩蛋关（含ToolCall）", "system", false, "多格彩蛋关"),
+                StPresetEntry("zhjgate__smode_rot_bub_on__42", "[#42] 15种漫画切法与载体专规", "system", true, "单格轮换有气泡"),
+                StPresetEntry("zhjgate__smode_rot_bub_off__42", "[#42] 15种漫画切法与载体专规", "system", false, "单格轮换无气泡"),
+                StPresetEntry("zhjgate__smode_cg_bub_on__42", "[#42] 15种漫画切法与载体专规", "system", false, "单格纯插图有气泡"),
+                StPresetEntry("zhjgate__smode_cg_bub_off__42", "[#42] 15种漫画切法与载体专规", "system", false, "单格纯插图无气泡"),
+                StPresetEntry("zhjgate__mmode_rot_bub_on__42", "[#42] 15种漫画切法与载体专规", "system", false, "多格轮换有气泡"),
+                StPresetEntry("zhjgate__mmode_rot_bub_off__42", "[#42] 15种漫画切法与载体专规", "system", false, "多格轮换无气泡")
+            )
+        )
+        return StPresetQuickControlApplier.saveSnapshot(base, "日常单格", nowMillis = 1000L)
+    }
+
+    private fun gpt26Doc(): StPresetDocument = StPresetDocument(
+        id = "st-gpt26",
+        name = "GPT 2.6 画面导演",
+        entries = listOf(
+            StPresetEntry("t1", "[#02·互斥4选1｜电影二次元] 画面基调：剧场版动漫电影质感", "system", true, "电影二次元"),
+            StPresetEntry("t2", "[#02·互斥4选1｜轻小说插画] 画面基调：轻小说精致彩页", "system", false, "轻小说"),
+            StPresetEntry("t3", "[#02·互斥4选1｜水墨国风] 画面基调：宣纸淡彩水墨留白", "system", false, "水墨"),
+            StPresetEntry("t4", "[#02·互斥4选1｜赛博霓虹] 画面基调：高对比夜景霓虹", "system", false, "赛博"),
+            StPresetEntry("f1", "[#03·互斥3选1｜角色情绪] 审美重心：角色微表情与眼神特写", "system", true, "角色情绪"),
+            StPresetEntry("f2", "[#03·互斥3选1｜场景氛围] 审美重心：环境氛围与光影构图", "system", false, "场景氛围"),
+            StPresetEntry("f3", "[#03·互斥3选1｜动作张力] 审美重心：动态透视与招式冲击", "system", false, "动作张力"),
+            StPresetEntry(
+                "v1",
+                "[#01·参数面板]",
+                "system",
+                true,
+                "{@setvar::默认单章张数::2@}\n//* 默认画幅（竖屏 / 横屏 / 方形） *//\n{@setvar::默认画幅比例::竖屏@}\n{@setvar::长规则协议::<rules>这是超过两行的详细构图与人物一致性长文本协议\n第二行详细约束镜头构图与色调连续性\n第三行确保角色外观与服饰细节不漂移</rules>@}"
+            )
+        )
+    )
+
+    private fun renderDocQuickTab(
+        doc: StPresetDocument,
+        dark: Boolean,
+        name: String,
+        expandAdvanced: Boolean = false
+    ) {
+        themed(dark) {
+            StPresetEditorDialog(
+                presets = listOf(doc),
+                activePresetId = doc.id,
+                busy = false,
+                error = null,
+                onDismiss = {},
+                onSelectPreset = {},
+                onSavePreset = {},
+                onDeletePreset = {},
+                onRenamePreset = { _, _ -> },
+                onExportPreset = {},
+                onImportPreset = {},
+                initialSelectedId = doc.id
+            )
+        }
+        compose.onNodeWithTag("st-editor-dialog").assertIsDisplayed()
+        compose.onNodeWithTag("st-quick-controls-tab").assertIsDisplayed()
+        if (expandAdvanced) {
+            compose.onNodeWithTag("st-quick-advanced-section").performScrollTo().performClick()
+        }
+        capture(name)
+    }
+
     @Test fun preview01QuickControlsLight() = renderEditorQuickTab(false, "01_quick_controls_light")
     @Test fun preview02QuickControlsDark() = renderEditorQuickTab(true, "02_quick_controls_dark")
     @Test fun preview03EntriesTabWithMutexLight() = renderEditorEntriesAndMutexModal(false, "03_entries_tab_light")
     @Test fun preview04LightPresetClassicLight() = renderLightweightEditorWithoutSwitcher(false, "04_light_preset_classic")
     @Test fun preview05OuterMenuSnapshotLight() = renderOuterMenuWithSnapshotOption(false, "05_outer_menu_snapshot_light")
     @Test fun preview06OuterMenuSnapshotDark() = renderOuterMenuWithSnapshotOption(true, "06_outer_menu_snapshot_dark")
+    @Test fun preview07PriCrossGateLight() = renderDocQuickTab(priCrossGateDoc(), false, "07_pri_cross_gate_light")
+    @Test fun preview08PriCrossGateDark() = renderDocQuickTab(priCrossGateDoc(), true, "08_pri_cross_gate_dark")
+    @Test fun preview09Gpt26MutexAndAdvancedLight() = renderDocQuickTab(gpt26Doc(), false, "09_gpt26_advanced_light", expandAdvanced = true)
+    @Test fun preview10Gpt26MutexAndAdvancedDark() = renderDocQuickTab(gpt26Doc(), true, "10_gpt26_advanced_dark", expandAdvanced = true)
 
     companion object {
         private val OUT_DIR = File("build/outputs/ui-preview/st-preset-quick-controls")

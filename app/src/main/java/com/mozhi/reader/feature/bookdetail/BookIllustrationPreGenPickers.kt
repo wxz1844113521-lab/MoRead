@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -36,6 +37,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.illustration.automation.PreGenPacing
+import com.mozhi.reader.feature.illustrationv2.center.builtInStyleDefaultName
+import com.mozhi.reader.feature.illustrationv2.center.builtInStyleNameRes
+import com.mozhi.reader.ui.components.MoReadWheelOption
+import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
 
 internal enum class PreGenStartMode { CURRENT, FIRST, CUSTOM }
 
@@ -174,7 +179,9 @@ internal fun SheetSettingRow(
             text = value,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 172.dp)
         )
         Icon(
             imageVector = Icons.Outlined.ChevronRight,
@@ -302,4 +309,110 @@ private fun PickerOptionItem(
             }
         }
     }
+}
+
+@Composable
+internal fun PreGenSchemeWheelPicker(
+    schemes: List<PreGenSchemeOption>,
+    activeSchemeId: String?,
+    rotationEnabled: Boolean,
+    rotationCount: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val inPoolTag = stringResource(R.string.v13911_pregen_scheme_in_pool_tag)
+    val options = schemes.mapIndexed { idx, scheme ->
+        val sub = buildList {
+            if (scheme.model.isNotBlank()) add(scheme.model)
+            if (scheme.inRotationPool) add(inPoolTag)
+        }.joinToString(" · ").takeIf(String::isNotBlank)
+        MoReadWheelOption(value = idx, label = scheme.name, subtitle = sub)
+    }
+    val selectedIdx = schemes.indexOfFirst { it.id == activeSchemeId }.coerceAtLeast(0)
+    val hint = if (rotationEnabled && rotationCount >= 2) {
+        stringResource(R.string.v13911_pregen_scheme_picker_hint_rotation, rotationCount)
+    } else {
+        stringResource(R.string.v13911_pregen_scheme_picker_hint)
+    }
+    MoReadWheelPickerSheet(
+        title = stringResource(R.string.v13911_pregen_scheme_picker_title),
+        options = options,
+        selectedValue = selectedIdx,
+        hint = hint,
+        onDismiss = onDismiss,
+        onConfirm = { idx -> schemes.getOrNull(idx)?.let { onConfirm(it.id) } }
+    )
+}
+
+@Composable
+internal fun PreGenDirectorWheelPicker(
+    presets: List<PreGenStPresetOption>,
+    activePresetId: String?,
+    onDismiss: () -> Unit,
+    onConfirm: (String?) -> Unit
+) {
+    val builtinLabel = stringResource(R.string.v13911_pregen_director_builtin)
+    val builtinDesc = stringResource(R.string.v13911_pregen_director_builtin_desc)
+    val stDesc = stringResource(R.string.v13911_pregen_director_st_desc)
+    val options = buildList {
+        add(MoReadWheelOption(value = 0, label = builtinLabel, subtitle = builtinDesc))
+        presets.forEachIndexed { idx, preset ->
+            add(MoReadWheelOption(value = idx + 1, label = preset.name, subtitle = stDesc))
+        }
+    }
+    val selectedIdx = activePresetId?.let { id ->
+        val pos = presets.indexOfFirst { it.id == id }
+        if (pos >= 0) pos + 1 else 0
+    } ?: 0
+    MoReadWheelPickerSheet(
+        title = stringResource(R.string.v13911_pregen_director_picker_title),
+        options = options,
+        selectedValue = selectedIdx,
+        onDismiss = onDismiss,
+        onConfirm = { idx ->
+            val picked = if (idx == 0) null else presets.getOrNull(idx - 1)?.id
+            onConfirm(picked)
+        }
+    )
+}
+
+@Composable
+internal fun resolvePreGenStyleDisplayName(id: String?, storedName: String): String {
+    if (id.isNullOrBlank()) return storedName.trim()
+    val res = builtInStyleNameRes(id) ?: return storedName.trim()
+    val defaultName = builtInStyleDefaultName(id) ?: return storedName.trim()
+    return if (storedName == defaultName) stringResource(res) else storedName.trim()
+}
+
+@Composable
+internal fun PreGenStyleWheelPicker(
+    styles: List<PreGenStyleOption>,
+    activeStyleId: String?,
+    onDismiss: () -> Unit,
+    onConfirm: (String?) -> Unit
+) {
+    val noneLabel = stringResource(R.string.v13911_pregen_style_none)
+    val noneDesc = stringResource(R.string.v13911_pregen_style_none_desc)
+    val itemDesc = stringResource(R.string.v13911_pregen_style_item_desc)
+    val options = buildList {
+        add(MoReadWheelOption(value = 0, label = noneLabel, subtitle = noneDesc))
+        styles.forEachIndexed { idx, style ->
+            val label = resolvePreGenStyleDisplayName(style.id, style.name).ifBlank { style.id }
+            add(MoReadWheelOption(value = idx + 1, label = label, subtitle = style.note.ifBlank { itemDesc }))
+        }
+    }
+    val selectedIdx = activeStyleId?.let { id ->
+        val pos = styles.indexOfFirst { it.id == id }
+        if (pos >= 0) pos + 1 else 0
+    } ?: 0
+    MoReadWheelPickerSheet(
+        title = stringResource(R.string.v13911_pregen_style_picker_title),
+        options = options,
+        selectedValue = selectedIdx,
+        onDismiss = onDismiss,
+        onConfirm = { idx ->
+            val picked = if (idx == 0) null else styles.getOrNull(idx - 1)?.id
+            onConfirm(picked)
+        }
+    )
 }

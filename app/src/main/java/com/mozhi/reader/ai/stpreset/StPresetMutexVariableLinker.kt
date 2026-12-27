@@ -10,12 +10,12 @@ internal object StPresetMutexVariableLinker {
         RegexOption.IGNORE_CASE
     )
     private val dimensionSynonyms: List<Set<String>> = listOf(
-        setOf("bubble", "气泡", "对话气泡"),
+        setOf("bubble", "bub", "气泡", "对话气泡"),
         setOf("egg", "easter", "easteregg", "彩蛋"),
         setOf("engine", "引擎"),
-        setOf("carrier", "载体"),
-        setOf("carrier_single", "single_carrier", "单格载体", "单图载体"),
-        setOf("carrier_multi", "multi_carrier", "多格载体", "多图载体"),
+        setOf("carrier", "载体", "画面载体"),
+        setOf("carrier_single", "single_carrier", "单格载体", "单图载体", "smode"),
+        setOf("carrier_multi", "multi_carrier", "多格载体", "多图载体", "mmode"),
         setOf("mode", "creation", "创作", "创作模式"),
         setOf("style", "画风", "风格"),
         setOf("layout", "排版", "版式")
@@ -23,8 +23,9 @@ internal object StPresetMutexVariableLinker {
     private val optionSynonyms: List<Set<String>> = listOf(
         setOf("single", "单格", "单图", "单帧"),
         setOf("multi", "多格", "多图", "连环", "分格"),
+        setOf("rot", "rotate", "rotation", "轮换"),
         setOf("comic", "manga", "漫画", "条漫"),
-        setOf("cg", "插画", "立绘"),
+        setOf("cg", "pure", "插画", "纯插图", "立绘"),
         setOf("on", "true", "yes", "开", "开启", "启用", "是"),
         setOf("off", "false", "no", "关", "关闭", "停用", "否")
     )

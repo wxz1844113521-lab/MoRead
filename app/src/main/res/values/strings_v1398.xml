@@ -81,6 +81,10 @@
     <string name="v1398_rotation_title">多方案轮换防限流</string>
     <string name="v1398_rotation_subtitle_off">已关闭（仅使用当前方案，其内部多密钥池仍自动轮询）</string>
     <string name="v1398_rotation_subtitle_on">已选 %1$d 个方案轮流生图</string>
+    <string name="v1398_rotation_parallel_active">当前可并行轮换 %1$d 个方案（单方案并发互不阻塞）</string>
+    <string name="v1398_rotation_parallel_with_incompat">当前可并行轮换 %1$d 个方案（%2$d 个不同方言未参与）</string>
+    <string name="v1398_rotation_parallel_with_sfw">当前可并行轮换 %1$d 个方案（含 %2$d 个仅 SFW）</string>
+    <string name="v1398_rotation_parallel_incompat_only">已勾方案方言不一致，当前仅主方案生效</string>
     <string name="v1398_rotation_subtitle_need_more">已开启，请至少勾选 2 个同方言方案</string>
     <string name="v1398_rotation_hint">仅在同方言且能力兼容的勾选方案间轮换；NSFW 请求自动跳过标记「仅限 SFW」的方案</string>
 </resources>

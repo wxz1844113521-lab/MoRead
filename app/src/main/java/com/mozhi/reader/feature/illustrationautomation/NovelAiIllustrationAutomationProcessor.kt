@@ -1,6 +1,8 @@
 package com.mozhi.reader.feature.illustrationautomation
 
 import com.mozhi.reader.ai.client.UncensoredModelUnavailableException
+import com.mozhi.reader.ai.media.ImageDispatchExecutor
+import com.mozhi.reader.ai.media.ImageSchemePacingContext
 import com.mozhi.reader.ai.illustrationv2.GenerationSession
 import com.mozhi.reader.ai.illustrationv2.PlannedShot
 import com.mozhi.reader.ai.illustrationv2.ProposedShot
@@ -23,6 +25,7 @@ import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationOut
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -235,17 +238,20 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             }
             current = runtime.sessions.get(session.id)
         }
-        // 复用已有会话补画：上次失败的镜头生成一个新的重画版本（ST 预设本地冻结提示词，不重跑分镜 LLM）。
-        val failedShots = current.shots.filter { shot ->
-            shot.status == ShotStatus.FAILED && shot.adoptionPendingVersionId == null
+        // 复用已有会话补画：上次失败或中途中断遗留的非完成态镜头生成新的重画版本（ST 预设本地冻结，不重跑分镜 LLM）。
+        val retryableIncompleteShots = current.shots.filter { shot ->
+            if (shot.adoptionPendingVersionId != null) return@filter false
+            val activeStatus = shot.activeVersionOrNull()?.status
+            val isFailed = shot.status == ShotStatus.FAILED || activeStatus == ShotStatus.FAILED
+            val isStrandedInterrupted = shot.status in setOf(ShotStatus.QUEUED, ShotStatus.REQUESTING) ||
+                (shot.status == ShotStatus.PAUSED && (activeStatus == null || activeStatus in setOf(ShotStatus.FAILED, ShotStatus.QUEUED, ShotStatus.REQUESTING)))
+            isFailed || (isStrandedInterrupted && shot.versions.isNotEmpty())
         }
-        for (shot in failedShots) {
+        for (shot in retryableIncompleteShots) {
             val usesLlmPlanning = current.input.stDirector == null
             throttled(usesLlmPlanning, planningConcurrency) {
                 runtime.service.redraw(
-                    session.id,
-                    shot.id,
-                    current.input,
+                    session.id, shot.id, current.input,
                     beforeAnalysis = { progress.beforeTextAnalysis(session.id) },
                     onAnalysisPrepared = progress::analysisPrepared
                 )
@@ -279,41 +285,41 @@ class NovelAiIllustrationAutomationProcessor private constructor(
         if (sendableIds.isNotEmpty()) {
             val preGenConfig = BookPreGenSessionRegistry.shared.activeConfig(task.bookId)
             val effectiveCooldown = effectivePreGenCooldownMillis(DEFAULT_IMAGE_COOLDOWN_MILLIS, preGenConfig, task.origin)
-            val effectiveConcurrency = effectivePreGenImageConcurrency(
-                runtime.executionSettings.current().imageConcurrency,
-                preGenConfig,
-                task.origin
+            val userImgConcurrency = runtime.executionSettings.current().imageConcurrency
+            val compatibleSchemes = ImageDispatchExecutor.countCompatibleRotationChannels(
+                runtime.clients, runtime.apiSettings, current.input.schemeId, current.input.recipe.nsfw
             )
-            runtime.service.generateApproved(
-                session.id,
-                sendableIds,
-                candidatesPerShot = 1,
-                beforeImageRequest = progress::beforeImageRequest,
-                onImageRequestSettled = progress::imageRequestFinished,
-                onImageGenerated = { expected, generated ->
-                    progress.imageGenerated(session.id, expected, generated)
-                },
-                continueOnShotFailure = continueOnShotFailure,
-                onShotCandidateReady = { shotId ->
-                    if (autoAdopt) {
-                        progress.beforeAutomaticAdoption()
-                        runtime.service.adoptSelected(session.id, listOf(shotId))
-                        val adopted = runtime.sessions.get(session.id).shots.count { it.status == ShotStatus.ADOPTED }
-                        progress.imagesAdopted(session.id, adopted)
-                    }
-                },
-                interShotCooldownMillis = effectiveCooldown,
-                interShotCooldown = { millis ->
-                    val sleeper = interShotCooldownSleeper
-                    if (sleeper != null) sleeper(millis) else delay(millis)
-                },
-                concurrency = effectiveConcurrency,
-                imagePriority = ImagePriorityRequest(
-                    isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT,
-                    chapterIndex = task.chapterIndex,
-                    bookId = task.bookId
+            val perSchemeConcurrency = effectivePreGenImageConcurrency(userImgConcurrency, preGenConfig, task.origin, 1)
+            val effectiveConcurrency = effectivePreGenImageConcurrency(userImgConcurrency, preGenConfig, task.origin, compatibleSchemes)
+            val sessionCooldown = if (compatibleSchemes >= 2 && interShotCooldownSleeper == null) 0L else effectiveCooldown
+            withContext(ImageSchemePacingContext(perSchemeConcurrency, effectiveCooldown)) {
+                runtime.service.generateApproved(
+                    session.id, sendableIds, candidatesPerShot = 1,
+                    beforeImageRequest = progress::beforeImageRequest,
+                    onImageRequestSettled = progress::imageRequestFinished,
+                    onImageGenerated = { expected, generated -> progress.imageGenerated(session.id, expected, generated) },
+                    continueOnShotFailure = continueOnShotFailure,
+                    onShotCandidateReady = { shotId ->
+                        if (autoAdopt) {
+                            progress.beforeAutomaticAdoption()
+                            runtime.service.adoptSelected(session.id, listOf(shotId))
+                            val adopted = runtime.sessions.get(session.id).shots.count { it.status == ShotStatus.ADOPTED }
+                            progress.imagesAdopted(session.id, adopted)
+                        }
+                    },
+                    interShotCooldownMillis = sessionCooldown,
+                    interShotCooldown = { millis ->
+                        val sleeper = interShotCooldownSleeper
+                        if (sleeper != null) sleeper(millis) else delay(millis)
+                    },
+                    concurrency = effectiveConcurrency,
+                    imagePriority = ImagePriorityRequest(
+                        isCurrentOrigin = task.origin == IllustrationAutomationTask.Origin.CURRENT,
+                        chapterIndex = task.chapterIndex,
+                        bookId = task.bookId
+                    )
                 )
-            )
+            }
         }
         current = runtime.sessions.get(session.id)
         if (current.shots.any { it.status == ShotStatus.UNKNOWN || it.activeVersionOrNull()?.status == ShotStatus.UNKNOWN }) {

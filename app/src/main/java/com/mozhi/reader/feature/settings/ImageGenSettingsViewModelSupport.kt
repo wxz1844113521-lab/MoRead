@@ -159,3 +159,30 @@ internal suspend fun clearSchemePoolAndReset(
     poolStore.clearPool(config.apiKeyAlias)
     store.notePresetKeySeeded(config.activePresetId)
 }
+
+/**
+ * Resolves the API key to use when fetching model catalog directly from an unsaved scheme editor draft:
+ * 1. First non-blank key pasted in the draft input box (supports multi-key separators);
+ * 2. First stored key in the scheme's encrypted key pool;
+ * 3. Saved single-key alias for the scheme or provider.
+ */
+internal fun resolveDraftApiKeyForCatalog(
+    draftRawApiKey: String?,
+    draftSettings: ImageApiSettings,
+    presetId: String?,
+    apiKeyStore: ApiKeyStore
+): String? {
+    val fromDraft = draftRawApiKey?.takeIf(String::isNotBlank)?.let {
+        ImageApiKeyPoolStore.parseRawApiKeys(it).firstOrNull()
+    }
+    if (!fromDraft.isNullOrBlank()) return fromDraft
+
+    val poolStore = ImageApiKeyPoolStore(apiKeyStore)
+    val effectiveAlias = presetId?.let(ImageApiSettingsStore::presetApiKeyAlias) ?: draftSettings.apiKeyAlias
+    poolStore.loadKeys(effectiveAlias).firstOrNull()?.takeIf(String::isNotBlank)?.let { return it }
+    apiKeyStore.get(effectiveAlias)?.trim()?.takeIf(String::isNotEmpty)?.let { return it }
+
+    val providerAlias = ImageApiSettingsStore.apiKeyAlias(draftSettings.provider)
+    poolStore.loadKeys(providerAlias).firstOrNull()?.takeIf(String::isNotBlank)?.let { return it }
+    return apiKeyStore.get(providerAlias)?.trim()?.takeIf(String::isNotEmpty)
+}

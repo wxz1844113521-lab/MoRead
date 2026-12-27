@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +81,8 @@ fun MoReadWheelPickerSheet(
     onConfirm: (Int) -> Unit,
     modifier: Modifier = Modifier,
     hint: String? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     mutedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -98,6 +101,8 @@ fun MoReadWheelPickerSheet(
             onDismiss = onDismiss,
             onConfirm = onConfirm,
             hint = hint,
+            secondaryActionLabel = secondaryActionLabel,
+            onSecondaryAction = onSecondaryAction,
             containerColor = containerColor,
             contentColor = contentColor,
             mutedColor = mutedColor,
@@ -116,6 +121,8 @@ fun MoReadWheelPickerContent(
     onConfirm: (Int) -> Unit,
     modifier: Modifier = Modifier,
     hint: String? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     mutedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -280,6 +287,20 @@ fun MoReadWheelPickerContent(
                     .padding(horizontal = 8.dp)
                     .testTag("wheel-picker-subtitle")
             )
+        }
+
+        if (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null) {
+            TextButton(
+                onClick = onSecondaryAction,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                modifier = Modifier.testTag("wheel-picker-secondary-action")
+            ) {
+                Text(
+                    text = secondaryActionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor
+                )
+            }
         }
 
         Row(

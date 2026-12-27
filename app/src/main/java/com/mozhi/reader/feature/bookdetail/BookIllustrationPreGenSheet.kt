@@ -54,7 +54,11 @@ internal fun BookIllustrationPreGenSheet(
     onSelectDailyLimit: (Int) -> Unit,
     onToggleCircuitBreaker: (Boolean) -> Unit,
     onStartPreGen: (startChapterIndex: Int, chapterCount: Int) -> Unit,
-    onStopPreGen: () -> Unit
+    onStopPreGen: () -> Unit,
+    onSelectScheme: (String) -> Unit = {},
+    onSelectDirectorPreset: (String?) -> Unit = {},
+    onSelectStylePreset: (String?) -> Unit = {},
+    onToggleRetryUnfinished: (Boolean) -> Unit = {}
 ) {
     MoReadBottomSheet(
         onDismissRequest = onDismiss,
@@ -68,7 +72,11 @@ internal fun BookIllustrationPreGenSheet(
             onSelectDailyLimit = onSelectDailyLimit,
             onToggleCircuitBreaker = onToggleCircuitBreaker,
             onStartPreGen = onStartPreGen,
-            onStopPreGen = onStopPreGen
+            onStopPreGen = onStopPreGen,
+            onSelectScheme = onSelectScheme,
+            onSelectDirectorPreset = onSelectDirectorPreset,
+            onSelectStylePreset = onSelectStylePreset,
+            onToggleRetryUnfinished = onToggleRetryUnfinished
         )
     }
 }
@@ -82,13 +90,20 @@ internal fun BookIllustrationPreGenSheetContent(
     onSelectDailyLimit: (Int) -> Unit,
     onToggleCircuitBreaker: (Boolean) -> Unit,
     onStartPreGen: (startChapterIndex: Int, chapterCount: Int) -> Unit,
-    onStopPreGen: () -> Unit
+    onStopPreGen: () -> Unit,
+    onSelectScheme: (String) -> Unit = {},
+    onSelectDirectorPreset: (String?) -> Unit = {},
+    onSelectStylePreset: (String?) -> Unit = {},
+    onToggleRetryUnfinished: (Boolean) -> Unit = {}
 ) {
     var startMode by remember { mutableStateOf(PreGenStartMode.CURRENT) }
     var customStartIndex by remember(state.currentChapterIndex) { mutableIntStateOf(state.currentChapterIndex) }
     var showStartModeDialog by remember { mutableStateOf(false) }
     var showCustomStartWheel by remember { mutableStateOf(false) }
     var showCountWheel by remember { mutableStateOf(false) }
+    var showSchemeWheel by remember { mutableStateOf(false) }
+    var showDirectorWheel by remember { mutableStateOf(false) }
+    var showStyleWheel by remember { mutableStateOf(false) }
     var showPacingDialog by remember { mutableStateOf(false) }
     var showDailyLimitWheel by remember { mutableStateOf(false) }
 
@@ -187,6 +202,45 @@ internal fun BookIllustrationPreGenSheetContent(
                 }
             }
 
+            // 2.5. Generation config group card (image scheme + director/ST preset)
+            GroupSectionLabel(stringResource(R.string.v13911_pregen_section_config))
+            PaperGroupCard {
+                val schemeValue = when {
+                    state.activeSchemeName.isBlank() -> stringResource(R.string.v13911_pregen_scheme_unset)
+                    state.rotationEnabled && state.rotationSchemeCount >= 2 -> stringResource(
+                        R.string.v13911_pregen_scheme_with_rotation,
+                        state.activeSchemeName,
+                        state.rotationSchemeCount
+                    )
+                    else -> state.activeSchemeName
+                }
+                SheetSettingRow(
+                    title = stringResource(R.string.v13911_pregen_scheme_title),
+                    value = schemeValue,
+                    testTag = "book-pregen-scheme-row",
+                    onClick = { if (state.availableSchemes.isNotEmpty()) showSchemeWheel = true }
+                )
+                GroupDivider()
+                val directorValue = state.activeStPresetName.ifBlank {
+                    stringResource(R.string.v13911_pregen_director_builtin)
+                }
+                SheetSettingRow(
+                    title = stringResource(R.string.v13911_pregen_director_title),
+                    value = directorValue,
+                    testTag = "book-pregen-director-row",
+                    onClick = { showDirectorWheel = true }
+                )
+                GroupDivider()
+                val styleValue = resolvePreGenStyleDisplayName(state.activeStyleId, state.activeStyleName)
+                    .ifBlank { stringResource(R.string.v13911_pregen_style_none) }
+                SheetSettingRow(
+                    title = stringResource(R.string.v13911_pregen_style_title),
+                    value = styleValue,
+                    testTag = "book-pregen-style-row",
+                    onClick = { showStyleWheel = true }
+                )
+            }
+
             // 3. Pacing & guardrails group card (zero low-battery protection)
             GroupSectionLabel(stringResource(R.string.v13911_pregen_section_pacing))
             PaperGroupCard {
@@ -244,6 +298,33 @@ internal fun BookIllustrationPreGenSheetContent(
                         checked = state.settings.circuitBreakerEnabled,
                         onCheckedChange = onToggleCircuitBreaker,
                         modifier = Modifier.testTag("book-pregen-circuit-switch")
+                    )
+                }
+                GroupDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.v13911_pregen_retry_unfinished_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.v13911_pregen_retry_unfinished_desc),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.retryUnfinishedEnabled,
+                        onCheckedChange = onToggleRetryUnfinished,
+                        modifier = Modifier.testTag("book-pregen-retry-unfinished-switch")
                     )
                 }
             }
@@ -339,6 +420,37 @@ internal fun BookIllustrationPreGenSheetContent(
                 showCountWheel = false
                 onSelectChapterCount(picked)
             }
+        )
+    }
+
+    if (showSchemeWheel && state.availableSchemes.isNotEmpty()) {
+        PreGenSchemeWheelPicker(
+            schemes = state.availableSchemes,
+            activeSchemeId = state.activeSchemeId,
+            rotationEnabled = state.rotationEnabled,
+            rotationCount = state.rotationSchemeCount,
+            onDismiss = { showSchemeWheel = false },
+            onConfirm = { pickedId ->
+                showSchemeWheel = false
+                onSelectScheme(pickedId)
+            }
+        )
+    }
+
+    if (showDirectorWheel) {
+        PreGenDirectorWheelPicker(
+            presets = state.availableStPresets,
+            activePresetId = state.activeStPresetId,
+            onDismiss = { showDirectorWheel = false },
+            onConfirm = { pickedId -> showDirectorWheel = false; onSelectDirectorPreset(pickedId) }
+        )
+    }
+    if (showStyleWheel) {
+        PreGenStyleWheelPicker(
+            styles = state.availableStyles,
+            activeStyleId = state.activeStyleId,
+            onDismiss = { showStyleWheel = false },
+            onConfirm = { pickedId -> showStyleWheel = false; onSelectStylePreset(pickedId) }
         )
     }
 

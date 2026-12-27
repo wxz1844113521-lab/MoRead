@@ -33,6 +33,7 @@
     <string name="st_quick_var_edit_label">参数值</string>
     <string name="st_quick_var_edit_confirm">应用</string>
     <string name="st_quick_var_empty_value">未设置</string>
+    <string name="st_quick_var_manual_input">手动输入</string>
 
     <string name="st_quick_advanced_title">高级参数</string>
     <string name="st_quick_advanced_summary">%1$d 项长文本规则</string>

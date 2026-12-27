@@ -304,7 +304,12 @@ class IllustrationSessionService(
         beforeAnalysis: suspend () -> Unit = {},
         onAnalysisPrepared: suspend (sessionId: String, expectedImages: Int) -> Unit = { _, _ -> }
     ): GenerationPreview = redrawWithCheck(sessionId, shotId, newInput, beforeAnalysis, onAnalysisPrepared) { target ->
-        require(target.status in setOf(ShotStatus.CANDIDATE, ShotStatus.ADOPTED, ShotStatus.FAILED, ShotStatus.UNKNOWN))
+        require(
+            target.status in setOf(
+                ShotStatus.CANDIDATE, ShotStatus.ADOPTED, ShotStatus.FAILED, ShotStatus.UNKNOWN,
+                ShotStatus.PAUSED, ShotStatus.QUEUED, ShotStatus.REQUESTING
+            )
+        )
     }
 
     private suspend fun redrawWithCheck(

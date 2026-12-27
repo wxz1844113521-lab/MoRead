@@ -42,7 +42,8 @@ data class IllustrationPreGenSettings(
     val chapterCount: Int = DEFAULT_CHAPTER_COUNT,
     val pacing: PreGenPacing = PreGenPacing.STEADY,
     val dailyImageLimit: Int = DEFAULT_DAILY_IMAGE_LIMIT,
-    val circuitBreakerEnabled: Boolean = true
+    val circuitBreakerEnabled: Boolean = true,
+    val retryUnfinishedEnabled: Boolean = true
 ) {
     fun normalized(): IllustrationPreGenSettings = copy(
         chapterCount = when {
@@ -86,6 +87,8 @@ class IllustrationPreGenSettingsStore private constructor(
 
     suspend fun setCircuitBreakerEnabled(enabled: Boolean) = update { it.copy(circuitBreakerEnabled = enabled) }
 
+    suspend fun setRetryUnfinishedEnabled(enabled: Boolean) = update { it.copy(retryUnfinishedEnabled = enabled) }
+
     suspend fun update(transform: (IllustrationPreGenSettings) -> IllustrationPreGenSettings) {
         val next = transform(current()).normalized()
         val store = dataStore
@@ -98,6 +101,7 @@ class IllustrationPreGenSettingsStore private constructor(
             preferences[KEY_PACING] = next.pacing.name
             preferences[KEY_DAILY_LIMIT] = next.dailyImageLimit
             preferences[KEY_CIRCUIT_BREAKER] = next.circuitBreakerEnabled
+            preferences[KEY_RETRY_UNFINISHED] = next.retryUnfinishedEnabled
         }
     }
 
@@ -106,7 +110,8 @@ class IllustrationPreGenSettingsStore private constructor(
             chapterCount = preferences[KEY_CHAPTER_COUNT] ?: IllustrationPreGenSettings.DEFAULT_CHAPTER_COUNT,
             pacing = PreGenPacing.fromStored(preferences[KEY_PACING]),
             dailyImageLimit = preferences[KEY_DAILY_LIMIT] ?: IllustrationPreGenSettings.DEFAULT_DAILY_IMAGE_LIMIT,
-            circuitBreakerEnabled = preferences[KEY_CIRCUIT_BREAKER] ?: true
+            circuitBreakerEnabled = preferences[KEY_CIRCUIT_BREAKER] ?: true,
+            retryUnfinishedEnabled = preferences[KEY_RETRY_UNFINISHED] ?: true
         ).normalized()
 
     companion object {
@@ -114,6 +119,7 @@ class IllustrationPreGenSettingsStore private constructor(
         private val KEY_PACING = stringPreferencesKey("illustration_pregen_pacing")
         private val KEY_DAILY_LIMIT = intPreferencesKey("illustration_pregen_daily_image_limit")
         private val KEY_CIRCUIT_BREAKER = booleanPreferencesKey("illustration_pregen_circuit_breaker")
+        private val KEY_RETRY_UNFINISHED = booleanPreferencesKey("illustration_pregen_retry_unfinished")
 
         internal fun inMemory(
             initial: IllustrationPreGenSettings = IllustrationPreGenSettings()

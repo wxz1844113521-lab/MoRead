@@ -19,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -37,6 +38,9 @@ import com.mozhi.reader.core.illustration.automation.PreGenStopReason
 import com.mozhi.reader.feature.bookdetail.BookIllustrationPreGenCard
 import com.mozhi.reader.feature.bookdetail.BookIllustrationPreGenSheetContent
 import com.mozhi.reader.feature.bookdetail.BookIllustrationPreGenUiState
+import com.mozhi.reader.feature.bookdetail.PreGenSchemeOption
+import com.mozhi.reader.feature.bookdetail.PreGenStPresetOption
+import com.mozhi.reader.feature.bookdetail.PreGenStyleOption
 import com.mozhi.reader.feature.illustrationv2.center.IllustrationRecipeBarState
 import com.mozhi.reader.feature.reader.QuickPanelShotItem
 import com.mozhi.reader.feature.reader.QuickPanelShotStatus
@@ -128,11 +132,33 @@ class V13911UiPreviewTest {
         illustratedChapterCount = 12,
         settings = IllustrationPreGenSettings(
             chapterCount = 10,
-            pacing = PreGenPacing.STEADY,
+            pacing = PreGenPacing.BALANCED,
             dailyImageLimit = 50,
-            circuitBreakerEnabled = true
+            circuitBreakerEnabled = true,
+            retryUnfinishedEnabled = true
         ),
-        generatedToday = 14
+        generatedToday = 14,
+        availableSchemes = listOf(
+            PreGenSchemeOption("s1", "NAI 中转主线", "nai-diffusion-4-5-full", inRotationPool = true),
+            PreGenSchemeOption("s2", "NAI 备用节点A", "nai-diffusion-4-5-full", inRotationPool = true),
+            PreGenSchemeOption("s3", "NAI 备用节点B", "nai-diffusion-4-5-full", inRotationPool = true)
+        ),
+        activeSchemeId = "s1",
+        activeSchemeName = "NAI 中转主线",
+        rotationEnabled = true,
+        rotationSchemeCount = 3,
+        availableStPresets = listOf(
+            PreGenStPresetOption("st1", "pri双核全体验24"),
+            PreGenStPresetOption("st2", "GPT 2.6 电影质感")
+        ),
+        activeStPresetId = "st1",
+        activeStPresetName = "pri双核全体验24",
+        availableStyles = listOf(
+            PreGenStyleOption("builtin-ink-xianxia", "国风玄幻水墨"),
+            PreGenStyleOption("builtin-anime-impasto", "日系厚涂")
+        ),
+        activeStyleId = "builtin-ink-xianxia",
+        activeStyleName = "国风玄幻水墨"
     )
 
     private fun renderPreGenCards(dark: Boolean) {
@@ -192,7 +218,11 @@ class V13911UiPreviewTest {
                 }
             }
         }
+        compose.onNodeWithTag("book-pregen-scheme-row").assertIsDisplayed()
+        compose.onNodeWithTag("book-pregen-director-row").assertIsDisplayed()
+        compose.onNodeWithTag("book-pregen-style-row").assertIsDisplayed()
         capture(if (dark) "02-pregen-sheet-v13911-dark" else "02-pregen-sheet-v13911-light")
+        compose.onNodeWithTag("book-pregen-retry-unfinished-switch").performScrollTo().assertIsDisplayed()
     }
 
     private fun renderArtQuickSheet(dark: Boolean, fromViewer: Boolean) {

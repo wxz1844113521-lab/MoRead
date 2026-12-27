@@ -14,7 +14,7 @@ internal object ImageGenerationLanes {
     private val guard = Mutex()
     private val lanes = mutableMapOf<String, DynamicPermitPool>()
     private var endpointConcurrency = 1
-    private val total = Semaphore(4)
+    private val total = Semaphore(ImageDispatchExecutor.MAX_ROTATED_TOTAL_CONCURRENCY)
 
     fun identity(resolved: ResolvedImageGeneration): String {
         val baseUrl = resolved.settings?.baseUrl?.trim()?.takeIf(String::isNotBlank) ?: return withKeySuffix(resolved.label, resolved.keySlotHash)

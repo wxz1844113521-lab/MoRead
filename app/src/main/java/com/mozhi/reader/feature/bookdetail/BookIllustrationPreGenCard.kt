@@ -85,6 +85,7 @@ internal fun BookIllustrationPreGenHost(
         state = state,
         onOpenSheet = {
             viewModel.refreshDailyUsage()
+            viewModel.refreshArtPresets()
             showSheet = true
         },
         onStop = viewModel::stopPreGen,
@@ -101,6 +102,10 @@ internal fun BookIllustrationPreGenHost(
             onSelectPacing = viewModel::setPacing,
             onSelectDailyLimit = viewModel::setDailyImageLimit,
             onToggleCircuitBreaker = viewModel::setCircuitBreakerEnabled,
+            onSelectScheme = viewModel::selectImageScheme,
+            onSelectDirectorPreset = viewModel::selectDirectorPreset,
+            onSelectStylePreset = viewModel::selectStylePreset,
+            onToggleRetryUnfinished = viewModel::setRetryUnfinishedEnabled,
             onStartPreGen = { startIdx, count ->
                 viewModel.startPreGen(startIdx, count)
             },

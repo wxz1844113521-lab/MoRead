@@ -12,6 +12,8 @@ import com.mozhi.reader.ai.illustrationv2.ShotStatus
 import com.mozhi.reader.ai.illustrationv2.fingerprint
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.lorebook.LoreMatcher
+import com.mozhi.reader.ai.media.ImageDispatchExecutor
+import com.mozhi.reader.ai.media.ImageSchemePacingContext
 import com.mozhi.reader.ai.stpreset.StDirectorImage
 import com.mozhi.reader.ai.stpreset.StDirectorSnapshot
 import com.mozhi.reader.core.database.entity.ModelRole
@@ -24,6 +26,7 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
 import com.mozhi.reader.core.illustration.automation.ImagePriorityRequest
 import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
+import com.mozhi.reader.core.illustration.automation.resolveEffectiveStChapterShotLimit
 import com.mozhi.reader.feature.illustrationautomation.DEFAULT_IMAGE_COOLDOWN_MILLIS
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationOutcome
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationProgress
@@ -100,14 +103,15 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
         }
         val preferredSchemeId = runtime.activeNovelAiSchemeId(effectiveChapter.schemes)
         val schemeId = ChapterNsfwRoutingSupport.resolveChapterSchemeId(runtime, preferredSchemeId, chapterNsfw)
-        val hasStPreset = runtime.activeStDirectorPreset() != null
-        val configuredLimit = resolveChapterShotLimit(
-            runtime.executionSettings.current().maxShotsPerChapter,
-            effectiveChapter.body.length,
-            policy
-        )
+        val activeStPreset = runtime.activeStDirectorPreset()
+        val hasStPreset = activeStPreset != null
+        val configuredLimit = resolveChapterShotLimit(runtime.executionSettings.current().maxShotsPerChapter, effectiveChapter.body.length, policy)
+        val stHardLimit = if (hasStPreset) {
+            resolveEffectiveStChapterShotLimit(runtime.executionSettings.current().maxShotsPerChapter, effectiveChapter.body.length, policy, activeStPreset)
+        } else null
         val builtinLimit = configuredLimit ?: illustrationDensityLimit(policy, effectiveChapter.body.length)
-        val expectedStHint = configuredLimit ?: 4
+        val expectedStHint = stHardLimit ?: 4
+        val chapterHardCap = if (hasStPreset) stHardLimit else builtinLimit
         val channel = Channel<StreamedShotEnvelope>(Channel.UNLIMITED)
         var producerError: Exception? = null
         var emittedAny = false
@@ -251,31 +255,23 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                 progress.analysisPrepared(session.id, first.expectedTotalHint.coerceAtLeast(1))
 
                 val userConcurrency = runtime.executionSettings.current().imageConcurrency.coerceIn(1, 4)
-                val concurrency = if (preGenConfig != null) {
-                    preGenConfig.pacing.effectiveImageConcurrency(userConcurrency)
-                } else {
-                    userConcurrency
-                }
+                val perSchemeConcurrency = preGenConfig?.pacing?.effectiveImageConcurrency(userConcurrency) ?: userConcurrency
+                val compatibleSchemes = ImageDispatchExecutor.countCompatibleRotationChannels(runtime.clients, runtime.apiSettings, schemeId, chapterNsfw)
+                val concurrency = ImageDispatchExecutor.resolveEffectiveTotalConcurrency(perSchemeConcurrency, compatibleSchemes)
+                val workerCooldown = if (compatibleSchemes >= 2 && interShotCooldown == null) 0L else effectiveCooldownMillis
+                val pacingContext = ImageSchemePacingContext(perSchemeConcurrency, effectiveCooldownMillis)
                 val permits = Semaphore(concurrency)
                 val callbackMutex = Mutex()
                 val workerJobs = ArrayList<Job>()
                 var knownTotalHint = first.expectedTotalHint.coerceAtLeast(1)
 
                 fun launchShotWorker(shotId: String) {
-                    workerJobs += launch {
+                    workerJobs += launch(pacingContext) {
                         processSingleStreamingShot(
-                            runtime = runtime,
-                            sessionId = session.id,
-                            shotId = shotId,
-                            progress = progress,
-                            callbackMutex = callbackMutex,
-                            permits = permits,
-                            autoAdopt = autoAdopt,
-                            priorityGate = priorityGate,
-                            imagePriority = imagePriority,
-                            maxConcurrency = concurrency,
-                            interShotCooldownMillis = effectiveCooldownMillis,
-                            interShotCooldown = interShotCooldown
+                            runtime = runtime, sessionId = session.id, shotId = shotId, progress = progress,
+                            callbackMutex = callbackMutex, permits = permits, autoAdopt = autoAdopt,
+                            priorityGate = priorityGate, imagePriority = imagePriority, maxConcurrency = concurrency,
+                            interShotCooldownMillis = workerCooldown, interShotCooldown = interShotCooldown
                         )
                     }
                 }
@@ -286,6 +282,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                     task.bookId, task.chapterIndex, totalImages = knownTotalHint, stage = ChapterLiveStage.DRAWING
                 )
 
+                var acceptedShots = 1
                 while (true) {
                     val next = channel.receiveCatching().getOrNull() ?: break
                     val batch = mutableListOf(next)
@@ -293,8 +290,14 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                         val extra = channel.tryReceive().getOrNull() ?: break
                         batch += extra
                     }
-                    val ordered = batch.sortedBy { it.passage.startOffset }
+                    val remainingCap = chapterHardCap?.let { (it - acceptedShots).coerceAtLeast(0) }
+                    if (remainingCap == 0) continue
+                    val ordered = batch.sortedBy { it.passage.startOffset }.let { list ->
+                        if (remainingCap != null) list.take(remainingCap) else list
+                    }
+                    if (ordered.isEmpty()) continue
                     val addedIds = appendStreamedShots(session.id, effectiveChapter.body, effectiveChapter.readableEnd, ordered)
+                    acceptedShots += addedIds.size
                     val currentShotCount = runtime.service.sessionLock(session.id).withLock {
                         runtime.sessions.get(session.id).shots.size
                     }

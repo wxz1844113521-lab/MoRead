@@ -21,23 +21,31 @@ object StPresetQuickControlApplier {
         val group = summary.mutexGroups.firstOrNull { it.id == groupId } ?: return doc
         val target = group.options.firstOrNull { it.id == optionId } ?: return doc
 
-        val enableSet = target.entryIdentifiers.toSet()
-        val disableSet = group.options
-            .asSequence()
-            .filter { it.id != target.id }
-            .flatMap { it.entryIdentifiers.asSequence() }
-            .filter { it !in enableSet }
-            .toSet()
+        val crossPrefix = group.crossGatePrefix
+        val docWithEntries = if (!crossPrefix.isNullOrBlank()) {
+            val dimKey = target.id.substringBefore("::")
+            val optVal = target.id.substringAfter("::")
+            StPresetCrossGateResolver.reconcileCrossGates(doc, crossPrefix, dimKey, optVal)
+        } else {
+            val enableSet = target.entryIdentifiers.toSet()
+            val disableSet = group.options
+                .asSequence()
+                .filter { it.id != target.id }
+                .flatMap { it.entryIdentifiers.asSequence() }
+                .filter { it !in enableSet }
+                .toSet()
 
-        val updatedEntries = doc.entries.map { entry ->
-            when (entry.identifier) {
-                in enableSet -> if (entry.enabled) entry else entry.copy(enabled = true)
-                in disableSet -> if (!entry.enabled) entry else entry.copy(enabled = false)
-                else -> entry
+            val updatedEntries = doc.entries.map { entry ->
+                when (entry.identifier) {
+                    in enableSet -> if (entry.enabled) entry else entry.copy(enabled = true)
+                    in disableSet -> if (!entry.enabled) entry else entry.copy(enabled = false)
+                    else -> entry
+                }
             }
+            doc.copy(entries = updatedEntries)
         }
 
-        val updatedOverrides = doc.variableOverrides.toMutableMap()
+        val updatedOverrides = docWithEntries.variableOverrides.toMutableMap()
         val linkedKey = group.linkedVariableKey
         if (!linkedKey.isNullOrBlank()) {
             val hintValue = target.variableHints[linkedKey]
@@ -50,7 +58,20 @@ object StPresetQuickControlApplier {
             }
         }
 
-        return doc.copy(entries = updatedEntries, variableOverrides = updatedOverrides)
+        // 若交叉门控联动改变了同前缀下的其他逻辑维度（例如切「创作模式」联动切了「引擎」），同步其关联变量。
+        if (!crossPrefix.isNullOrBlank()) {
+            val afterSummary = StPresetQuickControlAnalyzer.analyze(docWithEntries)
+            afterSummary.mutexGroups
+                .filter { it.crossGatePrefix == crossPrefix && it.id != group.id }
+                .forEach { sibling ->
+                    val siblingKey = sibling.linkedVariableKey ?: return@forEach
+                    val siblingSelected = sibling.selectedOption ?: return@forEach
+                    val hintVal = siblingSelected.variableHints[siblingKey]
+                    if (!hintVal.isNullOrBlank()) updatedOverrides[siblingKey] = hintVal
+                }
+        }
+
+        return docWithEntries.copy(variableOverrides = updatedOverrides)
     }
 
     /** 设置变量值（空字符串清除覆盖），并反向同步所有关联该变量的互斥组条目。 */
@@ -211,6 +232,12 @@ object StPresetQuickControlApplier {
         group: StQuickMutexGroup,
         target: StQuickMutexOption
     ): StPresetDocument {
+        val crossPrefix = group.crossGatePrefix
+        if (!crossPrefix.isNullOrBlank()) {
+            val dimKey = target.id.substringBefore("::")
+            val optVal = target.id.substringAfter("::")
+            return StPresetCrossGateResolver.reconcileCrossGates(doc, crossPrefix, dimKey, optVal)
+        }
         val enableSet = target.entryIdentifiers.toSet()
         val disableSet = group.options
             .asSequence()

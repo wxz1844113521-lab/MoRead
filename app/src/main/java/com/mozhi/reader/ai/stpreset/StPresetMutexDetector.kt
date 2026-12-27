@@ -1,20 +1,12 @@
 package com.mozhi.reader.ai.stpreset
 
 /**
- * 通用互斥单选组识别器：合并用户自定义互斥组、跨槽门控前缀模式（如 `zhjgate__<维度>_<选项>__<槽位>`）
- * 与通用命名互斥模式（如 `[#NN·互斥N选1｜选项名]`），再交由 [StPresetMutexVariableLinker] 建立变量联动。
+ * 通用互斥单选组识别器：合并用户自定义互斥组、跨槽门控前缀模式（含交叉门控矩阵收敛）
+ * 与通用命名互斥模式（如 `[#02·互斥4选1｜电影二次元] 画面基调：...`），再交由 [StPresetMutexVariableLinker] 建立变量联动。
  */
 internal object StPresetMutexDetector {
 
     private val asciiGatePrefixRegex = Regex("""^[a-zA-Z][a-zA-Z0-9]{1,20}$""")
-    private val explicitMutexRegex = Regex(
-        """互斥|\d+\s*选\s*1|单选|二选一|三选一|四选一|mutex|exclusive""",
-        RegexOption.IGNORE_CASE
-    )
-    private val slotTokenRegex = Regex(
-        """(?:^|[\s·・\-|/])(?:#\d+|槽位\s*\d+|slot\s*\d+|S\d{1,3})(?=$|[\s·・\-|/:：])""",
-        RegexOption.IGNORE_CASE
-    )
 
     fun detectAndLink(
         doc: StPresetDocument,
@@ -26,8 +18,8 @@ internal object StPresetMutexDetector {
         val coveredIds = customGroups.flatMapTo(mutableSetOf()) { g ->
             g.options.flatMap { it.entryIdentifiers }
         }
-        val gateGroups = detectGateGroups(doc, coveredIds)
-        coveredIds += gateGroups.flatMap { g -> g.options.flatMap { it.entryIdentifiers } }
+        val (gateGroups, gateCoveredIds) = detectGateGroups(doc, coveredIds)
+        coveredIds += gateCoveredIds
         val namedGroups = detectNamedGroups(doc, coveredIds)
         return StPresetMutexVariableLinker.attachLinks(
             groups = customGroups + gateGroups + namedGroups,
@@ -42,8 +34,14 @@ internal object StPresetMutexDetector {
         return doc.customMutexGroups.mapNotNull { custom ->
             val validEntries = custom.entryIdentifiers.distinct().mapNotNull { byId[it] }
             if (validEntries.size < 2) return@mapNotNull null
+            val rawOptionLabels = LinkedHashMap<String, String>()
+            validEntries.forEach { entry ->
+                val cleaned = StPresetMutexLabelCleaner.cleanOptionLabel(entry.name)
+                rawOptionLabels[entry.identifier] = cleaned.ifBlank { entry.name.ifBlank { entry.identifier } }
+            }
+            val finalLabels = StPresetMutexLabelCleaner.deduplicateOptionLabels(rawOptionLabels)
             val options = validEntries.map { entry ->
-                val label = entry.name.ifBlank { entry.identifier }
+                val label = finalLabels[entry.identifier] ?: entry.name.ifBlank { entry.identifier }
                 StQuickMutexOption(
                     id = entry.identifier,
                     label = label,
@@ -54,7 +52,9 @@ internal object StPresetMutexDetector {
             val (selectedId, isMixed) = resolveSelection(options, byId)
             StQuickMutexGroup(
                 id = custom.id.ifBlank { "custom:${validEntries.first().identifier}" },
-                label = custom.label.trim().ifBlank { validEntries.first().name.ifBlank { custom.id } },
+                label = StPresetMutexLabelCleaner.cleanGroupLabel(custom.label)
+                    .ifBlank { custom.label.trim() }
+                    .ifBlank { validEntries.first().name.ifBlank { custom.id } },
                 source = StMutexGroupSource.CUSTOM,
                 options = options,
                 selectedOptionId = selectedId,
@@ -71,7 +71,10 @@ internal object StPresetMutexDetector {
         val explicitOpt: String?
     )
 
-    private fun detectGateGroups(doc: StPresetDocument, excludedIds: Set<String>): List<StQuickMutexGroup> {
+    private fun detectGateGroups(
+        doc: StPresetDocument,
+        excludedIds: Set<String>
+    ): Pair<List<StQuickMutexGroup>, Set<String>> {
         val parsed = doc.entries.mapNotNull { entry ->
             if (entry.identifier in excludedIds) return@mapNotNull null
             val parts = entry.identifier.split("__")
@@ -88,10 +91,26 @@ internal object StPresetMutexDetector {
         val byPrefix = parsed.groupBy { it.prefix }.filterValues { it.size >= 2 }
         val byId = doc.entries.associateBy { it.identifier }
         val result = mutableListOf<StQuickMutexGroup>()
+        val coveredIds = mutableSetOf<String>()
 
         byPrefix.forEach { (prefix, items) ->
+            // 先收敛交叉门控矩阵（如 s_egg_on / m_egg_off / smode_rot_bub_on），避免拆出纯编号残行或重复开关。
+            val cross = StPresetCrossGateResolver.detectIfCrossMatrix(
+                doc = doc,
+                prefix = prefix,
+                entries = items.map { it.entry }
+            )
+            val remainingItems = if (cross != null) {
+                result += cross.groups
+                coveredIds += cross.coveredEntryIds
+                items.filterNot { it.entry.identifier in cross.coveredEntryIds }
+            } else {
+                items
+            }
+            if (remainingItems.size < 2) return@forEach
+
             val groupedByDim = LinkedHashMap<String, MutableList<Pair<String, StPresetEntry>>>()
-            resolveGateDimensions(items).forEach { (dim, opt, entry) ->
+            resolveGateDimensions(remainingItems).forEach { (dim, opt, entry) ->
                 groupedByDim.getOrPut(dim) { mutableListOf() }.add(opt to entry)
             }
             groupedByDim.forEach { (dimKey, optEntries) ->
@@ -101,7 +120,7 @@ internal object StPresetMutexDetector {
 
                 val labels = extractReadableLabels(dimKey, byOption)
                 val options = byOption.entries.map { (optKey, entries) ->
-                    val label = labels.optionLabels[optKey] ?: formatToken(optKey)
+                    val label = labels.optionLabels[optKey] ?: StPresetMutexLabelCleaner.readableGateToken(optKey)
                     StQuickMutexOption(
                         id = "$dimKey::$optKey",
                         label = label,
@@ -110,6 +129,7 @@ internal object StPresetMutexDetector {
                     )
                 }
                 val (selectedId, isMixed) = resolveSelection(options, byId)
+                coveredIds += options.flatMap { it.entryIdentifiers }
                 result += StQuickMutexGroup(
                     id = "gate:$prefix:$dimKey",
                     label = labels.groupLabel,
@@ -120,7 +140,7 @@ internal object StPresetMutexDetector {
                 )
             }
         }
-        return result
+        return result to coveredIds
     }
 
     private fun resolveGateDimensions(items: List<ParsedGate>): List<Triple<String, String, StPresetEntry>> {
@@ -200,42 +220,49 @@ internal object StPresetMutexDetector {
     }
 
     private fun parseNamedCandidate(entry: StPresetEntry): NamedCandidate? {
-        val raw = entry.name.trim()
-        val hasMutex = explicitMutexRegex.containsMatchIn(raw)
-        val split = splitGroupAndOption(unwrapOuterBrackets(raw)) ?: return null
-        val optionLabel = split.second.trim().trimEnd(']', '】', ')', '）').trim()
+        val parsed = StPresetMutexLabelCleaner.parseEntryTitle(entry.name) ?: return null
+        val optionLabel = parsed.optionLabel
         if (optionLabel.isBlank()) return null
 
-        val slotMatch = slotTokenRegex.find(split.first)?.value?.trim(' ', '·', '・', '-', '|', '/').orEmpty()
-        val cleanedLeft = cleanGroupLabel(split.first)
         val groupKey = when {
-            cleanedLeft.isNotBlank() -> cleanedLeft
-            hasMutex && slotMatch.isNotBlank() -> slotMatch
+            parsed.groupLabel.isNotBlank() -> parsed.groupLabel
+            parsed.hasExplicitMutex && parsed.slotToken.isNotBlank() -> parsed.slotToken
             else -> return null
         }
-        return NamedCandidate(groupKey, cleanedLeft.ifBlank { slotMatch }, optionLabel, hasMutex, entry)
+        val displayLabel = parsed.groupLabel.ifBlank { parsed.slotToken }
+        return NamedCandidate(groupKey, displayLabel, optionLabel, parsed.hasExplicitMutex, entry)
     }
 
     private data class ReadableLabels(val groupLabel: String, val optionLabels: Map<String, String>)
 
     private fun extractReadableLabels(dimKey: String, byOption: Map<String, List<StPresetEntry>>): ReadableLabels {
         val groupLabelCandidates = mutableListOf<String>()
-        val optionLabels = LinkedHashMap<String, String>()
+        val rawOptionLabels = LinkedHashMap<String, String>()
         byOption.forEach { (optKey, entries) ->
-            var bestOpt: String? = null
+            val optCandidates = mutableListOf<String>()
             for (entry in entries) {
                 if (entry.name.isBlank()) continue
-                val split = splitGroupAndOption(unwrapOuterBrackets(entry.name.trim())) ?: continue
-                val leftClean = cleanGroupLabel(split.first)
-                val rightClean = split.second.trim().trimEnd(']', '】', ')', '）').trim()
-                if (leftClean.isNotBlank()) groupLabelCandidates += leftClean
-                if (rightClean.isNotBlank() && bestOpt == null) bestOpt = rightClean
+                val parsed = StPresetMutexLabelCleaner.parseEntryTitle(entry.name) ?: continue
+                if (parsed.groupLabel.isNotBlank() && !StPresetMutexLabelCleaner.isPureSlotLabel(parsed.groupLabel)) {
+                    groupLabelCandidates += parsed.groupLabel
+                }
+                val preferredOpt = parsed.bracketOptionHint?.takeIf(String::isNotBlank) ?: parsed.optionLabel
+                if (preferredOpt.isNotBlank() && !StPresetMutexLabelCleaner.isPureSlotLabel(preferredOpt)) {
+                    optCandidates += preferredOpt
+                }
             }
-            optionLabels[optKey] = bestOpt ?: formatToken(optKey)
+            val bestOpt = optCandidates.minByOrNull { it.length }
+            rawOptionLabels[optKey] = bestOpt ?: StPresetMutexLabelCleaner.readableGateToken(optKey)
         }
-        val groupLabel = groupLabelCandidates.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
-            ?: formatToken(dimKey)
-        return ReadableLabels(groupLabel, optionLabels)
+        val dedupedOptions = StPresetMutexLabelCleaner.deduplicateOptionLabels(rawOptionLabels)
+        val groupLabel = groupLabelCandidates
+            .filter { it.length <= 14 }
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
+            ?: StPresetMutexLabelCleaner.readableGateToken(dimKey)
+        return ReadableLabels(groupLabel, dedupedOptions)
     }
 
     private fun resolveSelection(
@@ -256,56 +283,6 @@ internal object StPresetMutexDetector {
             }
         }
     }
-
-    private fun unwrapOuterBrackets(text: String): String {
-        val trimmed = text.trim()
-        return when {
-            trimmed.startsWith("[") && trimmed.endsWith("]") -> trimmed.substring(1, trimmed.length - 1).trim()
-            trimmed.startsWith("【") && trimmed.endsWith("】") -> trimmed.substring(1, trimmed.length - 1).trim()
-            else -> trimmed
-        }
-    }
-
-    private fun splitGroupAndOption(text: String): Pair<String, String>? {
-        val barIdx = maxOf(text.lastIndexOf('｜'), text.lastIndexOf('|'))
-        if (barIdx in 1 until text.lastIndex) {
-            val left = text.substring(0, barIdx).trim()
-            val right = text.substring(barIdx + 1).trim()
-            val colonInRight = maxOf(right.indexOf('：'), right.indexOf(':'))
-            if (colonInRight in 1 until right.lastIndex) {
-                val subGroup = right.substring(0, colonInRight).trim()
-                val subOpt = right.substring(colonInRight + 1).trim()
-                val mergedLeft = if (cleanGroupLabel(left).isBlank()) subGroup else "$left $subGroup"
-                return mergedLeft to subOpt
-            }
-            return left to right
-        }
-        val bracketIdx = maxOf(text.lastIndexOf('】'), text.lastIndexOf(']'))
-        if (bracketIdx in 1 until text.lastIndex) {
-            return text.substring(0, bracketIdx + 1).trim() to text.substring(bracketIdx + 1).trim()
-        }
-        val colonIdx = maxOf(text.lastIndexOf('：'), text.lastIndexOf(':'))
-        if (colonIdx in 1 until text.lastIndex) {
-            return text.substring(0, colonIdx).trim() to text.substring(colonIdx + 1).trim()
-        }
-        val dashIdx = text.lastIndexOf(" - ")
-        if (dashIdx in 1 until text.length - 3) {
-            return text.substring(0, dashIdx).trim() to text.substring(dashIdx + 3).trim()
-        }
-        return null
-    }
-
-    private fun cleanGroupLabel(raw: String): String {
-        val out = raw
-            .replace(slotTokenRegex, " ")
-            .replace(explicitMutexRegex, " ")
-            .replace(Regex("""[\[\]【】()（）·・|｜:：\-_/]+"""), " ")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-        return if (out.matches(Regex("""^\d+$"""))) "" else out
-    }
-
-    private fun formatToken(raw: String): String = raw.replace('_', ' ').trim()
 
     private fun inferTogglePolarity(label: String, token: String): Boolean? {
         val candidates = listOf(label.trim().lowercase(), token.trim().lowercase())

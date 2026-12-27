@@ -1,6 +1,7 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.MoreVert
@@ -16,6 +19,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
@@ -177,7 +182,7 @@ internal fun QuickValueRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(end = 4.dp)
+            modifier = Modifier.widthIn(max = 156.dp).padding(end = 4.dp)
         )
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
@@ -220,12 +225,70 @@ internal fun QuickSwitchRow(
 }
 
 @Composable
+internal fun AdvancedVariableRow(
+    control: StQuickVarControl,
+    override: String?,
+    onOverride: (String) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    var defaultExpanded by remember(control.key) { mutableStateOf(false) }
+    val defaultPreview = control.defaultValue.ifBlank { stringResource(R.string.st_editor_var_unset) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("st-quick-advanced-var-${control.key}"),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = control.key,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = scheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (control.entryName.isNotBlank()) {
+            Text(
+                text = stringResource(R.string.st_editor_var_source, control.entryName),
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Text(
+            text = stringResource(R.string.st_editor_var_default, defaultPreview),
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = if (defaultExpanded) Int.MAX_VALUE else 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { defaultExpanded = !defaultExpanded }
+                .testTag("st-quick-advanced-default-${control.key}")
+        )
+        OutlinedTextField(
+            value = override.orEmpty(),
+            onValueChange = onOverride,
+            enabled = true,
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            placeholder = { Text(stringResource(R.string.st_editor_var_hint), style = MaterialTheme.typography.bodySmall) },
+            textStyle = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag("st-editor-var-${control.key}")
+        )
+    }
+}
+
+@Composable
 internal fun QuickPickerHost(
     picker: QuickPickerState?,
     doc: StPresetDocument,
     summary: StQuickControlSummary,
     onDismiss: () -> Unit,
-    onApplyDoc: (StPresetDocument) -> Unit
+    onApplyDoc: (StPresetDocument) -> Unit,
+    onManualInputChoice: ((StQuickVarControl) -> Unit)? = null
 ) {
     when (picker) {
         null -> Unit
@@ -305,6 +368,13 @@ internal fun QuickPickerHost(
                 options = options,
                 selectedValue = selectedIdx,
                 hint = stringResource(R.string.st_quick_var_choice_picker_hint),
+                secondaryActionLabel = onManualInputChoice?.let { stringResource(R.string.st_quick_var_manual_input) },
+                onSecondaryAction = onManualInputChoice?.let { openManual ->
+                    {
+                        onDismiss()
+                        openManual(control)
+                    }
+                },
                 onDismiss = onDismiss,
                 onConfirm = { idx ->
                     val chosen = control.choiceOptions.getOrNull(idx) ?: return@MoReadWheelPickerSheet

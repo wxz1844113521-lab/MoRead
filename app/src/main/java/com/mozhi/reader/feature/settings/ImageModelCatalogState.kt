@@ -11,10 +11,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class ImageModelCatalogSource(val presetId: String?, val provider: String, val baseUrl: String) {
+data class ImageModelCatalogSource(
+    val presetId: String?,
+    val provider: String,
+    val baseUrl: String,
+    val isDraft: Boolean = false
+) {
     companion object {
-        fun from(settings: ImageApiSettings) = ImageModelCatalogSource(
-            settings.activePresetId, settings.provider.name, settings.baseUrl
+        fun from(settings: ImageApiSettings, isDraft: Boolean = false) = ImageModelCatalogSource(
+            settings.activePresetId, settings.provider.name, settings.baseUrl, isDraft
         )
     }
 }
@@ -27,7 +32,15 @@ data class ImageModelCatalogState(
     val localizedError: UiText? = null,
     internal val source: ImageModelCatalogSource? = null
 ) {
-    internal fun matches(settings: ImageApiSettings) = source == ImageModelCatalogSource.from(settings)
+    internal fun matches(settings: ImageApiSettings): Boolean {
+        val currentSource = source ?: return false
+        if (currentSource.isDraft) {
+            return currentSource.presetId == null ||
+                settings.activePresetId == null ||
+                currentSource.presetId == settings.activePresetId
+        }
+        return currentSource == ImageModelCatalogSource.from(settings)
+    }
 }
 
 internal class ImageModelCatalogController(private val scope: CoroutineScope, private val fetcher: ImageModelCatalogFetcher) {
@@ -49,10 +62,14 @@ internal class ImageModelCatalogController(private val scope: CoroutineScope, pr
         mutableState.value = ImageModelCatalogState()
     }
 
-    fun fetch(settings: ImageApiSettings, key: String?) {
+    fun fetch(settings: ImageApiSettings, key: String?, isDraft: Boolean = false) {
         dismiss()
         val currentRevision = revision
-        val initial = ImageModelCatalogState(visible = true, loading = true, source = ImageModelCatalogSource.from(settings))
+        val initial = ImageModelCatalogState(
+            visible = true,
+            loading = true,
+            source = ImageModelCatalogSource.from(settings, isDraft = isDraft)
+        )
         mutableState.value = initial
         job = scope.launch {
             try {

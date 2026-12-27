@@ -5,19 +5,20 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.analyzeRotationCompatibility
 import com.mozhi.reader.core.illustration.automation.BookPreGenRunState
 import com.mozhi.reader.core.illustration.automation.BookPreGenSessionRegistry
 import com.mozhi.reader.core.illustration.automation.ChapterIllustrationLiveProgress
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
-import com.mozhi.reader.core.illustration.automation.IllustrationPreGenSettings
 import com.mozhi.reader.core.illustration.automation.IllustrationPreGenSettingsStore
 import com.mozhi.reader.core.illustration.automation.PreGenPacing
-import com.mozhi.reader.core.illustration.automation.PreGenStopReason
-import com.mozhi.reader.core.illustration.automation.isResumable
+import com.mozhi.reader.core.illustrationv2.host.NovelAiIllustrationRuntime
 import com.mozhi.reader.core.library.IllustrationRepository
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.core.media.ImageApiSettingsStore
+import com.mozhi.reader.core.media.applyLinkedPresetsForScheme
 import com.mozhi.reader.feature.illustrationautomation.AutomationConfigurationIssue
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationScheduler
 import com.mozhi.reader.ui.requireBookId
@@ -36,50 +37,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** UI state rendered by [BookIllustrationPreGenCard] and [BookIllustrationPreGenSheet]. */
-data class BookIllustrationPreGenUiState(
-    val bookId: Long = 0L,
-    val bookTitle: String = "",
-    val totalChapters: Int = 0,
-    val currentChapterIndex: Int = 0,
-    val currentChapterTitle: String = "",
-    val chapterTitles: Map<Int, String> = emptyMap(),
-    val illustratedChapterCount: Int = 0,
-    val settings: IllustrationPreGenSettings = IllustrationPreGenSettings(),
-    val generatedToday: Int = 0,
-    val isRunning: Boolean = false,
-    val activeChapterIndex: Int? = null,
-    val activeChapterTitle: String = "",
-    val activeChapterIsDrawing: Boolean = false,
-    val activeProgressFraction: Float? = null,
-    val remainingChapters: Int = 0,
-    val stopReason: PreGenStopReason? = null,
-    val stopError: String = "",
-    val isSubmitting: Boolean = false
-) {
-    val activeDailyLimit: Int
-        get() = settings.dailyImageLimit
-
-    fun resolvedChapterCount(startChapterIndex: Int, requestedCount: Int): Int {
-        if (totalChapters <= 0) return 0
-        val safeStart = startChapterIndex.coerceIn(0, totalChapters - 1)
-        val available = (totalChapters - safeStart).coerceAtLeast(0)
-        return if (requestedCount == IllustrationPreGenSettings.REMAINING_BOOK) available
-        else requestedCount.coerceIn(1, available.coerceAtLeast(1))
-    }
-
-    fun rangeEndChapterIndex(startChapterIndex: Int, requestedCount: Int): Int {
-        if (totalChapters <= 0) return 0
-        val safeStart = startChapterIndex.coerceIn(0, totalChapters - 1)
-        val count = resolvedChapterCount(safeStart, requestedCount)
-        return (safeStart + count - 1).coerceIn(safeStart, totalChapters - 1)
-    }
-}
-
-sealed interface BookPreGenEvent {
-    data class ShowMessageRes(@StringRes val resId: Int, val arg: Int? = null) : BookPreGenEvent
-}
-
 @HiltViewModel
 class BookIllustrationPreGenViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -87,16 +44,49 @@ class BookIllustrationPreGenViewModel @Inject constructor(
     private val illustrationRepository: IllustrationRepository,
     private val automationRepository: IllustrationAutomationRepository,
     private val scheduler: IllustrationAutomationScheduler,
-    private val settingsStore: IllustrationPreGenSettingsStore
+    private val settingsStore: IllustrationPreGenSettingsStore,
+    private val imageApiSettingsStore: ImageApiSettingsStore,
+    private val illustrationRuntime: NovelAiIllustrationRuntime
 ) : ViewModel() {
     private val bookId: Long = savedStateHandle.requireBookId()
     private val registry = BookPreGenSessionRegistry.shared
     private val generatedTodayFlow = MutableStateFlow(0)
     private val submittingFlow = MutableStateFlow(false)
+    private val artPresetsFlow = MutableStateFlow(BookPreGenLocalPresetsSnapshot())
     private var latestTasks: List<IllustrationAutomationTask> = emptyList()
     private var latestIllustratedChapters: Set<Int> = emptySet()
     private val eventChannel = Channel<BookPreGenEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
+
+    private val artConfigFlow = combine(
+        imageApiSettingsStore.snapshot,
+        imageApiSettingsStore.generationDispatchSettings,
+        artPresetsFlow
+    ) { imageSnap, dispatch, localPresets ->
+        val presets = imageSnap.presets
+        val activePreset = presets.firstOrNull { it.id == imageSnap.settings.activePresetId }
+        val compat = analyzeRotationCompatibility(imageSnap.settings, presets, dispatch)
+        BookPreGenArtConfig(
+            schemes = presets.map { p ->
+                PreGenSchemeOption(
+                    id = p.id,
+                    name = p.name,
+                    model = p.profile.model,
+                    inRotationPool = dispatch.enabled && (p.id in dispatch.presetIds || p.id == activePreset?.id)
+                )
+            },
+            activeSchemeId = activePreset?.id,
+            activeSchemeName = activePreset?.name ?: imageSnap.settings.model,
+            rotationEnabled = dispatch.enabled && compat.compatibleCount >= 2,
+            rotationSchemeCount = if (dispatch.enabled) compat.compatibleCount else 0,
+            stPresets = localPresets.stPresets,
+            activeStPresetId = localPresets.activeStId,
+            activeStPresetName = localPresets.activeStName,
+            styles = localPresets.styles,
+            activeStyleId = localPresets.activeStyleId,
+            activeStyleName = localPresets.activeStyleName
+        )
+    }
 
     private val bookMetaFlow = combine(
         libraryRepository.observeBook(bookId),
@@ -131,8 +121,9 @@ class BookIllustrationPreGenViewModel @Inject constructor(
     val uiState: StateFlow<BookIllustrationPreGenUiState> = combine(
         bookMetaFlow,
         settingsStore.settingsFlow,
-        runtimeFlow
-    ) { meta, settings, runtime ->
+        runtimeFlow,
+        artConfigFlow
+    ) { meta, settings, runtime, artConfig ->
         val activeTasks = runtime.tasks.filter {
             it.status in RUNNING_OR_QUEUED_STATUSES ||
                 runtime.liveMap.containsKey(bookId to it.chapterIndex)
@@ -179,7 +170,18 @@ class BookIllustrationPreGenViewModel @Inject constructor(
             remainingChapters = activeTasks.size,
             stopReason = runState?.stopReason,
             stopError = runState?.lastError.orEmpty(),
-            isSubmitting = runtime.submitting
+            isSubmitting = runtime.submitting,
+            availableSchemes = artConfig.schemes,
+            activeSchemeId = artConfig.activeSchemeId,
+            activeSchemeName = artConfig.activeSchemeName,
+            rotationEnabled = artConfig.rotationEnabled,
+            rotationSchemeCount = artConfig.rotationSchemeCount,
+            availableStPresets = artConfig.stPresets,
+            activeStPresetId = artConfig.activeStPresetId,
+            activeStPresetName = artConfig.activeStPresetName,
+            availableStyles = artConfig.styles,
+            activeStyleId = artConfig.activeStyleId,
+            activeStyleName = artConfig.activeStyleName
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(
@@ -190,6 +192,7 @@ class BookIllustrationPreGenViewModel @Inject constructor(
 
     init {
         refreshDailyUsage()
+        refreshArtPresets()
         viewModelScope.launch {
             combine(
                 automationRepository.observeTasks(bookId),
@@ -198,6 +201,78 @@ class BookIllustrationPreGenViewModel @Inject constructor(
                 refreshDailyUsage()
             }
         }
+    }
+
+    fun refreshArtPresets() {
+        viewModelScope.launch {
+            val snapshot = withContext(Dispatchers.IO) {
+                val stFile = runCatching { illustrationRuntime.stDirectorPresets.load() }.getOrNull()
+                val activeStName = stFile?.activePresetId?.let { id ->
+                    stFile.presets.firstOrNull { it.id == id }?.name
+                }.orEmpty()
+                val styleState = runCatching { illustrationRuntime.stylePresets.load() }.getOrNull()
+                val activeStyle = styleState?.activeStyleForBook(bookId)
+                BookPreGenLocalPresetsSnapshot(
+                    stPresets = stFile?.presets.orEmpty().map { PreGenStPresetOption(it.id, it.name) },
+                    activeStId = stFile?.activePresetId,
+                    activeStName = activeStName,
+                    styles = styleState?.presets.orEmpty().map { PreGenStyleOption(it.id, it.name, it.note) },
+                    activeStyleId = activeStyle?.id,
+                    activeStyleName = activeStyle?.name.orEmpty()
+                )
+            }
+            artPresetsFlow.value = snapshot
+        }
+    }
+
+    fun selectImageScheme(presetId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val applied = runCatching { imageApiSettingsStore.applyPreset(presetId) }.getOrNull()
+                if (applied != null) {
+                    applyLinkedPresetsForScheme(
+                        preset = applied,
+                        styleStore = illustrationRuntime.stylePresets,
+                        stDirectorStore = illustrationRuntime.stDirectorPresets,
+                        directorStore = illustrationRuntime.directorPresets,
+                        bookId = bookId
+                    )
+                }
+            }
+            refreshArtPresets()
+        }
+    }
+
+    fun selectDirectorPreset(stPresetId: String?) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { illustrationRuntime.stDirectorPresets.setActivePreset(stPresetId) }
+            }
+            refreshArtPresets()
+        }
+    }
+
+    fun selectStylePreset(styleId: String?) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val store = illustrationRuntime.stylePresets
+                    if (styleId == null) {
+                        if (bookId > 0L) store.clearBookStyle(bookId)
+                        if (store.globalStyleId() != null) store.setGlobalStyle(null)
+                    } else if (bookId > 0L) {
+                        store.setBookStyle(bookId, styleId)
+                    } else {
+                        store.setGlobalStyle(styleId)
+                    }
+                }
+            }
+            refreshArtPresets()
+        }
+    }
+
+    fun setRetryUnfinishedEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setRetryUnfinishedEnabled(enabled) }
     }
 
     fun refreshDailyUsage() {
@@ -257,7 +332,8 @@ class BookIllustrationPreGenViewModel @Inject constructor(
                         startChapterIndex = safeStart,
                         chapterCount = resolvedCount,
                         allowAutoImmersive = true,
-                        allPregenerate = true
+                        allPregenerate = true,
+                        includeHistoricalUnfinished = settings.retryUnfinishedEnabled
                     )
                 }
                 val issue = result.issue
@@ -340,53 +416,34 @@ class BookIllustrationPreGenViewModel @Inject constructor(
         val submitting: Boolean
     )
 
+    private data class BookPreGenLocalPresetsSnapshot(
+        val stPresets: List<PreGenStPresetOption> = emptyList(),
+        val activeStId: String? = null,
+        val activeStName: String = "",
+        val styles: List<PreGenStyleOption> = emptyList(),
+        val activeStyleId: String? = null,
+        val activeStyleName: String = ""
+    )
+
+    private data class BookPreGenArtConfig(
+        val schemes: List<PreGenSchemeOption> = emptyList(),
+        val activeSchemeId: String? = null,
+        val activeSchemeName: String = "",
+        val rotationEnabled: Boolean = false,
+        val rotationSchemeCount: Int = 0,
+        val stPresets: List<PreGenStPresetOption> = emptyList(),
+        val activeStPresetId: String? = null,
+        val activeStPresetName: String = "",
+        val styles: List<PreGenStyleOption> = emptyList(),
+        val activeStyleId: String? = null,
+        val activeStyleName: String = ""
+    )
+
     private companion object {
         val RUNNING_OR_QUEUED_STATUSES = setOf(
             IllustrationAutomationTask.Status.QUEUED,
             IllustrationAutomationTask.Status.ANALYZING,
             IllustrationAutomationTask.Status.GENERATING
         )
-    }
-}
-
-private val RESUME_REQUEUE_STATUSES = setOf(
-    IllustrationAutomationTask.Status.PAUSED,
-    IllustrationAutomationTask.Status.FAILED,
-    IllustrationAutomationTask.Status.CANCELLED,
-    IllustrationAutomationTask.Status.QUEUED
-)
-
-/**
- * Resolves the next `(startChapterIndex, chapterCount)` for resuming a stopped batch pre-generation
- * run by locating the first unfinished chapter inside the previous target range.
- */
-internal fun resolvePreGenResumeRange(
-    lastRun: BookPreGenRunState?,
-    tasks: List<IllustrationAutomationTask>,
-    illustratedChapters: Set<Int>,
-    currentChapterIndex: Int,
-    defaultChapterCount: Int,
-    totalChapters: Int
-): Pair<Int, Int> {
-    if (totalChapters <= 0) return currentChapterIndex to defaultChapterCount
-    if (lastRun == null || lastRun.targetChapters <= 0) {
-        return currentChapterIndex to defaultChapterCount
-    }
-    val start = lastRun.startChapterIndex.coerceIn(0, totalChapters - 1)
-    val end = (start + lastRun.targetChapters - 1).coerceIn(start, totalChapters - 1)
-    val latestByChapter = tasks.groupBy { it.chapterIndex }.mapValues { (_, list) ->
-        list.maxWithOrNull(compareBy<IllustrationAutomationTask> { it.updatedAt }.thenBy { it.createdAt })
-    }
-    val firstUnfinished = (start..end).firstOrNull { chapterIndex ->
-        val task = latestByChapter[chapterIndex]
-        val needsRetry = task != null && task.status in RESUME_REQUEUE_STATUSES
-        val notDoneYet = task?.status != IllustrationAutomationTask.Status.COMPLETED &&
-            chapterIndex !in illustratedChapters
-        needsRetry || notDoneYet
-    }
-    return if (firstUnfinished != null) {
-        firstUnfinished to (end - firstUnfinished + 1)
-    } else {
-        currentChapterIndex to defaultChapterCount
     }
 }

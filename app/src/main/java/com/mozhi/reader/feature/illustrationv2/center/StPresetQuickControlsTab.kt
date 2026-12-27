@@ -34,7 +34,6 @@ import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.ai.stpreset.StPresetQuickControlApplier
 import com.mozhi.reader.ai.stpreset.StQuickControlSummary
 import com.mozhi.reader.ai.stpreset.StQuickVarControl
-import com.mozhi.reader.ai.stpreset.StSetVarDefault
 import com.mozhi.reader.feature.illustrationv2.FoldSection
 import com.mozhi.reader.ui.components.MoReadRowDivider
 import com.mozhi.reader.ui.components.MoReadSection
@@ -249,10 +248,10 @@ internal fun StPresetQuickControlsTab(
                 bordered = true,
                 testTag = "st-quick-advanced-section"
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     summary.advancedVars.forEach { control ->
-                        VariableRow(
-                            def = StSetVarDefault(control.key, control.defaultValue, 0, control.entryName),
+                        AdvancedVariableRow(
+                            control = control,
                             override = doc.variableOverrides[control.key],
                             onOverride = { value ->
                                 onWorkingChange(StPresetQuickControlApplier.setVariableValue(doc, control.key, value))
@@ -272,6 +271,10 @@ internal fun StPresetQuickControlsTab(
         onApplyDoc = { updated ->
             activePicker = null
             onWorkingChange(updated)
+        },
+        onManualInputChoice = { target ->
+            activePicker = null
+            editingChoiceVar = target
         }
     )
 

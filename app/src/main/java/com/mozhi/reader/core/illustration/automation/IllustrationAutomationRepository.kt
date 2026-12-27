@@ -84,7 +84,8 @@ class IllustrationAutomationRepository @Inject constructor(
         origin: IllustrationAutomationTask.Origin,
         now: Long,
         id: String = UUID.randomUUID().toString(),
-        forceReplan: Boolean = false
+        forceReplan: Boolean = false,
+        retryPartial: Boolean = false
     ): IllustrationAutomationTask {
         require(bookId > 0)
         require(chapterIndex >= 0)
@@ -127,7 +128,8 @@ class IllustrationAutomationRepository @Inject constructor(
             dao.saveTask(reset)
             return reset.toDomain()
         }
-        val resettable = stored.status in RETRYABLE_STATUS_NAMES
+        val resettable = stored.status in RETRYABLE_STATUS_NAMES ||
+            (retryPartial && stored.status == IllustrationAutomationTask.Status.PLANNED.name)
         val syncQueuedMode = stored.status == IllustrationAutomationTask.Status.QUEUED.name
         if (!resettable && !syncQueuedMode) return stored.toDomain()
         val updated = stored.copy(

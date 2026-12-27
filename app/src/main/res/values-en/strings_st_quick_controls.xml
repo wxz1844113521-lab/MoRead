@@ -33,6 +33,7 @@
     <string name="st_quick_var_edit_label">Value</string>
     <string name="st_quick_var_edit_confirm">Apply</string>
     <string name="st_quick_var_empty_value">Unset</string>
+    <string name="st_quick_var_manual_input">Enter manually</string>
 
     <string name="st_quick_advanced_title">Advanced Parameters</string>
     <string name="st_quick_advanced_summary">%1$d long-text rules</string>

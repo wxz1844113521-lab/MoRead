@@ -81,6 +81,10 @@
     <string name="v1398_rotation_title">Multi-scheme rotation</string>
     <string name="v1398_rotation_subtitle_off">Off (uses active scheme only; its multi-key pool still rotates)</string>
     <string name="v1398_rotation_subtitle_on">%1$d schemes selected for round-robin</string>
+    <string name="v1398_rotation_parallel_active">%1$d compatible schemes rotating in parallel (independent per-scheme pacing)</string>
+    <string name="v1398_rotation_parallel_with_incompat">%1$d schemes rotating in parallel (%2$d incompatible skipped)</string>
+    <string name="v1398_rotation_parallel_with_sfw">%1$d schemes rotating in parallel (%2$d SFW-only)</string>
+    <string name="v1398_rotation_parallel_incompat_only">Checked schemes have different dialects; only the active scheme runs</string>
     <string name="v1398_rotation_subtitle_need_more">On — select at least 2 compatible schemes</string>
     <string name="v1398_rotation_hint">Rotates only among checked compatible same-dialect schemes; NSFW requests skip SFW-only schemes</string>
 </resources>

@@ -24,7 +24,7 @@ import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationPolicy
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository
 import com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore
-import com.mozhi.reader.core.illustration.automation.resolveChapterShotLimit
+import com.mozhi.reader.core.illustration.automation.resolveEffectiveStChapterShotLimit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -74,10 +74,8 @@ internal object StDirectorHostSupport {
         val (initialLedger, initialPrevLedger) = StDirectorFloorSupport.loadSanitizedLedgers(runtime, bookId, chapterIndex, effectiveNsfw)
         val body = current.body
         val readableEnd = current.readableEnd
-        val shotLimit = resolveChapterShotLimit(
-            runtime.executionSettings.current().maxShotsPerChapter,
-            body.length,
-            resolveEffectivePolicy(runtime, bookId, policy)
+        val shotLimit = resolveEffectiveStChapterShotLimit(
+            runtime.executionSettings.current().maxShotsPerChapter, body.length, resolveEffectivePolicy(runtime, bookId, policy), document
         )
         val totalCap = shotLimit ?: StImageReplyParser.MAX_IMAGES
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
@@ -137,6 +135,7 @@ internal object StDirectorHostSupport {
                     val consumer = launch {
                         var cursor = maxOf(lastAnchorStart, floor.startOffset - 1)
                         for (parsed in emitQueue) {
+                            if (emittedShots.size >= totalCap) continue
                             val mappedBatch = StShotAnchorMapper.mapWithCursor(
                                 body, chapterIndex, readableEnd, listOf(parsed),
                                 flexible = flexibleAnchors,
@@ -251,10 +250,8 @@ internal object StDirectorHostSupport {
         val (initialLedger, initialPrevLedger) = StDirectorFloorSupport.loadSanitizedLedgers(runtime, bookId, chapterIndex, effectiveNsfw)
         val body = current.body
         val readableEnd = current.readableEnd
-        val shotLimit = resolveChapterShotLimit(
-            runtime.executionSettings.current().maxShotsPerChapter,
-            body.length,
-            resolveEffectivePolicy(runtime, bookId, policy)
+        val shotLimit = resolveEffectiveStChapterShotLimit(
+            runtime.executionSettings.current().maxShotsPerChapter, body.length, resolveEffectivePolicy(runtime, bookId, policy), document
         )
         val totalCap = shotLimit ?: StImageReplyParser.MAX_IMAGES
         val loreSnapshot = runtime.augmentedLore(bookId, runtime.lore.snapshot(bookId))
@@ -334,7 +331,7 @@ internal object StDirectorHostSupport {
                     )
                     lastAnchorStart = maxOf(lastAnchorStart, mappedBatch.lastStart)
                     val baseOrder = allPassages.size
-                    mappedBatch.shots.forEachIndexed { localIdx, mappedShot ->
+                    mappedBatch.shots.take(remainingBudget).forEachIndexed { localIdx, mappedShot ->
                         val globalOrder = baseOrder + localIdx
                         val passageId = "st-img-$globalOrder"
                         val normalizedPassage = mappedShot.passage.copy(id = passageId)

@@ -58,7 +58,9 @@ data class StQuickMutexGroup(
     val selectedOptionId: String?,
     val isMixed: Boolean = false,
     /** 与该互斥组双向联动的变量 key（可为空）。 */
-    val linkedVariableKey: String? = null
+    val linkedVariableKey: String? = null,
+    /** 交叉门控矩阵所属前缀（非空时切换选项由 [StPresetCrossGateResolver] 联动所有交叉槽位）。 */
+    val crossGatePrefix: String? = null
 ) {
     val selectedOption: StQuickMutexOption?
         get() = options.firstOrNull { it.id == selectedOptionId }

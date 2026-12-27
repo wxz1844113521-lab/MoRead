@@ -219,7 +219,13 @@ internal fun ImageApiSchemeEditor(
                     shape = RoundedCornerShape(14.dp),
                     trailingIcon = {
                         TextButton(
-                            onClick = { viewModel.fetchModelCatalog(preset?.id, provider) },
+                            onClick = {
+                                viewModel.fetchModelCatalogForDraft(
+                                    draftSettings = buildDraftSettings(),
+                                    draftRawApiKey = apiKey,
+                                    presetId = preset?.id
+                                )
+                            },
                             enabled = !state.modelCatalog.loading,
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.testTag("center-settings-fetch-models")
@@ -392,5 +398,14 @@ internal fun ImageApiSchemeEditor(
         onSamplerConfirm = { sampler = it; showSamplerWheel = false },
         onDeleteKeyDismiss = { showDeleteKeyConfirm = false },
         onDeleteKeyConfirm = { showDeleteKeyConfirm = false; clearKeyPending = true; viewModel.clearApiKey() }
+    )
+    ModelCatalogSheet(
+        catalog = state.modelCatalog,
+        selectedModel = model,
+        onSelect = { chosen ->
+            model = chosen
+            viewModel.dismissModelCatalog()
+        },
+        onDismiss = { viewModel.dismissModelCatalog() }
     )
 }

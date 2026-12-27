@@ -93,7 +93,8 @@ class IllustrationAutomationScheduler @Inject constructor(
         startChapterIndex: Int,
         chapterCount: Int,
         allowAutoImmersive: Boolean = true,
-        allPregenerate: Boolean = false
+        allPregenerate: Boolean = false,
+        includeHistoricalUnfinished: Boolean = false
     ): BatchEnqueueResult {
         if (bookId <= 0L || startChapterIndex < 0 || chapterCount <= 0) return BatchEnqueueResult()
         val chapters = runtime.library.getChapters(bookId)
@@ -112,11 +113,21 @@ class IllustrationAutomationScheduler @Inject constructor(
             repository.savePolicy(bookId, policy, System.currentTimeMillis())
         }
         if (!policy.isEnabled()) return BatchEnqueueResult()
+        val rangeIndices = batchChapterRange(startChapterIndex, chapterCount, chapters.size).toList()
+        val historicalUnfinished = if (includeHistoricalUnfinished) {
+            collectHistoricalUnfinishedChapters(
+                tasks = runCatching { repository.observeTasks(bookId).first() }.getOrDefault(emptyList()),
+                totalChapters = chapters.size
+            )
+        } else {
+            emptyList()
+        }
+        val targetIndices = (historicalUnfinished + rangeIndices).distinct().sorted()
         val queued = mutableListOf<Int>()
         val skipped = mutableListOf<Int>()
         var scheduled = false
         var now = System.currentTimeMillis()
-        for (index in batchChapterRange(startChapterIndex, chapterCount, chapters.size)) {
+        for (index in targetIndices) {
             val chapter = runtime.library.getChapter(bookId, index)
             val body = chapter?.let { runCatching { runtime.library.readChapterTextStrict(bookId, it) }.getOrNull() }
             if (body.isNullOrBlank()) {
@@ -134,7 +145,8 @@ class IllustrationAutomationScheduler @Inject constructor(
                     IllustrationAutomationTask.Origin.PREGENERATE
                 },
                 now = now++,
-                forceReplan = chapterCount == 1
+                forceReplan = chapterCount == 1 && !includeHistoricalUnfinished,
+                retryPartial = includeHistoricalUnfinished
             )
             if (task.status.isResumable()) {
                 queued += index
@@ -428,6 +440,23 @@ internal fun IllustrationAutomationTask.Status.isRetryableForRetry(): Boolean = 
     IllustrationAutomationTask.Status.UNKNOWN_RESULT,
     IllustrationAutomationTask.Status.CANCELLED
 )
+
+/** 收集本书历史上处于失败、暂停、取消、待核对或已规划未完成态的章节索引。 */
+internal fun collectHistoricalUnfinishedChapters(
+    tasks: List<IllustrationAutomationTask>,
+    totalChapters: Int
+): List<Int> {
+    if (tasks.isEmpty() || totalChapters <= 0) return emptyList()
+    val latestByChapter = tasks.groupBy { it.chapterIndex }.mapValues { (_, list) ->
+        list.maxWithOrNull(compareBy<IllustrationAutomationTask> { it.updatedAt }.thenBy { it.createdAt })
+    }
+    return latestByChapter.values.mapNotNull { task ->
+        if (task == null || task.chapterIndex !in 0 until totalChapters) return@mapNotNull null
+        val unfinished = task.status.isRetryableForRetry() ||
+            task.status == IllustrationAutomationTask.Status.PLANNED
+        if (unfinished) task.chapterIndex else null
+    }.sorted()
+}
 
 internal fun batchChapterRange(startChapterIndex: Int, chapterCount: Int, totalChapters: Int): IntRange {
     if (startChapterIndex < 0 || chapterCount <= 0 || totalChapters <= 0 || startChapterIndex >= totalChapters) {
