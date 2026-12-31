@@ -1,7 +1,12 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.ai.audiobook.ActiveVoiceDeliveryPrefs
+import com.mozhi.reader.ai.audiobook.InlineVoiceEventCodec
+import com.mozhi.reader.ai.audiobook.PerformanceDirector
+import com.mozhi.reader.ai.audiobook.TtsDeliverySanitizer
 import com.mozhi.reader.core.database.entity.AiModelEntity
 import com.mozhi.reader.core.database.entity.AiProviderEntity
+import com.mozhi.reader.core.speech.NarrationStyle
 import java.util.Base64
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
@@ -35,14 +40,15 @@ internal class MimoTtsClient(
         // Reading must preserve the book's text, even if an override requests rewriting.
         audio.remove("optimize_text_preview")
         val style = buildList {
-            add(com.mozhi.reader.ai.audiobook.PerformanceDirector.toStylePrompt(emotion, instruction, english = false))
+            add(PerformanceDirector.toStylePrompt(emotion, instruction, english = false))
             speed?.takeIf { it != 1f }?.let { add("语速为正常语速的 ${it.coerceIn(0.5f, 2f)} 倍。") }
             volume?.takeIf { it != 1f }?.let { add(if (it < 1f) "声音轻一些。" else "声音响亮一些。") }
             pitch?.takeIf { it != 0 }?.let { add(if (it < 0) "音调低一些。" else "音调高一些。") }
         }.filter(String::isNotBlank).joinToString("\n")
+        val spokenText = formatSpokenText(text, emotion, instruction)
         val messages = buildJsonArray {
             if (style.isNotBlank()) add(buildJsonObject { put("role", "user"); put("content", style) })
-            add(buildJsonObject { put("role", "assistant"); put("content", text) })
+            add(buildJsonObject { put("role", "assistant"); put("content", spokenText) })
         }
         val body = JsonObject(overrides.body.toMutableMap().apply {
             put("model", JsonPrimitive(model.modelName))
@@ -74,5 +80,22 @@ internal class MimoTtsClient(
         require(bytes.size <= TtsHttpTransport.MAX_AUDIO_BYTES) { "生成语音超过 30 MB，已取消缓存" }
         return SynthesizedSpeech(bytes, if (outputFormat == "wav") "audio/wav" else "audio/mpeg",
             (result?.get("id") as? JsonPrimitive)?.contentOrNull ?: (root["id"] as? JsonPrimitive)?.contentOrNull)
+    }
+
+    private fun formatSpokenText(text: String, emotion: String?, instruction: String?): String {
+        val cleanText = PerformanceDirector.sanitizeSpokenText(text)
+        val banned = ActiveVoiceDeliveryPrefs.bannedTags()
+        val events = PerformanceDirector.decodeEvents(instruction, banned)
+        val styleMode = PerformanceDirector.decodeStyle(instruction)
+        val allowedEmotion = TtsDeliverySanitizer.filterTone(emotion, banned)
+            ?.takeIf { it != "中性" && it != "auto" }
+        val withEvents = InlineVoiceEventCodec.applyInlineEvents(cleanText, events) { event ->
+            "(${event.tag})"
+        }
+        return if (styleMode == NarrationStyle.THEATER && allowedEmotion != null) {
+            "($allowedEmotion)$withEvents"
+        } else {
+            withEvents
+        }
     }
 }

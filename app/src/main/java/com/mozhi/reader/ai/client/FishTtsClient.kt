@@ -58,16 +58,14 @@ internal class FishTtsClient(
         })
     }
 
-    private fun styledText(text: String, emotion: String?, instruction: String?): String {
-        val cleanText = PerformanceDirector.sanitizeSpokenText(text)
-        val legacy = model.modelName.equals("s1", true) || model.modelName.startsWith("speech-", true)
-        val tags = PerformanceDirector.toFishTags(emotion, instruction, legacy, EMOTIONS)
-        if (tags.isEmpty()) return cleanText
-        return tags.joinToString("") { tag ->
-            val clean = tag.replace(Regex("[\\[\\]()]"), " ").trim()
-            if (legacy) "($clean)" else "[$clean]"
-        } + cleanText
-    }
+    private fun styledText(text: String, emotion: String?, instruction: String?): String =
+        PerformanceDirector.toFishStyledText(
+            text = text,
+            modelName = model.modelName,
+            emotion = emotion,
+            instruction = instruction,
+            emotionMap = EMOTIONS
+        )
 
     private companion object {
         val EMOTIONS = mapOf("开心" to "happy", "悲伤" to "sad", "愤怒" to "angry",

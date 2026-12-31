@@ -90,7 +90,8 @@ class GeminiTtsClient(
         emotion: String? = null,
         instruction: String? = null
     ): SynthesizedSpeech {
-        require(text.isNotBlank()) { "朗读文本不能为空" }
+        val cleanText = com.mozhi.reader.ai.audiobook.PerformanceDirector.sanitizeSpokenText(text)
+        require(cleanText.isNotBlank()) { "朗读文本不能为空" }
         val style = buildList {
             add(com.mozhi.reader.ai.audiobook.PerformanceDirector.toStylePrompt(emotion, instruction, english = true))
             speed?.takeIf { it != 1f }?.let { add("Speak at ${it.coerceIn(0.5f, 2f)} times normal speed") }
@@ -107,7 +108,7 @@ class GeminiTtsClient(
                     putJsonArray("content") {
                         add(buildJsonObject {
                             put("type", "text")
-                            put("text", text)
+                            put("text", cleanText)
                             if (style.isNotBlank()) putJsonArray("annotations") {
                                 add(buildJsonObject {
                                     put("type", "speech_metadata")
