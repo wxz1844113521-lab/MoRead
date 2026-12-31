@@ -116,7 +116,8 @@ internal fun ReaderScrollPane(
     bookTitle: String = "",
     /** 双击正文空白处：快速打开配图面板。 */
     onBlankDoubleTap: (() -> Unit)? = null,
-    onArtPlaceholderClick: (ReaderPageImage) -> Unit = {}
+    onArtPlaceholderClick: (ReaderPageImage) -> Unit = {},
+    dialogueCompanion: DialogueCompanionUiBinding? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -128,6 +129,7 @@ internal fun ReaderScrollPane(
     val latestIllustrationClick by androidx.compose.runtime.rememberUpdatedState(onIllustrationClick)
     val latestEpubImageLongPress by androidx.compose.runtime.rememberUpdatedState(onEpubImageLongPress)
     val latestArtPlaceholderClick by androidx.compose.runtime.rememberUpdatedState(onArtPlaceholderClick)
+    val latestDialogueCompanion by androidx.compose.runtime.rememberUpdatedState(dialogueCompanion)
     val clipboard = LocalClipboardManager.current
     val safeInsets = readerSafeInsets()
     val statusBarPx = safeInsets.topPx
@@ -332,6 +334,7 @@ internal fun ReaderScrollPane(
     }
 
     ScrollPaneClockBatteryEffect(context, holder) { frameTick++ }
+    ScrollPaneDialogueCompanionEffect(holder, dialogueCompanion, frameTick)
 
     Box(modifier = modifier.fillMaxSize()) {
         // 背景独立成静态兄弟层；anchorY 的逐帧变化只会让下面的透明内容层失效。
@@ -491,6 +494,7 @@ internal fun ReaderScrollPane(
                                 !it.learned && it.word == com.mozhi.reader.core.dictionary.EnglishWords.normalize(hit.word)
                             } }?.let { onDictionaryLookup(it); return@awaitEachGesture }
                         }
+                        if (!interruptedFling && latestDialogueCompanion?.hitTestAndTapScroll(holder, upPosition) == true) return@awaitEachGesture
                         val pageStep = holder.viewportHeight * PAGE_STEP_FRACTION
                         val customAction = latestSettings.tapZones?.actionAt(upPosition.x, upPosition.y,
                             size.width.toFloat(), size.height.toFloat())
@@ -532,9 +536,13 @@ internal fun ReaderScrollPane(
                     val canvas = drawContext.canvas.nativeCanvas
                     holder.drawFrame(canvas, size.width, size.height)
                     if (trackVisibleRead) holder.onFrameDrawn({ trackVisibleRead }) { visiblePagesCallback(it) }
+                    drawScrollDialogueCompanion(holder, latestDialogueCompanion, controlsPalette)
                     if (imagePick.active) imagePick.drawHighlight(this, controlsPalette, holder) else selection.drawHighlight(this, controlsPalette)
                 }
         )
+        dialogueCompanion?.takeIf { it.snapshot.showReadingLine }?.let { active ->
+            DialogueReadingLineOverlay(active.snapshot.scrollLineFraction, controlsPalette, active.onPreviewScrollLine, active.onPersistScrollLine)
+        }
 
         selection.active?.takeIf { !it.dragging && !imagePick.active }?.let { active ->
             val toolbarTopPx = selection.toolbarTop(active, density)

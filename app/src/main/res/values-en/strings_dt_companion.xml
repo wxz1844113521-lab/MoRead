@@ -1,0 +1,17 @@
+<resources>
+    <!-- Adaptive Dialogue Companion (paged auto-read / dotted tap / scroll reading line) -->
+    <string name="dt_companion_title">Dialogue Companion</string>
+    <string name="dt_companion_picker_title">Dialogue Companion Mode</string>
+    <string name="dt_companion_picker_hint">Paged mode auto-reads the current page with debounce; scroll mode enables a draggable ink reading line. Synthesizes on demand only.</string>
+    <string name="dt_companion_mode_off">Off</string>
+    <string name="dt_companion_mode_off_desc">Keep reading quiet with no dotted lines or reading line</string>
+    <string name="dt_companion_mode_tap_dotted">Tap dotted lines</string>
+    <string name="dt_companion_mode_tap_dotted_desc">Show soft dotted lines under dialogue; tap to play or stop</string>
+    <string name="dt_companion_mode_auto_paged">Auto-read page</string>
+    <string name="dt_companion_mode_auto_paged_desc">Read this page\'s dialogue after a short pause; turning cancels immediately</string>
+    <string name="dt_companion_mode_auto_scroll">Reading line follow</string>
+    <string name="dt_companion_mode_auto_scroll_desc">Show a faint ink reading line and play dialogue as it crosses into view</string>
+    <string name="dt_companion_mode_auto_subtitle_paged">Auto-read page · Shows \"Reading line follow\" in scroll</string>
+    <string name="dt_companion_mode_auto_subtitle_scroll">Reading line follow · Shows \"Auto-read page\" in paged</string>
+    <string name="dt_companion_reading_line_handle_cd">Drag to adjust reading line</string>
+</resources>

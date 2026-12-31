@@ -113,7 +113,8 @@ internal fun ReaderPane(
     bookTitle: String = "",
     /** 双击正文空白处：快速打开配图面板。 */
     onBlankDoubleTap: (() -> Unit)? = null,
-    onArtPlaceholderClick: (ReaderPageImage) -> Unit = {}
+    onArtPlaceholderClick: (ReaderPageImage) -> Unit = {},
+    dialogueCompanion: DialogueCompanionUiBinding? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -129,6 +130,7 @@ internal fun ReaderPane(
     val latestIllustrationClick by androidx.compose.runtime.rememberUpdatedState(onIllustrationClick)
     val latestEpubImageLongPress by androidx.compose.runtime.rememberUpdatedState(onEpubImageLongPress)
     val latestArtPlaceholderClick by androidx.compose.runtime.rememberUpdatedState(onArtPlaceholderClick)
+    val latestDialogueCompanion by androidx.compose.runtime.rememberUpdatedState(dialogueCompanion)
     val clipboard = LocalClipboardManager.current
     val safeInsets = readerSafeInsets()
     val statusBarPx = safeInsets.topPx
@@ -388,6 +390,7 @@ internal fun ReaderPane(
     }
 
     PaneClockBatteryEffect(context, holder) { refreshSafely(0) }
+    PaneDialogueCompanionEffect(holder, dialogueCompanion, frameTick)
 
     Box(modifier = modifier.fillMaxSize()) {
         // 静态背景是独立兄弟层；翻页/滚动帧只让内容层失效，不再重录背景绘制。
@@ -472,6 +475,7 @@ internal fun ReaderPane(
                             !it.learned && it.word == com.mozhi.reader.core.dictionary.EnglishWords.normalize(hit.word)
                         } }?.let { onDictionaryLookup(it); return@readerPageTouch }
                     }
+                    if (!fromAbort && latestDialogueCompanion?.hitTestAndTapPaged(holder, position) == true) return@readerPageTouch
                     val customAction = latestSettings.tapZones?.actionAt(position.x, position.y,
                         holder.viewWidth.toFloat(), holder.viewHeight.toFloat())
                     if (customAction != null) {
@@ -560,6 +564,7 @@ internal fun ReaderPane(
                                 )
                             }
                         }
+                        drawPagedDialogueCompanion(holder, latestDialogueCompanion, controlsPalette)
                         if (imagePick.active) imagePick.drawHighlight(this, controlsPalette, holder) else selection.drawHighlight(this, controlsPalette)
                     }
                 }

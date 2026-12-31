@@ -98,8 +98,8 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
     private var lastSyncedOffset = -1
 
     val viewportHeight: Float get() = style?.contentHeight ?: 1f
-    private val contentTop: Float get() = style?.contentTop ?: 0f
-    private val contentBottom: Float get() = style?.contentBottom ?: viewHeight.toFloat()
+    val contentTop: Float get() = style?.contentTop ?: 0f
+    val contentBottom: Float get() = style?.contentBottom ?: viewHeight.toFloat()
     private val placeholderHeight: Float get() = style?.contentHeight ?: 1f
 
     fun setViewport(width: Int, height: Int): Boolean {
@@ -321,6 +321,9 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
 
     // ---- 命中与几何 ----
 
+    fun visibleChapterIndices(): List<Int> = visibleBlocks().map(ChapterBlock::chapterIndex)
+    fun isAtScrollBottom(): Boolean = controller.chapterIndex >= controller.chapterCount - 1 &&
+        stripFor(controller.chapterIndex)?.let { anchorY >= it.maxAnchor(viewportHeight) - 2f } == true
     private fun visibleBlocks(): List<ChapterBlock> {
         val blocks = ArrayList<ChapterBlock>(3)
         var chapter = controller.chapterIndex
