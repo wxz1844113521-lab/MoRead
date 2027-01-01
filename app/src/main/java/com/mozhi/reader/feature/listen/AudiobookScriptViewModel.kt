@@ -188,8 +188,10 @@ class AudiobookScriptViewModel @Inject constructor(
         viewModelScope.launch {
             working.value = true
             runCatching {
-                val style = theaterSettingsStore.current().narrationStyle
+                val theater = theaterSettingsStore.current()
+                val style = theater.narrationStyle
                 ActiveNarrationStyle.current = style
+                com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(theater)
                 if (role.engine == AudiobookEngine.SYSTEM.name) {
                     check(systemTtsSpeaker.speak(text, ttsSettingsStore.current().withSystemVoiceId(role.voiceId))) {
                         "本地音色不可用，请重新选择音色"
@@ -272,8 +274,10 @@ class AudiobookScriptViewModel @Inject constructor(
                     segment.endCharOffset.coerceIn(0, currentBody.length)
                 ).trim()
                 if (text.isEmpty()) return@launch
-                val style = theaterSettingsStore.current().narrationStyle
+                val theater = theaterSettingsStore.current()
+                val style = theater.narrationStyle
                 ActiveNarrationStyle.current = style
+                com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(theater)
                 if (role.engine == AudiobookEngine.SYSTEM.name) {
                     audiobookRepository.updateSegment(
                         segment.copy(roleId = roleId, instruction = cleanInstruction)

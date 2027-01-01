@@ -35,8 +35,11 @@ internal suspend fun prefetchTapLineToCache(
         val savedTakes = runCatching { takeStore.getTakes(takeKey) }.getOrDefault(emptyList())
         val savedIdx = if (savedTakes.isEmpty()) -1 else runCatching { takeStore.getSelectedIndex(takeKey) }.getOrDefault(savedTakes.lastIndex)
         val savedInstruction = savedTakes.getOrNull(savedIdx)?.instruction.orEmpty()
-        val narrationStyle = theaterSettingsStore.current().narrationStyle
-            .also { ActiveNarrationStyle.current = it }
+        val theater = theaterSettingsStore.current().also {
+            ActiveNarrationStyle.current = it.narrationStyle
+            com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(it)
+        }
+        val narrationStyle = theater.narrationStyle
         mediaService.synthesizeSpeech(
             bookId = bookId,
             text = text,

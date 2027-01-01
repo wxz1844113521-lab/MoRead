@@ -67,7 +67,7 @@ internal object MiniMaxSpeechPerformanceMapper {
         }
 
         val rawCue = PerformanceDirector.stripStylePrefix(instruction)
-        val cue = if (rawCue.isNotBlank() && !TtsDeliverySanitizer.isTagBanned(rawCue, banned)) rawCue else ""
+        val cue = if (rawCue.isNotBlank() && !TtsDeliverySanitizer.isTagBanned(rawCue, bannedTags)) rawCue else ""
         if (cue.containsAny("轻声", "低声", "耳语", "呢喃", "柔和", "气声")) {
             speed *= 0.94f
             volume *= 0.82f
@@ -107,7 +107,8 @@ internal object MiniMaxSpeechPerformanceMapper {
             speedMultiplier = scaledSpeed.coerceIn(0.75f, 1.25f),
             volumeMultiplier = scaledVolume.coerceIn(0.70f, 1.32f),
             pitchOffset = scaledPitch.coerceIn(-4, 4),
-            pauseSeconds = PerformanceDirector.scaleMiniMaxPause(rawPause, style)
+            pauseSeconds = PerformanceDirector.scaleMiniMaxPause(rawPause, style),
+            inlineEvents = inlineEvents
         )
     }
 }

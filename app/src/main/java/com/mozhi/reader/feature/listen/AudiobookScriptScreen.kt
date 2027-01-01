@@ -389,10 +389,11 @@ private fun SegmentCard(
                 .fillMaxWidth()
                 .clickable(onClick = onTune)
         )
-        if (!segment.instruction.isNullOrBlank()) {
+        val displayInstruction = com.mozhi.reader.ai.audiobook.PerformanceDirector.stripStylePrefix(segment.instruction)
+        if (displayInstruction.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = segment.instruction.orEmpty(),
+                text = displayInstruction,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 2,

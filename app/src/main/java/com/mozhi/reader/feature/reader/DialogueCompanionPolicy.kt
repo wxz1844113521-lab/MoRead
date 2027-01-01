@@ -25,7 +25,9 @@ data class CompanionDialogueUnit(
     val roleId: Long? = null,
     val audioPath: String? = null,
     val groupKey: String? = null,
-    val spanRanges: List<IntRange> = listOf(startOffset until endOffset)
+    val spanRanges: List<IntRange> = listOf(startOffset until endOffset),
+    val emotion: String? = null,
+    val instruction: String? = null
 ) {
     fun containsOffset(offset: Int): Boolean =
         spanRanges.any { offset in it }
@@ -80,7 +82,7 @@ sealed interface DialogueCompanionAction {
  * Pure Kotlin state machine governing adaptive dialogue companion across:
  * - [DialogueCompanionMode.OFF]
  * - [DialogueCompanionMode.TAP_DOTTED]
- * - [DialogueCompanionMode.AUTO_FOLLOW] in [PageMode.PAGED] vs [PageMode.SCROLL].
+ * - [DialogueCompanionMode.AUTO_FOLLOW] in [PageMode.PAGINATED] vs [PageMode.SCROLL].
  */
 class DialogueCompanionPolicy(
     val pageDebounceMs: Long = DEFAULT_PAGE_DEBOUNCE_MS
@@ -227,7 +229,7 @@ class DialogueCompanionPolicy(
             }
             DialogueCompanionMode.AUTO_FOLLOW -> {
                 val startIndex = dedupedContext.indexOfFirst { it.id == canonical.id }
-                if (pageMode == PageMode.PAGED) {
+                if (pageMode == PageMode.PAGINATED) {
                     val tail = if (startIndex >= 0) dedupedContext.subList(startIndex, dedupedContext.size).toList()
                     else listOf(canonical)
                     tail.forEach(pendingQueue::addLast)
@@ -339,7 +341,9 @@ class DialogueCompanionPolicy(
                         roleId = prev.roleId ?: unit.roleId,
                         audioPath = prev.audioPath?.takeIf(String::isNotBlank)
                             ?: unit.audioPath?.takeIf(String::isNotBlank),
-                        spanRanges = mergedRanges
+                        spanRanges = mergedRanges,
+                        emotion = prev.emotion ?: unit.emotion,
+                        instruction = prev.instruction ?: unit.instruction
                     )
                 }
             }
@@ -414,7 +418,9 @@ class DialogueCompanionPolicy(
                         roleId = role?.id,
                         audioPath = audio,
                         groupKey = group,
-                        spanRanges = listOf(start until end)
+                        spanRanges = listOf(start until end),
+                        emotion = seg.emotion,
+                        instruction = seg.instruction
                     )
                 }
             } else {

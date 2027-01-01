@@ -45,6 +45,7 @@ class TheaterControlViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             settingsStore.settings.collect { latest ->
+                ActiveNarrationStyle.current = latest.narrationStyle
                 ActiveTheaterVoicePrefs.syncFrom(latest)
             }
         }

@@ -1,10 +1,11 @@
 package com.mozhi.reader.ai.audiobook
 
+import com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs
 import java.util.Locale
 
 /**
- * Runtime preferences snapshot for TTS outbound sanitization (mirrors [com.mozhi.reader.core.speech.ActiveNarrationStyle]).
- * Safe to populate from `TheaterSettings` later while remaining standalone and testable.
+ * Runtime preferences snapshot for TTS outbound sanitization, backed directly by
+ * [ActiveTheaterVoicePrefs] so UI changes take effect immediately on the next synthesis.
  */
 data class VoiceDeliveryPrefs(
     val bannedTagsRaw: String = "",
@@ -12,10 +13,17 @@ data class VoiceDeliveryPrefs(
 )
 
 object ActiveVoiceDeliveryPrefs {
-    @Volatile
-    var current: VoiceDeliveryPrefs = VoiceDeliveryPrefs()
+    var current: VoiceDeliveryPrefs
+        get() = VoiceDeliveryPrefs(
+            bannedTagsRaw = ActiveTheaterVoicePrefs.ttsTagBlocklist,
+            fishFullWidthToHalfWidth = ActiveTheaterVoicePrefs.fishHalfwidthPunctuation
+        )
+        set(value) {
+            ActiveTheaterVoicePrefs.ttsTagBlocklist = value.bannedTagsRaw
+            ActiveTheaterVoicePrefs.fishHalfwidthPunctuation = value.fishFullWidthToHalfWidth
+        }
 
-    fun bannedTags(): Set<String> = TtsDeliverySanitizer.parseBannedTags(current.bannedTagsRaw)
+    fun bannedTags(): Set<String> = TtsDeliverySanitizer.parseBannedTags(ActiveTheaterVoicePrefs.ttsTagBlocklist)
 }
 
 /**

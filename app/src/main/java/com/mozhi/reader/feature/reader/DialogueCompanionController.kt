@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.reader
 
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import com.mozhi.reader.ai.audiobook.PerformanceDirector
 import com.mozhi.reader.ai.listen.ListenEngine
@@ -8,6 +9,7 @@ import com.mozhi.reader.core.datastore.PageMode
 import com.mozhi.reader.core.library.AudiobookEngine
 import com.mozhi.reader.core.library.AudiobookRepository
 import com.mozhi.reader.core.speech.ActiveNarrationStyle
+import com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs
 import com.mozhi.reader.core.speech.DialogueCompanionMode
 import com.mozhi.reader.core.speech.SegmentVoiceTakeStore
 import com.mozhi.reader.core.speech.SystemTtsSpeaker
@@ -15,6 +17,7 @@ import com.mozhi.reader.core.speech.TapSentenceVoiceResolver
 import com.mozhi.reader.core.speech.TheaterSettingsStore
 import com.mozhi.reader.core.speech.TtsEngineMode
 import com.mozhi.reader.core.speech.TtsSettingsStore
+import com.mozhi.reader.core.speech.VoiceAudioEffectBinder
 import com.mozhi.reader.core.speech.withSystemVoiceId
 import java.io.File
 import kotlin.coroutines.resume
@@ -213,6 +216,7 @@ internal class AndroidDialogueCompanionSpeaker(
     private val listenEngine: ListenEngine
 ) : DialogueCompanionSpeaker {
     @Volatile private var player: MediaPlayer? = null
+    private val voiceEffects = VoiceAudioEffectBinder()
     @Volatile private var ownsSystemSpeech: Boolean = false
 
     override suspend fun playUnit(
@@ -254,8 +258,10 @@ internal class AndroidDialogueCompanionSpeaker(
         val savedIdx = if (savedTakes.isEmpty()) -1
         else runCatching { takeStore.getSelectedIndex(takeKey) }.getOrDefault(savedTakes.lastIndex)
         val savedInstruction = savedTakes.getOrNull(savedIdx)?.instruction?.takeIf(String::isNotBlank)
-        val narrationStyle = theaterSettingsStore.current().narrationStyle
-            .also { ActiveNarrationStyle.current = it }
+            ?: unit.instruction?.takeIf(String::isNotBlank)
+        val theaterSettings = theaterSettingsStore.current()
+        ActiveNarrationStyle.current = theaterSettings.narrationStyle
+        ActiveTheaterVoicePrefs.syncFrom(theaterSettings)
         val speech = mediaService.synthesizeSpeech(
             bookId = bookId,
             text = unit.text,
@@ -263,7 +269,8 @@ internal class AndroidDialogueCompanionSpeaker(
             speed = settings.aiSpeed.takeIf { it != 1f },
             volume = settings.aiVolume.takeIf { it != 1f },
             pitch = settings.aiPitch.takeIf { it != 0 },
-            instruction = PerformanceDirector.encodeWithStyle(savedInstruction, narrationStyle),
+            emotion = unit.emotion,
+            instruction = PerformanceDirector.encodeWithStyle(savedInstruction, theaterSettings.narrationStyle),
             beforePaidRequest = { shouldContinue() }
         )
         if (!shouldContinue()) return false
@@ -275,6 +282,7 @@ internal class AndroidDialogueCompanionSpeaker(
             ownsSystemSpeech = false
             systemTtsSpeaker.stop()
         }
+        voiceEffects.release()
         player?.let { mp ->
             player = null
             mp.runCatching { stop() }
@@ -293,10 +301,18 @@ internal class AndroidDialogueCompanionSpeaker(
         }
         val next = MediaPlayer()
         player = next
+        next.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        var attachedSession = 0
         var prepared = false
         val watchdog = scope.launch {
             delay(PREPARE_TIMEOUT_MS)
             if (!prepared && continuation.isActive) {
+                voiceEffects.release(attachedSession)
                 if (player === next) player = null
                 next.runCatching { reset() }
                 next.release()
@@ -307,22 +323,27 @@ internal class AndroidDialogueCompanionSpeaker(
             prepared = true
             watchdog.cancel()
             if (!shouldContinue() || !continuation.isActive) {
+                voiceEffects.release(attachedSession)
                 if (player === mp) player = null
                 mp.release()
                 if (continuation.isActive) continuation.resume(false)
                 return@setOnPreparedListener
             }
+            attachedSession = mp.audioSessionId
+            voiceEffects.attach(attachedSession)
             mp.start()
             onPlaying()
         }
         next.setOnCompletionListener { mp ->
             watchdog.cancel()
+            voiceEffects.release(attachedSession)
             if (player === mp) player = null
             mp.release()
             if (continuation.isActive) continuation.resume(true)
         }
         next.setOnErrorListener { mp, _, _ ->
             watchdog.cancel()
+            voiceEffects.release(attachedSession)
             if (player === mp) player = null
             mp.release()
             if (continuation.isActive) continuation.resume(false)
@@ -330,6 +351,7 @@ internal class AndroidDialogueCompanionSpeaker(
         }
         continuation.invokeOnCancellation {
             watchdog.cancel()
+            voiceEffects.release(attachedSession)
             if (player === next) player = null
             next.runCatching { stop() }
             next.release()
@@ -339,6 +361,7 @@ internal class AndroidDialogueCompanionSpeaker(
             next.prepareAsync()
         }.onFailure {
             watchdog.cancel()
+            voiceEffects.release(attachedSession)
             if (player === next) player = null
             next.release()
             if (continuation.isActive) continuation.resume(false)
