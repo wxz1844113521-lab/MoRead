@@ -17,7 +17,8 @@ data class ParsedAudiobookSegment(
     val endCharOffset: Int,
     val roleName: String?,
     val emotion: String?,
-    val instruction: String?
+    val instruction: String?,
+    val events: List<InlineVoiceEvent> = emptyList()
 )
 
 data class ParsedAudiobookAssignment(
@@ -26,7 +27,8 @@ data class ParsedAudiobookAssignment(
     val confidence: Float?,
     val evidence: String?,
     val emotion: String?,
-    val instruction: String?
+    val instruction: String?,
+    val events: List<InlineVoiceEvent> = emptyList()
 )
 
 object AudiobookScriptParser {
@@ -57,8 +59,9 @@ object AudiobookScriptParser {
                 roleName = obj.string("role", "roleName", "speaker"),
                 confidence = obj.double("confidence", "score")?.toFloat()?.coerceIn(0f, 1f),
                 evidence = obj.string("evidence", "reason"),
-                emotion = obj.string("emotion"),
-                instruction = obj.string("instruction")
+                emotion = obj.string("emotion", "tone"),
+                instruction = obj.string("instruction"),
+                events = parseEvents(obj)
             )
         }.sortedBy(ParsedAudiobookAssignment::segmentIndex)
     }
@@ -86,9 +89,34 @@ object AudiobookScriptParser {
             startCharOffset = start,
             endCharOffset = end,
             roleName = obj.string("role", "roleName"),
-            emotion = obj.string("emotion"),
-            instruction = obj.string("instruction")
+            emotion = obj.string("emotion", "tone"),
+            instruction = obj.string("instruction"),
+            events = parseEvents(obj)
         )
+    }
+
+    /** Parses optional inline micro-expression events; malformed entries are silently skipped. */
+    private fun parseEvents(obj: JsonObject): List<InlineVoiceEvent> {
+        val array = obj["events"] as? JsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            when (element) {
+                is JsonObject -> {
+                    val rawTag = element.string("tag", "event", "name") ?: return@mapNotNull null
+                    val before = (element["before"] as? JsonPrimitive)?.contentOrNull
+                        ?: (element["anchor"] as? JsonPrimitive)?.contentOrNull
+                        ?: (element["at"] as? JsonPrimitive)?.contentOrNull
+                        ?: ""
+                    val occ = element.int("occurrence", "occ", "index") ?: 1
+                    InlineVoiceEvent(rawTag, before, occ).normalized()
+                }
+                is JsonPrimitive -> {
+                    if (!element.isString) return@mapNotNull null
+                    val rawTag = element.contentOrNull ?: return@mapNotNull null
+                    InlineVoiceEvent(rawTag, "", 1).normalized()
+                }
+                else -> null
+            }
+        }.distinct().take(MAX_EVENTS_PER_LINE)
     }
 
     private fun JsonObject.int(vararg keys: String): Int? = keys.firstNotNullOfOrNull { key ->
@@ -117,4 +145,6 @@ object AudiobookScriptParser {
         if (!trimmed.startsWith("```")) return trimmed
         return trimmed.substringAfter('\n').substringBeforeLast("```").trim()
     }
+
+    private const val MAX_EVENTS_PER_LINE = 3
 }

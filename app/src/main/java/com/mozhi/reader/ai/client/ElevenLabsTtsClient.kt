@@ -1,5 +1,9 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.ai.audiobook.ActiveVoiceDeliveryPrefs
+import com.mozhi.reader.ai.audiobook.InlineVoiceEventCodec
+import com.mozhi.reader.ai.audiobook.PerformanceDirector
+import com.mozhi.reader.ai.audiobook.TtsDeliverySanitizer
 import com.mozhi.reader.core.database.entity.AiModelEntity
 import com.mozhi.reader.core.database.entity.AiProviderEntity
 import kotlinx.serialization.json.*
@@ -19,14 +23,21 @@ internal class ElevenLabsTtsClient(
     private val overrides = RequestOverrides.parse(mergeExtraJson(provider.extraJson, model.extraJson))
     private val transport = TtsHttpTransport(httpClient, apiKey)
 
-    suspend fun synthesizeSpeech(text: String, voice: String?, format: String?, speed: Float?): SynthesizedSpeech {
+    suspend fun synthesizeSpeech(
+        text: String,
+        voice: String?,
+        format: String?,
+        speed: Float?,
+        emotion: String? = null,
+        instruction: String? = null
+    ): SynthesizedSpeech {
         val fields = overrides.body.toMutableMap()
         val voiceId = (voice ?: (fields["voice_id"] as? JsonPrimitive)?.contentOrNull)?.trim().orEmpty()
         require(voiceId.isNotEmpty() && voiceId != "." && voiceId != "..") { "请填写 ElevenLabs 音色 ID（voice_id），可从 ElevenLabs 音色库复制" }
         val outputFormat = resolveFormat(format ?: (fields["output_format"] as? JsonPrimitive)?.contentOrNull ?: "mp3")
         fields.remove("voice_id")
         fields.remove("output_format")
-        fields["text"] = JsonPrimitive(text)
+        fields["text"] = JsonPrimitive(formatSpokenText(text, emotion, instruction))
         fields["model_id"] = JsonPrimitive(model.modelName)
         val voiceSettings = (fields["voice_settings"] as? JsonObject).orEmpty().toMutableMap()
         if (model.modelName.trim().equals("eleven_v3", ignoreCase = true)) {
@@ -54,6 +65,30 @@ internal class ElevenLabsTtsClient(
             outputFormat.startsWith("opus_") -> "audio/ogg"
             else -> "audio/mpeg"
         })
+    }
+
+    private fun formatSpokenText(text: String, emotion: String?, instruction: String?): String {
+        val cleanText = PerformanceDirector.sanitizeSpokenText(text)
+        if (!supportsBracketTags(model.modelName)) return cleanText
+        val banned = ActiveVoiceDeliveryPrefs.bannedTags()
+        val events = PerformanceDirector.decodeEvents(instruction, banned)
+        val allowedEmotion = TtsDeliverySanitizer.filterTone(emotion, banned)
+            ?.takeIf { it != "中性" && it != "auto" }
+        val leadingTag = allowedEmotion
+            ?.let(TtsDeliverySanitizer::toElevenLabsV3Tag)
+            ?.takeUnless { TtsDeliverySanitizer.isTagBanned(it, banned) }
+            ?.let { "[$it]" }
+            .orEmpty()
+        val body = InlineVoiceEventCodec.applyInlineEvents(cleanText, events) { event ->
+            val mapped = TtsDeliverySanitizer.toElevenLabsV3Tag(event.tag) ?: return@applyInlineEvents null
+            if (TtsDeliverySanitizer.isTagBanned(mapped, banned)) null else "[$mapped]"
+        }
+        return leadingTag + body
+    }
+
+    private fun supportsBracketTags(modelName: String): Boolean {
+        val normalized = modelName.trim().lowercase()
+        return normalized.contains("v3") || normalized.contains("v4")
     }
 
     private fun resolveFormat(format: String): String {
