@@ -1459,4 +1459,8 @@
     <string name="illustration_automation_notification_preparing_titled">%1$s · Preparing</string>
     <string name="illustration_automation_notification_analyzing_titled">%1$s · Analyzing scenes</string>
     <string name="illustration_automation_notification_generating_titled">%1$s · Generating %2$d/%3$d</string>
+    <string name="v145_viewer_set_as_inline">Set as inline image</string>
+    <string name="v145_gallery_export_album">Export album</string>
+    <string name="v145_gallery_export_album_failed">Failed to export album, please retry</string>
+    <string name="v145_wardrobe_studio_group">Library outfits</string>
 </resources>

@@ -234,7 +234,17 @@ data class ImageApiSettings(
         }
         val targetSize = effectiveSizeFor(requestedSize).ifBlank { "默认" }
         val stepCount = effectiveSteps()
-        if (!usesNovelAiDialect()) return "$targetSize · ${stepCount}步"
+        if (!usesNovelAiDialect()) {
+            return when (provider) {
+                ImageApiProvider.GEMINI, ImageApiProvider.GROK ->
+                    "${aspectRatio.ifBlank { targetSize }} · ${resolution.ifBlank { "标准" }} · 按次计费"
+                ImageApiProvider.OPENAI_IMAGES, ImageApiProvider.OPENAI_CHAT ->
+                    "$targetSize · 按次计费"
+                ImageApiProvider.SD_WEBUI, ImageApiProvider.COMFYUI ->
+                    "$targetSize · ${stepCount}步 · 本地/自托管"
+                else -> "$targetSize · 按次计费"
+            }
+        }
         if (usesNovelAiRelay()) {
             return "$targetSize · ${stepCount}步 · 实际费用未知，不能保证不扣费"
         }

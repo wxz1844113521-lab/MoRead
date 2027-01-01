@@ -65,7 +65,8 @@ import kotlinx.coroutines.withContext
 internal fun IllustrationCenterGallerySection(
     center: IllustrationCenterState,
     viewModel: IllustrationCenterViewModel,
-    onGoCreate: () -> Unit = {}
+    onGoCreate: () -> Unit = {},
+    openQueueSignal: Int = 0
 ) {
     if (!center.hasBook) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -94,6 +95,9 @@ internal fun IllustrationCenterGallerySection(
     var pendingBatchDelete by remember { mutableStateOf(false) }
     var pendingStaleCleanup by remember { mutableStateOf(false) }
     var viewTab by rememberSaveable { mutableStateOf(GalleryViewTab.ALL) }
+    LaunchedEffect(openQueueSignal) {
+        if (openQueueSignal > 0) { viewTab = GalleryViewTab.QUEUE; manageMode = false; selectedIds = emptySet() }
+    }
     val queueBadge = remember(center.automationTasks) { queueBadgeCount(center.automationTasks) }
     val effectiveGallery = remember(center.gallery, favoriteOverrides) {
         applyFavoriteOverrides(center.gallery, favoriteOverrides)
@@ -148,6 +152,7 @@ internal fun IllustrationCenterGallerySection(
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f))
             if (effectiveGallery.isNotEmpty()) {
+                GalleryAlbumExportButton(center.bookTitle, effectiveGallery, center.chapterTitles, { m, e -> anchorNotice = m to e })
                 TextButton(onClick = {
                     manageMode = !manageMode
                     selectedIds = emptySet()
@@ -450,6 +455,7 @@ private fun GalleryDetailDialog(
                     }
                     DetailActionButton(label = stringResource(R.string.v141_anchor_gallery_action),
                         modifier = Modifier.fillMaxWidth().testTag("gallery-detail-set-anchor")) { onSetAnchor() }
+                    GalleryDetailExportRow(item.imagePath)
                 }
                 val cast = extractGalleryCastLabels(item)
                 if (cast.isNotEmpty()) {
@@ -468,33 +474,4 @@ private fun GalleryDetailDialog(
             }
         },
         confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.iv2_center_close)) } })
-}
-
-@Composable
-private fun DetailActionButton(
-    label: String,
-    modifier: Modifier = Modifier,
-    selected: Boolean = false,
-    danger: Boolean = false,
-    onClick: () -> Unit
-) {
-    val bg = when {
-        danger -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
-        selected -> MaterialTheme.colorScheme.secondaryContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val fg = when {
-        danger -> MaterialTheme.colorScheme.error
-        selected -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = bg,
-        border = androidx.compose.foundation.BorderStroke(1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = modifier) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = fg,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 11.dp))
-    }
 }

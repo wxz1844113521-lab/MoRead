@@ -7,6 +7,7 @@ import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ModelFamily
 import java.util.Base64
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -27,12 +28,16 @@ class GeminiImageClient(
     private val model: String,
     private val aspectRatio: String = "",
     private val imageSize: String = "",
-    private val httpClient: OkHttpClient
+    private val httpClient: OkHttpClient,
+    private val waitBeforeRetry: suspend (Long) -> Unit = { delay(it) }
 ) : ImageGenerationClient {
 
     private val base = normalizeGeminiBase(baseUrl.ifBlank { DEFAULT_BASE_URL })
+    private val isGemini3 = model.contains("gemini-3", ignoreCase = true)
     override val capabilities: ImageCapabilities get() = ImageCapabilities(
-        maxReferences = 3, maxCharacterReferences = 3, tags = false, multilingual = true,
+        maxReferences = if (isGemini3) 6 else 3,
+        maxCharacterReferences = if (isGemini3) 5 else 3,
+        tags = false, multilingual = true,
         imageToImage = true, modelFamily = ModelFamily.NATURAL_LANGUAGE
     )
 
@@ -41,7 +46,8 @@ class GeminiImageClient(
 
     override suspend fun generateImages(request: ImageRequest): List<GeneratedImage> {
         require(request.count in 1..4)
-        require(request.references.size <= capabilities.maxReferences) { "Gemini 最多接受 3 张参考图" }
+        ImageHttpRetrySupport.requireNoUnsupportedMask(request, "Gemini")
+        require(request.references.size <= capabilities.maxReferences) { "Gemini 最多接受 ${capabilities.maxReferences} 张参考图" }
         val payload = buildPayload(request)
         observeSerializedImageRequest("Gemini", payload)
         val cleanModel = model.trim().removePrefix("models/")
@@ -54,7 +60,10 @@ class GeminiImageClient(
             .build()
         return (0 until request.count).flatMap {
             currentCoroutineContext().ensureActive()
-            parseResponse(execute(httpClient, httpRequest)).take(1)
+            val body = ImageHttpRetrySupport.executeImageWithRetry(
+                httpClient, httpRequest, errorMapper = ::imageHttpError, waitBeforeRetry = waitBeforeRetry
+            )
+            parseResponse(body).take(1)
         }
     }
 
@@ -101,7 +110,7 @@ class GeminiImageClient(
             ?: throw AiClientException.Malformed("无法解析 Gemini 生图响应")
         val blockReason = root["promptFeedback"].asJsonObjectOrNull()?.get("blockReason").asStringOrNull()
         if (!blockReason.isNullOrBlank()) {
-            throw AiClientException.Malformed("Gemini 请求被安全策略拦截：$blockReason")
+            throw AiClientException.ContentFiltered("Gemini 请求被安全策略拦截：$blockReason")
         }
         val candidate = root["candidates"].asJsonArrayOrNull()?.firstOrNull().asJsonObjectOrNull()
             ?: run {
@@ -122,7 +131,7 @@ class GeminiImageClient(
         val hint = parts.mapNotNull { it.asJsonObjectOrNull()?.get("text").asStringOrNull() }
             .joinToString(" ").trim().take(160)
         throw when {
-            reason in BLOCK_REASONS -> AiClientException.Malformed("Gemini 生图被拦截（$reason）")
+            reason in BLOCK_REASONS -> AiClientException.ContentFiltered("Gemini 生图被拦截（$reason）")
             !hint.isNullOrBlank() -> AiClientException.Malformed("Gemini 未返回图像：$hint")
             else -> AiClientException.Empty()
         }

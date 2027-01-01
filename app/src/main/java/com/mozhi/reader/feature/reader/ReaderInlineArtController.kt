@@ -375,11 +375,18 @@ class ReaderInlineArtController @Inject constructor(
         return sanitized.takeIf(String::isNotBlank)
     }
 
+    private fun modelUsesTags(settings: ImageApiSettings): Boolean =
+        settings.provider in setOf(
+            com.mozhi.reader.core.media.ImageApiProvider.NOVELAI,
+            com.mozhi.reader.core.media.ImageApiProvider.SD_WEBUI,
+            com.mozhi.reader.core.media.ImageApiProvider.COMFYUI
+        ) || settings.usesNovelAiDialect()
+
     private fun injectComicPrompt(positive: String, panelMode: ComicPanelMode, settings: ImageApiSettings): String =
         ComicPanelPromptSupport.injectComicPromptStructure(
             basePrompt = positive,
             mode = panelMode,
-            useTags = !settings.model.contains("gpt", ignoreCase = true) && !settings.model.contains("gemini", ignoreCase = true),
+            useTags = modelUsesTags(settings),
             novelAiV5 = ComicPanelPromptSupport.isNovelAiV5(settings)
         )
 
@@ -412,7 +419,7 @@ class ReaderInlineArtController @Inject constructor(
             art = art,
             activeBookStyle = activeStyle,
             preserveStyleAndRefs = preserveStyleAndRefs,
-            useTags = settings.usesNovelAiDialect()
+            useTags = modelUsesTags(settings)
         )
         val styleNegative = activeStyle?.let(::composeStyleNegative)?.trim().orEmpty()
         val mergedNegative = if (preserveStyleAndRefs && styleNegative.isNotBlank()) {

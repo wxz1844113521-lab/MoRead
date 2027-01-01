@@ -168,15 +168,11 @@ internal fun ReaderIllustrationViewerContent(
 
     fun goTo(target: Int) {
         if (target !in plan.paths.indices || target == index) return
-        val from = plan.slots.getOrNull(index)
-        val to = plan.slots.getOrNull(target)
+        // Preview-only swipe: never silently switch the reader's adopted image version.
         index = target
         scale = 1f
         offsetX = 0f
         offsetY = 0f
-        if (from != null && to != null && from.imageId == to.imageId && from.versionId != to.versionId) {
-            currentOnSwitchVersion(from.imageId, to.versionId)
-        }
     }
 
     val path = plan.paths[index]
@@ -414,11 +410,23 @@ internal fun ReaderIllustrationViewerContent(
             })
         }
 
-        ViewerBottomChrome(
+        val adoptedForSlot = currentSlot?.imageId?.let { adoptedVersionIds[it] }
+    var localAdoptedByImage by remember(plan.slots) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val effectiveAdoptedVersion = currentSlot?.imageId?.let { localAdoptedByImage[it] ?: adoptedForSlot }
+    val isCurrentAdopted = currentSlot == null || effectiveAdoptedVersion == null || effectiveAdoptedVersion == currentSlot.versionId
+
+    ViewerBottomChrome(
             visible = chromeVisible,
             currentSlot = currentSlot,
             export = export,
             onStep = { delta -> goTo(index + delta) },
+            isCurrentAdopted = isCurrentAdopted,
+            onAdoptCurrent = currentSlot?.let { slot ->
+                {
+                    localAdoptedByImage = localAdoptedByImage + (slot.imageId to slot.versionId)
+                    currentOnSwitchVersion(slot.imageId, slot.versionId)
+                }
+            },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }

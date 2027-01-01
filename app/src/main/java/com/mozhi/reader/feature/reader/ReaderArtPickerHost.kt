@@ -203,10 +203,22 @@ internal fun ReaderScreenInlineEditHost(
     onDismiss: () -> Unit
 ) {
     val stageStatus by viewModel.novelStageStatus.collectAsStateWithLifecycle()
+    val studioGroupTitle = stringResource(R.string.v145_wardrobe_studio_group)
+    var studioMaterials by remember(bookId) { mutableStateOf<List<com.mozhi.reader.core.database.entity.StudioMaterialEntity>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(bookId) {
+        studioMaterials = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { viewModel.illustrationRuntime().database.studioLibraryDao().allMaterials() }
+                .getOrDefault(emptyList())
+                .filter { it.bookId == null || it.bookId == bookId }
+        }
+    }
     val (orderedWardrobe, matchedCharacterKeys) = remember(
-        stageStatus?.wardrobeCharacters, art.id, art.recipeJson, art.castKeys, art.sourceText, art.prompt
+        stageStatus?.wardrobeCharacters, studioMaterials, studioGroupTitle, art.id, art.recipeJson, art.castKeys, art.sourceText, art.prompt
     ) {
-        WardrobeInlineArtBridge.orderWardrobeEntriesForArt(stageStatus?.wardrobeCharacters.orEmpty(), art)
+        val merged = com.mozhi.reader.ai.media.UnifiedOutfitReader.merge(
+            stageStatus?.wardrobeCharacters.orEmpty(), studioMaterials, studioGroupTitle
+        )
+        WardrobeInlineArtBridge.orderWardrobeEntriesForArt(merged, art)
     }
     var activePicker by remember(art.id) { mutableStateOf<ReaderArtSubPicker?>(null) }
     var activePanelMode by remember(art.id) { mutableStateOf(ComicPanelMode.SINGLE) }
@@ -269,13 +281,9 @@ internal fun ReaderScreenInlineEditHost(
             activePicker = ReaderArtSubPicker.EXPRESSION
         },
         onOpenOutfitPicker = { panelMode ->
-            if (orderedWardrobe.isNotEmpty()) {
-                activePanelMode = panelMode
-                activePicker = ReaderArtSubPicker.OUTFIT
-            } else {
-                inlineController.aiTweakInPlace(bookId, art, outfitHint, panelMode)
-                onDismiss()
-            }
+            // Always open the outfit picker so the user chooses explicitly (never silent paid redraw).
+            activePanelMode = panelMode
+            activePicker = ReaderArtSubPicker.OUTFIT
         },
         onOpenStylePicker = { panelMode ->
             activePanelMode = panelMode

@@ -174,8 +174,10 @@ internal fun normalizeEditedPromptFields(
     negative: String,
     characters: List<String>
 ): EditedPromptFields {
+    val hasWeightSyntax = { s: String -> "::" in s || '{' in s || '[' in s }
     val preserveSyntax = input.stDirector != null ||
-        current.targetModelType == DirectorModelType.NATURAL_LANGUAGE
+        current.targetModelType == DirectorModelType.NATURAL_LANGUAGE ||
+        hasWeightSyntax(positive) || hasWeightSyntax(negative) || characters.any(hasWeightSyntax)
     val clean: (String) -> String = if (preserveSyntax) ::normalizeEditedPlainText else ::normalizeEditedTags
     val cleanPositive = clean(positive)
     val cleanNegative = clean(negative)

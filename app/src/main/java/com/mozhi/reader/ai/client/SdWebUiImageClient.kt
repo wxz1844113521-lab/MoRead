@@ -7,6 +7,7 @@ import com.mozhi.reader.ai.media.ImagePromptQuality
 import com.mozhi.reader.ai.media.ModelFamily
 import java.util.Base64
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -30,7 +31,8 @@ class SdWebUiImageClient(
     private val sampler: String = "",
     private val steps: Int = 28,
     private val scale: Float = 5.5f,
-    private val httpClient: OkHttpClient
+    private val httpClient: OkHttpClient,
+    private val waitBeforeRetry: suspend (Long) -> Unit = { delay(it) }
 ) : ImageGenerationClient {
 
     private val base = normalizeBase(baseUrl.ifBlank { DEFAULT_BASE_URL })
@@ -45,6 +47,7 @@ class SdWebUiImageClient(
 
     override suspend fun generateImages(request: ImageRequest): List<GeneratedImage> {
         require(request.count in 1..4)
+        ImageHttpRetrySupport.requireNoUnsupportedMask(request, "SD WebUI")
         require(request.references.size <= capabilities.maxReferences) { "SD-WebUI 最多接受 1 张参考图" }
         return (0 until request.count).map { index ->
             currentCoroutineContext().ensureActive()
@@ -62,7 +65,9 @@ class SdWebUiImageClient(
             .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        val body = execute(httpClient, httpRequest)
+        val body = ImageHttpRetrySupport.executeImageWithRetry(
+            httpClient, httpRequest, errorMapper = ::imageHttpError, waitBeforeRetry = waitBeforeRetry
+        )
         val root = runCatching { AiJson.parseToJsonElement(body) }.getOrNull().asJsonObjectOrNull()
             ?: throw AiClientException.Malformed("无法解析 SD-WebUI 生图响应")
         val images = root["images"].asJsonArrayOrNull()

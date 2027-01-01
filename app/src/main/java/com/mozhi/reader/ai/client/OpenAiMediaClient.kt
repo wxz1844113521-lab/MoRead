@@ -100,7 +100,9 @@ class OpenAiMediaClient(
     }
     /** This model documents ratio tokens and '*' pixel sizes instead of OpenAI's 'x' sizes. */
     private fun imageWireSize(size: String): String {
-        if (!model.modelName.equals("xiadeng-image-1", ignoreCase = true)) return size
+        if (!model.modelName.equals("xiadeng-image-1", ignoreCase = true)) {
+            return ImageHttpRetrySupport.mapSizeForOpenAiModel(model.modelName, size) ?: size
+        }
         val normalized = size.trim().replace('x', '*').replace('×', '*')
         if (normalized in setOf("1*1", "9*16", "16*9", "2K", "2048*2048", "2048*1080", "1920*1080",
                 "4K", "4096*4096", "3840*2160", "2160*3840")) return normalized
@@ -118,12 +120,16 @@ class OpenAiMediaClient(
         require(request.prompt.isNotBlank()) { "生图提示词不能为空" }
         require(request.references.size <= capabilities.maxReferences)
         if (model.endpointPath.contains("chat/completion", true)) {
+            ImageHttpRetrySupport.requireNoUnsupportedMask(request, "OpenAI Chat")
             return (0 until request.count).flatMap {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 generateImagesViaChat(request.prompt, model.endpointPath, request.references, request.size).take(1)
             }
         }
-        if (request.references.isEmpty()) return generateImages(request.prompt, request.count, request.size)
+        if (request.references.isEmpty()) {
+            ImageHttpRetrySupport.requireNoUnsupportedMask(request, "OpenAI Images")
+            return generateImages(request.prompt, request.count, request.size)
+        }
         require(!isNovelAiDialectModel(model.modelName)) {
             "当前 NovelAI 中转不支持参考图；请关闭参考图，或改用 NovelAI 官方端点"
         }
@@ -145,6 +151,9 @@ class OpenAiMediaClient(
             val fileName = OpenAiImageResponseSupport.referenceFilename(index, ref.mediaType)
             form.addFormDataPart("image[]", fileName, ref.bytes.toRequestBody(ref.mediaType.toMediaType()))
         }
+        request.mask?.takeIf(ByteArray::isNotEmpty)?.let { maskBytes ->
+            form.addFormDataPart("mask", "mask.png", maskBytes.toRequestBody("image/png".toMediaType()))
+        }
         val path = model.endpointPath.ifBlank { "/images/generations" }
             .replace(Regex("/generations/?$"), "/edits")
         require(path.endsWith("/edits")) { "当前生图端点不支持参考图，请使用 images/edits" }
@@ -153,7 +162,7 @@ class OpenAiMediaClient(
             .apply { overrides.headers.filterKeys { !it.equals("content-type", true) }.forEach { (k, v) -> header(k, v) } }
             .post(form.build()).build()
         observeSerializedImageRequest("OpenAI compatible multipart", JsonObject(fields))
-        return parseImageResponse(execute(httpClient, httpRequest, errorMapper = ::imageHttpError))
+        return parseImageResponse(ImageHttpRetrySupport.executeImageWithRetry(httpClient, httpRequest, errorMapper = ::imageHttpError))
     }
     override suspend fun generateImages(
         prompt: String,
@@ -200,7 +209,7 @@ class OpenAiMediaClient(
             fields["response_format"] = JsonPrimitive("b64_json")
         }
         observeSerializedImageRequest("OpenAI compatible", JsonObject(fields))
-        val body = execute(httpClient, request(path, JsonObject(fields)), errorMapper = ::imageHttpError)
+        val body = ImageHttpRetrySupport.executeImageWithRetry(httpClient, request(path, JsonObject(fields)), errorMapper = ::imageHttpError)
         return parseImageResponse(body)
     }
 

@@ -115,6 +115,8 @@ internal fun ViewerBottomChrome(
     currentSlot: ReaderIllustrationViewerSlot?,
     export: ImageExportController,
     onStep: (Int) -> Unit,
+    isCurrentAdopted: Boolean = true,
+    onAdoptCurrent: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier.fillMaxWidth()) {
@@ -127,6 +129,22 @@ internal fun ViewerBottomChrome(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (currentSlot != null && currentSlot.versionCount >= 2 && !isCurrentAdopted && onAdoptCurrent != null) {
+                Surface(
+                    onClick = onAdoptCurrent,
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("reader-viewer-adopt-version")
+                ) {
+                    Text(
+                        stringResource(R.string.v145_viewer_set_as_inline),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                    )
+                }
+            }
             if (currentSlot != null && currentSlot.versionCount >= 2) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),

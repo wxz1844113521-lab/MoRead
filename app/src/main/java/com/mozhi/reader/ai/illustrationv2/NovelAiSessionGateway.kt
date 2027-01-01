@@ -164,6 +164,18 @@ class NovelAiSessionGateway(
             )
         } else {
             validateDirectedFields(prompt.positive, prompt.negative, prompt.targetModelType, effectiveCaps)
+            if (prompt.character.isNotEmpty()) {
+                require(effectiveCaps.perCharacterPrompt && prompt.character.size <= effectiveCaps.maxCharacters) {
+                    "当前生图方案不支持所选角色槽位数量，请调整角色或切换方案。"
+                }
+                prompt.character.forEach { slot ->
+                    if (!effectiveCaps.multilingual) {
+                        com.mozhi.reader.ai.client.ImageClientSupport.requireEnglishTags(slot, "角色提示词")
+                    }
+                    val limit = effectiveCaps.maxCharacterPromptChars
+                    require(limit == null || slot.length <= limit) { "角色提示词超出模型预算，请缩短后重新审核。" }
+                }
+            }
         }
         if (resolved.usesNovelAiNativeProtocol()) {
             validateNovelAiReferences(prompt.recipe, effectiveCaps)

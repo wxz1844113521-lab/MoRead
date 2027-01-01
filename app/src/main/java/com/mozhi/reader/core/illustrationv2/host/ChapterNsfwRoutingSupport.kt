@@ -70,7 +70,13 @@ internal object ChapterNsfwRoutingSupport {
     ): String {
         if (!isNsfw) return preferredSchemeId
         val presets = runCatching { runtime.apiSettings.presets.first() }.getOrNull().orEmpty()
-        if (presets.isEmpty()) return preferredSchemeId
+        if (presets.isEmpty()) {
+            val currentSettings = runCatching { runtime.apiSettings.current() }.getOrNull()
+            if (currentSettings?.isSfwOnly == true) {
+                throw IllegalStateException("当前生图方案仅限全年龄（sfwOnly），请新增或切换非全年龄方案（如 NovelAI）。")
+            }
+            return preferredSchemeId
+        }
         val sfwOnlyIds = runCatching {
             runtime.apiSettings.generationDispatchSettings.first().routing.sfwOnlyPresetIds
         }.getOrDefault(emptySet())
@@ -78,6 +84,7 @@ internal object ChapterNsfwRoutingSupport {
         val preferred = presets.firstOrNull { it.id == preferredSchemeId }
         if (preferred != null && allowsNsfw(preferred)) return preferred.id
         val fallback = presets.firstOrNull { allowsNsfw(it) && it.provider == ImageApiProvider.NOVELAI }
+            ?: presets.firstOrNull { allowsNsfw(it) && it.provider != ImageApiProvider.PIXIV }
             ?: presets.firstOrNull(::allowsNsfw)
         return fallback?.id
             ?: throw IllegalStateException("当前生图方案仅限全年龄（sfwOnly），请新增或切换非全年龄方案（如 NovelAI）。")

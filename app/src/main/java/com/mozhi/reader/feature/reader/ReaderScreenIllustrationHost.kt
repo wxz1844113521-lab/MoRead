@@ -371,7 +371,7 @@ internal fun ReaderScreenArtQuickSheetHost(
         chapterTitle = chapterTitles[art?.chapterIndex ?: image.chapterIndex]?.trim().orEmpty(),
         onOpenCompositionPicker = art?.let { { activePicker = ReaderArtSubPicker.COMPOSITION } },
         onOpenExpressionPicker = art?.let { { activePicker = ReaderArtSubPicker.EXPRESSION } },
-        onOpenOutfitPicker = if (art != null && orderedWardrobe.isNotEmpty()) ({ activePicker = ReaderArtSubPicker.OUTFIT }) else null,
+        onOpenOutfitPicker = art?.let { { activePicker = ReaderArtSubPicker.OUTFIT } },
         onOpenStylePicker = art?.let { { activePicker = ReaderArtSubPicker.STYLE } }
     )
 }

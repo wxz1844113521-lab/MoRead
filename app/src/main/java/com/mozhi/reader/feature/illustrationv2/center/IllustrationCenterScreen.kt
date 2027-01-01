@@ -99,6 +99,7 @@ fun IllustrationCenterScreen(
     }
     var bookSettingsOpen by rememberSaveable(bookId) { mutableStateOf(legacySettingsEntry) }
     var bookLoreOpen by rememberSaveable(bookId) { mutableStateOf(false) }
+    var galleryQueueRequest by remember { mutableIntStateOf(0) }
     LaunchedEffect(bookId, legacyLoreEntry) {
         if (legacyLoreEntry) onOpenGlobalSettings()
     }
@@ -210,10 +211,13 @@ fun IllustrationCenterScreen(
                             focusSelectionKey = focusSelectionKey,
                             onFocusSelectionConsumed = { focusSelectionKey = null },
                             onDetailOpenChange = { detailOpen = it }, embedded = embeddedInAssistant,
-                            onCancelAutomationTask = centerViewModel::cancelAutomationTask)
+                            onCancelAutomationTask = centerViewModel::cancelAutomationTask,
+                            onOpenQueue = { galleryQueueRequest++; section = IllustrationCenterSection.GALLERY },
+                            onOpenBookSettings = if (center.hasBook) ({ bookSettingsOpen = true }) else null)
                     IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(
                         center, centerViewModel,
-                        onGoCreate = { section = IllustrationCenterSection.CREATE; createViewModel.reload() }
+                        onGoCreate = { section = IllustrationCenterSection.CREATE; createViewModel.reload() },
+                        openQueueSignal = galleryQueueRequest
                     )
                     IllustrationCenterSection.CHARACTERS -> IllustrationCenterCharacterSection(
                         center, characters, characterViewModel,

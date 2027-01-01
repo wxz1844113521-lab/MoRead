@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.feature.illustrationautomation.localizedAutomationError
 import com.mozhi.reader.core.illustration.automation.ChapterIllustrationLiveProgress
 import com.mozhi.reader.core.illustration.automation.ChapterLiveStage
 import kotlinx.coroutines.delay
@@ -399,9 +400,9 @@ private fun QuickPanelUnfinishedTaskRow(
         } else {
             stringResource(R.string.v13911_quick_task_partial_empty)
         }
-        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.FAILED -> task.error.trim().takeIf(String::isNotBlank)
+        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.FAILED -> localizedAutomationError(task.error).trim().takeIf(String::isNotBlank)
             ?: stringResource(R.string.v13911_quick_task_failed)
-        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PAUSED -> task.error.trim().takeIf(String::isNotBlank)
+        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PAUSED -> localizedAutomationError(task.error).trim().takeIf(String::isNotBlank)
             ?: stringResource(R.string.v13911_quick_task_paused)
         com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.UNKNOWN_RESULT -> stringResource(R.string.v13911_quick_task_unknown)
         else -> ""

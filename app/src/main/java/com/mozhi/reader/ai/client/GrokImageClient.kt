@@ -6,6 +6,7 @@ import com.mozhi.reader.ai.client.OpenAiImageResponseSupport.asStringOrNull
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ModelFamily
 import java.util.Base64
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -24,7 +25,8 @@ class GrokImageClient(
     private val model: String,
     private val aspectRatio: String = "",
     private val resolution: String = "",
-    private val httpClient: OkHttpClient
+    private val httpClient: OkHttpClient,
+    private val waitBeforeRetry: suspend (Long) -> Unit = { delay(it) }
 ) : ImageGenerationClient {
 
     private val base = openAiCompatibleBase(baseUrl.ifBlank { DEFAULT_BASE_URL }, "/images/generations")
@@ -38,6 +40,7 @@ class GrokImageClient(
 
     override suspend fun generateImages(request: ImageRequest): List<GeneratedImage> {
         require(request.count in 1..4)
+        ImageHttpRetrySupport.requireNoUnsupportedMask(request, "Grok")
         require(request.references.size <= capabilities.maxReferences) { "Grok 最多接受 1 张参考图" }
         val hasReference = request.references.isNotEmpty()
         val payload = buildPayload(request, hasReference)
@@ -49,7 +52,9 @@ class GrokImageClient(
             .header("Accept", "application/json")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        val body = execute(httpClient, httpRequest)
+        val body = ImageHttpRetrySupport.executeImageWithRetry(
+            httpClient, httpRequest, errorMapper = ::imageHttpError, waitBeforeRetry = waitBeforeRetry
+        )
         return parseResponse(body)
     }
 

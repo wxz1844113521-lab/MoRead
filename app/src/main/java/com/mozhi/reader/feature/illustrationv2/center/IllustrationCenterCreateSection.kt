@@ -83,7 +83,9 @@ internal fun IllustrationCenterCreateSection(
     onFocusSelectionConsumed: () -> Unit = {},
     onDetailOpenChange: (Boolean) -> Unit = {},
     embedded: Boolean = false,
-    onCancelAutomationTask: ((String) -> Unit)? = null
+    onCancelAutomationTask: ((String) -> Unit)? = null,
+    onOpenQueue: (() -> Unit)? = null,
+    onOpenBookSettings: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val session = state.session
@@ -188,35 +190,7 @@ internal fun IllustrationCenterCreateSection(
                 onRetryUnknown = { viewModel.retryUnknownAsNewVersion(id) },
                 onResolvePending = { reconcilingShotId = id; viewModel.inspectPending(id) }
             )
-            if (clearConfirmOpen) {
-        AlertDialog(
-            onDismissRequest = { clearConfirmOpen = false },
-            title = { Text(stringResource(R.string.v139_studio_clear_all_title)) },
-            text = { Text(stringResource(R.string.v139_studio_clear_all_desc)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        clearConfirmOpen = false
-                        activeShotId = null
-                        viewModel.clearChapterSession()
-                    },
-                    modifier = Modifier.testTag("studio-clear-confirm")
-                ) {
-                    Text(
-                        stringResource(R.string.v139_studio_clear_all_confirm),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { clearConfirmOpen = false }) {
-                    Text(stringResource(R.string.v139_wheel_cancel))
-                }
-            }
-        )
-    }
-
-    CenterShotDialogs(
+            CenterShotDialogs(
                 state, uiShots, viewModel, confirmation, { confirmation = null },
                 editingShotId, { editingShotId = null }, reconcilingShotId, { reconcilingShotId = null }
             )
@@ -288,7 +262,7 @@ internal fun IllustrationCenterCreateSection(
                 CreateTabLiveTaskBanner(
                     task = activeChapterTask,
                     liveProgress = liveProgress,
-                    onOpenQueue = { onOpenSection(IllustrationCenterSection.GALLERY) },
+                    onOpenQueue = { onOpenQueue?.invoke() ?: onOpenSection(IllustrationCenterSection.GALLERY) },
                     onCancelTask = onCancelAutomationTask
                 )
             }
@@ -312,9 +286,10 @@ internal fun IllustrationCenterCreateSection(
                 locked = pill.locked
             )
         },
-        onClickRecipeMode = { onOpenSection(IllustrationCenterSection.SETTINGS) },
-        onClickRecipeStyle = { onOpenSection(IllustrationCenterSection.SETTINGS) },
-        onClickRecipeScheme = { onOpenSection(IllustrationCenterSection.SETTINGS) },
+        onClickRecipeMode = { onOpenBookSettings?.invoke() ?: onOpenSection(IllustrationCenterSection.SETTINGS) },
+        onClickRecipeStyle = { onOpenBookSettings?.invoke() ?: onOpenSection(IllustrationCenterSection.SETTINGS) },
+        onClickRecipeScheme = { onOpenBookSettings?.invoke() ?: onOpenSection(IllustrationCenterSection.SETTINGS) },
+        onClickRecipeCharacters = { onOpenSection(IllustrationCenterSection.CHARACTERS) },
         onOpenShotDetail = { activeShotId = it },
         onGenerateShot = { viewModel.approveAndGenerate(listOf(it)) },
         onRedrawShot = { viewModel.analyzeShot(it, true) },

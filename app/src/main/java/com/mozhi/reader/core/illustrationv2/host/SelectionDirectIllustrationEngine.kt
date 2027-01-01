@@ -295,23 +295,20 @@ class SelectionDirectIllustrationEngine @Inject constructor(
             useTags = effectiveCaps.tags,
             novelAiV5 = ComicPanelPromptSupport.isNovelAiV5(settingsApi)
         )
+        val multiChar = if (isPixiv) SplitMultiCharResult(emptyList(), emptyList(), emptyList())
+        else SelectionDirectMultiCharSupport.split(scene, overriddenInput.characterSnapshot, effectiveCaps, overrides.isNsfw, effectiveCaps.tags)
         val boundRecipe = with(runtime.gateway) {
             frozen.recipe.copy(
-                nsfw = overrides.isNsfw,
-                comicPanelCount = overrides.panelMode.panelCount,
-                promptOverride = panelPositive,
-                style = frozen.recipe.style.copy(negative = sanitizedNegative)
+                nsfw = overrides.isNsfw, comicPanelCount = overrides.panelMode.panelCount, promptOverride = panelPositive,
+                frozenCharacterPrompts = multiChar.characterPrompts, characterCenters = multiChar.characterCenters,
+                characterNegativePrompts = multiChar.characterNegativePrompts, style = frozen.recipe.style.copy(negative = sanitizedNegative)
             ).bindGenerationParameters(overriddenInput, resolvedImage)
         }
-        val (zhOverview, zhPanels) = if (overrides.preferChineseDraft) {
-            generateChineseDraft(selectionText, overrides, characterNotes)
-        } else "" to emptyList()
+        val (zhOverview, zhPanels) = if (overrides.preferChineseDraft) generateChineseDraft(selectionText, overrides, characterNotes) else "" to emptyList()
         val finalFrozen = frozen.copy(
-            positive = panelPositive,
-            negative = sanitizedNegative,
-            recipe = boundRecipe,
-            baseRecipe = boundRecipe,
-            approvedInputFingerprint = sessionFingerprint(overriddenInput),
+            positive = panelPositive, negative = sanitizedNegative,
+            character = multiChar.characterPrompts, characterNegativePrompts = multiChar.characterNegativePrompts,
+            recipe = boundRecipe, baseRecipe = boundRecipe, approvedInputFingerprint = sessionFingerprint(overriddenInput),
             fingerprint = fingerprint(sessionFingerprint(overriddenInput) + boundRecipe.encode())
         )
         val version = ShotVersion(

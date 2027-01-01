@@ -79,6 +79,7 @@ fun IllustrationStoryboardFeed(
     onClickRecipeMode: () -> Unit = {},
     onClickRecipeStyle: () -> Unit = {},
     onClickRecipeScheme: () -> Unit = {},
+    onClickRecipeCharacters: () -> Unit = {},
     onOpenShotDetail: (String) -> Unit = {},
     onGenerateShot: (String) -> Unit = {},
     onRedrawShot: (String) -> Unit = {},
@@ -133,7 +134,8 @@ fun IllustrationStoryboardFeed(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             onClickMode = onClickRecipeMode,
             onClickStyle = onClickRecipeStyle,
-            onClickScheme = onClickRecipeScheme
+            onClickScheme = onClickRecipeScheme,
+            onClickCharacters = onClickRecipeCharacters
         )
 
         if (characters.isNotEmpty()) {

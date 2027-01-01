@@ -1456,4 +1456,8 @@
     <string name="illustration_automation_notification_preparing_titled">%1$s · 正在准备</string>
     <string name="illustration_automation_notification_analyzing_titled">%1$s · 正在分析场景</string>
     <string name="illustration_automation_notification_generating_titled">%1$s · 正在生图 %2$d/%3$d</string>
+    <string name="v145_viewer_set_as_inline">设为正文显示</string>
+    <string name="v145_gallery_export_album">导出画册</string>
+    <string name="v145_gallery_export_album_failed">画册导出失败，请重试</string>
+    <string name="v145_wardrobe_studio_group">素材库服装</string>
 </resources>
