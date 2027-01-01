@@ -61,6 +61,8 @@ import com.mozhi.reader.feature.reader.engine.linkAt
 import com.mozhi.reader.feature.reader.engine.translationAt
 import com.mozhi.reader.feature.reader.engine.ReaderParagraphTranslation
 import com.mozhi.reader.feature.reader.engine.ReaderVisibleReadSnapshot
+import com.mozhi.reader.feature.reader.engine.frameToPhysical
+import com.mozhi.reader.feature.reader.engine.selectionRects
 import com.mozhi.reader.feature.reader.render.ReaderPageStyle
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -104,4 +106,94 @@ internal fun ScrollPaneBackgroundLayer(backgroundVersion: () -> Int, holder: Scr
                     )
                 }
         )
+}
+
+@Composable
+internal fun ScrollPaneDialogueCompanionEffect(
+    holder: ScrollPaneHolder,
+    binding: DialogueCompanionUiBinding?,
+    frameTick: Int
+) {
+    val activeBinding = binding ?: return
+    val mode = activeBinding.snapshot.mode
+    val pageMode = activeBinding.snapshot.pageMode
+    val fraction = activeBinding.snapshot.scrollLineFraction
+    val latestBinding by androidx.compose.runtime.rememberUpdatedState(activeBinding)
+    val unitsKey = activeBinding.chapterUnits
+    LaunchedEffect(mode, pageMode, fraction, holder.anchorY, frameTick, unitsKey) {
+        if (mode == com.mozhi.reader.core.speech.DialogueCompanionMode.OFF) return@LaunchedEffect
+        val chapters = holder.visibleChapterIndices()
+        chapters.forEach(latestBinding.onEnsureChapter)
+        if (!latestBinding.snapshot.showReadingLine) return@LaunchedEffect
+        val lineY = holder.viewHeight * fraction
+        val visible = mutableListOf<CompanionVisibleDialogue>()
+        chapters.forEach { chapter ->
+            val units = latestBinding.unitsForChapter(chapter)
+            if (units.isEmpty()) return@forEach
+            holder.visiblePages(chapter).forEach { vPage ->
+                val pageStart = vPage.page.chapterPosition
+                val pageEnd = pageStart + vPage.page.charLength
+                if (vPage.page.charLength <= 0) return@forEach
+                units.forEach { unit ->
+                    if (unit.endOffset <= pageStart || unit.startOffset >= pageEnd) return@forEach
+                    var minTop = Float.POSITIVE_INFINITY
+                    var maxBottom = Float.NEGATIVE_INFINITY
+                    unit.spanRanges.forEach { range ->
+                        vPage.page.selectionRects(range).forEach { raw ->
+                            val rect = vPage.page.frameToPhysical(raw)
+                            val top = vPage.origin.y + rect.top
+                            val bottom = vPage.origin.y + rect.bottom
+                            if (bottom > holder.contentTop && top < holder.contentBottom) {
+                                if (top < minTop) minTop = top
+                                if (bottom > maxBottom) maxBottom = bottom
+                            }
+                        }
+                    }
+                    if (minTop.isFinite() && maxBottom.isFinite()) {
+                        visible += CompanionVisibleDialogue(unit, minTop, maxBottom)
+                    }
+                }
+            }
+        }
+        latestBinding.onScrollEvaluated(visible, lineY, holder.isAtScrollBottom())
+    }
+}
+
+internal fun DialogueCompanionUiBinding.hitTestAndTapScroll(
+    holder: ScrollPaneHolder,
+    position: Offset
+): Boolean {
+    if (!snapshot.showDottedUnderlines) return false
+    val (chapter, offset) = holder.textOffsetAt(position) ?: return false
+    val hitUnit = unitsForChapter(chapter).firstOrNull { it.containsOffset(offset) } ?: return false
+    val contextUnits = DialogueCompanionPolicy.deduplicateSharedAudioUnits(
+        holder.visibleChapterIndices().flatMap { ch ->
+            holder.visiblePages(ch).flatMap { vp -> unitsIntersectingPage(ch, vp.page) }
+        }
+    )
+    onUnitTapped(hitUnit, contextUnits)
+    return true
+}
+
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawScrollDialogueCompanion(
+    holder: ScrollPaneHolder,
+    binding: DialogueCompanionUiBinding?,
+    palette: ReaderPalette
+) {
+    val active = binding?.takeIf { it.snapshot.showDottedUnderlines } ?: return
+    holder.visibleChapterIndices().forEach { chapter ->
+        val units = active.unitsForChapter(chapter)
+        if (units.isEmpty()) return@forEach
+        holder.visiblePages(chapter).forEach { vp ->
+            drawPageDialogueUnderlines(
+                page = vp.page,
+                origin = vp.origin,
+                units = units,
+                activeUnitId = active.snapshot.activeUnitId,
+                palette = palette,
+                clipTop = holder.contentTop,
+                clipBottom = holder.contentBottom
+            )
+        }
+    }
 }

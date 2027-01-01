@@ -767,6 +767,7 @@ fun ReaderScreen(
             )
             readerReady -> {
                 val paneEnabled = pageInputAllowed
+                val dialogueCompanion = rememberReaderDialogueCompanionBinding(bookId, state.currentChapterIndex, state.settings.pageMode, state.contentRevision, viewModel.contentController, contentVisible && readerResumed)
                 // 同一章正文只切一次句；点击只做下标查找，「仅对白」也复用这份结果。
                 val sentenceSessions = remember(bookId, state.contentRevision) {
                     mutableMapOf<Int, Pair<String, TapSentenceSession>>()
@@ -990,6 +991,7 @@ fun ReaderScreen(
                         },
                         onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
                         onArtPlaceholderClick = onArtPlaceholderClick,
+                        dialogueCompanion = dialogueCompanion,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -1036,6 +1038,7 @@ fun ReaderScreen(
                         onBoundary = viewModel::onBoundaryHit,
                         onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
                         onArtPlaceholderClick = onArtPlaceholderClick,
+                        dialogueCompanion = dialogueCompanion,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

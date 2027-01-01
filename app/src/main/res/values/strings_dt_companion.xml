@@ -1,0 +1,17 @@
+<resources>
+    <!-- Adaptive Dialogue Companion (paged auto-read / dotted tap / scroll reading line) -->
+    <string name="dt_companion_title">对白伴听</string>
+    <string name="dt_companion_picker_title">选择对白伴听模式</string>
+    <string name="dt_companion_picker_hint">翻页模式自动顺读本页对白，滚动模式自动启用可拖调纸墨阅读线；按句按需合成，绝不整章消耗额度。</string>
+    <string name="dt_companion_mode_off">关闭</string>
+    <string name="dt_companion_mode_off_desc">保持阅读页安静，不显示虚线或阅读线</string>
+    <string name="dt_companion_mode_tap_dotted">虚线点读</string>
+    <string name="dt_companion_mode_tap_dotted_desc">在可配音对白下显示淡虚线，轻点播放、再点停止</string>
+    <string name="dt_companion_mode_auto_paged">随页顺读</string>
+    <string name="dt_companion_mode_auto_paged_desc">翻到新页稍停后顺读本页对白，提前翻页立即取消</string>
+    <string name="dt_companion_mode_auto_scroll">阅读线跟读</string>
+    <string name="dt_companion_mode_auto_scroll_desc">滚动时启用极淡纸墨阅读线，对白越线后按序朗读</string>
+    <string name="dt_companion_mode_auto_subtitle_paged">随页顺读 · 滚动时显示「阅读线跟读」</string>
+    <string name="dt_companion_mode_auto_subtitle_scroll">阅读线跟读 · 翻页时显示「随页顺读」</string>
+    <string name="dt_companion_reading_line_handle_cd">拖动调整阅读线位置</string>
+</resources>
