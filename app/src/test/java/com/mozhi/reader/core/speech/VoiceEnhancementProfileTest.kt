@@ -133,6 +133,7 @@ class VoiceEnhancementProfileTest {
         val parsed = VoiceDspCurves.parseTagBlocklist("大笑, 嘶吼，抽泣、大笑;\n叹气；\r\n  whisper  , ")
         assertEquals(listOf("大笑", "嘶吼", "抽泣", "叹气", "whisper"), parsed)
         assertEquals(emptyList<String>(), VoiceDspCurves.parseTagBlocklist("  , ， \n "))
+        assertEquals(listOf("大笑", "Whisper"), VoiceDspCurves.parseTagBlocklist("[大笑], 大笑, Whisper, whisper, []"))
     }
 
     @Test

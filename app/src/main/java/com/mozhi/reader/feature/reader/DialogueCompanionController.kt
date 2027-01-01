@@ -20,6 +20,8 @@ import com.mozhi.reader.core.speech.TtsSettingsStore
 import com.mozhi.reader.core.speech.VoiceAudioEffectBinder
 import com.mozhi.reader.core.speech.withSystemVoiceId
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -53,13 +55,25 @@ internal class DialogueCompanionController(
     private val scope: CoroutineScope,
     private val speaker: DialogueCompanionSpeaker,
     private val policy: DialogueCompanionPolicy = DialogueCompanionPolicy(),
-    private val shouldYieldToListen: () -> Boolean = { false }
+    private val shouldYieldToListen: () -> Boolean = { false },
+    private var onBeforeTapPlay: () -> Unit = {}
 ) {
     private val _snapshot = MutableStateFlow(policy.snapshot())
     val snapshot: StateFlow<DialogueCompanionSnapshot> = _snapshot.asStateFlow()
 
     private var activeBookId: Long = -1L
     private var activeJob: Job? = null
+    @Volatile private var active: Boolean = true
+
+    fun setActive(enabled: Boolean) {
+        if (active == enabled) return
+        active = enabled
+        if (!enabled) cancelAll()
+    }
+
+    fun setOnBeforeTapPlay(callback: () -> Unit) {
+        onBeforeTapPlay = callback
+    }
 
     fun bindBook(bookId: Long) {
         if (activeBookId == bookId) return
@@ -87,7 +101,11 @@ internal class DialogueCompanionController(
     }
 
     fun onPageEntered(pageKey: String, unitsOnPage: List<CompanionDialogueUnit>) {
-        if (shouldYieldToListen()) return
+        if (!active) return
+        if (shouldYieldToListen()) {
+            if (_snapshot.value.playing || _snapshot.value.synthesizing || activeJob != null) cancelAll()
+            return
+        }
         dispatch(policy.onPageEntered(pageKey, unitsOnPage))
     }
 
@@ -96,12 +114,25 @@ internal class DialogueCompanionController(
         readingLineY: Float,
         atBottom: Boolean
     ) {
-        if (shouldYieldToListen()) return
+        if (!active) return
+        if (shouldYieldToListen()) {
+            if (_snapshot.value.playing || _snapshot.value.synthesizing || activeJob != null) cancelAll()
+            return
+        }
         dispatch(policy.onScrollEvaluated(visible, readingLineY, atBottom))
     }
 
     fun onUnitTapped(unit: CompanionDialogueUnit, contextUnits: List<CompanionDialogueUnit>) {
-        dispatch(policy.onUnitTapped(unit, contextUnits))
+        if (!active) return
+        if (shouldYieldToListen()) {
+            if (_snapshot.value.playing || _snapshot.value.synthesizing || activeJob != null) cancelAll()
+            return
+        }
+        val action = policy.onUnitTapped(unit, contextUnits)
+        if (action is DialogueCompanionAction.PlaySingle || action is DialogueCompanionAction.PlayQueueNow) {
+            onBeforeTapPlay()
+        }
+        dispatch(action)
     }
 
     fun onChapterChanged() {
@@ -147,6 +178,10 @@ internal class DialogueCompanionController(
     }
 
     private suspend fun runSingle(unit: CompanionDialogueUnit, generation: Long) {
+        if (!active || shouldYieldToListen()) {
+            cancelAll()
+            return
+        }
         playOne(unit, generation)
         if (policy.isGenerationCurrent(generation)) {
             policy.onUnitFinished(unit.id, generation)
@@ -156,18 +191,28 @@ internal class DialogueCompanionController(
 
     private suspend fun runQueue(generation: Long) {
         var next = policy.peekPendingQueue().firstOrNull()
+        var consecutiveFailures = 0
         while (next != null && policy.isGenerationCurrent(generation)) {
-            if (shouldYieldToListen()) {
+            if (!active || shouldYieldToListen()) {
                 cancelAll()
                 return
             }
             val current = next
             val ok = playOne(current, generation)
             if (!policy.isGenerationCurrent(generation)) return
+            consecutiveFailures = if (ok) 0 else consecutiveFailures + 1
+            if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                cancelAll()
+                return
+            }
             next = policy.onUnitFinished(current.id, generation)
             publish()
             if (!ok && next == null) break
         }
+    }
+
+    private companion object {
+        const val MAX_CONSECUTIVE_FAILURES = 2
     }
 
     private suspend fun playOne(unit: CompanionDialogueUnit, generation: Long): Boolean {
@@ -217,7 +262,8 @@ internal class AndroidDialogueCompanionSpeaker(
 ) : DialogueCompanionSpeaker {
     @Volatile private var player: MediaPlayer? = null
     private val voiceEffects = VoiceAudioEffectBinder()
-    @Volatile private var ownsSystemSpeech: Boolean = false
+    private val systemSpeechToken = AtomicLong(0L)
+    @Volatile private var activeSystemToken: Long = 0L
 
     override suspend fun playUnit(
         bookId: Long,
@@ -225,11 +271,16 @@ internal class AndroidDialogueCompanionSpeaker(
         shouldContinue: () -> Boolean,
         onPlaying: () -> Unit
     ): Boolean {
-        if (!shouldContinue()) return false
+        if (!shouldContinue() || listenEngine.isActive) return false
+        val theaterSettings = runCatching { theaterSettingsStore.current() }.getOrNull()
+        if (theaterSettings != null) {
+            ActiveNarrationStyle.current = theaterSettings.narrationStyle
+            ActiveTheaterVoicePrefs.syncFrom(theaterSettings)
+        }
         val prebuiltPath = unit.audioPath?.takeIf(String::isNotBlank)
         if (prebuiltPath != null) {
             val file = withContext(Dispatchers.IO) { File(prebuiltPath).takeIf(File::isFile) }
-            if (file != null && shouldContinue()) {
+            if (file != null && shouldContinue() && !listenEngine.isActive) {
                 return playFileAndWait(file, shouldContinue, onPlaying)
             }
         }
@@ -242,7 +293,8 @@ internal class AndroidDialogueCompanionSpeaker(
         }
         if (useSystem) {
             if (listenEngine.isActive) return false
-            ownsSystemSpeech = true
+            val token = systemSpeechToken.incrementAndGet()
+            activeSystemToken = token
             return try {
                 onPlaying()
                 val sysSettings = if (picked.engine == AudiobookEngine.SYSTEM) {
@@ -250,7 +302,7 @@ internal class AndroidDialogueCompanionSpeaker(
                 } else settings
                 systemTtsSpeaker.speak(unit.text, sysSettings)
             } finally {
-                ownsSystemSpeech = false
+                if (activeSystemToken == token) activeSystemToken = 0L
             }
         }
         val takeKey = SegmentVoiceTakeStore.tapKey(bookId, unit.chapterIndex, unit.text)
@@ -259,9 +311,7 @@ internal class AndroidDialogueCompanionSpeaker(
         else runCatching { takeStore.getSelectedIndex(takeKey) }.getOrDefault(savedTakes.lastIndex)
         val savedInstruction = savedTakes.getOrNull(savedIdx)?.instruction?.takeIf(String::isNotBlank)
             ?: unit.instruction?.takeIf(String::isNotBlank)
-        val theaterSettings = theaterSettingsStore.current()
-        ActiveNarrationStyle.current = theaterSettings.narrationStyle
-        ActiveTheaterVoicePrefs.syncFrom(theaterSettings)
+        val style = theaterSettings?.narrationStyle ?: ActiveNarrationStyle.current
         val speech = mediaService.synthesizeSpeech(
             bookId = bookId,
             text = unit.text,
@@ -270,23 +320,23 @@ internal class AndroidDialogueCompanionSpeaker(
             volume = settings.aiVolume.takeIf { it != 1f },
             pitch = settings.aiPitch.takeIf { it != 0 },
             emotion = unit.emotion,
-            instruction = PerformanceDirector.encodeWithStyle(savedInstruction, theaterSettings.narrationStyle),
-            beforePaidRequest = { shouldContinue() }
+            instruction = PerformanceDirector.encodeWithStyle(savedInstruction, style),
+            beforePaidRequest = { shouldContinue() && !listenEngine.isActive }
         )
-        if (!shouldContinue()) return false
+        if (!shouldContinue() || listenEngine.isActive) return false
         return playFileAndWait(File(speech.path), shouldContinue, onPlaying)
     }
 
     override fun stopImmediate() {
-        if (ownsSystemSpeech) {
-            ownsSystemSpeech = false
+        if (activeSystemToken != 0L) {
+            activeSystemToken = 0L
             systemTtsSpeaker.stop()
         }
         voiceEffects.release()
         player?.let { mp ->
             player = null
             mp.runCatching { stop() }
-            mp.release()
+            mp.runCatching { release() }
         }
     }
 
@@ -309,61 +359,59 @@ internal class AndroidDialogueCompanionSpeaker(
         )
         var attachedSession = 0
         var prepared = false
+        val released = AtomicBoolean(false)
+        fun releaseOnce(stopFirst: Boolean = false) {
+            if (!released.compareAndSet(false, true)) return
+            voiceEffects.release(attachedSession)
+            if (player === next) player = null
+            if (stopFirst) next.runCatching { stop() }
+            next.runCatching { release() }
+        }
         val watchdog = scope.launch {
             delay(PREPARE_TIMEOUT_MS)
             if (!prepared && continuation.isActive) {
-                voiceEffects.release(attachedSession)
-                if (player === next) player = null
-                next.runCatching { reset() }
-                next.release()
+                releaseOnce()
                 continuation.resume(false)
             }
         }
         next.setOnPreparedListener { mp ->
             prepared = true
             watchdog.cancel()
-            if (!shouldContinue() || !continuation.isActive) {
-                voiceEffects.release(attachedSession)
-                if (player === mp) player = null
-                mp.release()
+            if (player !== mp || !shouldContinue() || !continuation.isActive || released.get()) {
+                releaseOnce()
                 if (continuation.isActive) continuation.resume(false)
                 return@setOnPreparedListener
             }
             attachedSession = mp.audioSessionId
             voiceEffects.attach(attachedSession)
-            mp.start()
-            onPlaying()
+            runCatching { mp.start() }.onSuccess {
+                onPlaying()
+            }.onFailure {
+                releaseOnce()
+                if (continuation.isActive) continuation.resume(false)
+            }
         }
-        next.setOnCompletionListener { mp ->
+        next.setOnCompletionListener {
             watchdog.cancel()
-            voiceEffects.release(attachedSession)
-            if (player === mp) player = null
-            mp.release()
+            releaseOnce()
             if (continuation.isActive) continuation.resume(true)
         }
-        next.setOnErrorListener { mp, _, _ ->
+        next.setOnErrorListener { _, _, _ ->
             watchdog.cancel()
-            voiceEffects.release(attachedSession)
-            if (player === mp) player = null
-            mp.release()
+            releaseOnce()
             if (continuation.isActive) continuation.resume(false)
             true
         }
         continuation.invokeOnCancellation {
             watchdog.cancel()
-            voiceEffects.release(attachedSession)
-            if (player === next) player = null
-            next.runCatching { stop() }
-            next.release()
+            releaseOnce(stopFirst = true)
         }
         runCatching {
             next.setDataSource(file.absolutePath)
             next.prepareAsync()
         }.onFailure {
             watchdog.cancel()
-            voiceEffects.release(attachedSession)
-            if (player === next) player = null
-            next.release()
+            releaseOnce()
             if (continuation.isActive) continuation.resume(false)
         }
     }

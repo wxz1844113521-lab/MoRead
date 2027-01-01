@@ -195,18 +195,37 @@ internal fun RoleEditDialog(
 internal fun PlayGeneratedPreview(path: String?, onConsumed: () -> Unit) {
     val context = LocalContext.current
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    val voiceEffects = remember { com.mozhi.reader.core.speech.VoiceAudioEffectBinder() }
     LaunchedEffect(path) {
         if (!path.isNullOrBlank() && File(path).isFile) {
-            player?.release()
+            voiceEffects.release()
+            player?.runCatching { stop() }
+            player?.runCatching { release() }
             player = MediaPlayer.create(context, Uri.fromFile(File(path)))?.apply {
+                val session = audioSessionId
+                voiceEffects.attach(session)
                 setOnCompletionListener { completed ->
+                    voiceEffects.release(session)
                     completed.release()
                     if (player === completed) player = null
+                }
+                setOnErrorListener { failed, _, _ ->
+                    voiceEffects.release(session)
+                    failed.release()
+                    if (player === failed) player = null
+                    true
                 }
                 start()
             }
             onConsumed()
         }
     }
-    DisposableEffect(Unit) { onDispose { player?.release() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceEffects.release()
+            player?.runCatching { stop() }
+            player?.runCatching { release() }
+            player = null
+        }
+    }
 }

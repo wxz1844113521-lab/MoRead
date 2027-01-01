@@ -166,4 +166,36 @@ class DialogueTrackIntegrationTest {
         assertEquals("", ActiveVoiceDeliveryPrefs.current.bannedTagsRaw)
         assertTrue(ActiveVoiceDeliveryPrefs.current.fishFullWidthToHalfWidth)
     }
+
+    @Test
+    fun speechCacheKeyRespondsToBlocklistAndFishPunctuationWhilePreservingDefaultKey() {
+        ActiveTheaterVoicePrefs.reset()
+        fun fishKey() = com.mozhi.reader.ai.media.SpeechCacheKey.build(
+            providerId = 1L,
+            providerBaseUrl = "https://api.fish.audio/v1",
+            providerExtraJson = "{}",
+            modelId = 1L,
+            modelName = FishTtsModels.DRAMA_3,
+            modelExtraJson = "{}",
+            text = "好呀，明天见。",
+            voiceId = "v1",
+            speed = null,
+            volume = null,
+            pitch = null,
+            format = "mp3",
+            emotion = "开心",
+            instruction = null
+        )
+        val defaultKey = fishKey()
+        assertEquals("", ActiveVoiceDeliveryPrefs.cacheSignature(isFishProvider = true))
+
+        ActiveVoiceDeliveryPrefs.current = VoiceDeliveryPrefs(bannedTagsRaw = "轻笑", fishFullWidthToHalfWidth = true)
+        val bannedKey = fishKey()
+        assertTrue(defaultKey != bannedKey)
+
+        ActiveVoiceDeliveryPrefs.current = VoiceDeliveryPrefs(bannedTagsRaw = "", fishFullWidthToHalfWidth = false)
+        val fullWidthKey = fishKey()
+        assertTrue(defaultKey != fullWidthKey)
+        assertTrue(bannedKey != fullWidthKey)
+    }
 }

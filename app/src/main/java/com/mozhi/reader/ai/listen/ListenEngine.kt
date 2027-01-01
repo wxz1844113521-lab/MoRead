@@ -838,7 +838,7 @@ class ListenEngine @Inject constructor(
         )
         mediaPlayer.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
         var attachedSession = 0
-        mediaPlayer.setOnPreparedListener { attachedSession = it.audioSessionId; voiceEffects.attach(attachedSession); it.start() }
+        mediaPlayer.setOnPreparedListener { mp -> if (player !== mp || !continuation.isActive) mp.runCatching { release() } else { attachedSession = mp.audioSessionId; voiceEffects.attach(attachedSession); mp.start() } }
         mediaPlayer.setOnCompletionListener {
             voiceEffects.release(attachedSession); it.release()
             if (player === it) player = null

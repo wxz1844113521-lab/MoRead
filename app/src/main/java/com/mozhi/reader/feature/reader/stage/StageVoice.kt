@@ -80,9 +80,15 @@ internal class StageVoiceController(private val context: Context) {
             if (continuation.isActive) continuation.resume(ok)
         }
         media.setOnPreparedListener {
+            if (player !== it || !continuation.isActive || !resumed) {
+                it.runCatching { release() }
+                if (player === it) player = null
+                if (continuation.isActive) continuation.resume(false)
+                return@setOnPreparedListener
+            }
             attachedSession = it.audioSessionId
             voiceEffects.attach(attachedSession)
-            it.start()
+            it.runCatching { start() }.onFailure { finish(false) }
         }
         media.setOnCompletionListener { finish(true) }
         media.setOnErrorListener { _, _, _ -> finish(false); true }

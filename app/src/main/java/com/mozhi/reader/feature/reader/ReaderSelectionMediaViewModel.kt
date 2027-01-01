@@ -248,8 +248,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
 
     private fun launchQueue() {
         queueJob?.cancel()
-        player?.release()
-        player = null
+        voiceEffects.release(); player?.release(); player = null
         mutableState.value = mutableState.value.copy(
             readingPaused = false,
             hasReadingQueue = readingQueue != null
@@ -763,7 +762,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         stopAudio()
         mutableState.value = mutableState.value.copy(
             status = UiText.of(R.string.reader_speak_status_loading), isWorking = true)
-        play(file)
+        operationJob = viewModelScope.launch { runCatching { theaterSettingsStore.current() }; play(file) }
     }
 
     fun showSavedImage(image: IllustrationEntity) = images.showSaved(image)
@@ -788,8 +787,8 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         player = next
         var attachedSession = 0
         var isPrepared = false
-        next.setDataSource(file.absolutePath)
         next.setOnPreparedListener { prepared ->
+            if (player !== prepared) { prepared.runCatching { release() }; return@setOnPreparedListener }
             isPrepared = true; attachedSession = prepared.audioSessionId; voiceEffects.attach(attachedSession); prepared.start()
             mutableState.value = mutableState.value.copy(
                 status = UiText.of(R.string.reader_speak_status_reading_selection),
@@ -819,7 +818,11 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             }
             true
         }
-        next.prepareAsync()
+        runCatching { next.setDataSource(file.absolutePath); next.prepareAsync() }.onFailure {
+            voiceEffects.release(attachedSession); if (player === next) player = null; next.runCatching { release() }
+            mutableState.value = mutableState.value.copy(status = null, isWorking = false, isPlaying = false)
+            viewModelScope.launch { eventChannel.send(SelectionMediaEvent.Message(UiText.of(R.string.reader_speak_audio_unplayable))) }; return
+        }
         viewModelScope.launch {
             delay(MEDIA_PLAYER_PREPARE_TIMEOUT_MS)
             if (!isPrepared && player === next) {
@@ -845,8 +848,8 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             var attachedSession = 0
             var preparedAlready = false
             var watchdog: Job? = null
-            next.setDataSource(file.absolutePath)
             next.setOnPreparedListener { prepared ->
+                if (player !== prepared || !continuation.isActive) { prepared.runCatching { release() }; return@setOnPreparedListener }
                 preparedAlready = true; watchdog?.cancel(); attachedSession = prepared.audioSessionId; voiceEffects.attach(attachedSession); prepared.start()
                 mutableState.value = mutableState.value.copy(
                     status = UiText.of(R.string.reader_speak_status_reading),
@@ -877,7 +880,10 @@ class ReaderSelectionMediaViewModel @Inject constructor(
                     continuation.resume(false)
                 }
             }
-            next.prepareAsync()
+            runCatching { next.setDataSource(file.absolutePath); next.prepareAsync() }.onFailure {
+                watchdog?.cancel(); voiceEffects.release(attachedSession); if (player === next) player = null; next.runCatching { release() }
+                if (continuation.isActive) continuation.resume(false)
+            }
         }
     }
 

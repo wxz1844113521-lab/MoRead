@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Check
@@ -121,6 +124,8 @@ fun TheaterAmbientSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(top = 6.dp, bottom = 22.dp),
@@ -327,6 +332,8 @@ fun TheaterVoiceEnhancementSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(top = 6.dp, bottom = 22.dp),
@@ -438,7 +445,8 @@ fun TheaterVoiceEnhancementSheet(
                                 blocklistDraft = it
                                 savedNotice = false
                             },
-                            singleLine = true,
+                            singleLine = false,
+                            maxLines = 3,
                             placeholder = { Text(stringResource(R.string.dt_voice_blocklist_placeholder)) },
                             supportingText = { Text(stringResource(R.string.dt_voice_blocklist_hint)) },
                             modifier = Modifier.fillMaxWidth()

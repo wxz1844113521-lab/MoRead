@@ -45,8 +45,16 @@ class TheaterControlViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             settingsStore.settings.collect { latest ->
+                val dspChanged = ActiveTheaterVoicePrefs.profile != latest.voiceProfile ||
+                    ActiveTheaterVoicePrefs.loudnessLeveling != latest.voiceLoudnessLeveling
                 ActiveNarrationStyle.current = latest.narrationStyle
                 ActiveTheaterVoicePrefs.syncFrom(latest)
+                if (dspChanged) {
+                    VoiceAudioEffectBinder.notifyActivePrefsChanged(
+                        profile = latest.voiceProfile,
+                        loudnessLeveling = latest.voiceLoudnessLeveling
+                    )
+                }
             }
         }
     }

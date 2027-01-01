@@ -1,5 +1,6 @@
 package com.mozhi.reader.core.speech
 
+import android.media.audiofx.AudioEffect
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
@@ -164,22 +165,23 @@ class VoiceAudioEffectBinder {
                         )
                         eq.setBandLevel(band, level)
                     }
-                    eq.enabled = true
+                    if (eq.setEnabled(true) == AudioEffect.SUCCESS) appliedAny = true
                 } else {
                     val count = eq.numberOfBands.toInt()
                     for (idx in 0 until count) {
                         eq.setBandLevel(idx.toShort(), 0.toShort())
                     }
-                    eq.enabled = false
+                    eq.setEnabled(false)
+                    appliedAny = true
                 }
-                appliedAny = true
             }
         }
         legacyEnhancer?.let { enhancer ->
             runCatching {
                 enhancer.setTargetGain(params.targetGainMb)
-                enhancer.enabled = params.loudnessLeveling && params.targetGainMb > 0
-                appliedAny = true
+                val enable = params.loudnessLeveling && params.targetGainMb > 0
+                val status = enhancer.setEnabled(enable)
+                if (!enable || status == AudioEffect.SUCCESS) appliedAny = true
             }
         }
         return appliedAny
@@ -202,36 +204,50 @@ class VoiceAudioEffectBinder {
         private const val CHANNEL_COUNT = 2
         private const val BAND_COUNT = 5
 
-        fun create(sessionId: Int, params: VoiceDspParams): Any? = runCatching {
-            val preEq = buildPreEq(params)
-            val limiter = buildLimiter(params)
-            val cfg = DynamicsProcessing.Config.Builder(
-                DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                CHANNEL_COUNT,
-                true,
-                BAND_COUNT,
-                false,
-                0,
-                false,
-                0,
-                true
-            )
-                .setInputGainAllChannelsTo(params.totalInputGainDb)
-                .setPreEqAllChannelsTo(preEq)
-                .setLimiterAllChannelsTo(limiter)
-                .build()
-            DynamicsProcessing(0, sessionId, cfg).also { dp ->
-                dp.setEnabled(!params.isBypassed)
+        fun create(sessionId: Int, params: VoiceDspParams): Any? {
+            var created: DynamicsProcessing? = null
+            return try {
+                val preEq = buildPreEq(params)
+                val limiter = buildLimiter(params)
+                val cfg = DynamicsProcessing.Config.Builder(
+                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                    CHANNEL_COUNT,
+                    true,
+                    BAND_COUNT,
+                    false,
+                    0,
+                    false,
+                    0,
+                    true
+                )
+                    .setInputGainAllChannelsTo(params.totalInputGainDb)
+                    .setPreEqAllChannelsTo(preEq)
+                    .setLimiterAllChannelsTo(limiter)
+                    .build()
+                val dp = DynamicsProcessing(0, sessionId, cfg)
+                created = dp
+                val enable = !params.isBypassed
+                val status = dp.setEnabled(enable)
+                if (enable && status != AudioEffect.SUCCESS) {
+                    dp.runCatching { release() }
+                    null
+                } else {
+                    dp
+                }
+            } catch (_: Throwable) {
+                created?.runCatching { release() }
+                null
             }
-        }.getOrNull()
+        }
 
         fun apply(handle: Any, params: VoiceDspParams): Boolean = runCatching {
             val dp = handle as? DynamicsProcessing ?: return false
             dp.setInputGainAllChannelsTo(params.totalInputGainDb)
             dp.setPreEqAllChannelsTo(buildPreEq(params))
             dp.setLimiterAllChannelsTo(buildLimiter(params))
-            dp.setEnabled(!params.isBypassed)
-            true
+            val enable = !params.isBypassed
+            val status = dp.setEnabled(enable)
+            !enable || status == AudioEffect.SUCCESS
         }.getOrDefault(false)
 
         fun release(handle: Any) {

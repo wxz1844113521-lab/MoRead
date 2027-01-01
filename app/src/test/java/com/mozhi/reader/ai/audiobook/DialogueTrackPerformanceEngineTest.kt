@@ -138,8 +138,74 @@ class DialogueTrackPerformanceEngineTest {
     @Test
     fun fullWidthPunctuationConvertsCleanlyForTtsPayloadOnly() {
         val raw = "“好呀，明天见！”她（小声）说：【别忘了、带伞；真的？】‘嗯’。"
-        val expected = "\"好呀,明天见!\"她(小声)说:[别忘了,带伞;真的?]'嗯'."
+        val expected = "\"好呀,明天见!\"她（小声）说:【别忘了,带伞;真的?】'嗯'."
         assertEquals(expected, TtsDeliverySanitizer.fullWidthToHalfWidth(raw))
+        assertFalse(expected.contains("[别忘了"))
+        assertFalse(expected.contains("(小声)"))
+    }
+
+    @Test
+    fun halfWidthPunctuationPreservesRawAnchorsAndDeduplicatesSameOffsetTags() {
+        val line = "苹果、香蕉，明天见。"
+        val instruction = InlineVoiceEventCodec.encode(
+            "[style:THEATER]",
+            listOf(
+                InlineVoiceEvent("轻笑", "，", 1),
+                InlineVoiceEvent("微笑", "，", 1)
+            )
+        )
+        val s2 = PerformanceDirector.toFishStyledText(
+            text = line,
+            modelName = FishTtsModels.S2_1_PRO,
+            emotion = null,
+            instruction = instruction,
+            emotionMap = emptyMap()
+        )
+        assertEquals("苹果,香蕉[chuckle],明天见.", s2)
+
+        val quoted = "“你好，”她说。"
+        val quoteInstruction = InlineVoiceEventCodec.encode(
+            "[style:THEATER]",
+            listOf(InlineVoiceEvent("叹气", "”", 1))
+        )
+        val quoteOut = PerformanceDirector.toFishStyledText(
+            text = quoted,
+            modelName = FishTtsModels.DRAMA_3,
+            emotion = null,
+            instruction = quoteInstruction,
+            emotionMap = emptyMap()
+        )
+        assertEquals("\"你好,[叹气]\"她说.", quoteOut)
+    }
+
+    @Test
+    fun crossModelBannedTagsFilterSynonymsAndPrefixedFishTiers() {
+        assertEquals(FishModelTier.DRAMA_OR_S3, FishTtsModels.tier("fishaudio/drama-3"))
+        assertEquals(FishModelTier.LEGACY_S1, FishTtsModels.tier("fish-speech-1.5"))
+
+        ActiveVoiceDeliveryPrefs.current = VoiceDeliveryPrefs(bannedTagsRaw = "轻笑, laughs, fearful")
+        val banned = ActiveVoiceDeliveryPrefs.bannedTags()
+        val events = listOf(
+            InlineVoiceEvent("chuckle", "明天", 1),
+            InlineVoiceEvent("大笑", "哈哈", 1),
+            InlineVoiceEvent("叹气", "算了", 1)
+        )
+        assertEquals(listOf(InlineVoiceEvent("叹气", "算了", 1)), TtsDeliverySanitizer.filterEvents(events, banned))
+
+        val miniMax = MiniMaxSpeechPerformanceMapper.map(
+            emotion = "开心",
+            instruction = InlineVoiceEventCodec.encode("[style:THEATER]", events),
+            bannedTags = banned
+        )
+        val miniMaxOut = miniMax.applyToText("明天哈哈算了。", supportsInlineEvents = true)
+        assertFalse(miniMaxOut.contains("(chuckle)"))
+        assertFalse(miniMaxOut.contains("(laughs)"))
+        assertTrue(miniMaxOut.contains("(sigh)算了"))
+
+        assertEquals(
+            "neutral",
+            com.mozhi.reader.ai.client.EmotionDialectMapper.map("恐惧", null, com.mozhi.reader.ai.client.TtsEmotionDialect.MINIMAX)?.value
+        )
     }
 
     @Test
@@ -230,15 +296,19 @@ class DialogueTrackPerformanceEngineTest {
 
         var mimoStyle = ""
         var mimoSpoken = ""
+        val mimoInstruction = InlineVoiceEventCodec.encode(
+            "[style:THEATER] 语气轻柔",
+            listOf(InlineVoiceEvent("轻笑", "明天", 1), InlineVoiceEvent("未知自由标签", "好呀", 1))
+        )
         MimoTtsClient(provider("https://api.xiaomimimo.com/v1"), model("mimo-v2.5-tts", "/chat/completions"), "k", fakeHttp { req ->
             val messages = readBody(req)["messages"]!!.jsonArray
             mimoStyle = messages[0].jsonObject["content"]!!.jsonPrimitive.content
             mimoSpoken = messages[1].jsonObject["content"]!!.jsonPrimitive.content
             jsonReply(req, """{"choices":[{"message":{"audio":{"data":"$encodedAudio"}}}]}""")
-        }).synthesizeSpeech(line, "mimo_default", "wav", null, null, null, "开心", instruction)
+        }).synthesizeSpeech(line, "mimo_default", "wav", null, null, null, "开心", mimoInstruction)
         assertFalse(mimoStyle.contains("[events:"))
         assertFalse(mimoStyle.contains("[style:"))
-        assertEquals("(开心)好呀，(轻笑)明天见。", mimoSpoken)
+        assertEquals("好呀，(轻笑)明天见。", mimoSpoken)
 
         var elevenV2Text = ""
         ElevenLabsTtsClient(provider("https://api.elevenlabs.io/v1"), model("eleven_multilingual_v2"), "k", fakeHttp { req ->

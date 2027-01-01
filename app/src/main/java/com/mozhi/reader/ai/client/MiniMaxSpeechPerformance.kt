@@ -12,7 +12,8 @@ internal data class MiniMaxSpeechPerformance(
     val volumeMultiplier: Float = 1f,
     val pitchOffset: Int = 0,
     val pauseSeconds: Float? = null,
-    val inlineEvents: List<InlineVoiceEvent> = emptyList()
+    val inlineEvents: List<InlineVoiceEvent> = emptyList(),
+    val bannedTags: Set<String> = emptySet()
 ) {
     fun applyToText(text: String, supportsInlineEvents: Boolean = false): String {
         var processed = PerformanceDirector.sanitizeSpokenText(text)
@@ -20,6 +21,7 @@ internal data class MiniMaxSpeechPerformance(
             processed = InlineVoiceEventCodec.applyInlineEvents(processed, inlineEvents) { event ->
                 val mapped = TtsDeliverySanitizer.toMiniMax28Event(event.tag)
                     ?: return@applyInlineEvents null
+                if (TtsDeliverySanitizer.isTagBanned(mapped, bannedTags)) return@applyInlineEvents null
                 "($mapped)"
             }
         }
@@ -108,7 +110,8 @@ internal object MiniMaxSpeechPerformanceMapper {
             volumeMultiplier = scaledVolume.coerceIn(0.70f, 1.32f),
             pitchOffset = scaledPitch.coerceIn(-4, 4),
             pauseSeconds = PerformanceDirector.scaleMiniMaxPause(rawPause, style),
-            inlineEvents = inlineEvents
+            inlineEvents = inlineEvents,
+            bannedTags = bannedTags
         )
     }
 }

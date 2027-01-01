@@ -61,10 +61,13 @@ object FishTtsModels {
     val ALL: List<String> = listOf(DRAMA_3, S3_PRO, S2_1_PRO, S2_PRO, S1)
 
     fun tier(modelName: String): FishModelTier {
-        val normalized = modelName.trim().lowercase()
+        val normalized = modelName.trim().lowercase().substringAfterLast('/')
         return when {
             normalized.startsWith("drama-3") || normalized.startsWith("s3") -> FishModelTier.DRAMA_OR_S3
-            normalized == "s1" || normalized.startsWith("s1-") || normalized.startsWith("speech-") -> FishModelTier.LEGACY_S1
+            normalized == "s1" ||
+                normalized.startsWith("s1-") ||
+                normalized.startsWith("speech-") ||
+                normalized.contains("fish-speech-1") -> FishModelTier.LEGACY_S1
             else -> FishModelTier.S2
         }
     }
@@ -107,7 +110,7 @@ data class TtsSettings(
     val aiIsMimo: Boolean get() = aiProvider == TtsApiProvider.XIAOMI_MIMO
     val aiIsFish: Boolean get() = aiProvider == TtsApiProvider.FISH_AUDIO
     val aiIsElevenLabs: Boolean get() = aiProvider == TtsApiProvider.ELEVENLABS
-    val aiSupportsSpeed: Boolean get() = !aiIsElevenLabs || !aiModel.trim().equals("eleven_v3", ignoreCase = true)
+    val aiSupportsSpeed: Boolean get() = !aiIsElevenLabs || !aiModel.trim().lowercase().let { it.contains("v3") || it.contains("v4") }
     val aiSpeedRange: ClosedFloatingPointRange<Float> get() = if (aiIsElevenLabs) 0.7f..1.2f else 0.5f..2f
     val aiUsesStyleControls: Boolean get() = aiIsGemini || aiIsMimo
     val aiSupportsVolume: Boolean get() = aiUsesStyleControls || aiIsMiniMax || aiIsGmiCloud || aiIsFish

@@ -98,8 +98,25 @@ object InlineVoiceEventCodec {
         text: String,
         events: List<InlineVoiceEvent>,
         formatter: (InlineVoiceEvent) -> String?
+    ): String = applyInlineEventsTransformed(
+        text = text,
+        events = events,
+        textTransform = { it },
+        formatter = formatter
+    )
+
+    /**
+     * Resolves all event anchors strictly against the unmodified [text], deduplicates identical
+     * `(offset, marker)` insertions, and applies [textTransform] only to original text slices so
+     * punctuation normalization never shifts or conflates anchors.
+     */
+    fun applyInlineEventsTransformed(
+        text: String,
+        events: List<InlineVoiceEvent>,
+        textTransform: (String) -> String,
+        formatter: (InlineVoiceEvent) -> String?
     ): String {
-        if (text.isEmpty() || events.isEmpty()) return text
+        if (text.isEmpty() || events.isEmpty()) return textTransform(text)
         val insertions = mutableListOf<IndexedValue<Pair<Int, String>>>()
         events.forEachIndexed { order, rawEvent ->
             val event = rawEvent.normalized() ?: return@forEachIndexed
@@ -107,20 +124,22 @@ object InlineVoiceEventCodec {
             val offset = resolveInsertionOffset(text, event.before, event.occurrence) ?: return@forEachIndexed
             insertions += IndexedValue(order, offset to formatted)
         }
-        if (insertions.isEmpty()) return text
+        if (insertions.isEmpty()) return textTransform(text)
         // Sort by target offset ascending, keeping original declaration order on ties.
         insertions.sortWith(compareBy<IndexedValue<Pair<Int, String>>> { it.value.first }.thenBy { it.index })
-        return buildString(text.length + insertions.sumOf { it.value.second.length }) {
+        val seenAtOffset = mutableSetOf<Pair<Int, String>>()
+        val deduped = insertions.filter { entry -> seenAtOffset.add(entry.value) }
+        return buildString(text.length + deduped.sumOf { it.value.second.length }) {
             var cursor = 0
-            for (entry in insertions) {
+            for (entry in deduped) {
                 val (offset, marker) = entry.value
                 if (offset > cursor) {
-                    append(text, cursor, offset)
+                    append(textTransform(text.substring(cursor, offset)))
                     cursor = offset
                 }
                 append(marker)
             }
-            if (cursor < text.length) append(text, cursor, text.length)
+            if (cursor < text.length) append(textTransform(text.substring(cursor)))
         }
     }
 

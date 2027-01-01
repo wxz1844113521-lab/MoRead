@@ -40,7 +40,7 @@ internal class ElevenLabsTtsClient(
         fields["text"] = JsonPrimitive(formatSpokenText(text, emotion, instruction))
         fields["model_id"] = JsonPrimitive(model.modelName)
         val voiceSettings = (fields["voice_settings"] as? JsonObject).orEmpty().toMutableMap()
-        if (model.modelName.trim().equals("eleven_v3", ignoreCase = true)) {
+        if (supportsBracketTags(model.modelName)) {
             voiceSettings.remove("speed")
         } else {
             speed?.let { voiceSettings["speed"] = JsonPrimitive(it.coerceIn(0.7f, 1.2f)) }
@@ -69,6 +69,7 @@ internal class ElevenLabsTtsClient(
 
     private fun formatSpokenText(text: String, emotion: String?, instruction: String?): String {
         val cleanText = PerformanceDirector.sanitizeSpokenText(text)
+        require(cleanText.isNotBlank()) { "朗读文本不能为空" }
         if (!supportsBracketTags(model.modelName)) return cleanText
         val banned = ActiveVoiceDeliveryPrefs.bannedTags()
         val events = PerformanceDirector.decodeEvents(instruction, banned)
@@ -83,7 +84,7 @@ internal class ElevenLabsTtsClient(
             val mapped = TtsDeliverySanitizer.toElevenLabsV3Tag(event.tag) ?: return@applyInlineEvents null
             if (TtsDeliverySanitizer.isTagBanned(mapped, banned)) null else "[$mapped]"
         }
-        return leadingTag + body
+        return if (leadingTag.isNotEmpty() && !body.startsWith(leadingTag)) leadingTag + body else body
     }
 
     private fun supportsBracketTags(modelName: String): Boolean {

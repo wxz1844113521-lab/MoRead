@@ -91,6 +91,7 @@ object VoiceDspCurves {
     )
 
     private val TAG_SPLIT_REGEX = Regex("[,，、;；\\r\\n]+")
+    private val TAG_OUTER_BRACKETS = Regex("[\\[\\]()<>【】（）《》「」『』]+")
 
     fun eqBandsFor(profile: VoiceEnhancementProfile): List<VoiceEqBand> {
         val gains = when (profile) {
@@ -169,9 +170,14 @@ object VoiceDspCurves {
     /** Splits comma / Chinese comma / dunhao / semicolon / newline separated blocklist entries. */
     fun parseTagBlocklist(raw: String): List<String> {
         if (raw.isBlank()) return emptyList()
-        return raw.split(TAG_SPLIT_REGEX)
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .distinct()
+        val seenKeys = mutableSetOf<String>()
+        return buildList {
+            for (part in raw.split(TAG_SPLIT_REGEX)) {
+                val display = part.replace(TAG_OUTER_BRACKETS, " ").replace(Regex("\\s+"), " ").trim()
+                if (display.isEmpty()) continue
+                val key = display.lowercase(java.util.Locale.ROOT)
+                if (seenKeys.add(key)) add(display)
+            }
+        }
     }
 }

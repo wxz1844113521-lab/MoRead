@@ -36,13 +36,17 @@ class AudiobookScriptAgent @Inject constructor(
     private val audiobookRepository: AudiobookRepository,
     private val readerSettingsRepository: ReaderSettingsRepository,
     private val roleExtractor: AudiobookRoleExtractor,
-    private val agentLoop: AgentLoop
+    private val agentLoop: AgentLoop,
+    private val theaterSettingsStore: com.mozhi.reader.core.speech.TheaterSettingsStore
 ) {
     suspend fun generate(
         bookId: Long,
         chapterIndex: Int,
         useAi: Boolean
     ): AudiobookScriptResult {
+        val theaterSettings = theaterSettingsStore.current()
+        ActiveNarrationStyle.current = theaterSettings.narrationStyle
+        com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(theaterSettings)
         val chapter = libraryRepository.getChapters(bookId)
             .firstOrNull { it.chapterIndex == chapterIndex }
             ?: error("章节不存在")

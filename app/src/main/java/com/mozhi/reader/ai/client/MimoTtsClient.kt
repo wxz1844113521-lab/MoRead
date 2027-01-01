@@ -6,7 +6,6 @@ import com.mozhi.reader.ai.audiobook.PerformanceDirector
 import com.mozhi.reader.ai.audiobook.TtsDeliverySanitizer
 import com.mozhi.reader.core.database.entity.AiModelEntity
 import com.mozhi.reader.core.database.entity.AiProviderEntity
-import com.mozhi.reader.core.speech.NarrationStyle
 import java.util.Base64
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
@@ -84,18 +83,12 @@ internal class MimoTtsClient(
 
     private fun formatSpokenText(text: String, emotion: String?, instruction: String?): String {
         val cleanText = PerformanceDirector.sanitizeSpokenText(text)
+        require(cleanText.isNotBlank()) { "朗读文本不能为空" }
         val banned = ActiveVoiceDeliveryPrefs.bannedTags()
         val events = PerformanceDirector.decodeEvents(instruction, banned)
-        val styleMode = PerformanceDirector.decodeStyle(instruction)
-        val allowedEmotion = TtsDeliverySanitizer.filterTone(emotion, banned)
-            ?.takeIf { it != "中性" && it != "auto" }
-        val withEvents = InlineVoiceEventCodec.applyInlineEvents(cleanText, events) { event ->
-            "(${event.tag})"
-        }
-        return if (styleMode == NarrationStyle.THEATER && allowedEmotion != null) {
-            "($allowedEmotion)$withEvents"
-        } else {
-            withEvents
+        return InlineVoiceEventCodec.applyInlineEvents(cleanText, events) { event ->
+            val safe = TtsDeliverySanitizer.toMimoSafeEvent(event.tag) ?: return@applyInlineEvents null
+            if (TtsDeliverySanitizer.isTagBanned(safe, banned)) null else "($safe)"
         }
     }
 }

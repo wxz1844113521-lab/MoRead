@@ -24,6 +24,21 @@ object ActiveVoiceDeliveryPrefs {
         }
 
     fun bannedTags(): Set<String> = TtsDeliverySanitizer.parseBannedTags(ActiveTheaterVoicePrefs.ttsTagBlocklist)
+
+    /**
+     * Stable cache-key suffix capturing outbound delivery prefs that change synthesized audio.
+     * Returns empty string when defaults apply (empty blocklist + default Fish punctuation) so
+     * existing speech caches remain 100% valid.
+     */
+    fun cacheSignature(isFishProvider: Boolean): String {
+        val normalizedBans = bannedTags().sorted()
+        val fishHalfWidth = ActiveTheaterVoicePrefs.fishHalfwidthPunctuation
+        if (normalizedBans.isEmpty() && (!isFishProvider || fishHalfWidth)) return ""
+        return buildString {
+            append("v1|ban=").append(normalizedBans.joinToString(","))
+            if (isFishProvider) append("|fishHw=").append(fishHalfWidth)
+        }
+    }
 }
 
 /**
@@ -49,10 +64,6 @@ object TtsDeliverySanitizer {
         '”' to '"',
         '‘' to '\'',
         '’' to '\'',
-        '（' to '(',
-        '）' to ')',
-        '【' to '[',
-        '】' to ']',
         '、' to ','
     )
 
@@ -213,6 +224,62 @@ object TtsDeliverySanitizer {
         "cough" to "coughs"
     )
 
+    private val MIMO_SAFE_EVENTS = mapOf(
+        "轻笑" to "轻笑",
+        "微笑" to "轻笑",
+        "chuckle" to "轻笑",
+        "chuckles" to "轻笑",
+        "笑" to "轻笑",
+        "大笑" to "大笑",
+        "爆笑" to "大笑",
+        "laugh" to "大笑",
+        "laughs" to "大笑",
+        "laughing" to "大笑",
+        "叹气" to "叹气",
+        "轻叹" to "叹气",
+        "长叹" to "叹气",
+        "sigh" to "叹气",
+        "sighs" to "叹气",
+        "抽泣" to "抽泣",
+        "呜咽" to "抽泣",
+        "sob" to "抽泣",
+        "sobs" to "抽泣",
+        "喘息" to "喘息",
+        "喘气" to "喘息",
+        "pant" to "喘息",
+        "咳嗽" to "咳嗽",
+        "轻咳" to "咳嗽",
+        "cough" to "咳嗽",
+        "清嗓" to "清嗓",
+        "清嗓子" to "清嗓",
+        "clear throat" to "清嗓",
+        "clear-throat" to "清嗓",
+        "哈欠" to "哈欠",
+        "打哈欠" to "哈欠",
+        "yawn" to "哈欠",
+        "冷哼" to "冷哼",
+        "哼" to "冷哼",
+        "snort" to "冷哼",
+        "倒吸" to "倒吸气",
+        "抽气" to "倒吸气",
+        "gasp" to "倒吸气",
+        "咯咯笑" to "咯咯笑",
+        "giggle" to "咯咯笑"
+    )
+
+    private val EMOTION_DIALECT_ALIASES = mapOf(
+        "开心" to listOf("happy", "cheerful"),
+        "高兴" to listOf("happy", "cheerful"),
+        "悲伤" to listOf("sad"),
+        "愤怒" to listOf("angry"),
+        "生气" to listOf("angry"),
+        "恐惧" to listOf("scared", "fearful"),
+        "害怕" to listOf("scared", "fearful"),
+        "厌恶" to listOf("disgusted", "disgruntled"),
+        "惊讶" to listOf("surprised", "excited"),
+        "中性" to listOf("neutral", "general")
+    )
+
     val SAFE_FISH_S1_TAGS: Set<String> = setOf(
         "happy", "sad", "angry", "scared", "disgusted", "surprised", "neutral",
         "whispering", "excited", "calm", "soft", "laughing", "chuckle", "sigh",
@@ -220,13 +287,23 @@ object TtsDeliverySanitizer {
         "embarrassed", "confident", "worried", "relaxed"
     )
 
-    /** Parses comma/ideographic-comma/semicolon/newline separated banned tag terms. */
+    /** Parses comma/ideographic-comma/semicolon/newline separated banned tag terms with cross-model aliases. */
     fun parseBannedTags(raw: String?): Set<String> {
         if (raw.isNullOrBlank()) return emptySet()
-        return raw.split(BAN_SPLIT_REGEX)
+        val seeds = raw.split(BAN_SPLIT_REGEX)
             .map(::normalizeTagKey)
             .filter(String::isNotEmpty)
-            .toSet()
+        if (seeds.isEmpty()) return emptySet()
+        val expanded = LinkedHashSet<String>(seeds.size * 2)
+        for (term in seeds) {
+            expanded.add(term)
+            FISH_EVENT_EN[term]?.let(expanded::add)
+            MINIMAX_28_INTERJECTIONS[term]?.let(expanded::add)
+            ELEVENLABS_V3_TAGS[term]?.let(expanded::add)
+            MIMO_SAFE_EVENTS[term]?.let(expanded::add)
+            EMOTION_DIALECT_ALIASES[term]?.forEach(expanded::add)
+        }
+        return expanded
     }
 
     /** Checks whether a voice tag or tone matches the ban list (English case-insensitive). */
@@ -251,10 +328,7 @@ object TtsDeliverySanitizer {
         banned: Set<String> = ActiveVoiceDeliveryPrefs.bannedTags()
     ): List<InlineVoiceEvent> {
         if (events.isEmpty() || banned.isEmpty()) return events
-        return events.filterNot { event ->
-            isTagBanned(event.tag, banned) ||
-                toFishEnglishTag(event.tag)?.let { isTagBanned(it, banned) } == true
-        }
+        return events.filterNot { event -> isTagOrCanonicalBanned(event.tag, banned) }
     }
 
     /** Filters banned tag labels from a list of outbound control tags. */
@@ -275,8 +349,17 @@ object TtsDeliverySanitizer {
         return if (isTagOrCanonicalBanned(clean, banned)) null else clean
     }
 
-    private fun isTagOrCanonicalBanned(tag: String, banned: Set<String>): Boolean =
-        isTagBanned(tag, banned) || toFishEnglishTag(tag)?.let { isTagBanned(it, banned) } == true
+    private fun isTagOrCanonicalBanned(tag: String, banned: Set<String>): Boolean {
+        if (isTagBanned(tag, banned)) return true
+        val key = normalizeTagKey(tag)
+        if (key.isEmpty()) return false
+        if (FISH_EVENT_EN[key]?.let { isTagBanned(it, banned) } == true) return true
+        if (MINIMAX_28_INTERJECTIONS[key]?.let { isTagBanned(it, banned) } == true) return true
+        if (ELEVENLABS_V3_TAGS[key]?.let { isTagBanned(it, banned) } == true) return true
+        if (MIMO_SAFE_EVENTS[key]?.let { isTagBanned(it, banned) } == true) return true
+        if (EMOTION_DIALECT_ALIASES[key]?.any { isTagBanned(it, banned) } == true) return true
+        return false
+    }
 
     /**
      * Converts common full-width Chinese punctuation into half-width ASCII equivalents.
@@ -322,6 +405,13 @@ object TtsDeliverySanitizer {
         ELEVENLABS_V3_TAGS[key]?.let { return it }
         if (key.matches(ASCII_WORD_REGEX)) return key
         return null
+    }
+
+    /** Maps an inline event label to a safe MiMo paralinguistic cue, or null if unsupported. */
+    fun toMimoSafeEvent(rawTag: String): String? {
+        val key = normalizeTagKey(rawTag)
+        if (key.isEmpty()) return null
+        return MIMO_SAFE_EVENTS[key]
     }
 
     /** Returns true when a normalized Fish S1 English tag is inside the safe whitelist. */

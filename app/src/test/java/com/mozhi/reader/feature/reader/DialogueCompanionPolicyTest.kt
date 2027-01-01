@@ -377,4 +377,117 @@ class DialogueCompanionPolicyTest {
             0.0001f
         )
     }
+
+    @Test
+    fun `cross chapter scroll orders earlier chapter first and skips replaying completed paged continuation`() {
+        val policy = DialogueCompanionPolicy()
+        policy.onSettingsChanged(DialogueCompanionMode.AUTO_FOLLOW, PageMode.SCROLL, 0.45f)
+
+        val ch1End = unit("c1", 4200, 4210, "「第一章末尾。」", chapter = 1)
+        val ch2Start = unit("c2", 12, 22, "「第二章开头。」", chapter = 2)
+        val crossAction = policy.onScrollEvaluated(
+            visible = listOf(
+                CompanionVisibleDialogue(ch2Start, 350f, 390f),
+                CompanionVisibleDialogue(ch1End, 200f, 240f)
+            ),
+            readingLineY = 450f,
+            atBottom = false
+        )
+        assertTrue(crossAction is DialogueCompanionAction.PlayQueueNow)
+        assertEquals(
+            listOf("ch1:4200-4210", "ch2:12-22"),
+            (crossAction as DialogueCompanionAction.PlayQueueNow).queue.map { it.id }
+        )
+
+        // Paged cross-page continuation should not replay the already-finished unit on the next page.
+        val paged = DialogueCompanionPolicy(pageDebounceMs = 320L)
+        paged.onSettingsChanged(DialogueCompanionMode.AUTO_FOLLOW, PageMode.PAGINATED)
+        val longLine = unit("long", 100, 180, "「跨页的长对白。」", chapter = 0)
+        val nextLine = unit("next", 200, 220, "「下一页新对白。」", chapter = 0)
+        val p1 = paged.onPageEntered("0:0:0", listOf(longLine)) as DialogueCompanionAction.SchedulePageAutoPlay
+        paged.onUnitStarted("ch0:100-180", p1.generation, isSynthesizing = false)
+        assertNull(paged.onUnitFinished("ch0:100-180", p1.generation))
+
+        val p2 = paged.onPageEntered("0:1:140", listOf(longLine, nextLine)) as DialogueCompanionAction.SchedulePageAutoPlay
+        assertEquals(listOf("ch0:200-220"), p2.queue.map { it.id })
+    }
+
+    @Test
+    fun `controller enforces active gate circuit breaker and tap stop callback`() = runTest {
+        var failAll = true
+        val failingSpeaker = object : DialogueCompanionSpeaker {
+            val attempts = mutableListOf<String>()
+            override suspend fun playUnit(
+                bookId: Long,
+                unit: CompanionDialogueUnit,
+                shouldContinue: () -> Boolean,
+                onPlaying: () -> Unit
+            ): Boolean {
+                attempts += unit.id
+                return !failAll
+            }
+            override fun stopImmediate() = Unit
+        }
+        var stoppedOtherSpeech = 0
+        val controller = DialogueCompanionController(
+            scope = this,
+            speaker = failingSpeaker,
+            policy = DialogueCompanionPolicy(pageDebounceMs = 100L),
+            onBeforeTapPlay = { stoppedOtherSpeech += 1 }
+        )
+        controller.bindBook(1L)
+        controller.updateSettings(DialogueCompanionMode.AUTO_FOLLOW, PageMode.PAGINATED, 0.45f)
+
+        // Inactive gate blocks scheduling completely.
+        controller.setActive(false)
+        controller.onPageEntered("0:0:0", listOf(unit("a", 0, 5, "「一」")))
+        advanceTimeBy(200L)
+        runCurrent()
+        assertTrue(failingSpeaker.attempts.isEmpty())
+
+        // Re-enable active gate: 3-item queue trips circuit breaker after 2 consecutive failures.
+        controller.setActive(true)
+        controller.onPageEntered(
+            "0:1:10",
+            listOf(unit("a", 10, 15, "「一」"), unit("b", 20, 25, "「二」"), unit("c", 30, 35, "「三」"))
+        )
+        advanceTimeBy(150L)
+        runCurrent()
+        assertEquals(2, failingSpeaker.attempts.size)
+
+        // Tap invokes onBeforeTapPlay callback to silence overlapping tap-to-speak audio.
+        failAll = false
+        controller.onUnitTapped(unit("tap", 40, 46, "「点读」"), listOf(unit("tap", 40, 46, "「点读」")))
+        runCurrent()
+        assertEquals(1, stoppedOtherSpeech)
+    }
+
+    @Test
+    fun `explicit narrator segment is never reclaimed by rule fallback and rangeMapper remaps offsets`() {
+        val body = "标题「引用」与「对话」"
+        val roles = listOf(
+            AudiobookRoleEntity(id = 1L, bookId = 1L, name = "旁白", kind = AudiobookRoleKind.NARRATOR.name),
+            AudiobookRoleEntity(id = 2L, bookId = 1L, name = "林晚", kind = AudiobookRoleKind.CHARACTER.name)
+        )
+        val segments = listOf(
+            AudiobookSegmentEntity(id = 1L, bookId = 1L, chapterIndex = 0, startCharOffset = 2, endCharOffset = 6, roleId = 1L),
+            AudiobookSegmentEntity(id = 2L, bookId = 1L, chapterIndex = 0, startCharOffset = 7, endCharOffset = 11, roleId = 2L)
+        )
+        val ruleFallback = listOf(
+            DraftAudiobookSegment(2, 6, "对白", AudiobookSegmentKind.DIALOGUE, 0.9f),
+            DraftAudiobookSegment(7, 11, "林晚", AudiobookSegmentKind.DIALOGUE, 0.9f)
+        )
+        val units = DialogueCompanionPolicy.buildChapterDialogueUnits(
+            chapterIndex = 0,
+            body = body,
+            segments = segments,
+            roles = roles,
+            ruleSegments = ruleFallback,
+            rangeMapper = { s, e -> if (s == 7 && e == 11) 8 until 12 else s until e }
+        )
+        assertEquals(1, units.size)
+        assertEquals("林晚", units.single().speaker)
+        assertEquals(8, units.single().startOffset)
+        assertEquals(12, units.single().endOffset)
+    }
 }

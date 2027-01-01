@@ -77,6 +77,9 @@ internal fun rememberReaderDialogueCompanionBinding(
     contentRevision: Int,
     controller: ReaderContentController,
     active: Boolean,
+    externalSpeechActive: Boolean = false,
+    onBeforeTapPlay: () -> Unit = {},
+    onCompanionSpeechChanged: (Boolean) -> Unit = {},
     viewModel: DialogueCompanionViewModel = hiltViewModel()
 ): DialogueCompanionUiBinding {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -84,21 +87,37 @@ internal fun rememberReaderDialogueCompanionBinding(
     val chapterUnits by viewModel.chapterUnits.collectAsStateWithLifecycle()
     val latestController by rememberUpdatedState(controller)
     val latestSettings by rememberUpdatedState(settings)
+    val latestOnBeforeTapPlay by rememberUpdatedState(onBeforeTapPlay)
+    val latestOnSpeechChanged by rememberUpdatedState(onCompanionSpeechChanged)
 
     LaunchedEffect(bookId) { viewModel.bindBook(bookId) }
     LaunchedEffect(settings.mode, pageMode, settings.scrollLineFraction) {
         viewModel.syncState(settings.mode, pageMode, settings.scrollLineFraction)
     }
-    LaunchedEffect(chapterIndex) { viewModel.onChapterChanged() }
     LaunchedEffect(bookId, chapterIndex, contentRevision, settings.mode) {
         if (settings.mode != DialogueCompanionMode.OFF) {
             latestController.chapterBody(chapterIndex)?.let { body ->
-                viewModel.ensureChapterUnits(bookId, chapterIndex, body)
+                viewModel.ensureChapterUnits(
+                    bookId = bookId,
+                    chapterIndex = chapterIndex,
+                    body = body,
+                    source = latestController.chapterSource(chapterIndex)
+                )
             }
         }
     }
-    LaunchedEffect(active) { if (!active) viewModel.cancelAll() }
-    DisposableEffect(viewModel) { onDispose { viewModel.cancelAll() } }
+    LaunchedEffect(active) { viewModel.setActive(active) }
+    LaunchedEffect(externalSpeechActive) { if (externalSpeechActive) viewModel.cancelAll() }
+    LaunchedEffect(snapshot.playing, snapshot.synthesizing) {
+        latestOnSpeechChanged(snapshot.playing || snapshot.synthesizing)
+    }
+    DisposableEffect(viewModel) {
+        viewModel.setOnBeforeTapPlay { latestOnBeforeTapPlay() }
+        onDispose {
+            latestOnSpeechChanged(false)
+            viewModel.cancelAll()
+        }
+    }
 
     return remember(snapshot, chapterUnits, bookId, viewModel) {
         DialogueCompanionUiBinding(
@@ -107,7 +126,12 @@ internal fun rememberReaderDialogueCompanionBinding(
             onEnsureChapter = { ch ->
                 if (latestSettings.mode != DialogueCompanionMode.OFF) {
                     latestController.chapterBody(ch)?.let { body ->
-                        viewModel.ensureChapterUnits(bookId, ch, body)
+                        viewModel.ensureChapterUnits(
+                            bookId = bookId,
+                            chapterIndex = ch,
+                            body = body,
+                            source = latestController.chapterSource(ch)
+                        )
                     }
                 }
             },
@@ -209,7 +233,6 @@ internal fun DialogueReadingLineOverlay(
     var recentlyAdjusted by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(fraction) }
     val handleCd = stringResource(R.string.dt_companion_reading_line_handle_cd)
-    val latestOnPreview by rememberUpdatedState(onPreview)
     val latestOnPersist by rememberUpdatedState(onPersist)
 
     LaunchedEffect(fraction, dragging) {
@@ -265,7 +288,7 @@ internal fun DialogueReadingLineOverlay(
                         },
                         onDragCancel = {
                             dragging = false
-                            latestOnPersist(dragFraction)
+                            dragFraction = fraction
                         },
                         onDragEnd = {
                             dragging = false
@@ -277,7 +300,6 @@ internal fun DialogueReadingLineOverlay(
                                 dragFraction + dragAmount / containerHeight.coerceAtLeast(1)
                             )
                             dragFraction = next
-                            latestOnPreview(next)
                         }
                     )
                 }

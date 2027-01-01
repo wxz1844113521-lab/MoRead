@@ -120,42 +120,51 @@ internal fun ScrollPaneDialogueCompanionEffect(
     val fraction = activeBinding.snapshot.scrollLineFraction
     val latestBinding by androidx.compose.runtime.rememberUpdatedState(activeBinding)
     val unitsKey = activeBinding.chapterUnits
-    LaunchedEffect(mode, pageMode, fraction, holder.anchorY, frameTick, unitsKey) {
+    val latestFrameTick by androidx.compose.runtime.rememberUpdatedState(frameTick)
+    LaunchedEffect(mode, pageMode, fraction, unitsKey) {
         if (mode == com.mozhi.reader.core.speech.DialogueCompanionMode.OFF) return@LaunchedEffect
-        val chapters = holder.visibleChapterIndices()
-        chapters.forEach(latestBinding.onEnsureChapter)
-        if (!latestBinding.snapshot.showReadingLine) return@LaunchedEffect
-        val lineY = holder.viewHeight * fraction
-        val visible = mutableListOf<CompanionVisibleDialogue>()
-        chapters.forEach { chapter ->
-            val units = latestBinding.unitsForChapter(chapter)
-            if (units.isEmpty()) return@forEach
-            holder.visiblePages(chapter).forEach { vPage ->
-                val pageStart = vPage.page.chapterPosition
-                val pageEnd = pageStart + vPage.page.charLength
-                if (vPage.page.charLength <= 0) return@forEach
-                units.forEach { unit ->
-                    if (unit.endOffset <= pageStart || unit.startOffset >= pageEnd) return@forEach
-                    var minTop = Float.POSITIVE_INFINITY
-                    var maxBottom = Float.NEGATIVE_INFINITY
-                    unit.spanRanges.forEach { range ->
-                        vPage.page.selectionRects(range).forEach { raw ->
-                            val rect = vPage.page.frameToPhysical(raw)
-                            val top = vPage.origin.y + rect.top
-                            val bottom = vPage.origin.y + rect.bottom
-                            if (bottom > holder.contentTop && top < holder.contentBottom) {
-                                if (top < minTop) minTop = top
-                                if (bottom > maxBottom) maxBottom = bottom
+        var lastChapters: List<Int> = emptyList()
+        androidx.compose.runtime.snapshotFlow { holder.anchorY to latestFrameTick }
+            .collect {
+                val chapters = holder.visibleChapterIndices()
+                if (chapters != lastChapters) {
+                    lastChapters = chapters
+                    chapters.forEach(latestBinding.onEnsureChapter)
+                }
+                if (!latestBinding.snapshot.showReadingLine) return@collect
+                val lineY = holder.viewHeight * fraction
+                val visible = mutableListOf<CompanionVisibleDialogue>()
+                chapters.forEach { chapter ->
+                    val units = latestBinding.unitsForChapter(chapter)
+                    if (units.isEmpty()) return@forEach
+                    holder.visibleViewportPages(chapter).forEach { vPage ->
+                        val pageStart = vPage.page.chapterPosition
+                        val pageEnd = pageStart + vPage.page.charLength
+                        if (vPage.page.charLength <= 0) return@forEach
+                        units.forEach { unit ->
+                            if (unit.endOffset <= pageStart || unit.startOffset >= pageEnd) return@forEach
+                            var minTop = Float.POSITIVE_INFINITY
+                            var maxBottom = Float.NEGATIVE_INFINITY
+                            unit.spanRanges.forEach { range ->
+                                vPage.page.selectionRects(range).forEach { raw ->
+                                    val rect = vPage.page.frameToPhysical(raw)
+                                    val top = vPage.origin.y + rect.top
+                                    val bottom = vPage.origin.y + rect.bottom
+                                    if (bottom > holder.contentTop && top < holder.contentBottom) {
+                                        if (top < minTop) minTop = top
+                                        if (bottom > maxBottom) maxBottom = bottom
+                                    }
+                                }
+                            }
+                            if (minTop.isFinite() && maxBottom.isFinite()) {
+                                visible += CompanionVisibleDialogue(unit, minTop, maxBottom)
                             }
                         }
                     }
-                    if (minTop.isFinite() && maxBottom.isFinite()) {
-                        visible += CompanionVisibleDialogue(unit, minTop, maxBottom)
-                    }
                 }
+                latestBinding.onScrollEvaluated(visible, lineY, holder.isAtScrollBottom())
+                kotlinx.coroutines.delay(65L)
             }
-        }
-        latestBinding.onScrollEvaluated(visible, lineY, holder.isAtScrollBottom())
     }
 }
 
@@ -168,7 +177,7 @@ internal fun DialogueCompanionUiBinding.hitTestAndTapScroll(
     val hitUnit = unitsForChapter(chapter).firstOrNull { it.containsOffset(offset) } ?: return false
     val contextUnits = DialogueCompanionPolicy.deduplicateSharedAudioUnits(
         holder.visibleChapterIndices().flatMap { ch ->
-            holder.visiblePages(ch).flatMap { vp -> unitsIntersectingPage(ch, vp.page) }
+            holder.visibleViewportPages(ch).flatMap { vp -> unitsIntersectingPage(ch, vp.page) }
         }
     )
     onUnitTapped(hitUnit, contextUnits)
@@ -184,7 +193,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawScrollDialogue
     holder.visibleChapterIndices().forEach { chapter ->
         val units = active.unitsForChapter(chapter)
         if (units.isEmpty()) return@forEach
-        holder.visiblePages(chapter).forEach { vp ->
+        holder.visibleViewportPages(chapter).forEach { vp ->
             drawPageDialogueUnderlines(
                 page = vp.page,
                 origin = vp.origin,

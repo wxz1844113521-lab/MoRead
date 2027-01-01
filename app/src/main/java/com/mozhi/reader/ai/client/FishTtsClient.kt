@@ -58,14 +58,17 @@ internal class FishTtsClient(
         })
     }
 
-    private fun styledText(text: String, emotion: String?, instruction: String?): String =
-        PerformanceDirector.toFishStyledText(
-            text = text,
+    private fun styledText(text: String, emotion: String?, instruction: String?): String {
+        val cleanText = PerformanceDirector.sanitizeSpokenText(text)
+        require(cleanText.isNotBlank()) { "朗读文本不能为空" }
+        return PerformanceDirector.toFishStyledText(
+            text = cleanText,
             modelName = model.modelName,
             emotion = emotion,
             instruction = instruction,
             emotionMap = EMOTIONS
         )
+    }
 
     private companion object {
         val EMOTIONS = mapOf("开心" to "happy", "悲伤" to "sad", "愤怒" to "angry",

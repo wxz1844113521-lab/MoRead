@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,7 +41,8 @@ fun TheaterListenBottomRows(
     activeAmbientScene: TheaterAmbientScene,
     onStyleChange: (NarrationStyle) -> Unit,
     onOpenAmbient: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenVoiceTone: (() -> Unit)? = null
 ) {
     val palette = rememberListenPlayerPalette()
     Column(
@@ -91,6 +93,59 @@ fun TheaterListenBottomRows(
                             onClick = { onStyleChange(NarrationStyle.THEATER) }
                         )
                     }
+                }
+            }
+        }
+
+        // Single-line voice tonal polish entry when wired by the host player.
+        if (onOpenVoiceTone != null) {
+            val voiceText = voiceEnhancementSummary(settings)
+            val voiceColored = settings.voiceProfile != com.mozhi.reader.core.speech.VoiceEnhancementProfile.ORIGINAL
+            Surface(
+                onClick = onOpenVoiceTone,
+                shape = RoundedCornerShape(14.dp),
+                color = palette.cardBg,
+                border = BorderStroke(
+                    0.8.dp,
+                    if (voiceColored) palette.accentGoldBorder else palette.cardBorder
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Tune,
+                        contentDescription = null,
+                        tint = if (voiceColored) palette.accentGoldText else palette.inkMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.dt_voice_row_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.ink.copy(alpha = 0.86f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = voiceText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (voiceColored) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (voiceColored) palette.accentGoldText else palette.inkSubtle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = palette.inkSubtle,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }

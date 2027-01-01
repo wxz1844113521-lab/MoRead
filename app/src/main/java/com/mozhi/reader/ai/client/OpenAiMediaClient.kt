@@ -323,7 +323,8 @@ class OpenAiMediaClient(
         emotion: String? = null,
         instruction: String? = null
     ): SynthesizedSpeech {
-        require(text.isNotBlank()) { "朗读文本不能为空" }
+        val cleanInput = PerformanceDirector.sanitizeSpokenText(text)
+        require(cleanInput.isNotBlank()) { "朗读文本不能为空" }
         if (ttsProvider == TtsApiProvider.ELEVENLABS ||
             (ttsProvider == null && provider.baseUrl.toHttpUrlOrNull()?.host == "api.elevenlabs.io")) {
             return ElevenLabsTtsClient(provider, model, apiKey, httpClient)

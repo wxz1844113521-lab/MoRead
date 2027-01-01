@@ -65,30 +65,32 @@ object PerformanceDirector {
     ): List<String> {
         val style = decodeStyle(instruction)
         val cleanCue = stripStylePrefix(instruction)
+        val cueAllowed = cleanCue.isNotBlank() && !TtsDeliverySanitizer.isTagBanned(cleanCue, bannedTags)
         val allowedEmotion = TtsDeliverySanitizer.filterTone(emotion, bannedTags)
+        val effectiveEmotion = allowedEmotion?.takeIf { it != "中性" && it != "auto" }
         if (legacyModel) {
             val legacyTags = buildList {
                 allowedEmotion?.let { emotionMap[it] }?.let(::add)
-                inferFishEmotionKeyword(cleanCue)?.let(::add)
+                if (cueAllowed) inferFishEmotionKeyword(cleanCue)?.let(::add)
             }.distinct().filter { it in TtsDeliverySanitizer.SAFE_FISH_S1_TAGS }
             return TtsDeliverySanitizer.filterTags(legacyTags, bannedTags).take(2)
         }
         val mapped = buildList {
-            allowedEmotion?.takeIf { it != "中性" }?.let { raw ->
+            effectiveEmotion?.let { raw ->
                 add(emotionMap[raw] ?: cleanTag(raw))
             }
-            if (cleanCue.isNotBlank() && !TtsDeliverySanitizer.isTagBanned(cleanCue, bannedTags)) {
+            if (cueAllowed) {
                 val cues = translateSemanticCuesForFish(cleanCue, style)
                 if (cues.isNotEmpty()) {
                     addAll(cues)
                 } else {
                     add(cleanTag(cleanCue).take(60))
                 }
-            } else if (style == NarrationStyle.THEATER && allowedEmotion == null && cleanCue.isBlank()) {
+                if (style == NarrationStyle.THEATER && cleanCue.containsAny("停顿", "稍停", "沉默", "半拍", "慢")) {
+                    add("short pause")
+                }
+            } else if (style == NarrationStyle.THEATER && effectiveEmotion == null && cleanCue.isBlank()) {
                 add("expressive")
-            }
-            if (style == NarrationStyle.THEATER && cleanCue.containsAny("停顿", "稍停", "沉默", "半拍", "慢")) {
-                add("short pause")
             }
         }.filter(String::isNotBlank).distinct()
         val filtered = TtsDeliverySanitizer.filterTags(mapped, bannedTags)
@@ -130,9 +132,10 @@ object PerformanceDirector {
                     val tag = if (convertFullWidth) TtsDeliverySanitizer.fullWidthToHalfWidth(event.tag) else event.tag
                     "[${cleanTag(tag)}]"
                 }
-                if (toneTags.isEmpty()) body
+                val filteredLeading = toneTags.filterNot { body.startsWith("[$it]") }
+                if (filteredLeading.isEmpty()) body
                 else {
-                    val prefix = toneTags.joinToString("") { "[$it]" }
+                    val prefix = filteredLeading.joinToString("") { "[$it]" }
                     val separator = if (events.isNotEmpty() && body.isNotEmpty()) " " else ""
                     "$prefix$separator$body"
                 }
@@ -144,8 +147,11 @@ object PerformanceDirector {
                     val clean = mapped.replace(Regex("[\\[\\]()]"), " ").trim()
                     if (clean.isEmpty() || TtsDeliverySanitizer.isTagBanned(clean, bannedTags)) null else "[$clean]"
                 }
-                if (leadingTags.isEmpty()) body
-                else leadingTags.joinToString("") { tag -> "[${tag.replace(Regex("[\\[\\]()]"), " ").trim()}]" } + body
+                val filteredLeading = leadingTags
+                    .map { it.replace(Regex("[\\[\\]()]"), " ").trim() }
+                    .filter { it.isNotEmpty() && !body.startsWith("[$it]") }
+                if (filteredLeading.isEmpty()) body
+                else filteredLeading.joinToString("") { "[$it]" } + body
             }
             FishModelTier.LEGACY_S1 -> {
                 val leadingTags = toFishTags(emotion, instruction, legacyModel = true, emotionMap, bannedTags)
@@ -153,8 +159,11 @@ object PerformanceDirector {
                     val safe = TtsDeliverySanitizer.toSafeFishS1Tag(event.tag) ?: return@applyInlineEventsWithPunctuation null
                     if (TtsDeliverySanitizer.isTagBanned(safe, bannedTags)) null else "($safe)"
                 }
-                if (leadingTags.isEmpty()) body
-                else leadingTags.joinToString("") { tag -> "(${tag.replace(Regex("[\\[\\]()]"), " ").trim()})" } + body
+                val filteredLeading = leadingTags
+                    .map { it.replace(Regex("[\\[\\]()]"), " ").trim() }
+                    .filter { it.isNotEmpty() && !body.startsWith("($it)") }
+                if (filteredLeading.isEmpty()) body
+                else filteredLeading.joinToString("") { "($it)" } + body
             }
         }
     }
@@ -228,19 +237,17 @@ object PerformanceDirector {
         convertFullWidth: Boolean,
         formatter: (InlineVoiceEvent) -> String?
     ): String {
-        val base = if (events.isEmpty()) {
-            return if (convertFullWidth) TtsDeliverySanitizer.fullWidthToHalfWidth(cleanText) else cleanText
-        } else cleanText
-        if (!convertFullWidth) {
-            return InlineVoiceEventCodec.applyInlineEvents(base, events, formatter)
+        val transform: (String) -> String = if (convertFullWidth) {
+            TtsDeliverySanitizer::fullWidthToHalfWidth
+        } else {
+            { it }
         }
-        // Full-width -> half-width is strictly 1-char to 1-char, so matching on raw text and
-        // converting both original text slices and `before` preserves exact character anchors.
-        val convertedText = TtsDeliverySanitizer.fullWidthToHalfWidth(base)
-        val convertedEvents = events.map { event ->
-            event.copy(before = TtsDeliverySanitizer.fullWidthToHalfWidth(event.before))
-        }
-        return InlineVoiceEventCodec.applyInlineEvents(convertedText, convertedEvents, formatter)
+        return InlineVoiceEventCodec.applyInlineEventsTransformed(
+            text = cleanText,
+            events = events,
+            textTransform = transform,
+            formatter = formatter
+        )
     }
 
     private fun inferFishEmotionKeyword(cue: String): String? = when {

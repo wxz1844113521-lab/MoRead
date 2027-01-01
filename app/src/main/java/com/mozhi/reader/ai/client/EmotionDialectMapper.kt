@@ -39,23 +39,23 @@ object EmotionDialectMapper {
         val rawCue = PerformanceDirector.stripStylePrefix(instruction)
         val freeform = if (rawCue.isNotBlank() && !TtsDeliverySanitizer.isTagBanned(rawCue)) rawCue else ""
         return when (dialect) {
-            TtsEmotionDialect.MINIMAX -> EmotionDialectValue(
-                "emotion",
-                miniMax[normalized] ?: "neutral"
-            )
-            TtsEmotionDialect.GMI -> EmotionDialectValue(
-                "emotion",
-                miniMax[normalized] ?: "auto"
-            )
+            TtsEmotionDialect.MINIMAX -> {
+                val mapped = miniMax[normalized]?.takeUnless { TtsDeliverySanitizer.isTagBanned(it) } ?: "neutral"
+                EmotionDialectValue("emotion", mapped)
+            }
+            TtsEmotionDialect.GMI -> {
+                val mapped = miniMax[normalized]?.takeUnless { TtsDeliverySanitizer.isTagBanned(it) } ?: "auto"
+                EmotionDialectValue("emotion", mapped)
+            }
             TtsEmotionDialect.OPENAI -> (freeform.ifBlank {
                 normalized.takeIf(String::isNotBlank)?.let { "请用${it}的语气朗读。" }.orEmpty()
             }).takeIf(String::isNotBlank)?.let { EmotionDialectValue("instructions", it) }
             TtsEmotionDialect.MIMO -> (freeform.ifBlank { normalized })
                 .takeIf(String::isNotBlank)?.let { EmotionDialectValue("voice_prompt", it) }
-            TtsEmotionDialect.AZURE -> EmotionDialectValue(
-                "style",
-                azure[normalized] ?: "general"
-            )
+            TtsEmotionDialect.AZURE -> {
+                val mapped = azure[normalized]?.takeUnless { TtsDeliverySanitizer.isTagBanned(it) } ?: "general"
+                EmotionDialectValue("style", mapped)
+            }
         }
     }
 }

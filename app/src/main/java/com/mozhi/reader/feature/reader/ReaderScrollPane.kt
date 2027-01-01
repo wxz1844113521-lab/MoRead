@@ -494,7 +494,6 @@ internal fun ReaderScrollPane(
                                 !it.learned && it.word == com.mozhi.reader.core.dictionary.EnglishWords.normalize(hit.word)
                             } }?.let { onDictionaryLookup(it); return@awaitEachGesture }
                         }
-                        if (!interruptedFling && latestDialogueCompanion?.hitTestAndTapScroll(holder, upPosition) == true) return@awaitEachGesture
                         val pageStep = holder.viewportHeight * PAGE_STEP_FRACTION
                         val customAction = latestSettings.tapZones?.actionAt(upPosition.x, upPosition.y,
                             size.width.toFloat(), size.height.toFloat())
@@ -505,9 +504,10 @@ internal fun ReaderScrollPane(
                                 com.mozhi.reader.core.datastore.ReaderTapAction.NONE -> Unit
                                 else -> if (!interruptedFling) {
                                     val isMenu = customAction == com.mozhi.reader.core.datastore.ReaderTapAction.MENU
-                                    val speakHandled = isMenu && latestSettings.tapSentenceReadingEnabled &&
+                                    val companionHandled = isMenu && latestDialogueCompanion?.hitTestAndTapScroll(holder, upPosition) == true
+                                    val speakHandled = !companionHandled && isMenu && latestSettings.tapSentenceReadingEnabled &&
                                         holder.textOffsetAt(upPosition)?.let { (chapter, offset) -> onSentenceTap(chapter, offset) } == true
-                                    if (!speakHandled) {
+                                    if (!companionHandled && !speakHandled) {
                                         if (isMenu) blankTapHandler.onTap(latestBlankDoubleTap) { onTapAction(customAction) }
                                         else onTapAction(customAction)
                                     }
@@ -520,10 +520,11 @@ internal fun ReaderScrollPane(
                             fraction < PREV_TAP_ZONE -> animateScrollBy(-pageStep)
                             fraction > NEXT_TAP_ZONE -> animateScrollBy(pageStep)
                             !interruptedFling -> {
-                                val handled = latestSettings.tapSentenceReadingEnabled &&
+                                val companionHandled = latestDialogueCompanion?.hitTestAndTapScroll(holder, upPosition) == true
+                                val handled = companionHandled || (latestSettings.tapSentenceReadingEnabled &&
                                     holder.textOffsetAt(upPosition)?.let { (chapter, offset) ->
                                         onSentenceTap(chapter, offset)
-                                    } == true
+                                    } == true)
                                 if (!handled) blankTapHandler.onTap(latestBlankDoubleTap, onCenterTap)
                             }
                             else -> Unit

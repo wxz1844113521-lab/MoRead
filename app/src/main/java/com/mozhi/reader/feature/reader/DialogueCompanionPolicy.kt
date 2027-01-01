@@ -95,8 +95,9 @@ class DialogueCompanionPolicy(
     private var playing: Boolean = false
     private var synthesizing: Boolean = false
     private var currentPageKey: String? = null
+    private var lastCompletedPagedUnitId: String? = null
     private val pendingQueue = ArrayDeque<CompanionDialogueUnit>()
-    private val triggeredScrollUnitIds = mutableSetOf<String>()
+    private val triggeredScrollUnitIds = LinkedHashSet<String>()
 
     fun snapshot(): DialogueCompanionSnapshot = DialogueCompanionSnapshot(
         mode = mode,
@@ -120,6 +121,7 @@ class DialogueCompanionPolicy(
         this.scrollLineFraction = clampedFraction
         if (!modeChanged) return DialogueCompanionAction.None
         currentPageKey = null
+        lastCompletedPagedUnitId = null
         triggeredScrollUnitIds.clear()
         return cancelActiveAndBump()
     }
@@ -137,18 +139,27 @@ class DialogueCompanionPolicy(
             return DialogueCompanionAction.None
         }
         val deduped = deduplicateSharedAudioUnits(unitsOnPage)
+        val pageChanged = currentPageKey != null && currentPageKey != pageKey
         currentPageKey = pageKey
         val nextGen = bumpAndClearQueue()
-        if (deduped.isEmpty()) {
+        val effectiveQueue = if (pageChanged && lastCompletedPagedUnitId != null &&
+            deduped.firstOrNull()?.id == lastCompletedPagedUnitId
+        ) {
+            deduped.drop(1)
+        } else {
+            deduped
+        }
+        lastCompletedPagedUnitId = null
+        if (effectiveQueue.isEmpty()) {
             return DialogueCompanionAction.CancelAll
         }
         activeUnitId = null
         synthesizing = false
         playing = false
-        deduped.forEach(pendingQueue::addLast)
+        effectiveQueue.forEach(pendingQueue::addLast)
         return DialogueCompanionAction.SchedulePageAutoPlay(
             pageKey = pageKey,
-            queue = deduped,
+            queue = effectiveQueue,
             debounceMs = pageDebounceMs,
             generation = nextGen
         )
@@ -176,11 +187,11 @@ class DialogueCompanionPolicy(
                 entry.unit.id !in triggeredScrollUnitIds &&
                     (atBottom || entry.topY <= readingLineY)
             }
-            .sortedBy { it.unit.startOffset }
+            .sortedWith(compareBy({ it.unit.chapterIndex }, { it.unit.startOffset }))
             .map { it.unit }
         if (eligible.isEmpty()) return DialogueCompanionAction.None
 
-        eligible.forEach { triggeredScrollUnitIds.add(it.id) }
+        eligible.forEach { markScrollTriggered(it.id) }
         val isBusy = playing || synthesizing || pendingQueue.isNotEmpty()
         if (isBusy) {
             val queuedIds = pendingQueue.mapTo(mutableSetOf()) { it.id }
@@ -236,9 +247,9 @@ class DialogueCompanionPolicy(
                     DialogueCompanionAction.PlayQueueNow(tail, nextGen)
                 } else {
                     if (startIndex >= 0) {
-                        dedupedContext.subList(0, startIndex + 1).forEach { triggeredScrollUnitIds.add(it.id) }
+                        dedupedContext.subList(0, startIndex + 1).forEach { markScrollTriggered(it.id) }
                     } else {
-                        triggeredScrollUnitIds.add(canonical.id)
+                        markScrollTriggered(canonical.id)
                     }
                     pendingQueue.addLast(canonical)
                     DialogueCompanionAction.PlayQueueNow(listOf(canonical), nextGen)
@@ -261,6 +272,9 @@ class DialogueCompanionPolicy(
     fun onUnitFinished(unitId: String, targetGeneration: Long): CompanionDialogueUnit? {
         if (targetGeneration != generation) return null
         if (activeUnitId == unitId) {
+            if (pageMode == PageMode.PAGINATED && mode == DialogueCompanionMode.AUTO_FOLLOW) {
+                lastCompletedPagedUnitId = unitId
+            }
             activeUnitId = null
             playing = false
             synthesizing = false
@@ -270,13 +284,23 @@ class DialogueCompanionPolicy(
 
     fun onCancelOrExit(): DialogueCompanionAction {
         currentPageKey = null
+        lastCompletedPagedUnitId = null
         return cancelActiveAndBump()
     }
 
     fun resetChapterProgress() {
         currentPageKey = null
+        lastCompletedPagedUnitId = null
         triggeredScrollUnitIds.clear()
         cancelActiveAndBump()
+    }
+
+    private fun markScrollTriggered(unitId: String) {
+        triggeredScrollUnitIds.add(unitId)
+        while (triggeredScrollUnitIds.size > MAX_TRACKED_SCROLL_IDS) {
+            val it = triggeredScrollUnitIds.iterator()
+            if (it.hasNext()) { it.next(); it.remove() } else break
+        }
     }
 
     fun peekPendingQueue(): List<CompanionDialogueUnit> = pendingQueue.toList()
@@ -312,7 +336,7 @@ class DialogueCompanionPolicy(
             units: List<CompanionDialogueUnit>
         ): List<CompanionDialogueUnit> {
             if (units.isEmpty()) return units
-            val ordered = units.sortedBy { it.startOffset }
+            val ordered = units.sortedWith(compareBy({ it.chapterIndex }, { it.startOffset }))
             val result = mutableListOf<CompanionDialogueUnit>()
             val indexByDedupKey = mutableMapOf<String, Int>()
 
@@ -328,7 +352,6 @@ class DialogueCompanionPolicy(
                         .distinct()
                         .sortedBy(IntRange::first)
                     val mergedText = when {
-                        !prev.audioPath.isNullOrBlank() -> prev.text
                         prev.text.contains(unit.text) -> prev.text
                         unit.text.contains(prev.text) -> unit.text
                         else -> "${prev.text} ${unit.text}".trim()
@@ -355,7 +378,7 @@ class DialogueCompanionPolicy(
         ): List<CompanionVisibleDialogue> {
             if (visible.isEmpty()) return visible
             val grouped = linkedMapOf<String, CompanionVisibleDialogue>()
-            for (entry in visible.sortedBy { it.unit.startOffset }) {
+            for (entry in visible.sortedWith(compareBy({ it.unit.chapterIndex }, { it.unit.startOffset }))) {
                 val key = dedupKeyFor(entry.unit)
                 val prev = grouped[key]
                 if (prev == null) {
@@ -387,7 +410,8 @@ class DialogueCompanionPolicy(
             body: String,
             segments: List<AudiobookSegmentEntity>,
             roles: List<AudiobookRoleEntity>,
-            ruleSegments: List<DraftAudiobookSegment>
+            ruleSegments: List<DraftAudiobookSegment>,
+            rangeMapper: ((Int, Int) -> IntRange?)? = null
         ): List<CompanionDialogueUnit> {
             if (body.isBlank()) return emptyList()
             val roleById = roles.associateBy(AudiobookRoleEntity::id)
@@ -395,12 +419,13 @@ class DialogueCompanionPolicy(
 
             val rawUnits = if (segments.isNotEmpty()) {
                 segments.mapNotNull { seg ->
-                    val start = seg.startCharOffset.coerceIn(0, body.length)
-                    val end = seg.endCharOffset.coerceIn(start, body.length)
+                    val mapped = rangeMapper?.invoke(seg.startCharOffset, seg.endCharOffset)
+                    val start = (mapped?.first ?: seg.startCharOffset).coerceIn(0, body.length)
+                    val end = (mapped?.let { it.last + 1 } ?: seg.endCharOffset).coerceIn(start, body.length)
                     if (end <= start) return@mapNotNull null
                     val role = seg.roleId?.let(roleById::get)
                     val isCharacterRole = role?.kind == AudiobookRoleKind.CHARACTER.name
-                    val overlapsRuleDialogue = ruleDialogues.any { d ->
+                    val overlapsRuleDialogue = role == null && ruleDialogues.any { d ->
                         d.startCharOffset < end && d.endCharOffset > start
                     }
                     if (!isCharacterRole && !overlapsRuleDialogue) return@mapNotNull null
@@ -450,5 +475,6 @@ class DialogueCompanionPolicy(
         }
 
         private const val MIN_SPEAKER_CONFIDENCE = 0.45f
+        private const val MAX_TRACKED_SCROLL_IDS = 200
     }
 }

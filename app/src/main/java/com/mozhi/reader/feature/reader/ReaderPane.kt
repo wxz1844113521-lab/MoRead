@@ -475,7 +475,6 @@ internal fun ReaderPane(
                             !it.learned && it.word == com.mozhi.reader.core.dictionary.EnglishWords.normalize(hit.word)
                         } }?.let { onDictionaryLookup(it); return@readerPageTouch }
                     }
-                    if (!fromAbort && latestDialogueCompanion?.hitTestAndTapPaged(holder, position) == true) return@readerPageTouch
                     val customAction = latestSettings.tapZones?.actionAt(position.x, position.y,
                         holder.viewWidth.toFloat(), holder.viewHeight.toFloat())
                     if (customAction != null) {
@@ -485,9 +484,10 @@ internal fun ReaderPane(
                             com.mozhi.reader.core.datastore.ReaderTapAction.NONE -> Unit
                             else -> if (!fromAbort) {
                                 val isMenu = customAction == com.mozhi.reader.core.datastore.ReaderTapAction.MENU
-                                val speakHandled = isMenu && latestSettings.tapSentenceReadingEnabled &&
+                                val companionHandled = isMenu && latestDialogueCompanion?.hitTestAndTapPaged(holder, position) == true
+                                val speakHandled = !companionHandled && isMenu && latestSettings.tapSentenceReadingEnabled &&
                                     holder.textOffsetAt(position)?.let { (chapter, offset) -> onSentenceTap(chapter, offset) } == true
-                                if (!speakHandled) {
+                                if (!companionHandled && !speakHandled) {
                                     if (isMenu) blankTapHandler.onTap(latestBlankDoubleTap) { onTapAction(customAction) }
                                     else onTapAction(customAction)
                                 }
@@ -500,13 +500,13 @@ internal fun ReaderPane(
                         holder.viewWidth.toFloat(), holder.spread,
                         minimumChromeWidthPx = with(density) { SpreadLayoutPolicy.CHROME_TOUCH_DP.dp.toPx() }
                     )
+                    val safeVoiceZone = holder.spread == null && readerSentenceTapAllowed(
+                        if (rightToLeft()) holder.viewWidth - position.x else position.x,
+                        holder.viewWidth.toFloat()
+                    )
+                    if (!fromAbort && safeVoiceZone && latestDialogueCompanion?.hitTestAndTapPaged(holder, position) == true) return@readerPageTouch
                     // 点读开启时把中间正文让给点句，只在最外侧窄边保留翻页。
-                    val sentenceZone = latestSettings.tapSentenceReadingEnabled && holder.spread == null &&
-                        readerSentenceTapAllowed(
-                            if (rightToLeft()) holder.viewWidth - position.x else position.x,
-                            holder.viewWidth.toFloat()
-                        )
-                    val speakHandled = sentenceZone &&
+                    val speakHandled = latestSettings.tapSentenceReadingEnabled && safeVoiceZone &&
                         holder.textOffsetAt(position)?.let { (chapter, offset) ->
                             onSentenceTap(chapter, offset)
                         } == true

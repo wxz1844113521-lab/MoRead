@@ -53,6 +53,8 @@ class TtsSettingsViewModel @Inject constructor(
     private val keyRevision = MutableStateFlow(0)
     private val preview = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
+    private var previewPlayer: android.media.MediaPlayer? = null
+    private val previewEffects = com.mozhi.reader.core.speech.VoiceAudioEffectBinder()
     private val writes = SettingsWriteQueue(
         CoroutineScope(applicationScope.coroutineContext + Dispatchers.Main.immediate)
     ) { error -> message.value = "保存失败：${error.message ?: "请重试"}" }
@@ -206,21 +208,61 @@ class TtsSettingsViewModel @Inject constructor(
     }
 
     private fun playPreview(path: String) {
-        val player = android.media.MediaPlayer()
-        player.setDataSource(path)
-        player.setOnPreparedListener { it.start() }
-        player.setOnCompletionListener { it.release() }
+        previewEffects.release()
+        previewPlayer?.runCatching { stop() }
+        previewPlayer?.runCatching { release() }
+        val player = android.media.MediaPlayer().apply {
+            setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+        }
+        previewPlayer = player
+        var attachedSession = 0
+        player.setOnPreparedListener { mp ->
+            if (previewPlayer !== mp) {
+                mp.runCatching { release() }
+                return@setOnPreparedListener
+            }
+            attachedSession = mp.audioSessionId
+            previewEffects.attach(attachedSession)
+            mp.runCatching { start() }.onFailure {
+                previewEffects.release(attachedSession)
+                if (previewPlayer === mp) previewPlayer = null
+                mp.runCatching { release() }
+            }
+        }
+        player.setOnCompletionListener { mp ->
+            previewEffects.release(attachedSession)
+            if (previewPlayer === mp) previewPlayer = null
+            mp.release()
+        }
         player.setOnErrorListener { mp, _, _ ->
+            previewEffects.release(attachedSession)
+            if (previewPlayer === mp) previewPlayer = null
             mp.release()
             true
         }
-        player.prepareAsync()
+        runCatching {
+            player.setDataSource(path)
+            player.prepareAsync()
+        }.onFailure {
+            previewEffects.release(attachedSession)
+            if (previewPlayer === player) previewPlayer = null
+            player.runCatching { release() }
+        }
     }
 
     private fun update(key: String, transform: (TtsSettings) -> TtsSettings) =
         writes.enqueue(key) { settingsStore.update(transform) }
 
     override fun onCleared() {
+        previewEffects.release()
+        previewPlayer?.runCatching { stop() }
+        previewPlayer?.runCatching { release() }
+        previewPlayer = null
         systemTtsSpeaker.stop()
     }
 

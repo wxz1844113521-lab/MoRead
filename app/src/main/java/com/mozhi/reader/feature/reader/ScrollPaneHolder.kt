@@ -378,6 +378,10 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
         return hit.chapterIndex to hit.page.charOffsetOf(pos)
     }
 
+    fun visibleViewportPages(chapterIndex: Int): List<VisibleScrollPage> = visibleBlocks().firstOrNull { it.chapterIndex == chapterIndex }?.let { block ->
+        val strip = block.strip ?: return emptyList(); val pad = style?.paddingLeft ?: return emptyList()
+        strip.chapter.pages.mapIndexedNotNull { i, p -> val top = contentTop + block.originY + strip.pageTops[i]; val end = top + (if (i + 1 < strip.pageTops.size) strip.pageTops[i + 1] - strip.pageTops[i] else strip.totalHeight - strip.pageTops[i]); if (top >= contentBottom || end <= contentTop) null else VisibleScrollPage(i, p, Offset(pad, top)) }
+    }.orEmpty()
     fun visiblePages(chapterIndex: Int): List<VisibleScrollPage> {
         val currentStyle = style ?: return emptyList()
         val block = visibleBlocks().firstOrNull { it.chapterIndex == chapterIndex } ?: return emptyList()

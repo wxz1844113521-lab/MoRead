@@ -61,7 +61,9 @@ import com.mozhi.reader.core.speech.TheaterSettings
 import com.mozhi.reader.core.speech.TtsEngineMode
 import com.mozhi.reader.feature.listen.TheaterAmbientSheet
 import com.mozhi.reader.feature.listen.TheaterControlViewModel
+import com.mozhi.reader.feature.listen.TheaterVoiceEnhancementSheet
 import com.mozhi.reader.feature.listen.theaterAmbientSummary
+import com.mozhi.reader.feature.listen.voiceEnhancementSummary
 import com.mozhi.reader.ui.components.MoReadBackdrop
 import com.mozhi.reader.ui.components.MoReadBlock
 import com.mozhi.reader.ui.components.MoReadRow
@@ -105,6 +107,7 @@ fun TtsSettingsScreen(
     var showSystemSheet by remember { mutableStateOf(false) }
     var showSystemVoices by remember { mutableStateOf(false) }
     var showAmbientSheet by remember { mutableStateOf(false) }
+    var showVoiceToneSheet by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var activeWheel by remember { mutableStateOf<TtsWheelKind?>(null) }
 
@@ -159,6 +162,7 @@ fun TtsSettingsScreen(
             theaterViewModel.setNarrationStyle(next)
         },
         onOpenAmbient = { showAmbientSheet = true },
+        onOpenVoiceTone = { showVoiceToneSheet = true },
         onOpenWheel = { activeWheel = it },
         onOpenSpeechCache = { leaveAfterDrafts(onOpenSpeechCache) },
         onResetTuning = { showResetConfirm = true }
@@ -202,6 +206,16 @@ fun TtsSettingsScreen(
             selectedId = settings.systemVoiceName,
             onSelect = { viewModel.setSystemVoice(it); showSystemVoices = false },
             onDismiss = { showSystemVoices = false }
+        )
+    }
+
+    if (showVoiceToneSheet) {
+        TheaterVoiceEnhancementSheet(
+            settings = theaterSettings,
+            onDismiss = { showVoiceToneSheet = false },
+            onSelectProfile = theaterViewModel::setVoiceProfile,
+            onToggleLoudnessLeveling = theaterViewModel::setVoiceLoudnessLeveling,
+            onSaveTagBlocklist = theaterViewModel::setTtsTagBlocklist
         )
     }
 
@@ -283,7 +297,8 @@ internal fun TtsSettingsContent(
     onOpenAmbient: () -> Unit,
     onOpenWheel: (TtsWheelKind) -> Unit,
     onOpenSpeechCache: () -> Unit,
-    onResetTuning: () -> Unit
+    onResetTuning: () -> Unit,
+    onOpenVoiceTone: (() -> Unit)? = null
 ) {
     val settings = state.settings
     val isSystem = settings.engineMode == TtsEngineMode.SYSTEM
@@ -443,6 +458,22 @@ internal fun TtsSettingsContent(
                         },
                         onClick = onToggleNarrationStyle
                     )
+                    if (onOpenVoiceTone != null) {
+                        MoReadRowDivider(inset = 52.dp)
+                        MoReadRow(
+                            title = stringResource(R.string.dt_voice_row_label),
+                            icon = Icons.Outlined.Tune,
+                            trailing = {
+                                Text(
+                                    text = voiceEnhancementSummary(theaterSettings),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            },
+                            onClick = onOpenVoiceTone
+                        )
+                    }
                     MoReadRowDivider(inset = 52.dp)
                     MoReadRow(
                         title = stringResource(R.string.theater_ambient_row_label),
