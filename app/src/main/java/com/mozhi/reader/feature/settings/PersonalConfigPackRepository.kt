@@ -209,13 +209,19 @@ internal class PersonalConfigPackRepository(
 
     private fun collectSecrets(imagePresetIds: List<String>): Map<String, String> {
         val out = linkedMapOf<String, String>()
-        val aliases = buildList {
-            add(TtsSettingsStore.API_KEY_ALIAS)
-            TtsApiProvider.entries.forEach { add(TtsSettingsStore.apiKeyAlias(it)) }
+        val imageAliases = buildList {
             ImageApiProvider.entries
                 .filterNot { it == ImageApiProvider.PIXIV }
                 .forEach { add(ImageApiSettingsStore.apiKeyAlias(it)) }
             imagePresetIds.forEach { add(ImageApiSettingsStore.presetApiKeyAlias(it)) }
+        }
+        val aliases = buildList {
+            add(TtsSettingsStore.API_KEY_ALIAS)
+            TtsApiProvider.entries.forEach { add(TtsSettingsStore.apiKeyAlias(it)) }
+            imageAliases.forEach { alias ->
+                add(alias)
+                add(com.mozhi.reader.core.security.ImageApiKeyPoolStore.poolAlias(alias))
+            }
         }
         aliases.distinct().forEach { alias ->
             apiKeyStore.get(alias)?.takeIf(String::isNotBlank)?.let { out[alias] = it }

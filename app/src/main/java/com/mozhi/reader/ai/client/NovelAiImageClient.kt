@@ -365,11 +365,23 @@ class NovelAiImageClient(
 
     override suspend fun materializeImage(image: GeneratedImage): ByteArray =
         image.bytes?.takeIf(ByteArray::isNotEmpty)
-            ?: ImageClientSupport.download(
-                httpClient,
-                ImageClientSupport.requireSafeUrl(image.url.orEmpty()),
-                "Bearer $apiKey".takeIf { apiKey.isNotBlank() }
-            )
+            ?: run {
+                val safeUrl = ImageClientSupport.requireSafeUrl(image.url.orEmpty())
+                val auth = "Bearer $apiKey".takeIf {
+                    apiKey.isNotBlank() && isSameOriginAsEndpoint(safeUrl, base, relayBase)
+                }
+                ImageClientSupport.download(httpClient, safeUrl, auth)
+            }
+
+    internal fun isSameOriginAsEndpoint(targetUrl: String, vararg endpoints: String): Boolean {
+        val target = targetUrl.toHttpUrlOrNull() ?: return false
+        return endpoints.any { raw ->
+            val origin = raw.toHttpUrlOrNull() ?: return@any false
+            target.scheme.equals(origin.scheme, ignoreCase = true) &&
+                target.host.equals(origin.host, ignoreCase = true) &&
+                target.port == origin.port
+        }
+    }
 
     /** 拆出来便于单测校验请求体结构。 */
     internal fun buildPayload(prompt: String, size: String): JsonObject {

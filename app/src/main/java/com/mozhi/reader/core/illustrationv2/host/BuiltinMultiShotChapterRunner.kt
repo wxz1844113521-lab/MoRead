@@ -198,7 +198,7 @@ internal object BuiltinMultiShotChapterRunner {
         val freeTierOnly = apiSettings?.usesSafeSizeLock() == true
         val promptMaxChars = capabilities.maxPromptChars ?: NovelAiPromptBudgeter.DEFAULT_MAX_CHARS
         val comicPanelMode = ComicPanelMode.SINGLE
-        val cast = buildCast(runtime, bookId, current, selections, capabilities, isNsfw = isNsfw)
+        val cast = buildCast(runtime, bookId, chapterIndex, current, selections, capabilities, isNsfw = isNsfw)
         val floors = ChapterFloorSplitter.split(body = current.body, maxFloorChars = maxFloorChars, readableEnd = readableEnd)
         if (floors.isEmpty()) return emptyList()
         val totalLimit = imageLimit.coerceIn(1, BuiltinMultiShotPlanner.MAX_IMAGES)
@@ -443,6 +443,7 @@ internal object BuiltinMultiShotChapterRunner {
     private suspend fun buildCast(
         runtime: NovelAiIllustrationRuntime,
         bookId: Long,
+        chapterIndex: Int,
         current: HostChapterContext,
         selections: List<HostCharacterSelection>,
         capabilities: ImageCapabilities,
@@ -463,9 +464,11 @@ internal object BuiltinMultiShotChapterRunner {
             val appearance = if (isNsfw) {
                 NsfwPromptSanitizer.stripWardrobeTokens(rawAppearance, tags = capabilities.tags && !rawAppearance.containsHan())
             } else rawAppearance
-            val outfit = if (isNsfw) "" else selection?.outfitId
-                ?.let { id -> current.outfits.firstOrNull { it.id == id }?.detail }
-                .orEmpty().trim()
+            val selectedOutfit = selection?.outfitId?.let { id -> current.outfits.firstOrNull { it.id == id } }
+            val outfit = ChapterWardrobeAndDnaSupport.resolveCharacterOutfit(
+                runtime, bookId, chapterIndex, character, selectedOutfit,
+                current.body, current.chapterTitle, isNsfw, capabilities.multilingual
+            )
             BuiltinCastMember(
                 key = character.key,
                 name = character.name,

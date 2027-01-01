@@ -244,6 +244,12 @@ class BackupArchiveManager @Inject constructor(
             "attachments",
             "avatars",
             "reader-custom",
+            "nai-vision",
+            "nai-lorebook",
+            "nai-director",
+            "nai-analysis",
+            "stage-director",
+            "theater-takes",
             ReaderImageImporter.IMAGE_LIBRARY_DIRECTORY
         )
         private const val MAX_ENTRIES = 100_000

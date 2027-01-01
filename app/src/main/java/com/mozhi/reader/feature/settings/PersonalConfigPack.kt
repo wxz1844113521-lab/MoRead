@@ -203,8 +203,9 @@ object PersonalConfigPackCodec {
                 ?.mapNotNull { (k, v) ->
                     val alias = k.trim()
                     val secret = v.trim()
-                    val isPixivAlias = alias.equals(pixivProviderAlias, ignoreCase = true) ||
-                        alias in pixivPresetAliases
+                    val baseAlias = alias.removeSuffix(com.mozhi.reader.core.security.ImageApiKeyPoolStore.POOL_SUFFIX)
+                    val isPixivAlias = baseAlias.equals(pixivProviderAlias, ignoreCase = true) ||
+                        baseAlias in pixivPresetAliases
                     if (alias.isEmpty() || secret.isEmpty() || isPixivAlias) null else alias to secret
                 }
                 ?.toMap()

@@ -235,7 +235,6 @@ class IllustrationQueue @Inject constructor(
     ) {
         if (bookId in stop) return
         val book = library.getBook(bookId)?.takeIf { it.removedAt == 0L } ?: return
-        if (row.chapterIndex > book.maxReachedChapterIndex) return
         val storedRecipe = decodedRecipe ?: run {
             dao.saveQueue(row.copy(status = "failed", error = "配方无法读取，请重新编排"))
             return

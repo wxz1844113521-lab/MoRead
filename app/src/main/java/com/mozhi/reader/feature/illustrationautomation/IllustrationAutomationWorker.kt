@@ -182,7 +182,7 @@ class IllustrationAutomationWorker(
             val stored = requireNotNull(repository.task(latest.id))
             if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
                 latest = stored
-                activeRequests = 0
+                resetActiveRequests()
                 throw AutomationStoppedException()
             }
             latest = stored.copy(
@@ -193,14 +193,14 @@ class IllustrationAutomationWorker(
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveProgress(latest)
-            activeRequests = (activeRequests - 1).coerceAtLeast(0)
+            decrementActiveRequests()
         }
 
         override suspend fun beforeImageRequest(requestKey: String, count: Int) {
             require(requestKey.isNotBlank() && count > 0)
             val todayKey = LocalDate.now().toString()
             checkAndHandleDailyLimitBeforeImage(latest.bookId, repository, todayKey, latest.origin, context, bookTitle)?.let {
-                if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) pauseBeforeRequest()
+                if (activeRequestCount() == 0 && latest.status in ACTIVE_STATUSES) pauseBeforeRequest()
                 throw it
             }
             val expected = latest.expectedImages.coerceAtLeast(latest.generatedImages + count)
@@ -209,7 +209,7 @@ class IllustrationAutomationWorker(
             try {
                 repository.recordImageUsage(latest.bookId, todayKey, keys, System.currentTimeMillis())
             } catch (error: Throwable) {
-                synchronized(activeRequestLock) { activeRequests = (activeRequests - 1).coerceAtLeast(0) }
+                decrementActiveRequests()
                 throw error
             }
             activeRequestCounts[requestKey] = count
@@ -225,7 +225,7 @@ class IllustrationAutomationWorker(
             val stored = requireNotNull(repository.task(latest.id))
             if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
                 latest = stored
-                activeRequests = 0
+                resetActiveRequests()
                 throw AutomationStoppedException()
             }
             val resolvedSessionId = sessionId.ifBlank { stored.sessionId }
@@ -252,7 +252,7 @@ class IllustrationAutomationWorker(
             if (requestKey.isNotBlank()) {
                 val count = activeRequestCounts.remove(requestKey) ?: 1
                 IllustrationLiveProgressStore.imageRequestFinished(latest.bookId, latest.chapterIndex, count, requestKey = requestKey)
-                synchronized(activeRequestLock) { activeRequests = (activeRequests - 1).coerceAtLeast(0) }
+                decrementActiveRequests()
             }
         }
 
@@ -261,7 +261,7 @@ class IllustrationAutomationWorker(
             val stored = requireNotNull(repository.task(latest.id))
             if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
                 latest = stored
-                activeRequests = 0
+                resetActiveRequests()
                 throw AutomationStoppedException()
             }
             latest = stored.copy(
@@ -279,7 +279,7 @@ class IllustrationAutomationWorker(
             }
             currentPolicy = repository.policy(latest.bookId)
             if (!currentPolicy.allowsAutoAdoption()) {
-                if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) {
+                if (activeRequestCount() == 0 && latest.status in ACTIVE_STATUSES) {
                     pauseBeforeRequest()
                 }
                 throw AutomationStoppedException()
@@ -297,7 +297,7 @@ class IllustrationAutomationWorker(
         suspend fun finish(outcome: IllustrationAutomationOutcome) {
             latest = requireNotNull(repository.task(latest.id))
             if (latest.status == IllustrationAutomationTask.Status.CANCELLED) {
-                activeRequests = 0
+                resetActiveRequests()
                 return
             }
             currentPolicy = repository.policy(latest.bookId)
@@ -321,7 +321,7 @@ class IllustrationAutomationWorker(
             latest = latest.copy(status = finalStatus, error = fallbackError, updatedAt = System.currentTimeMillis())
             repository.saveProgress(latest)
             IllustrationLiveProgressStore.clear(latest.bookId, latest.chapterIndex)
-            activeRequests = 0
+            resetActiveRequests()
         }
 
         /** Persists a readable failure reason without changing the task's status. */
@@ -330,7 +330,7 @@ class IllustrationAutomationWorker(
             val stored = repository.task(latest.id) ?: return
             if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
                 latest = stored
-                activeRequests = 0
+                resetActiveRequests()
                 return
             }
             val updated = stored.copy(error = reason.take(240), updatedAt = System.currentTimeMillis())
@@ -345,7 +345,7 @@ class IllustrationAutomationWorker(
             val stored = repository.task(latest.id) ?: return
             if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
                 latest = stored
-                activeRequests = 0
+                resetActiveRequests()
                 return
             }
             val message = reason.take(240).ifBlank {
@@ -358,21 +358,21 @@ class IllustrationAutomationWorker(
             )
             repository.saveProgress(updated)
             latest = updated
-            activeRequests = 0
+            resetActiveRequests()
         }
 
         suspend fun markUnknownIfRequestMayBeInFlight(): Boolean = withContext(NonCancellable) {
             val stored = repository.task(latest.id) ?: return@withContext false
             if (stored.status == IllustrationAutomationTask.Status.CANCELLED) {
                 latest = stored
-                activeRequests = 0
+                resetActiveRequests()
                 return@withContext false
             }
-            if (stored.status !in ACTIVE_STATUSES && activeRequests == 0) return@withContext false
+            if (stored.status !in ACTIVE_STATUSES && activeRequestCount() == 0) return@withContext false
             val rechecked = repository.task(latest.id) ?: return@withContext false
             if (rechecked.status == IllustrationAutomationTask.Status.CANCELLED) {
                 latest = rechecked
-                activeRequests = 0
+                resetActiveRequests()
                 return@withContext false
             }
             repository.saveProgress(rechecked.copy(
@@ -381,7 +381,7 @@ class IllustrationAutomationWorker(
                 updatedAt = System.currentTimeMillis()
             ))
             latest = rechecked.copy(status = IllustrationAutomationTask.Status.UNKNOWN_RESULT)
-            activeRequests = 0
+            resetActiveRequests()
             true
         }
 
@@ -397,13 +397,13 @@ class IllustrationAutomationWorker(
             if (!currentPolicy.isEnabled()) {
                 if (latest.status == IllustrationAutomationTask.Status.QUEUED) {
                     repository.disable(latest.bookId, System.currentTimeMillis())
-                } else if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) {
+                } else if (activeRequestCount() == 0 && latest.status in ACTIVE_STATUSES) {
                     pauseBeforeRequest()
                 }
                 throw AutomationStoppedException()
             }
             if (currentPolicy.mode != initialPolicy.mode) {
-                if (activeRequests == 0 && latest.status in ACTIVE_STATUSES) {
+                if (activeRequestCount() == 0 && latest.status in ACTIVE_STATUSES) {
                     pauseBeforeRequest()
                 }
                 throw AutomationStoppedException()
@@ -435,8 +435,12 @@ class IllustrationAutomationWorker(
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveProgress(latest)
-            activeRequests += 1
+            synchronized(activeRequestLock) { activeRequests += 1 }
         }
+
+        private fun activeRequestCount(): Int = synchronized(activeRequestLock) { activeRequests }
+        private fun decrementActiveRequests() { synchronized(activeRequestLock) { activeRequests = (activeRequests - 1).coerceAtLeast(0) } }
+        private fun resetActiveRequests() { synchronized(activeRequestLock) { activeRequests = 0 } }
 
         suspend fun ensureStoppedOutOfActiveState() {
             val stored = repository.task(latest.id) ?: return
@@ -446,14 +450,14 @@ class IllustrationAutomationWorker(
                     updatedAt = System.currentTimeMillis()
                 ))
             }
-            activeRequests = 0
+            resetActiveRequests()
         }
 
         private suspend fun pauseBeforeRequest() {
             val stored = repository.task(latest.id)
             if (stored?.status == IllustrationAutomationTask.Status.CANCELLED) {
                 latest = stored
-                activeRequests = 0
+                resetActiveRequests()
                 return
             }
             latest = (stored ?: latest).copy(
@@ -461,7 +465,7 @@ class IllustrationAutomationWorker(
                 updatedAt = System.currentTimeMillis()
             )
             repository.saveProgress(latest)
-            activeRequests = 0
+            resetActiveRequests()
         }
 
         private fun IllustrationAutomationPolicy.isEnabled() =

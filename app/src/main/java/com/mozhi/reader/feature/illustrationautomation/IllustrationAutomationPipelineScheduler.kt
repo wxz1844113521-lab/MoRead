@@ -433,15 +433,15 @@ internal suspend fun executeAutomationPipelineTask(
             PipelineTaskAction.SINGLE_CHAPTER_TERMINAL
         }
     }
-    return when {
-        outcome == IllustrationAutomationOutcome.COMPLETED -> PipelineTaskAction.COMPLETED
-        outcome != IllustrationAutomationOutcome.UNKNOWN_RESULT -> PipelineTaskAction.SINGLE_CHAPTER_TERMINAL
-        runAttemptCount < AUTOMATION_MAX_RETRY_ATTEMPTS -> PipelineTaskAction.RETRY
-        else -> {
-            reporter.markFailed(reporter.lastError().ifBlank {
+    return when (outcome) {
+        IllustrationAutomationOutcome.COMPLETED -> PipelineTaskAction.COMPLETED
+        IllustrationAutomationOutcome.UNKNOWN_RESULT -> {
+            // Never auto-retry UNKNOWN_RESULT: the upstream provider may already have billed.
+            reporter.recordFailure(reporter.lastError().ifBlank {
                 context.getString(R.string.v134_engine_error_unknown)
             })
             PipelineTaskAction.SINGLE_CHAPTER_TERMINAL
         }
+        else -> PipelineTaskAction.SINGLE_CHAPTER_TERMINAL
     }
 }

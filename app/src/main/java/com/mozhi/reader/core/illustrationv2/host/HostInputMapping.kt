@@ -31,7 +31,13 @@ data class HostCharacter(
     val aliases: List<String> = emptyList()
 )
 
-data class HostOutfit(val id: String, val name: String, val detail: String)
+data class HostOutfit(
+    val id: String,
+    val name: String,
+    val detail: String,
+    val positive: String = "",
+    val description: String = ""
+)
 
 data class HostScheme(val id: String, val name: String, val model: String, val dimensions: String,
     val steps: Int, val sampler: String, val scale: Float)

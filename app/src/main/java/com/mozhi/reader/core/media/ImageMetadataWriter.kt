@@ -113,34 +113,87 @@ object ImageMetadataWriter {
         val tiff = buildTiff(parameters) ?: return bytes
         val chunks = ArrayList<ByteArray>()
         var hasVp8x = false
+        var vp8Size: Triple<Int, Int, Boolean>? = null
         var offset = 12
         while (offset + 8 <= bytes.size) {
             val fourcc = String(bytes, offset, 4, Charsets.US_ASCII)
-            val size = readU32(bytes, offset + 4)
-            if (size < 0 || offset + 8L + size > bytes.size) break
+            val size = readU32LE(bytes, offset + 4)
+            if (size < 0 || offset + 8L + size > bytes.size) return bytes
             val padded = size + (size and 1)
-            if (fourcc == "VP8X") {
-                hasVp8x = true
-                val copy = bytes.copyOfRange(offset, offset + 8 + padded)
-                copy[8] = (copy[8].toInt() or 0x08).toByte()
-                chunks += copy
-            } else if (fourcc != "EXIF") {
-                chunks += bytes.copyOfRange(offset, offset + 8 + padded)
+            val end = minOf(offset + 8 + padded, bytes.size)
+            val chunkBytes = if (end == offset + 8 + padded) {
+                bytes.copyOfRange(offset, end)
+            } else {
+                bytes.copyOfRange(offset, end) + ByteArray((offset + 8 + padded) - end)
+            }
+            when (fourcc) {
+                "VP8X" -> {
+                    if (chunkBytes.size < 18) return bytes
+                    hasVp8x = true
+                    chunkBytes[8] = (chunkBytes[8].toInt() or 0x08).toByte()
+                    chunks += chunkBytes
+                }
+                "EXIF" -> Unit
+                else -> {
+                    if (vp8Size == null && (fourcc == "VP8 " || fourcc == "VP8L")) {
+                        vp8Size = parseWebpFrameInfo(fourcc, chunkBytes, 8, size)
+                    }
+                    chunks += chunkBytes
+                }
             }
             offset += 8 + padded
         }
         if (chunks.isEmpty()) return bytes
+        if (!hasVp8x) {
+            val info = vp8Size ?: return bytes
+            val (width, height, hasAlpha) = info
+            if (width !in 1..0x1000000 || height !in 1..0x1000000) return bytes
+            val vp8xPayload = ByteArray(10)
+            vp8xPayload[0] = (0x08 or (if (hasAlpha) 0x10 else 0)).toByte()
+            val wMinus1 = width - 1
+            val hMinus1 = height - 1
+            vp8xPayload[4] = (wMinus1 and 0xFF).toByte()
+            vp8xPayload[5] = ((wMinus1 ushr 8) and 0xFF).toByte()
+            vp8xPayload[6] = ((wMinus1 ushr 16) and 0xFF).toByte()
+            vp8xPayload[7] = (hMinus1 and 0xFF).toByte()
+            vp8xPayload[8] = ((hMinus1 ushr 8) and 0xFF).toByte()
+            vp8xPayload[9] = ((hMinus1 ushr 16) and 0xFF).toByte()
+            chunks.add(0, riffChunk("VP8X", vp8xPayload))
+        }
         val exif = riffChunk("EXIF", tiff)
         val payloadSize = chunks.sumOf { it.size } + exif.size
         val output = ByteArrayOutputStream(payloadSize + 12)
         output.write("RIFF".toByteArray(Charsets.US_ASCII))
-        writeU32To(output, 4 + payloadSize)
+        writeU32LETo(output, 4 + payloadSize)
         output.write("WEBP".toByteArray(Charsets.US_ASCII))
         chunks.forEach(output::write)
         output.write(exif)
-        val result = output.toByteArray()
-        if (!hasVp8x) return bytes
-        return result
+        return output.toByteArray()
+    }
+
+    /** Parses (width, height, hasAlpha) from a VP8 or VP8L bitstream chunk; null if malformed. */
+    private fun parseWebpFrameInfo(fourcc: String, chunk: ByteArray, start: Int, size: Int): Triple<Int, Int, Boolean>? {
+        if (fourcc == "VP8 ") {
+            if (size < 10 || start + 10 > chunk.size) return null
+            if ((chunk[start].toInt() and 0x01) != 0) return null // not a keyframe
+            val s0 = chunk[start + 3].toInt() and 0xFF
+            val s1 = chunk[start + 4].toInt() and 0xFF
+            val s2 = chunk[start + 5].toInt() and 0xFF
+            if (s0 != 0x9D || s1 != 0x01 || s2 != 0x2A) return null
+            val width = ((chunk[start + 6].toInt() and 0xFF) or ((chunk[start + 7].toInt() and 0xFF) shl 8)) and 0x3FFF
+            val height = ((chunk[start + 8].toInt() and 0xFF) or ((chunk[start + 9].toInt() and 0xFF) shl 8)) and 0x3FFF
+            return if (width > 0 && height > 0) Triple(width, height, false) else null
+        }
+        if (fourcc == "VP8L") {
+            if (size < 5 || start + 5 > chunk.size) return null
+            if ((chunk[start].toInt() and 0xFF) != 0x2F) return null
+            val bits = readU32LE(chunk, start + 1)
+            val width = (bits and 0x3FFF) + 1
+            val height = ((bits ushr 14) and 0x3FFF) + 1
+            val hasAlpha = ((bits ushr 28) and 1) != 0
+            return if (width > 0 && height > 0) Triple(width, height, hasAlpha) else null
+        }
+        return null
     }
 
     private fun writeJpeg(bytes: ByteArray, parameters: String): ByteArray {
@@ -167,19 +220,13 @@ object ImageMetadataWriter {
         return output
     }
 
-    /** 小端 TIFF：IFD0 一个 ExifIFD 指针，ExifIFD 内一个 UserComment(0x9286)。 */
+    /** Little-endian TIFF: IFD0 points to ExifIFD containing UserComment (0x9286). */
     private fun buildTiff(comment: String): ByteArray? {
         val ascii = comment.all { it.code in 0x20..0x7E || it == '\n' || it == '\t' }
         val header = if (ascii) "ASCII".toByteArray(Charsets.US_ASCII) + byteArrayOf(0, 0, 0)
         else "UNICODE".toByteArray(Charsets.US_ASCII) + byteArrayOf(0)
-        val payload = if (ascii) comment.toByteArray(Charsets.ISO_8859_1) else {
-            val out = ByteArray(comment.length * 2)
-            comment.forEachIndexed { index, ch ->
-                out[index * 2] = (ch.code ushr 8).toByte()
-                out[index * 2 + 1] = ch.code.toByte()
-            }
-            out
-        }
+        val payload = if (ascii) comment.toByteArray(Charsets.ISO_8859_1)
+        else comment.toByteArray(Charsets.UTF_16LE)
         val userComment = header + payload
         val ifd0Size = 2 + 12 + 4
         val exifIfdOffset = 8 + ifd0Size
@@ -190,20 +237,20 @@ object ImageMetadataWriter {
         val out = ByteArray(total)
         out[0] = 0x49
         out[1] = 0x49
-        writeU16(out, 2, 42)
-        writeU32(out, 4, 8)
-        writeU16(out, 8, 1)
-        writeU16(out, 10, 0x8769)
-        writeU16(out, 12, 4)
-        writeU32(out, 14, 1)
-        writeU32(out, 18, exifIfdOffset)
-        writeU32(out, 22, 0)
-        writeU16(out, exifIfdOffset, 1)
-        writeU16(out, exifIfdOffset + 2, 0x9286)
-        writeU16(out, exifIfdOffset + 4, 7)
-        writeU32(out, exifIfdOffset + 6, userComment.size)
-        writeU32(out, exifIfdOffset + 10, valueOffset)
-        writeU32(out, exifIfdOffset + 14, 0)
+        writeU16LE(out, 2, 42)
+        writeU32LE(out, 4, 8)
+        writeU16LE(out, 8, 1)
+        writeU16LE(out, 10, 0x8769)
+        writeU16LE(out, 12, 4)
+        writeU32LE(out, 14, 1)
+        writeU32LE(out, 18, exifIfdOffset)
+        writeU32LE(out, 22, 0)
+        writeU16LE(out, exifIfdOffset, 1)
+        writeU16LE(out, exifIfdOffset + 2, 0x9286)
+        writeU16LE(out, exifIfdOffset + 4, 7)
+        writeU32LE(out, exifIfdOffset + 6, userComment.size)
+        writeU32LE(out, exifIfdOffset + 10, valueOffset)
+        writeU32LE(out, exifIfdOffset + 14, 0)
         System.arraycopy(userComment, 0, out, valueOffset, userComment.size)
         return out
     }
@@ -234,7 +281,7 @@ object ImageMetadataWriter {
         var offset = 12
         while (offset + 8 <= bytes.size) {
             val fourcc = String(bytes, offset, 4, Charsets.US_ASCII)
-            val size = readU32(bytes, offset + 4)
+            val size = readU32LE(bytes, offset + 4)
             if (size < 0 || offset + 8L + size > bytes.size) return false
             if (fourcc == name) return true
             offset += 8 + size + (size and 1)
@@ -246,7 +293,7 @@ object ImageMetadataWriter {
         val pad = payload.size and 1
         val out = ByteArray(8 + payload.size + pad)
         System.arraycopy(name.toByteArray(Charsets.US_ASCII), 0, out, 0, 4)
-        writeU32(out, 4, payload.size)
+        writeU32LE(out, 4, payload.size)
         System.arraycopy(payload, 0, out, 8, payload.size)
         return out
     }
@@ -278,6 +325,14 @@ object ImageMetadataWriter {
             (bytes[offset + 3].toInt() and 0xFF)
     }
 
+    private fun readU32LE(bytes: ByteArray, offset: Int): Int {
+        if (offset + 4 > bytes.size) return -1
+        return (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+    }
+
     private fun writeU32(bytes: ByteArray, offset: Int, value: Int) {
         bytes[offset] = (value ushr 24).toByte()
         bytes[offset + 1] = (value ushr 16).toByte()
@@ -285,16 +340,23 @@ object ImageMetadataWriter {
         bytes[offset + 3] = value.toByte()
     }
 
-    private fun writeU32To(output: ByteArrayOutputStream, value: Int) {
+    private fun writeU32LE(bytes: ByteArray, offset: Int, value: Int) {
+        bytes[offset] = (value and 0xFF).toByte()
+        bytes[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+        bytes[offset + 2] = ((value ushr 16) and 0xFF).toByte()
+        bytes[offset + 3] = ((value ushr 24) and 0xFF).toByte()
+    }
+
+    private fun writeU32LETo(output: ByteArrayOutputStream, value: Int) {
         output.write(value and 0xFF)
         output.write((value ushr 8) and 0xFF)
         output.write((value ushr 16) and 0xFF)
         output.write((value ushr 24) and 0xFF)
     }
 
-    private fun writeU16(bytes: ByteArray, offset: Int, value: Int) {
-        bytes[offset] = value.toByte()
-        bytes[offset + 1] = (value ushr 8).toByte()
+    private fun writeU16LE(bytes: ByteArray, offset: Int, value: Int) {
+        bytes[offset] = (value and 0xFF).toByte()
+        bytes[offset + 1] = ((value ushr 8) and 0xFF).toByte()
     }
 
     private val crcTable = IntArray(256).also { table ->

@@ -422,7 +422,9 @@ class ImageConsistencyRepository @Inject constructor(
         } else emptyList()
         val missingRefError = "参考图已移除，请重新选择参考图"
         val assets = settings.settings.first().imageLibrary.associateBy { it.id }
-        val anchorRes = CharacterAnchorResolver.applyToReferences(bookId, recipe, caps, CharacterAnchorStore.forContext(context), prompt, wardrobeSwap = recipe.wardrobeSwap)
+        val anchorStore = CharacterAnchorStore.forContext(context)
+        val anchorRes = if (recipe.exactRequest) CharacterAnchorV2Support.resolveForExactRequest(bookId, recipe, caps, anchorStore, prompt)
+            else CharacterAnchorResolver.applyToReferences(bookId, recipe, caps, anchorStore, prompt, wardrobeSwap = recipe.wardrobeSwap)
         val refs = anchorRes.references.mapNotNull { ref ->
             val path = anchorRes.anchorAssetPaths[ref.assetId] ?: assets[ref.assetId]?.filePath ?: error(missingRefError)
             val bytes = withContext(Dispatchers.IO) { runCatching { normalizedReference(File(path), caps.tags && ref.kind == ReferenceKind.CHARACTER) }.getOrNull() }
@@ -464,13 +466,10 @@ class ImageConsistencyRepository @Inject constructor(
             ))
     }
     /** Content fingerprints bind queued requests to the exact reference files accepted by the user. */
-    suspend fun referenceVersions(recipe: ImageRecipe): Map<String, String> {
-        val assets = settings.settings.first().imageLibrary.associateBy { it.id }
-        return withContext(Dispatchers.IO) { recipe.references.associate { ref ->
-            val file = assets[ref.assetId]?.let { File(it.filePath) } ?: error("Reference removed")
-            require(file.isFile && file.length() in 1..40L * 1024 * 1024)
-            ref.assetId to MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-        } }
+    suspend fun referenceVersions(recipe: ImageRecipe): Map<String, String> = referenceVersionsForBook(recipe, null)
+    internal suspend fun referenceVersionsForBook(recipe: ImageRecipe, bookId: Long?): Map<String, String> {
+        val paths = settings.settings.first().imageLibrary.associate { it.id to it.filePath }
+        return withContext(Dispatchers.IO) { CharacterAnchorV2Support.computeReferenceVersions(recipe, bookId, paths, CharacterAnchorStore.forContext(context)) }
     }
     /** Merges [sourceKey] into [targetKey]: target keeps aliases/appearance, source looks migrate, source row is removed. */
     suspend fun mergeCharacters(bookId: Long, sourceKey: String, targetKey: String): Boolean {

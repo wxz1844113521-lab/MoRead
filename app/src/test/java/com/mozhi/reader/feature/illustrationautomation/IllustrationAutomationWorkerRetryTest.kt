@@ -34,12 +34,9 @@ class IllustrationAutomationWorkerRetryTest {
         val transient = listOf(
             AiClientException.Http(502, null),
             AiClientException.Http(503, null),
-            AiClientException.Http(504, null),
             AiClientException.RateLimited(),
             AiClientException.Network(),
-            AiClientException.Timeout(),
-            IOException("connection reset"),
-            SocketTimeoutException("timeout")
+            IOException("connection reset")
         )
         transient.forEach { failure ->
             listOf(0, 1, 2).forEach { attempt ->
@@ -48,6 +45,15 @@ class IllustrationAutomationWorkerRetryTest {
             }
             assertFalse("${failure.javaClass.simpleName} attempt=3",
                 shouldRetryAutomationFailure(failure, 3))
+        }
+        // Timeouts and 504 gateway timeouts may already have billed upstream; never auto-retry.
+        listOf(
+            AiClientException.Timeout(),
+            SocketTimeoutException("timeout"),
+            AiClientException.Http(504, null)
+        ).forEach { timeout ->
+            assertFalse("${timeout.javaClass.simpleName} must not retry",
+                shouldRetryAutomationFailure(timeout, runAttemptCount = 0))
         }
     }
 

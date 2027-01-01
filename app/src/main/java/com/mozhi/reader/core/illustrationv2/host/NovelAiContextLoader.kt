@@ -33,18 +33,23 @@ internal suspend fun NovelAiIllustrationRuntime.loadHostChapterContextParallel(
             database.studioLibraryDao().observeMaterials(bookId).first().filter {
                 it.enabled && it.kind == MaterialParts.KIND_OUTFIT
             }.map { outfit ->
+                val partsJoined = MaterialParts.joinPartsForState(
+                    outfit.kind,
+                    MaterialParts.decodeParts(outfit.partsJson),
+                    "intact"
+                )
+                val purePositive = listOf(outfit.positive, partsJoined)
+                    .map(String::trim)
+                    .filter(String::isNotEmpty)
+                    .joinToString(", ")
                 HostOutfit(
-                    outfit.id,
-                    outfit.name,
-                    listOf(
-                        outfit.description,
-                        outfit.positive,
-                        MaterialParts.joinPartsForState(
-                            outfit.kind,
-                            MaterialParts.decodeParts(outfit.partsJson),
-                            "intact"
-                        )
-                    ).filter(String::isNotBlank).joinToString(", ")
+                    id = outfit.id,
+                    name = outfit.name,
+                    detail = listOf(outfit.description, purePositive)
+                        .filter(String::isNotBlank)
+                        .joinToString(", "),
+                    positive = purePositive,
+                    description = outfit.description.trim()
                 )
             }
         }

@@ -60,9 +60,11 @@ class IllustrationQueueGuardStore(private val dir: File) {
 
         fun classifyError(error: Throwable): ImageBatchErrorKind {
             if (error is AiClientException.ContentFiltered) return ImageBatchErrorKind.CONTENT_FILTER
+            if (error is AiClientException.InvalidKey) return ImageBatchErrorKind.AUTH
             if (error is AiClientException.Http) {
                 return when (error.code) {
                     401, 403 -> ImageBatchErrorKind.AUTH
+                    402 -> ImageBatchErrorKind.BUDGET_EXCEEDED
                     429 -> ImageBatchErrorKind.RATE_LIMIT
                     else -> ImageBatchErrorKind.NETWORK_OR_SERVER
                 }
@@ -75,7 +77,8 @@ class IllustrationQueueGuardStore(private val dir: File) {
                     ImageBatchErrorKind.CONTENT_FILTER
                 "429" in msg || "rate limit" in msg || "限流" in msg ->
                     ImageBatchErrorKind.RATE_LIMIT
-                "预算" in msg || "budget" in msg || "超限" in msg || "字符" in msg ->
+                "预算" in msg || "budget" in msg || "余额" in msg || "额度" in msg ||
+                    "quota" in msg || "credit" in msg || "insufficient" in msg || "anlas" in msg ->
                     ImageBatchErrorKind.BUDGET_EXCEEDED
                 else -> ImageBatchErrorKind.NETWORK_OR_SERVER
             }

@@ -7,7 +7,11 @@ import com.mozhi.reader.ai.novel.GenerationRequestSnapshot
 import com.mozhi.reader.core.media.ImageApiSettingsStore
 import com.mozhi.reader.core.media.ImageGenerationDispatchSettings
 import com.mozhi.reader.core.media.requiresApiKey
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeoutException
 
 /**
  * Unified execution engine for:
@@ -147,14 +151,55 @@ internal object ImageDispatchExecutor {
         throw lastError ?: AiClientException.RateLimited()
     }
 
-    internal fun isSchemeFailoverError(error: Throwable): Boolean = when (error) {
-        is CancellationException -> false
-        is AiClientException.RateLimited -> true
-        is AiClientException.InvalidKey -> true
-        is AiClientException.MissingKey -> true
-        is AiClientException.Timeout -> true
-        is AiClientException.Network -> true
-        is AiClientException.Http -> error.code in setOf(401, 402, 403, 429, 500, 502, 503, 504)
-        else -> false
+    /** Executes an image send through the key pool unless the current coroutine already holds a lease. */
+    suspend fun <T> executeSend(
+        clients: AiClientFactory,
+        settingsStore: ImageApiSettingsStore,
+        dispatch: ImageGenerationDispatchSettings,
+        resolvedClient: ResolvedImageGeneration?,
+        primaryPresetId: String?,
+        primaryResolved: ResolvedImageGeneration,
+        requirements: ImageGenerationChannelRequirements,
+        globalConcurrency: Int,
+        shouldRotateAtSend: Boolean,
+        rotation: ImageChannelRotation,
+        block: suspend (ResolvedImageGeneration) -> T
+    ): T {
+        val hasLease = coroutineContext[ActiveKeyPoolLease] != null
+        if (resolvedClient != null && hasLease) return block(resolvedClient)
+        if (resolvedClient != null) {
+            val poolKeys = runCatching { clients.resolveKeyPool(primaryResolved.presetId) }.getOrDefault(emptyList())
+            if (poolKeys.isEmpty()) return block(resolvedClient)
+        }
+        val allowRotate = resolvedClient == null && shouldRotateAtSend
+        return executeAcrossSchemePool(
+            clients = clients,
+            settingsStore = settingsStore,
+            dispatch = dispatch.copy(enabled = allowRotate),
+            primaryPresetId = if (allowRotate) primaryPresetId else primaryResolved.presetId,
+            primaryResolved = primaryResolved,
+            requirements = requirements.copy(backend = if (allowRotate) "" else primaryResolved.label),
+            globalConcurrency = globalConcurrency,
+            rotation = rotation
+        ) { _, keyResolved, _ -> block(keyResolved) }
+    }
+
+    internal fun isSchemeFailoverError(error: Throwable): Boolean {
+        val chain = generateSequence(error) { it.cause }.take(6).toList()
+        if (chain.any {
+                it is CancellationException ||
+                    it is AiClientException.Timeout ||
+                    it is SocketTimeoutException ||
+                    it is TimeoutException ||
+                    it is TimeoutCancellationException
+            }) return false
+        return when (error) {
+            is AiClientException.RateLimited -> true
+            is AiClientException.InvalidKey -> true
+            is AiClientException.MissingKey -> true
+            is AiClientException.Network -> true
+            is AiClientException.Http -> error.code in setOf(401, 402, 403, 429, 500, 502, 503)
+            else -> false
+        }
     }
 }

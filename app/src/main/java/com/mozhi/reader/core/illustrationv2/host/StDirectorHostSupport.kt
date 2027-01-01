@@ -150,7 +150,9 @@ internal object StDirectorHostSupport {
                             val mappedShot = mapped.firstOrNull() ?: continue
                             val proposal = StShotAnchorMapper.proposedShots(mapped).firstOrNull() ?: continue
                             val rawSnap = StDirectorSnapshot(document.id, document.name, listOf(parsed.toDirectorImage()), loreHits = loreBundle.frozenHits)
-                            val expandedImage = expandDollarMarkers(rawSnap, current.characters, current.outfits, selections, multilingual, isNsfw = effectiveNsfw).images.first()
+                            val preDna = ChapterWardrobeAndDnaSupport.preResolveEnglishAppearances(runtime, bookId, current.characters, selections, multilingual)
+                            val wardrobeMap = ChapterWardrobeAndDnaSupport.resolveWardrobeFallbacks(runtime, bookId, chapterIndex, current.characters, selections, mappedShot.passage.text, current.chapterTitle, effectiveNsfw, multilingual)
+                            val expandedImage = expandDollarMarkers(rawSnap, current.characters, current.outfits, selections, multilingual, effectiveNsfw, preDna, wardrobeMap).images.first()
                             val streamed = StreamedStShot(document.id, document.name, expandedImage, mappedShot.passage, proposal, loreBundle.frozenHits)
                             emittedShots += streamed
                             onShotReady(streamed)
@@ -370,10 +372,9 @@ internal object StDirectorHostSupport {
         runtime.chapterLedgers.save(bookId, chapterIndex, latestLedgerToSave)
         val multilingual = isPixiv || resolvedImg?.client?.capabilities?.multilingual == true
         val rawSnapshot = StDirectorSnapshot(document.id, document.name, allImages, loreHits = mergedLoreHits)
-        val expanded = expandDollarMarkers(
-            rawSnapshot, current.characters, current.outfits, selections,
-            multilingual = multilingual, isNsfw = effectiveNsfw
-        )
+        val preDna = ChapterWardrobeAndDnaSupport.preResolveEnglishAppearances(runtime, bookId, current.characters, selections, multilingual)
+        val wardrobeMap = ChapterWardrobeAndDnaSupport.resolveWardrobeFallbacks(runtime, bookId, chapterIndex, current.characters, selections, allPassages.joinToString("\n") { it.text }, current.chapterTitle, effectiveNsfw, multilingual)
+        val expanded = expandDollarMarkers(rawSnapshot, current.characters, current.outfits, selections, multilingual, effectiveNsfw, preDna, wardrobeMap)
         val base = ChapterNsfwRoutingSupport.applyNsfwSnapshot(
             runtime.snapshot(
                 bookId, chapterIndex, allPassages, selections, effectiveSchemeId,
@@ -424,7 +425,9 @@ internal object StDirectorHostSupport {
         outfits: List<HostOutfit>,
         selections: List<HostCharacterSelection>,
         multilingual: Boolean = false,
-        isNsfw: Boolean = false
+        isNsfw: Boolean = false,
+        preResolvedAppearances: Map<String, String> = emptyMap(),
+        wardrobeFallbacks: Map<String, String> = emptyMap()
     ): StDirectorSnapshot {
         if (snapshot.images.isEmpty()) return snapshot
         val characterMap = linkedMapOf<String, String>()
@@ -433,35 +436,32 @@ internal object StDirectorHostSupport {
             val look = character.appearances.firstOrNull { it.id == selectedAppearanceId }
                 ?: character.appearances.firstOrNull()
             val rawAppearance = look?.let {
-                if (multilingual) {
-                    it.natural.ifBlank { it.tags }
-                } else {
-                    it.tags.trim().takeIf { tags -> tags.isNotBlank() && !tags.containsHan() }
-                        ?: it.natural.trim().takeUnless { nat -> nat.containsHan() }
-                        ?: ""
-                }
+                if (multilingual) it.natural.ifBlank { it.tags }
+                else it.tags.trim().takeIf { tags -> tags.isNotBlank() && !tags.containsHan() }
+                    ?: preResolvedAppearances[character.key]?.trim().takeIf { res -> !res.isNullOrBlank() && !res.containsHan() }
+                    ?: it.natural.trim().takeUnless { nat -> nat.containsHan() }
+                    ?: ""
             }.orEmpty().trim()
             val appearance = if (isNsfw) {
                 NsfwPromptSanitizer.stripWardrobeTokens(rawAppearance, tags = !multilingual && !rawAppearance.containsHan())
             } else rawAppearance
             if (appearance.isNotEmpty()) {
-                if (character.name.isNotBlank()) characterMap[character.name.trim()] = appearance
-                if (character.key.isNotBlank()) characterMap[character.key.trim()] = appearance
-                character.aliases.forEach { alias ->
-                    val trimmed = alias.trim()
-                    if (trimmed.isNotEmpty()) characterMap.putIfAbsent(trimmed, appearance)
-                }
+                character.name.trim().takeIf(String::isNotEmpty)?.let { characterMap[it] = appearance }
+                character.key.trim().takeIf(String::isNotEmpty)?.let { characterMap[it] = appearance }
+                character.aliases.map(String::trim).filter(String::isNotEmpty).forEach { characterMap.putIfAbsent(it, appearance) }
             }
         }
         val outfitMap = linkedMapOf<String, String>()
         if (!isNsfw) {
             outfits.forEach { outfit ->
-                val detail = if (multilingual) outfit.detail.trim()
-                else outfit.detail.trim().takeUnless { it.containsHan() }.orEmpty()
+                val detail = ChapterWardrobeAndDnaSupport.resolveOutfitEnglishPrompt(outfit, multilingual)
                 if (detail.isNotEmpty()) {
-                    if (outfit.name.isNotBlank()) outfitMap[outfit.name.trim()] = detail
-                    if (outfit.id.isNotBlank()) outfitMap[outfit.id.trim()] = detail
+                    outfit.name.trim().takeIf(String::isNotEmpty)?.let { outfitMap[it] = detail }
+                    outfit.id.trim().takeIf(String::isNotEmpty)?.let { outfitMap[it] = detail }
                 }
+            }
+            wardrobeFallbacks.forEach { (charKey, fallback) ->
+                fallback.trim().takeIf(String::isNotEmpty)?.let { outfitMap.putIfAbsent(charKey.trim(), it) }
             }
         }
         val macroWarnings = mutableListOf<String>()

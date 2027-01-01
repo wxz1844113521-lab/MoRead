@@ -92,17 +92,7 @@ fun inputIssues(input: GenerationSessionInput): List<GenerationIssue> = buildLis
     if (input.characterSnapshot.any { it.key.isBlank() || it.appearance.isBlank() || it.sourceChapterIndex < 0 }) {
         add(GenerationIssue("INVALID_CHARACTER", "请绑定有已读来源的锁定外貌。"))
     }
-    val referenceIds = input.recipe.references.map { it.assetId }
-    val castReferenceIds = input.recipe.cast.flatMap { it.referenceIds.take(1) }
-    val styleReferenceIds = input.recipe.style.referenceIds.take(3)
-    if (referenceIds.any(String::isBlank) || referenceIds.distinct().size != referenceIds.size ||
-        (castReferenceIds + styleReferenceIds).toSet() != referenceIds.toSet() ||
-        input.recipe.references.any { reference ->
-            reference.strength !in 0f..1f || reference.informationExtracted !in 0f..1f ||
-                reference.fidelity !in 0f..1f || (reference.kind == com.mozhi.reader.ai.media.ReferenceKind.CHARACTER &&
-                (reference.characterKey == null || input.recipe.cast.none { it.characterKey == reference.characterKey }))
-        } || input.recipe.referenceVersions.keys != referenceIds.toSet() && referenceIds.isNotEmpty() ||
-        input.recipe.referenceVersions.values.any { !it.matches(Regex("[0-9a-fA-F]{64}")) }) {
+    if (!com.mozhi.reader.ai.media.CharacterAnchorV2Support.hasValidInputReferences(input.recipe)) {
         add(GenerationIssue("INVALID_REFERENCES", "参考图身份、参数或文件版本无效，请重新选择并更新参考图。"))
     }
 }

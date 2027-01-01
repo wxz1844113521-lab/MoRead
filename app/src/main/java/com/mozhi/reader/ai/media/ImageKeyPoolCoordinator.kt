@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class KeyHealthState {
@@ -126,7 +127,9 @@ class ImageKeyPoolCoordinator(
                     }
                 }
                 try {
-                    val value = block(key, keyHash, triedIndices.size - 1, poolSize)
+                    val value = withContext(ActiveKeyPoolLease(poolKey, provider, normalizedBase)) {
+                        block(key, keyHash, triedIndices.size - 1, poolSize)
+                    }
                     markHealthy(slotKey)
                     PermitOutcome.Success(value)
                 } catch (cancelled: CancellationException) {
@@ -435,62 +438,6 @@ class ImageKeyPoolCoordinator(
                     }
                 }
             }
-        }
-    }
-}
-
-private class KeyPermitPool(initialLimit: Int) {
-    private val guard = Mutex()
-    private var limit = initialLimit.coerceIn(1, 4)
-    private var active = 0
-    private val waiters = ArrayDeque<kotlinx.coroutines.CompletableDeferred<Unit>>()
-
-    suspend fun updateLimit(value: Int) {
-        guard.withLock {
-            limit = value.coerceIn(1, 4)
-            wakeWaiters()
-        }
-    }
-
-    suspend fun <T> withPermit(block: suspend () -> T): T {
-        val waiter = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val immediate = guard.withLock {
-            if (active < limit) {
-                active++
-                true
-            } else {
-                waiters.addLast(waiter)
-                false
-            }
-        }
-        if (!immediate) {
-            try {
-                waiter.await()
-            } catch (cancelled: CancellationException) {
-                guard.withLock {
-                    if (!waiters.remove(waiter)) {
-                        active = (active - 1).coerceAtLeast(0)
-                        wakeWaiters()
-                    }
-                }
-                throw cancelled
-            }
-        }
-        return try {
-            block()
-        } finally {
-            guard.withLock {
-                active = (active - 1).coerceAtLeast(0)
-                wakeWaiters()
-            }
-        }
-    }
-
-    private fun wakeWaiters() {
-        while (active < limit && waiters.isNotEmpty()) {
-            val next = waiters.removeFirst()
-            active++
-            next.complete(Unit)
         }
     }
 }

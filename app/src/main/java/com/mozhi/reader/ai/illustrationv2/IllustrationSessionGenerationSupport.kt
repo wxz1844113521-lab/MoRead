@@ -77,9 +77,10 @@ internal fun isExplicitServerRejection(error: Throwable, depth: Int = 0): Boolea
 
 /**
  * Returns true when a single-shot image failure is worth 1 lightweight automatic retry
- * (transient HTTP 429/500/502/503/504, rate limit, or brief network/timeout blip).
- * Deterministic rejections (400/401/403, content filter, invalid key, Han rejection,
- * unsupported, malformed, cancellation) are never retried blindly.
+ * (transient HTTP 429/500/502/503, rate limit, or pre-request network blip).
+ * Timeouts (request may already have been billed upstream) and deterministic rejections
+ * (400/401/402/403, content filter, invalid key, Han rejection, unsupported, malformed,
+ * cancellation) are never retried blindly.
  */
 internal fun shouldRetryTransientShotError(error: Throwable, depth: Int = 0): Boolean {
     if (depth >= 6) return false
@@ -93,18 +94,26 @@ internal fun shouldRetryTransientShotError(error: Throwable, depth: Int = 0): Bo
         is AiClientException.Unsupported,
         is AiClientException.Malformed,
         is AiClientException.Empty,
-        is IllegalArgumentException -> false
-        is AiClientException.RateLimited,
-        is AiClientException.Network,
         is AiClientException.Timeout,
         is SocketTimeoutException,
         is TimeoutException,
-        is IOException -> true
-        is AiClientException.Http -> isRetryableImageFailure(error.code, error.message)
+        is IllegalArgumentException -> false
+        is AiClientException.RateLimited -> true
+        is AiClientException.Network -> error.cause?.let { !isTimeoutThrowable(it) } ?: true
+        is IOException -> !isTimeoutThrowable(error)
+        is AiClientException.Http -> error.code != 504 && isRetryableImageFailure(error.code, error.message)
         is AiClientException.PromptPreparation -> error.cause?.let { shouldRetryTransientShotError(it, depth + 1) } ?: false
         else -> error.cause?.let { shouldRetryTransientShotError(it, depth + 1) } ?: false
     }
 }
+
+private fun isTimeoutThrowable(error: Throwable): Boolean =
+    generateSequence(error) { it.cause }.take(6).any {
+        it is AiClientException.Timeout ||
+            it is SocketTimeoutException ||
+            it is TimeoutException ||
+            it is kotlinx.coroutines.TimeoutCancellationException
+    }
 
 /** REVIEW shots whose frozen prompt still matches the current snapshot, split into approvable and draft shots. */
 internal data class ReviewApprovalCandidates(

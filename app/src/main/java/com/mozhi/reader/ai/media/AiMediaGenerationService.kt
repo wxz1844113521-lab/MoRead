@@ -292,16 +292,14 @@ class AiMediaGenerationService @Inject constructor(
             }
         }
         val shouldRotateAtSend = effectiveAutoDispatch && !plannedRecipe.generationChannelBound
-        val bytes = if (resolvedClient != null) execSend(resolved) else ImageDispatchExecutor.executeAcrossSchemePool(
-            clients = clientFactory, settingsStore = imageApiSettings, dispatch = dispatch.copy(enabled = shouldRotateAtSend),
-            primaryPresetId = if (shouldRotateAtSend) plannedRecipe.generationChannelPresetId else resolved.presetId,
+        val bytes = ImageDispatchExecutor.executeSend(
+            clients = clientFactory, settingsStore = imageApiSettings, dispatch = dispatch,
+            resolvedClient = resolvedClient, primaryPresetId = plannedRecipe.generationChannelPresetId,
             primaryResolved = resolved,
-            requirements = actualRecipe.generationChannelRequirements().copy(
-                backend = if (shouldRotateAtSend) "" else resolved.label,
-                imageToImage = inputImagePath != null
-            ),
-            globalConcurrency = concurrency, rotation = automaticRotation
-        ) { _, keyResolved, _ -> execSend(keyResolved) }
+            requirements = actualRecipe.generationChannelRequirements().copy(imageToImage = inputImagePath != null),
+            globalConcurrency = concurrency, shouldRotateAtSend = shouldRotateAtSend,
+            rotation = automaticRotation, block = execSend
+        )
         require(bytes.size <= MAX_MEDIA_BYTES) { "生成图片超过 30 MB，已取消保存" }
         val storage = storageSettings.current()
         observeImageGeneration(ImageGenerationEvent.Phase(ImageGenerationPhase.Persisting))

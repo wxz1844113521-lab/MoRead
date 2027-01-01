@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.mozhi.reader.core.security.ApiKeyStore
+import com.mozhi.reader.core.security.ImageApiKeyPoolStore
 import java.net.URI
 import java.util.UUID
 import javax.inject.Inject
@@ -124,13 +125,13 @@ class ImageApiSettingsStore @Inject constructor(
     suspend fun clearCredential(keys: ApiKeyStore) {
         migrateCredentials(keys)
         val config = current()
-        keys.remove(config.apiKeyAlias)
+        ImageApiKeyPoolStore(keys).clearPool(config.apiKeyAlias)
         notePresetKeySeeded(config.activePresetId)
     }
 
     /** Removes one preset's isolated key and lets its id be recycled without stale inheritance state. */
     suspend fun forgetPresetCredential(keys: ApiKeyStore, presetId: String) {
-        keys.remove(presetApiKeyAlias(presetId))
+        ImageApiKeyPoolStore(keys).forgetPool(presetApiKeyAlias(presetId))
         dataStore.edit { prefs ->
             val seeded = prefs[KEY_PRESET_KEYS_SEEDED]?.toMutableSet() ?: return@edit
             if (seeded.remove(presetId)) prefs[KEY_PRESET_KEYS_SEEDED] = seeded

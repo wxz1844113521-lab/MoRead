@@ -173,11 +173,23 @@ class NovelAiIllustrationRuntime @Inject constructor(
             val generation = stylePresetGenerationParameters(activeStyle, settings)
             val presetSize = stylePresetTargetSize(activeStyle, settings)
             val referencePlan = planReferences(resolved.client.capabilities, castLooks, effectiveStyle)
-            val baseRecipe = ImageRecipe(style = effectiveStyle, cast = castLooks, references = referencePlan.references,
+            val preAnchorRecipe = ImageRecipe(style = effectiveStyle, cast = castLooks, references = referencePlan.references,
                 referenceVersions = emptyMap(), taskInstruction = instruction, size = presetSize,
                 generationChannelPresetId = schemeId, automaticRouting = false, generation = generation)
-            val recipe = baseRecipe.copy(referenceVersions = consistency.referenceVersions(baseRecipe))
-                .withHostSelections(selections)
+            val anchorResult = CharacterAnchorV2Support.planV2AnchorReferences(
+                bookId = bookId, recipe = preAnchorRecipe, capabilities = resolved.client.capabilities,
+                store = CharacterAnchorStore.forContext(context)
+            )
+            val baseRecipe = preAnchorRecipe.copy(
+                references = anchorResult.references,
+                evidence = CharacterAnchorResolver.appendEvidence(preAnchorRecipe.evidence, anchorResult)
+            )
+            val versions = if (baseRecipe.references.any { CharacterAnchorResolver.isAnchorAssetId(it.assetId) }) {
+                consistency.referenceVersionsForBook(baseRecipe, bookId)
+            } else {
+                consistency.referenceVersions(baseRecipe)
+            }
+            val recipe = baseRecipe.copy(referenceVersions = versions).withHostSelections(selections)
             val directorSnapshot = if (isPixiv) {
                 PixivSearchPromptSupport.pixivDirectorSnapshot(DirectorPresetSnapshot.from(director), isNsfw = false)
             } else {
