@@ -258,7 +258,7 @@ class DialogueCompanionPolicy(
     }
 
     /** Advances to the next queued item if [targetGeneration] is still active. */
-    fun onUnitFinished(unitId: String, targetGeneration: Long): DialogueCompanionUnit? {
+    fun onUnitFinished(unitId: String, targetGeneration: Long): CompanionDialogueUnit? {
         if (targetGeneration != generation) return null
         if (activeUnitId == unitId) {
             activeUnitId = null
@@ -311,7 +311,7 @@ class DialogueCompanionPolicy(
         fun deduplicateSharedAudioUnits(
             units: List<CompanionDialogueUnit>
         ): List<CompanionDialogueUnit> {
-            if (units.size <= 1) return units
+            if (units.isEmpty()) return units
             val ordered = units.sortedBy { it.startOffset }
             val result = mutableListOf<CompanionDialogueUnit>()
             val indexByDedupKey = mutableMapOf<String, Int>()
@@ -353,7 +353,7 @@ class DialogueCompanionPolicy(
         private fun deduplicateVisibleDialogues(
             visible: List<CompanionVisibleDialogue>
         ): List<CompanionVisibleDialogue> {
-            if (visible.size <= 1) return visible
+            if (visible.isEmpty()) return visible
             val grouped = linkedMapOf<String, CompanionVisibleDialogue>()
             for (entry in visible.sortedBy { it.unit.startOffset }) {
                 val key = dedupKeyFor(entry.unit)

@@ -188,6 +188,10 @@ class SystemTtsSpeaker @Inject constructor(
 
         /** Defense-in-depth guard so `[style:...]` or `[events:...]` metadata is never spoken aloud. */
         fun stripDirectionMetadata(text: String): String =
-            text.replace(DIRECTION_METADATA_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").trim()
+            text.replace(DIRECTION_METADATA_REGEX) { match ->
+                if (match.range.first == 0 || match.range.last == text.lastIndex) ""
+                else if (match.value.first().isWhitespace() || match.value.last().isWhitespace()) " "
+                else ""
+            }.replace(MULTI_SPACE_REGEX, " ").trim()
     }
 }

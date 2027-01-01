@@ -40,7 +40,11 @@ object InlineVoiceEventCodec {
     /** Removes all `[events:...]` blocks while keeping any leading `[style:...]` tag and free-form cue. */
     fun stripEventsMetadata(text: String?): String {
         if (text.isNullOrEmpty()) return ""
-        return text.replace(EVENTS_BLOCK_REGEX, " ")
+        return text.replace(EVENTS_BLOCK_REGEX) { match ->
+            if (match.range.first == 0 || match.range.last == text.lastIndex) ""
+            else if (match.value.first().isWhitespace() || match.value.last().isWhitespace()) " "
+            else ""
+        }
             .replace(Regex("[ \\t]{2,}"), " ")
             .trim()
     }

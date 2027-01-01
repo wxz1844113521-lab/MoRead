@@ -41,10 +41,7 @@ object PerformanceDirector {
 
     /** Strips both `[style:...]` and `[events:...]` metadata markers, returning only free-form direction text. */
     fun stripStylePrefix(instruction: String?): String =
-        InlineVoiceEventCodec.stripEventsMetadata(instruction)
-            .replace(STYLE_TAG_ANY_REGEX, " ")
-            .replace(Regex("[ \\t]{2,}"), " ")
-            .trim()
+        stripStyleTags(InlineVoiceEventCodec.stripEventsMetadata(instruction))
 
     /** Decodes inline events stored in [instruction] and removes banned tags. */
     fun decodeEvents(
@@ -210,8 +207,14 @@ object PerformanceDirector {
      * Ensures no `[style:...]` prefix or `[events:...]` metadata marker ever leaks into spoken novel text.
      */
     fun sanitizeSpokenText(text: String): String =
-        InlineVoiceEventCodec.stripEventsMetadata(text)
-            .replace(STYLE_TAG_ANY_REGEX, " ")
+        stripStyleTags(InlineVoiceEventCodec.stripEventsMetadata(text))
+
+    private fun stripStyleTags(text: String): String =
+        text.replace(STYLE_TAG_ANY_REGEX) { match ->
+            if (match.range.first == 0 || match.range.last == text.lastIndex) ""
+            else if (match.value.first().isWhitespace() || match.value.last().isWhitespace()) " "
+            else ""
+        }
             .replace(Regex("[ \\t]{2,}"), " ")
             .trim()
 
