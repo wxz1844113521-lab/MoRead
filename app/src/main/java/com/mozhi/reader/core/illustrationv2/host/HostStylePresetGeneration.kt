@@ -96,3 +96,11 @@ internal fun stylePresetGenerationParameters(
         resolution = settings.resolution.takeIf(String::isNotBlank)
     )
 }
+
+/** Returns a user-readable hint when the active style preset specifies a different bound model. */
+internal fun stylePresetModelMismatchWarning(style: StylePreset?, activeModel: String): String? {
+    val bound = style?.boundModel?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val active = activeModel.trim().takeIf(String::isNotEmpty) ?: return null
+    if (active.contains(bound, ignoreCase = true) || bound.contains(active, ignoreCase = true)) return null
+    return "画风预设「${style.name}」建议模型 $bound，当前方案为 $active"
+}

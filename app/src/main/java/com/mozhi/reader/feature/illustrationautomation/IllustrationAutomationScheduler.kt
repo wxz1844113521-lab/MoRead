@@ -295,7 +295,11 @@ class IllustrationAutomationScheduler @Inject constructor(
         WorkManager.getInstance(context).cancelUniqueWork(workName(bookId))
     }
 
-    private fun enqueueBook(bookId: Long) {
+    internal fun enqueueFollowUpAfterExit(bookId: Long) {
+        enqueueBook(bookId, androidx.work.ExistingWorkPolicy.APPEND_OR_REPLACE)
+    }
+
+    private fun enqueueBook(bookId: Long, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         val request = OneTimeWorkRequestBuilder<IllustrationAutomationWorker>()
             .setInputData(workDataOf(IllustrationAutomationWorker.INPUT_BOOK_ID to bookId))
             .setConstraints(
@@ -309,7 +313,7 @@ class IllustrationAutomationScheduler @Inject constructor(
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             workName(bookId),
-            ExistingWorkPolicy.KEEP,
+            policy,
             request
         )
     }
@@ -428,6 +432,17 @@ internal fun IllustrationAutomationTask.Status.isRetryableForRetry(): Boolean = 
     IllustrationAutomationTask.Status.UNKNOWN_RESULT,
     IllustrationAutomationTask.Status.CANCELLED
 )
+
+internal suspend fun shouldRescheduleAfterExit(
+    bookId: Long,
+    repository: IllustrationAutomationRepository
+): Boolean {
+    val policy = repository.policy(bookId)
+    if (!policy.isEnabled()) return false
+    return orderedAutomationTasks(repository.scheduledTasks(bookId)).any {
+        it.status.isResumable() && it.status !in AUTOMATION_BARRIER_STATUSES
+    }
+}
 
 internal fun batchChapterRange(startChapterIndex: Int, chapterCount: Int, totalChapters: Int): IntRange {
     if (startChapterIndex < 0 || chapterCount <= 0 || totalChapters <= 0 || startChapterIndex >= totalChapters) {

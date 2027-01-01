@@ -126,7 +126,12 @@ class IllustrationAutomationWorker(
                     ?.takeIf { it.status == IllustrationAutomationTask.Status.FAILED }?.error
             }
         )
-        return if (pipelineResult == PipelineRunResult.RETRY) Result.retry() else Result.success()
+        if (pipelineResult == PipelineRunResult.RETRY) return Result.retry()
+        // Close the ExistingWorkPolicy.KEEP exit window if a new task arrived right before exit.
+        if (runCatching { shouldRescheduleAfterExit(bookId, repository) }.getOrDefault(false)) {
+            runCatching { dependencies.automationScheduler().enqueueFollowUpAfterExit(bookId) }
+        }
+        return Result.success()
     }
 
     private fun IllustrationAutomationPolicy.isEnabled(): Boolean =

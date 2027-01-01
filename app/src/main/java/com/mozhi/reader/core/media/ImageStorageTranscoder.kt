@@ -49,8 +49,23 @@ object ImageStorageTranscoder {
         }
     }
 
+    internal const val MAX_TRANSCODE_EDGE_PX = 4096
+
+    internal fun sampleSizeForMaxEdge(width: Int, height: Int, maxEdge: Int = MAX_TRANSCODE_EDGE_PX): Int {
+        if (width <= 0 || height <= 0 || maxEdge <= 0) return 1
+        var sample = 1
+        while (maxOf(width, height) / sample > maxEdge) sample *= 2
+        return sample
+    }
+
     private fun encode(bytes: ByteArray, quality: ImageStorageQuality): ByteArray {
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return ByteArray(0)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ByteArray(0)
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSizeForMaxEdge(bounds.outWidth, bounds.outHeight)
+        }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return ByteArray(0)
         val bitmap = if (quality == ImageStorageQuality.JPEG_HIGH ||
             quality == ImageStorageQuality.JPEG_MEDIUM) decoded.flattenOnWhite() else decoded
         val format = when (quality) {

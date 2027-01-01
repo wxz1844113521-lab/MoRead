@@ -71,6 +71,34 @@ object ImagePromptQuality {
     }
 
     /**
+     * Removes default negative tokens that directly fight explicit positive style cues
+     * (e.g. stripping `negative space` for ink-wash/watercolor, `film grain` for vintage/analog).
+     * Leaves unrelated negatives and weighted `::...::` blocks untouched.
+     */
+    fun stripStyleConflictingNegatives(negative: String, positive: String): String {
+        if (negative.isBlank() || positive.isBlank()) return negative
+        val pos = positive.lowercase()
+        val banned = linkedSetOf<String>()
+        if (listOf("film grain", "analog", "35mm", "vintage", "retro").any { it in pos }) {
+            banned += listOf("film grain", "scan artifacts")
+        }
+        if (listOf("screentone", "manga", "halftone", "comic", "monochrome").any { it in pos }) {
+            banned += listOf("screentone", "halftone", "dithering")
+        }
+        if (listOf("negative space", "minimalist", "ink wash", "xieyi", "sumi-e", "watercolor", "留白").any { it in pos }) {
+            banned += listOf("negative space", "blank page")
+        }
+        if (listOf("chromatic aberration", "glitch", "cyberpunk").any { it in pos }) {
+            banned += "chromatic aberration"
+        }
+        if (banned.isEmpty()) return negative
+        return promptWords(negative)
+            .map { it.value.trim() }
+            .filter { token -> token.isNotEmpty() && canonicalTagKey(token) !in banned }
+            .joinToString(", ")
+    }
+
+    /**
      * Split comma-delimited tags without breaking weighted `::...::` groups, deduplicating
      * with normalized keys (case, whitespace, weight formatting, and bare duplicates of a
      * single-tag weighted block) while preserving the first occurrence and its original casing.

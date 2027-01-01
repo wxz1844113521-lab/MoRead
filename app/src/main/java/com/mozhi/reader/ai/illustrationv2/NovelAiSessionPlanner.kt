@@ -269,6 +269,9 @@ internal suspend fun freezeDirectedPrompt(
             positive = triggered.positive
             negative = triggered.negative
         }
+        if (!pixivMode) {
+            negative = ImagePromptQuality.stripStyleConflictingNegatives(negative, positive)
+        }
         if (novelAiProtocol) validateNovelAiReferences(plan.recipe, capabilities)
         else validateGeneralReferences(plan.recipe, capabilities)
         return try {

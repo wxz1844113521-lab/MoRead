@@ -219,8 +219,8 @@ class Phase2ImageUxAndChannelsTest {
         assertEquals("832x1216", ImageHttpRetrySupport.mapSizeForOpenAiModel("custom-relay-model", "832x1216"))
 
         var capturedMultipart = ""
-        val provider = AiProviderEntity(id = 1L, name = "OpenAI", baseUrl = "https://api.openai.com/v1", apiKeyAlias = "openai", type = AiProviderType.IMAGE)
-        val model = AiModelEntity(id = 1L, providerId = 1L, modelName = "gpt-image-1", endpointPath = "/images/generations")
+        val provider = AiProviderEntity(id = 1L, name = "OpenAI", baseUrl = "https://api.openai.com/v1", apiKeyAlias = "openai", type = AiProviderType.IMAGE, createdAt = 1L)
+        val model = AiModelEntity(id = 1L, providerId = 1L, modelName = "gpt-image-1", endpointPath = "/images/generations", createdAt = 1L)
         val client = OpenAiMediaClient(provider, model, "sk-test", okClient { req ->
             val buf = Buffer()
             req.body?.writeTo(buf)

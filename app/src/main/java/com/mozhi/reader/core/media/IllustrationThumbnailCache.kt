@@ -16,11 +16,16 @@ import kotlin.math.roundToInt
 object IllustrationThumbnailCache {
     const val MAX_EDGE_PX = 320
     const val JPEG_QUALITY = 82
+    const val DEFAULT_MAX_CACHE_BYTES = 64L * 1024 * 1024
     private const val THUMB_DIR_NAME = "thumbs"
+    private const val BOOK_PREFIX = "book-"
 
-    /** Returns the cached thumbnail path when present, otherwise the original path unchanged. */
+    /** Returns the cached thumbnail path when present (per-book or legacy flat), otherwise the original path. */
     fun resolveDisplayPath(originalPath: String): String {
-        val thumb = runCatching { existingThumbnail(File(originalPath)) }.getOrNull() ?: return originalPath
+        val original = File(originalPath)
+        val thumb = runCatching {
+            existingThumbnail(thumbnailFile(original)) ?: existingThumbnail(legacyThumbnailFile(original))
+        }.getOrNull() ?: return originalPath
         return thumb.absolutePath
     }
 
@@ -52,28 +57,77 @@ object IllustrationThumbnailCache {
         }
         if (!ok || output.size() == 0) return@runCatching null
         AtomicFileStore.writeBytes(target, output.toByteArray(), backupFile = null)
+        thumbnailsDirectory(original)?.let { pruneCacheIfNeeded(it) }
         target.takeIf { it.isFile && it.length() > 0L }
     }.getOrNull()
 
-    /** Removes the cached thumbnail for an original path; safe to call when no thumbnail exists. */
+    /** Removes the cached thumbnail (per-book and legacy flat) for an original path. */
     fun deleteThumbnail(originalPath: String) {
         runCatching {
             val original = File(originalPath)
-            thumbnailFile(original)?.let { target ->
+            listOfNotNull(thumbnailFile(original), legacyThumbnailFile(original)).forEach { target ->
                 if (target.isFile) target.delete()
             }
         }
     }
 
-    private fun existingThumbnail(original: File): File? {
-        val target = thumbnailFile(original) ?: return null
-        return target.takeIf { it.isFile && it.length() > 0L }
+    /** Deletes all cached thumbnails belonging to [bookId] inside `filesDir/illustrations/thumbs/book-<id>/`. */
+    fun clearBookThumbnails(filesDir: File, bookId: Long): Int {
+        if (bookId <= 0L) return 0
+        return runCatching {
+            val thumbsRoot = File(filesDir, "illustrations/$THUMB_DIR_NAME")
+            val bookDir = File(thumbsRoot, "$BOOK_PREFIX$bookId")
+            val safe = bookDir.canonicalFile.parentFile == thumbsRoot.canonicalFile
+            if (!safe || !bookDir.isDirectory) return@runCatching 0
+            val count = bookDir.walkTopDown().count { it.isFile }
+            if (bookDir.deleteRecursively()) count else 0
+        }.getOrDefault(0)
+    }
+
+    /** Evicts oldest thumbnail `.jpg` files until total cache size is at or below [maxBytes]. */
+    fun pruneCacheIfNeeded(thumbsRoot: File, maxBytes: Long = DEFAULT_MAX_CACHE_BYTES): Int = runCatching {
+        if (!thumbsRoot.isDirectory || maxBytes < 0L) return@runCatching 0
+        val files = thumbsRoot.walkTopDown()
+            .filter { it.isFile && it.extension.equals("jpg", ignoreCase = true) }
+            .sortedBy { it.lastModified() }
+            .toMutableList()
+        var totalBytes = files.sumOf(File::length)
+        var evicted = 0
+        for (file in files) {
+            if (totalBytes <= maxBytes) break
+            val size = file.length()
+            if (file.delete()) {
+                totalBytes -= size
+                evicted++
+            }
+        }
+        evicted
+    }.getOrDefault(0)
+
+    private fun existingThumbnail(target: File?): File? =
+        target?.takeIf { it.isFile && it.length() > 0L }
+
+    private fun legacyThumbnailFile(original: File): File? {
+        val directory = thumbnailsDirectory(original) ?: return null
+        val stamp = if (original.exists()) original.lastModified() else 0L
+        return File(directory, "${sha256("${original.absolutePath}|$stamp")}.jpg")
     }
 
     private fun thumbnailFile(original: File): File? {
         val directory = thumbnailsDirectory(original) ?: return null
+        val bookDirName = bookDirectoryName(original)
+        val targetDir = if (bookDirName != null) File(directory, bookDirName) else directory
         val stamp = if (original.exists()) original.lastModified() else 0L
-        return File(directory, "${sha256("${original.absolutePath}|$stamp")}.jpg")
+        return File(targetDir, "${sha256("${original.absolutePath}|$stamp")}.jpg")
+    }
+
+    private fun bookDirectoryName(original: File): String? {
+        val parts = original.absoluteFile.path.replace('\\', '/').split('/')
+        val idx = parts.lastIndexOf("illustrations")
+        if (idx < 0 || idx + 1 >= parts.size - 1) return null
+        val segment = parts[idx + 1]
+        val bookId = segment.toLongOrNull()?.takeIf { it > 0L } ?: return null
+        return "$BOOK_PREFIX$bookId"
     }
 
     private fun thumbnailsDirectory(original: File): File? {

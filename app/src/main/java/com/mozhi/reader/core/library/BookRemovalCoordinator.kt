@@ -51,6 +51,7 @@ class BookRemovalCoordinator @Inject constructor(
             library.deleteBook(current)
             settings.removeBookOverrides(book.id)
             runCatching { CharacterAnchorStore.forContext(context).clearBook(book.id) }
+            runCatching { com.mozhi.reader.core.media.IllustrationThumbnailCache.clearBookThumbnails(context.filesDir, book.id) }
         } else library.removeBookKeepingRecords(current)
     }
 }

@@ -344,7 +344,8 @@ object RecipeAssembler {
             } else {
                 ""
             }
-            ImagePromptQuality.mergeUniqueTags(recipe.style.negative, presetNegative)
+            val merged = ImagePromptQuality.mergeUniqueTags(recipe.style.negative, presetNegative)
+            ImagePromptQuality.stripStyleConflictingNegatives(merged, prompt)
         }
         return AssembledPrompt(
             prompt = prompt,

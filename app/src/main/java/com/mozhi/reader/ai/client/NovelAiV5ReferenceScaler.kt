@@ -15,7 +15,15 @@ import kotlin.math.roundToInt
  */
 object NovelAiV5ReferenceScaler {
     const val TARGET_PIXEL_AREA = 1_048_576
+    internal const val MAX_REFERENCE_DECODE_EDGE_PX = 2048
     private const val MIN_BUCKET_SIDE = 1024
+
+    internal fun sampleSizeForReference(width: Int, height: Int, maxEdge: Int = MAX_REFERENCE_DECODE_EDGE_PX): Int {
+        if (width <= 0 || height <= 0 || maxEdge <= 0) return 1
+        var sample = 1
+        while (maxOf(width, height) / sample > maxEdge) sample *= 2
+        return sample
+    }
     private const val MAX_BUCKET_SIDE = 4096
     private const val BUCKET_STEP = 64
     private const val WHITE_CHANNEL_MIN = 244
@@ -97,7 +105,13 @@ object NovelAiV5ReferenceScaler {
         var scaled: Bitmap? = null
         var result: Bitmap? = null
         return try {
-            decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return bytes
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return bytes
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSizeForReference(bounds.outWidth, bounds.outHeight)
+            }
+            decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return bytes
             val source = if (decoded.config == Bitmap.Config.ARGB_8888) decoded else
                 decoded.copy(Bitmap.Config.ARGB_8888, false) ?: return bytes
             argb = source
