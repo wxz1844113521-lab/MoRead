@@ -368,7 +368,7 @@ class NovelAiImageClient(
             ?: run {
                 val safeUrl = ImageClientSupport.requireSafeUrl(image.url.orEmpty())
                 val auth = "Bearer $apiKey".takeIf {
-                    apiKey.isNotBlank() && isSameOriginAsEndpoint(safeUrl, base, relayBase)
+                    apiKey.isNotBlank() && isSameOriginAsEndpoint(safeUrl.toString(), base, relayBase)
                 }
                 ImageClientSupport.download(httpClient, safeUrl, auth)
             }
