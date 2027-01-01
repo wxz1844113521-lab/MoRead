@@ -15,6 +15,7 @@ import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImageRecipe
 import com.mozhi.reader.ai.media.ReferenceKind
 import com.mozhi.reader.ai.media.ReferenceSpec
+import com.mozhi.reader.ai.media.SlotCenter
 import com.mozhi.reader.ai.media.UnifiedOutfitReader
 import com.mozhi.reader.ai.novel.CharacterWardrobeEntry
 import com.mozhi.reader.ai.novel.CharacterWardrobeItem
@@ -111,11 +112,14 @@ class Phase2ImageUxAndChannelsTest {
         val caps = ImageCapabilities(tags = true, perCharacterPrompt = true, maxCharacters = 4, maxCharacterPromptChars = 300)
         val split = SelectionDirectMultiCharSupport.split("1girl, 1boy, garden", chars, caps, isNsfw = false, useTags = true)
         assertEquals(2, split.characterPrompts.size)
-        assertEquals(listOf("0.3,0.5", "0.7,0.5"), split.characterCenters)
+        assertEquals(listOf(listOf(SlotCenter(0.3f, 0.5f)), listOf(SlotCenter(0.7f, 0.5f))), split.characterCenters)
         assertTrue(split.characterPrompts[0].contains("silver hair"))
         assertTrue(split.characterPrompts[1].contains("black hair"))
 
-        assertEquals(listOf("0.2,0.5", "0.5,0.5", "0.8,0.5"), SelectionDirectMultiCharSupport.balancedCenters(3))
+        assertEquals(
+            listOf(listOf(SlotCenter(0.2f, 0.5f)), listOf(SlotCenter(0.5f, 0.5f)), listOf(SlotCenter(0.8f, 0.5f))),
+            SelectionDirectMultiCharSupport.balancedCenters(3)
+        )
 
         val single = SelectionDirectMultiCharSupport.split("1girl", chars.take(1), caps, isNsfw = false, useTags = true)
         assertTrue(single.characterPrompts.isEmpty())

@@ -5,11 +5,12 @@ import com.mozhi.reader.ai.client.containsHan
 import com.mozhi.reader.ai.illustrationv2.CharacterSnapshot
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.NsfwPromptSanitizer
+import com.mozhi.reader.ai.media.SlotCenter
 
 /** Result of splitting a multi-character selection-direct shot into native per-character slots. */
 internal data class SplitMultiCharResult(
     val characterPrompts: List<String>,
-    val characterCenters: List<String>,
+    val characterCenters: List<List<SlotCenter>>,
     val characterNegativePrompts: List<String>
 )
 
@@ -50,14 +51,14 @@ internal object SelectionDirectMultiCharSupport {
         )
     }
 
-    internal fun balancedCenters(count: Int): List<String> = when {
+    internal fun balancedCenters(count: Int): List<List<SlotCenter>> = when {
         count <= 0 -> emptyList()
-        count == 1 -> listOf("0.5,0.5")
-        count == 2 -> listOf("0.3,0.5", "0.7,0.5")
-        count == 3 -> listOf("0.2,0.5", "0.5,0.5", "0.8,0.5")
+        count == 1 -> listOf(listOf(SlotCenter(0.5f, 0.5f)))
+        count == 2 -> listOf(listOf(SlotCenter(0.3f, 0.5f)), listOf(SlotCenter(0.7f, 0.5f)))
+        count == 3 -> listOf(listOf(SlotCenter(0.2f, 0.5f)), listOf(SlotCenter(0.5f, 0.5f)), listOf(SlotCenter(0.8f, 0.5f)))
         else -> (0 until count).map { idx ->
-            val x = 0.15 + (0.70 * idx / (count - 1).coerceAtLeast(1))
-            "%.1f,0.5".format(java.util.Locale.ROOT, x)
+            val x = (0.15f + (0.70f * idx / (count - 1).coerceAtLeast(1))).coerceIn(0f, 1f)
+            listOf(SlotCenter(x, 0.5f))
         }
     }
 

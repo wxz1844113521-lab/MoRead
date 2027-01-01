@@ -151,7 +151,7 @@ private suspend fun exportGalleryItemsToZip(
         val file = File(entity.imagePath)
         if (!file.isFile || file.length() <= 0L) return@mapNotNull null
         val chapter = entity.chapterIndex ?: 0
-        val mime = entity.mediaType.takeIf { it.startsWith("image/") } ?: inferMimeFromPath(entity.imagePath)
+        val mime = entity.mediaType?.takeIf { it.startsWith("image/") } ?: inferMimeFromPath(entity.imagePath)
         AdoptedIllustrationAlbumItem(
             id = entity.id.toString(),
             displayName = entity.displayName.ifBlank { "Illustration-${entity.id}" },
