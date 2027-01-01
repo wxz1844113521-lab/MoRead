@@ -24,7 +24,9 @@ import com.mozhi.reader.R
 import com.mozhi.reader.core.speech.NarrationStyle
 import com.mozhi.reader.feature.listen.TheaterAmbientSheet
 import com.mozhi.reader.feature.listen.TheaterControlViewModel
+import com.mozhi.reader.feature.listen.TheaterVoiceEnhancementSheet
 import com.mozhi.reader.feature.listen.theaterAmbientSummary
+import com.mozhi.reader.feature.listen.voiceEnhancementSummary
 import com.mozhi.reader.ui.components.MoReadWheelSettingRow
 
 /**
@@ -42,6 +44,7 @@ internal fun ReaderTheaterPreferenceRows(
     val activeScene by theaterViewModel.activeAmbientScene.collectAsStateWithLifecycle()
     val statusMessage by theaterViewModel.ambientStatus.collectAsStateWithLifecycle()
     var showAmbient by remember { mutableStateOf(false) }
+    var showVoiceTone by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -68,9 +71,24 @@ internal fun ReaderTheaterPreferenceRows(
             }
         )
         MoReadWheelSettingRow(
+            title = stringResource(R.string.dt_voice_row_label),
+            valueText = voiceEnhancementSummary(settings),
+            onClick = { showVoiceTone = true }
+        )
+        MoReadWheelSettingRow(
             title = stringResource(R.string.theater_ambient_row_label),
             valueText = theaterAmbientSummary(settings, activeScene),
             onClick = { showAmbient = true }
+        )
+    }
+
+    if (showVoiceTone) {
+        TheaterVoiceEnhancementSheet(
+            settings = settings,
+            onDismiss = { showVoiceTone = false },
+            onSelectProfile = theaterViewModel::setVoiceProfile,
+            onToggleLoudnessLeveling = theaterViewModel::setVoiceLoudnessLeveling,
+            onSaveTagBlocklist = theaterViewModel::setTtsTagBlocklist
         )
     }
 

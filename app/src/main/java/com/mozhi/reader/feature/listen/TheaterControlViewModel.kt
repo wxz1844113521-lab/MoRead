@@ -5,11 +5,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.listen.TheaterAmbientController
 import com.mozhi.reader.core.speech.ActiveNarrationStyle
+import com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs
 import com.mozhi.reader.core.speech.AmbientSource
 import com.mozhi.reader.core.speech.NarrationStyle
 import com.mozhi.reader.core.speech.TheaterAmbientScene
 import com.mozhi.reader.core.speech.TheaterSettings
 import com.mozhi.reader.core.speech.TheaterSettingsStore
+import com.mozhi.reader.core.speech.VoiceAudioEffectBinder
+import com.mozhi.reader.core.speech.VoiceEnhancementProfile
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,8 +23,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Lightweight ViewModel powering the listen bottom panel's delivery style toggle
- * and local looping ambient bed without altering ListenPlayerViewModel's constructor.
+ * Lightweight ViewModel powering the listen bottom panel's delivery style toggle,
+ * local voice enhancement polish, and local looping ambient bed without altering
+ * ListenPlayerViewModel's constructor.
  */
 @HiltViewModel
 class TheaterControlViewModel @Inject constructor(
@@ -38,10 +42,55 @@ class TheaterControlViewModel @Inject constructor(
     private val _ambientStatus = MutableStateFlow<String?>(null)
     val ambientStatus: StateFlow<String?> = _ambientStatus.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            settingsStore.settings.collect { latest ->
+                ActiveTheaterVoicePrefs.syncFrom(latest)
+            }
+        }
+    }
+
     fun setNarrationStyle(style: NarrationStyle) {
         ActiveNarrationStyle.current = style
         viewModelScope.launch {
             settingsStore.setNarrationStyle(style)
+        }
+    }
+
+    fun setVoiceProfile(profile: VoiceEnhancementProfile) {
+        ActiveTheaterVoicePrefs.profile = profile
+        VoiceAudioEffectBinder.notifyActivePrefsChanged(
+            profile = profile,
+            loudnessLeveling = ActiveTheaterVoicePrefs.loudnessLeveling
+        )
+        viewModelScope.launch {
+            settingsStore.setVoiceProfile(profile)
+        }
+    }
+
+    fun setVoiceLoudnessLeveling(enabled: Boolean) {
+        ActiveTheaterVoicePrefs.loudnessLeveling = enabled
+        VoiceAudioEffectBinder.notifyActivePrefsChanged(
+            profile = ActiveTheaterVoicePrefs.profile,
+            loudnessLeveling = enabled
+        )
+        viewModelScope.launch {
+            settingsStore.setVoiceLoudnessLeveling(enabled)
+        }
+    }
+
+    fun setTtsTagBlocklist(blocklist: String) {
+        val cleaned = blocklist.trim()
+        ActiveTheaterVoicePrefs.ttsTagBlocklist = cleaned
+        viewModelScope.launch {
+            settingsStore.setTtsTagBlocklist(cleaned)
+        }
+    }
+
+    fun setFishHalfwidthPunctuation(enabled: Boolean) {
+        ActiveTheaterVoicePrefs.fishHalfwidthPunctuation = enabled
+        viewModelScope.launch {
+            settingsStore.setFishHalfwidthPunctuation(enabled)
         }
     }
 

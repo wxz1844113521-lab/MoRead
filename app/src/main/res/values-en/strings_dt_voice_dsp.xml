@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dt_voice_row_label">Voice tone</string>
+    <string name="dt_voice_sheet_title">Voice tone polish</string>
+    <string name="dt_voice_sheet_subtitle">Runs locally during playback; keeps cached audio untouched at zero extra cost</string>
+    <string name="dt_voice_profile_original">Original</string>
+    <string name="dt_voice_profile_original_desc">Keep the natural voice without tonal coloration</string>
+    <string name="dt_voice_profile_warm">Warm</string>
+    <string name="dt_voice_profile_warm_desc">Gentle warmth with softer highs for long listening</string>
+    <string name="dt_voice_profile_crisp">Crisp</string>
+    <string name="dt_voice_profile_crisp_desc">Less low-mid muddiness for clearer speech articulation</string>
+    <string name="dt_voice_profile_near_ear">Near-ear</string>
+    <string name="dt_voice_profile_near_ear_desc">Close, intimate texture with gentle sibilance control for night reading</string>
+    <string name="dt_voice_leveling_suffix">Leveled</string>
+    <string name="dt_voice_leveling_title">Loudness leveling</string>
+    <string name="dt_voice_leveling_desc">On by default; evens out volume across voices with soft clipping protection</string>
+    <string name="dt_voice_blocklist_title">Blocked tags</string>
+    <string name="dt_voice_blocklist_empty">None (optional)</string>
+    <string name="dt_voice_blocklist_count">%1$d blocked</string>
+    <string name="dt_voice_blocklist_hint">Separate unwanted emotion tags with commas or new lines</string>
+    <string name="dt_voice_blocklist_placeholder">e.g. shout, sob, laugh</string>
+    <string name="dt_voice_blocklist_save">Save</string>
+    <string name="dt_voice_blocklist_saved">Blocked tags saved</string>
+</resources>

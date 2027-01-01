@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.mozhi.reader.core.speech.VoiceAudioEffectBinder
 import com.mozhi.reader.core.stage.StageVoiceClip
 import java.io.File
 import kotlin.coroutines.resume
@@ -28,6 +29,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 @Stable
 internal class StageVoiceController(private val context: Context) {
     private var player: MediaPlayer? = null
+    private val voiceEffects = VoiceAudioEffectBinder()
     private var resumed = true
     var isPlaying by mutableStateOf(false)
         private set
@@ -57,6 +59,7 @@ internal class StageVoiceController(private val context: Context) {
 
     fun stop() {
         isPlaying = false
+        voiceEffects.release()
         player?.runCatching { stop() }
         player?.runCatching { release() }
         player = null
@@ -65,19 +68,26 @@ internal class StageVoiceController(private val context: Context) {
     private suspend fun playOne(path: String): Boolean = suspendCancellableCoroutine { continuation ->
         val media = MediaPlayer()
         player = media
+        var attachedSession = 0
         media.setAudioAttributes(
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         )
         fun finish(ok: Boolean) {
+            voiceEffects.release(attachedSession)
             media.runCatching { release() }
             if (player === media) player = null
             if (continuation.isActive) continuation.resume(ok)
         }
-        media.setOnPreparedListener { it.start() }
+        media.setOnPreparedListener {
+            attachedSession = it.audioSessionId
+            voiceEffects.attach(attachedSession)
+            it.start()
+        }
         media.setOnCompletionListener { finish(true) }
         media.setOnErrorListener { _, _, _ -> finish(false); true }
         continuation.invokeOnCancellation {
+            voiceEffects.release(attachedSession)
             media.runCatching { release() }
             if (player === media) player = null
         }

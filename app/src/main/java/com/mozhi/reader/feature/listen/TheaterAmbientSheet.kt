@@ -2,6 +2,7 @@ package com.mozhi.reader.feature.listen
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,13 +14,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,8 +43,11 @@ import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
 import com.mozhi.reader.core.speech.TheaterAmbientScene
 import com.mozhi.reader.core.speech.TheaterSettings
+import com.mozhi.reader.core.speech.VoiceDspCurves
+import com.mozhi.reader.core.speech.VoiceEnhancementProfile
 import com.mozhi.reader.ui.components.MoReadBottomSheet
 import com.mozhi.reader.ui.components.MoReadRow
+import com.mozhi.reader.ui.components.MoReadRowDivider
 import com.mozhi.reader.ui.components.MoReadSection
 import com.mozhi.reader.ui.components.MoReadWheelOption
 import com.mozhi.reader.ui.components.MoReadWheelPickerSheet
@@ -257,5 +268,207 @@ fun TheaterAmbientSheet(
                 onSelectVolumePercent(pct)
             }
         )
+    }
+}
+
+@Composable
+fun voiceEnhancementLabel(profile: VoiceEnhancementProfile): String = when (profile) {
+    VoiceEnhancementProfile.ORIGINAL -> stringResource(R.string.dt_voice_profile_original)
+    VoiceEnhancementProfile.WARM -> stringResource(R.string.dt_voice_profile_warm)
+    VoiceEnhancementProfile.CRISP -> stringResource(R.string.dt_voice_profile_crisp)
+    VoiceEnhancementProfile.NEAR_EAR -> stringResource(R.string.dt_voice_profile_near_ear)
+}
+
+@Composable
+private fun voiceEnhancementDesc(profile: VoiceEnhancementProfile): String = when (profile) {
+    VoiceEnhancementProfile.ORIGINAL -> stringResource(R.string.dt_voice_profile_original_desc)
+    VoiceEnhancementProfile.WARM -> stringResource(R.string.dt_voice_profile_warm_desc)
+    VoiceEnhancementProfile.CRISP -> stringResource(R.string.dt_voice_profile_crisp_desc)
+    VoiceEnhancementProfile.NEAR_EAR -> stringResource(R.string.dt_voice_profile_near_ear_desc)
+}
+
+/** Compact single-line value displayed on the reader/listen voice tone entry row. */
+@Composable
+fun voiceEnhancementSummary(settings: TheaterSettings): String {
+    val profileLabel = voiceEnhancementLabel(settings.voiceProfile)
+    return if (settings.voiceLoudnessLeveling) {
+        "$profileLabel · ${stringResource(R.string.dt_voice_leveling_suffix)}"
+    } else {
+        profileLabel
+    }
+}
+
+/**
+ * Minimal paper-ink bottom sheet for local voice tonal polish:
+ * - 4 curated single-line profiles (no 10-band EQ or slider walls)
+ * - Default-on loudness leveling switch
+ * - Collapsible single-field emotion-tag blocklist input
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TheaterVoiceEnhancementSheet(
+    settings: TheaterSettings,
+    onDismiss: () -> Unit,
+    onSelectProfile: (VoiceEnhancementProfile) -> Unit,
+    onToggleLoudnessLeveling: (Boolean) -> Unit,
+    onSaveTagBlocklist: (String) -> Unit
+) {
+    var blocklistExpanded by remember { mutableStateOf(false) }
+    var blocklistDraft by remember(settings.ttsTagBlocklist) { mutableStateOf(settings.ttsTagBlocklist) }
+    var savedNotice by remember { mutableStateOf(false) }
+    val blockCount = remember(settings.ttsTagBlocklist) {
+        VoiceDspCurves.parseTagBlocklist(settings.ttsTagBlocklist).size
+    }
+
+    MoReadBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(top = 6.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.dt_voice_sheet_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.dt_voice_sheet_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            MoReadSection {
+                VoiceEnhancementProfile.entries.forEachIndexed { index, profile ->
+                    val selected = settings.voiceProfile == profile
+                    MoReadRow(
+                        title = voiceEnhancementLabel(profile),
+                        subtitle = voiceEnhancementDesc(profile),
+                        trailing = {
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        },
+                        onClick = { onSelectProfile(profile) }
+                    )
+                    if (index < VoiceEnhancementProfile.entries.lastIndex) {
+                        MoReadRowDivider(inset = 14.dp)
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.dt_voice_leveling_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.dt_voice_leveling_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Switch(
+                        checked = settings.voiceLoudnessLeveling,
+                        onCheckedChange = onToggleLoudnessLeveling
+                    )
+                }
+            }
+
+            MoReadSection {
+                MoReadRow(
+                    title = stringResource(R.string.dt_voice_blocklist_title),
+                    icon = Icons.Outlined.Tune,
+                    subtitle = if (blockCount > 0) {
+                        stringResource(R.string.dt_voice_blocklist_count, blockCount)
+                    } else {
+                        stringResource(R.string.dt_voice_blocklist_empty)
+                    },
+                    trailing = {
+                        Icon(
+                            imageVector = if (blocklistExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = {
+                        blocklistExpanded = !blocklistExpanded
+                        savedNotice = false
+                    }
+                )
+                AnimatedVisibility(visible = blocklistExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                            .padding(bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = blocklistDraft,
+                            onValueChange = {
+                                blocklistDraft = it
+                                savedNotice = false
+                            },
+                            singleLine = true,
+                            placeholder = { Text(stringResource(R.string.dt_voice_blocklist_placeholder)) },
+                            supportingText = { Text(stringResource(R.string.dt_voice_blocklist_hint)) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (savedNotice) {
+                                Text(
+                                    text = stringResource(R.string.dt_voice_blocklist_saved),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    onSaveTagBlocklist(blocklistDraft)
+                                    savedNotice = true
+                                }
+                            ) {
+                                Text(stringResource(R.string.dt_voice_blocklist_save))
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
     }
 }
