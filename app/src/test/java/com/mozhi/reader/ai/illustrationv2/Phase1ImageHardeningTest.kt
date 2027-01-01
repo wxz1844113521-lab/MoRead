@@ -38,7 +38,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeoutException
-import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertArrayEquals
@@ -125,7 +125,7 @@ class Phase1ImageHardeningTest {
             baseUrl = "https://image.novelai.net",
             model = "nai-diffusion-4-5-full"
         ) { _, _, _, _ ->
-            seenLease = coroutineContext[ActiveKeyPoolLease]
+            seenLease = currentCoroutineContext()[ActiveKeyPoolLease]
         }
         assertNotNull(seenLease)
         assertEquals("pool-a", seenLease?.poolKey)
@@ -243,7 +243,7 @@ class Phase1ImageHardeningTest {
         )
         val snap = StDirectorSnapshot(
             "p1", "preset",
-            listOf(StDirectorImage(0, "林晚走过", "", "", "\$林晚, \$校服"))
+            listOf(StDirectorImage(0, "林晚走过", "", "", "\$林晚\$, \$校服\$"))
         )
         val expanded = StDirectorHostSupport.expandDollarMarkers(
             snap, listOf(ch), listOf(outfit), emptyList(),
