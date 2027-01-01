@@ -464,7 +464,7 @@ class DialogueCompanionPolicyTest {
 
     @Test
     fun `explicit narrator segment is never reclaimed by rule fallback and rangeMapper remaps offsets`() {
-        val body = "标题「引用」与「对话」"
+        val body = "标题「引用」与一「对话」"
         val roles = listOf(
             AudiobookRoleEntity(id = 1L, bookId = 1L, name = "旁白", kind = AudiobookRoleKind.NARRATOR.name),
             AudiobookRoleEntity(id = 2L, bookId = 1L, name = "林晚", kind = AudiobookRoleKind.CHARACTER.name)

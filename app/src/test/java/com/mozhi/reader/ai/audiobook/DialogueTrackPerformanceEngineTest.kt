@@ -161,7 +161,7 @@ class DialogueTrackPerformanceEngineTest {
             instruction = instruction,
             emotionMap = emptyMap()
         )
-        assertEquals("苹果,香蕉[chuckle],明天见.", s2)
+        assertEquals("[expressive]苹果,香蕉[chuckle],明天见.", s2)
 
         val quoted = "“你好，”她说。"
         val quoteInstruction = InlineVoiceEventCodec.encode(
