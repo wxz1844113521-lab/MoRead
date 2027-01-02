@@ -35,13 +35,46 @@ interface IllustrationDao {
         require(previous.bookId == replacement.bookId)
         val chapter = requireNotNull(previous.chapterIndex)
         val offset = requireNotNull(previous.charOffset)
+        val time = System.currentTimeMillis()
         val use = currentUses(previous.id).firstOrNull {
             it.chapterIndex == chapter && it.charOffset == offset && it.purpose in setOf("INLINE", "CG")
         }
-        detachFromReader(previous)
+        if (use != null) {
+            saveUse(use.copy(current = false, updatedAt = time))
+        } else {
+            // Preserve the replaced illustration's chapterIndex & history link instead of wiping chapterIndex to NULL.
+            saveUse(
+                IllustrationUseEntity(
+                    bookId = previous.bookId,
+                    useKey = "inline:${previous.id}",
+                    illustrationId = previous.id,
+                    chapterIndex = chapter,
+                    charOffset = offset,
+                    anchorJson = previous.textAnchorJson,
+                    purpose = "INLINE",
+                    characterKey = "",
+                    current = false,
+                    updatedAt = time
+                )
+            )
+        }
         val id = insert(replacement.copy(chapterIndex = chapter, charOffset = offset,
             textAnchorJson = previous.textAnchorJson, sourceText = previous.sourceText))
-        if (use != null) saveUse(use.copy(illustrationId = id, current = true, updatedAt = System.currentTimeMillis()))
+        val targetUseKey = use?.useKey ?: "inline:${previous.id}"
+        saveUse(
+            IllustrationUseEntity(
+                bookId = previous.bookId,
+                useKey = targetUseKey,
+                illustrationId = id,
+                chapterIndex = chapter,
+                charOffset = offset,
+                anchorJson = previous.textAnchorJson,
+                purpose = use?.purpose ?: "INLINE",
+                characterKey = use?.characterKey.orEmpty(),
+                current = true,
+                updatedAt = time
+            )
+        )
         return id
     }
 

@@ -411,8 +411,11 @@ class NovelAiIllustrationViewModel @Inject constructor(
     private fun adoptableShotIds(session: GenerationSession): List<String> = collectAdoptableShotIds(session)
 
     fun analyzeShot(id: String, redraw: Boolean = false) = execute {
-        val session = mutable.value.session ?: return@execute
-        if (redraw) runtime.service.redraw(session.id, id, session.input) else runtime.service.analyze(session.id, id)
+        val current = mutable.value
+        val session = current.session ?: return@execute
+        if (current.needsSnapshotUpdate()) runtime.refreshInput(session.id, current.selections, current.schemeId, current.instruction)
+        val latest = runtime.service.get(session.id) ?: session
+        if (redraw) runtime.service.redraw(latest.id, id, latest.input) else runtime.service.analyze(latest.id, id)
         refresh()
     }
     fun pause() { viewModelScope.launch {

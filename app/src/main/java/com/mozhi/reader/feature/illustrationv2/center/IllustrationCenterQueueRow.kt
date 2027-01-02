@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.illustrationv2.center
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -97,7 +98,8 @@ internal fun QueueTaskRow(
     task: IllustrationAutomationTask,
     chapterTitles: Map<Int, String>,
     onRetry: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onOpenChapter: (() -> Unit)? = null
 ) {
     val isFailed = queueGroup(task.status) == IllustrationQueueGroup.FAILED
     val isDrawing = task.status == IllustrationAutomationTask.Status.GENERATING ||
@@ -117,6 +119,7 @@ internal fun QueueTaskRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onOpenChapter != null) Modifier.clickable(onClick = onOpenChapter) else Modifier)
             .padding(horizontal = 14.dp, vertical = 11.dp)
             .testTag("queue-task-${task.id}"),
         verticalAlignment = Alignment.CenterVertically,

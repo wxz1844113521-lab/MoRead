@@ -6,7 +6,7 @@ import com.mozhi.reader.ai.lorebook.LoreEntry
 enum class PromptLayer(val label: String) {
     GLOBAL("全局规则"),
     STYLE_PRESET("画风预设"),
-    BOOK_LORE("本书世界书"),
+    BOOK_LORE("视觉设定集（全局与本书）"),
     CHARACTER_DNA("角色 DNA"),
     CHAPTER_STATE("章节状态"),
     SHOT_OVERRIDE("单张插图覆盖")

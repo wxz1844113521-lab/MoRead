@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v142_gallery_uncategorized_chapter">未分章插图</string>
+    <string name="v142_book_settings_analysis_book_desc">开启后可单独开关本书自动分析角色，不影响全书库设置</string>
+    <string name="v142_prompt_layer_lore_title">视觉设定集（全局与本书）</string>
+    <string name="v142_st_editor_active_badge">当前已生效</string>
+    <string name="v142_pick_replan_confirm_title">本章已有插图</string>
+    <string name="v142_pick_replan_confirm_desc">当前章节已有 %1$d 张插图，确定仍要重新发起整章配图吗？</string>
+    <string name="v142_pick_replan_confirm_ok">继续整章配图</string>
+    <string name="v142_shot_stale_reanalyze">重新分析</string>
+</resources>

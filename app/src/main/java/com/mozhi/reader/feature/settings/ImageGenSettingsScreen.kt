@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -237,6 +238,7 @@ internal fun ImageGenSettingsContent(
 ) {
     var pageName by rememberSaveable { mutableStateOf(ImageGenSettingsPage.HOME.name) }
     var showDiagSheet by rememberSaveable { mutableStateOf(false) }
+    val homeListState = rememberLazyListState()
     val page = ImageGenSettingsPage.valueOf(pageName)
     val go: (ImageGenSettingsPage) -> Unit = { pageName = it.name }
     val backToHome: () -> Unit = { pageName = ImageGenSettingsPage.HOME.name }
@@ -247,7 +249,8 @@ internal fun ImageGenSettingsContent(
         ImageGenSettingsPage.HOME -> MoReadSecondaryPage(
             title = stringResource(R.string.v132_image_gen_settings_title),
             onBack = onBack,
-            subtitle = stringResource(R.string.v134_settings_subtitle)
+            subtitle = stringResource(R.string.v134_settings_subtitle),
+            listState = homeListState
         ) {
             if (!loaded) {
                 item {

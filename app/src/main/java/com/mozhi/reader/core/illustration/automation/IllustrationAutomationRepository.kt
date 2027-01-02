@@ -205,6 +205,12 @@ class IllustrationAutomationRepository @Inject constructor(
     }
 
     suspend fun saveProgress(task: IllustrationAutomationTask) {
+        if (task.status != IllustrationAutomationTask.Status.CANCELLED) {
+            val current = dao.task(task.id)
+            if (current?.status == IllustrationAutomationTask.Status.CANCELLED.name) {
+                throw kotlinx.coroutines.CancellationException("Illustration automation task was cancelled")
+            }
+        }
         dao.saveTask(task.toEntity())
     }
 

@@ -35,7 +35,14 @@ object CharacterSlotGuard {
     private val SOLO_TAG_REGEX = Regex("""^solo$""", RegexOption.IGNORE_CASE)
     private val GIRL_HINT_REGEX = Regex("""\b(girl|girls|female|woman|women)\b""", RegexOption.IGNORE_CASE)
     private val BOY_HINT_REGEX = Regex("""\b(boy|boys|male|men|man)\b""", RegexOption.IGNORE_CASE)
-    private val RATING_TAG_SET = setOf("sfw", "nsfw", "general", "sensitive", "questionable", "explicit")
+    private val INTERACTION_OBJECT_REGEX = Regex(
+        """\b(?:looking\s+at|gazing\s+at|staring\s+at|glancing\s+at|facing|beside|next\s+to|holding|carrying|embracing|hugging|kissing|talking\s+to|leaning\s+against|behind|in\s+front\s+of|with)\b.*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val RATING_TAG_SET = setOf(
+        "sfw", "nsfw", "general", "sensitive", "questionable", "explicit",
+        "rating:general", "rating:sensitive", "rating:questionable", "rating:explicit"
+    )
 
     private enum class SlotGender { GIRL, BOY, OTHER }
 
@@ -245,9 +252,18 @@ object CharacterSlotGuard {
             if (GIRL_HINT_REGEX.containsMatchIn(raw) || raw.contains("女")) return SlotGender.GIRL
             if (BOY_HINT_REGEX.containsMatchIn(raw) || raw.contains("男")) return SlotGender.BOY
         }
-        val lowerPrompt = prompt.lowercase()
-        val hasGirl = GIRL_HINT_REGEX.containsMatchIn(lowerPrompt)
-        val hasBoy = BOY_HINT_REGEX.containsMatchIn(lowerPrompt)
+        val subjectTags = NovelAiPromptBudgeter.splitTopLevelTags(prompt)
+            .map { tag -> INTERACTION_OBJECT_REGEX.replace(tag, "").trim().lowercase() }
+            .filter(String::isNotBlank)
+        for (tag in subjectTags) {
+            val hasGirl = GIRL_HINT_REGEX.containsMatchIn(tag)
+            val hasBoy = BOY_HINT_REGEX.containsMatchIn(tag)
+            if (hasGirl && !hasBoy) return SlotGender.GIRL
+            if (hasBoy && !hasGirl) return SlotGender.BOY
+        }
+        val cleaned = subjectTags.joinToString(", ")
+        val hasGirl = GIRL_HINT_REGEX.containsMatchIn(cleaned)
+        val hasBoy = BOY_HINT_REGEX.containsMatchIn(cleaned)
         return when {
             hasGirl && !hasBoy -> SlotGender.GIRL
             hasBoy && !hasGirl -> SlotGender.BOY

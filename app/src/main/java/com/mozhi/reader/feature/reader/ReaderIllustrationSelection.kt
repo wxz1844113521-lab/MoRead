@@ -37,7 +37,7 @@ internal suspend fun resolveReaderIllustrationSelection(
                 ReaderTextAnchors.create(body, source.start, source.end, ChineseConversionMode.OFF)
             )
         )
-    }
+    }.sortedWith(compareBy<ReaderIllustrationPassage> { it.startOffset }.thenBy { it.endOffset })
     if (sourceBody() != body) return null
     return ReaderIllustrationRequest(bookId, chapterIndex, passages)
 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v142_gallery_uncategorized_chapter">Uncategorized</string>
+    <string name="v142_book_settings_analysis_book_desc">Override global auto character analysis for this book only</string>
+    <string name="v142_prompt_layer_lore_title">Visual Lorebooks (Global &amp; Book)</string>
+    <string name="v142_st_editor_active_badge">Active</string>
+    <string name="v142_pick_replan_confirm_title">Chapter Already Illustrated</string>
+    <string name="v142_pick_replan_confirm_desc">This chapter already has %1$d illustration(s). Start full-chapter illustration again?</string>
+    <string name="v142_pick_replan_confirm_ok">Illustrate Chapter</string>
+    <string name="v142_shot_stale_reanalyze">Re-analyze</string>
+</resources>

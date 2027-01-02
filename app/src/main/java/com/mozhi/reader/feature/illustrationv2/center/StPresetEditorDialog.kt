@@ -132,6 +132,7 @@ fun StPresetEditorDialog(
                         )
                         ActionRow(
                             working = working,
+                            isActive = working != null && working?.id == activePresetId,
                             busy = busy,
                             onActivate = { working?.let { onSelectPreset(it.id) } },
                             onRename = { renameTarget = it },

@@ -242,9 +242,11 @@ internal fun IllustrationCenterCreateSection(
     }
 
     val isStMode = state.lore.activeStDirectorId != null
+    val activeStName = state.lore.stDirectorPresets
+        .firstOrNull { it.id == state.lore.activeStDirectorId }?.name.orEmpty()
     val recipeState = IllustrationRecipeBarState(
         isStPresetMode = isStMode,
-        modeLabel = if (isStMode) state.lore.directorName else "",
+        modeLabel = if (isStMode) activeStName.ifBlank { state.lore.directorName } else "",
         styleName = activeStyleName,
         schemeName = scheme?.name.orEmpty(),
         characterCount = state.selections.size,
@@ -320,7 +322,10 @@ internal fun IllustrationCenterCreateSection(
         onRedrawShot = { viewModel.analyzeShot(it, true) },
         onAdoptShot = { shotId, versionId, idx -> viewModel.adopt(shotId, versionId, idx) },
         onSelectCandidate = { shotId, versionId, idx -> viewModel.selectCandidate(shotId, versionId, idx) },
-        onRetryShot = { viewModel.analyzeShot(it, true) },
+        onRetryShot = { shotId ->
+            val target = uiShots.firstOrNull { it.id == shotId }
+            viewModel.analyzeShot(shotId, target?.status == ShotStatus.CANDIDATE || target?.status == ShotStatus.ADOPTED)
+        },
         onSaveInlinePrompt = { shotId, editedPositive ->
             val target = uiShots.firstOrNull { it.id == shotId }
             if (target != null) {

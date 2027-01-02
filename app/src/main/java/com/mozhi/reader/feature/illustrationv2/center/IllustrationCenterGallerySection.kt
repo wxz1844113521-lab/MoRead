@@ -64,9 +64,8 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun IllustrationCenterGallerySection(
-    center: IllustrationCenterState,
-    viewModel: IllustrationCenterViewModel,
-    onGoCreate: () -> Unit = {}
+    center: IllustrationCenterState, viewModel: IllustrationCenterViewModel,
+    onGoCreate: () -> Unit = {}, onOpenChapter: (Int) -> Unit = { onGoCreate() }
 ) {
     if (!center.hasBook) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -190,7 +189,7 @@ internal fun IllustrationCenterGallerySection(
             }
         }
         if (viewTab == GalleryViewTab.QUEUE) {
-            IllustrationCenterQueueTab(center, viewModel, Modifier.fillMaxWidth().weight(1f))
+            IllustrationCenterQueueTab(center, viewModel, Modifier.fillMaxWidth().weight(1f), onOpenChapter = onOpenChapter)
         } else if (filtered.isEmpty() && effectiveGallery.isEmpty()) {
             GalleryEmptyState(
                 onGoCreate = onGoCreate,
@@ -361,7 +360,7 @@ internal fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () ->
             Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val chapter = item.chapterIndex?.let { index ->
                     chapterTitleLabel(chapterTitles[index]) ?: stringResource(R.string.i18n_cleanup_chapter_number, index + 1)
-                } ?: stringResource(R.string.iv2_center_no_book)
+                } ?: stringResource(R.string.v142_gallery_uncategorized_chapter)
                 Text(chapter, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Text(summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,

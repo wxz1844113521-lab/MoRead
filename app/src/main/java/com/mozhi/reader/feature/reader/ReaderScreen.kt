@@ -1088,7 +1088,7 @@ fun ReaderScreen(
             screenState.chromeVisible = false
             viewModel.startIllustrationBatch(state.currentChapterIndex, 1)
         }
-        ReaderImagePickOverlay(screenState.imagePick, palette, illustrateChapter) {
+        ReaderImagePickOverlay(screenState.imagePick, palette, illustrateChapter, state.illustrations.count { it.chapterIndex == state.currentChapterIndex }) {
             coroutineScope.launch {
                 val chapterIndex = screenState.imagePick.chapter
                 val ranges = screenState.imagePick.ranges

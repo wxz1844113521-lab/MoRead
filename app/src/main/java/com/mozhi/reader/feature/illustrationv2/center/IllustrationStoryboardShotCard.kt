@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mozhi.reader.R
 import com.mozhi.reader.feature.illustrationv2.IllustrationShotUi
+import com.mozhi.reader.feature.illustrationv2.ReviewStatus
 import com.mozhi.reader.feature.illustrationv2.ShotStatus
 import java.io.File
 
@@ -144,6 +145,8 @@ internal fun StoryboardShotCard(
             }
             if (shot.notices.isNotEmpty() && shot.status == ShotStatus.FAILED) {
                 Text(shot.notices.first().message, style = MaterialTheme.typography.labelSmall, color = errColor, maxLines = 2)
+            } else if (shot.review == ReviewStatus.STALE && shot.status != ShotStatus.ADOPTED) {
+                Text(stringResource(R.string.iv2_review_stale), style = MaterialTheme.typography.labelSmall, color = errColor, maxLines = 2)
             }
             if (shot.candidates.isNotEmpty()) {
                 Row(
@@ -298,15 +301,28 @@ internal fun StoryboardShotCard(
                         }
                     }
                     else -> {
+                        val isStale = shot.review == ReviewStatus.STALE && shot.canAnalyze
                         val canDrawNow = !busy && (shot.canGenerate || (shot.canReview && !shot.promptDraft))
-                        Button(
-                            onClick = onGenerate,
-                            enabled = canDrawNow,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.height(36.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
-                        ) {
-                            Text(stringResource(R.string.v139_studio_btn_generate), style = MaterialTheme.typography.labelMedium)
+                        if (isStale && !canDrawNow) {
+                            OutlinedButton(
+                                onClick = onRetry,
+                                enabled = !busy,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.height(36.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Text(stringResource(R.string.v142_shot_stale_reanalyze), style = MaterialTheme.typography.labelMedium)
+                            }
+                        } else {
+                            Button(
+                                onClick = onGenerate,
+                                enabled = canDrawNow,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.height(36.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Text(stringResource(R.string.v139_studio_btn_generate), style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }

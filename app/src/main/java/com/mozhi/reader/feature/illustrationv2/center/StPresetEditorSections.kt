@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
@@ -30,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,7 +84,12 @@ internal fun PresetChipRow(
     busy: Boolean,
     onSelect: (StPresetDocument) -> Unit
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val listState = rememberLazyListState()
+    val selectedIndex = presets.indexOfFirst { it.id == selectedId }
+    LaunchedEffect(selectedIndex, presets.size) {
+        if (selectedIndex >= 0) listState.animateScrollToItem(selectedIndex)
+    }
+    LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(presets, key = { it.id }) { doc ->
             FilterChip(
                 selected = doc.id == selectedId,
@@ -104,6 +111,7 @@ internal fun PresetChipRow(
 @Composable
 internal fun ActionRow(
     working: StPresetDocument?,
+    isActive: Boolean = false,
     busy: Boolean,
     onActivate: () -> Unit,
     onRename: (StPresetDocument) -> Unit,
@@ -126,10 +134,15 @@ internal fun ActionRow(
         Spacer(Modifier.weight(1f))
         FilledTonalButton(
             onClick = onActivate,
-            enabled = !busy && working != null,
+            enabled = !busy && working != null && !isActive,
             contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier.height(34.dp).testTag("st-editor-activate")
-        ) { Text(stringResource(R.string.st_editor_activate), style = MaterialTheme.typography.labelMedium) }
+        ) {
+            Text(
+                stringResource(if (isActive) R.string.v142_st_editor_active_badge else R.string.st_editor_activate),
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
         Box {
             IconButton(
                 onClick = { menu = true },

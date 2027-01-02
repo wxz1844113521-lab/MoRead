@@ -87,10 +87,7 @@ internal fun ReaderArtSubPickerHost(
                 busy = busy,
                 onDismiss = onDismissAll,
                 onSelectPreset = { preset ->
-                    val runtime = viewModel.illustrationRuntime()
-                    inlineController.swapStylePresetInPlace(bookId, art, preset, panelMode) {
-                        runtime.stylePresets.setBookStyle(bookId, preset.id)
-                    }
+                    inlineController.swapStylePresetInPlace(bookId, art, preset, panelMode)
                     onDismissAll()
                 },
                 onAiFreeSwap = {

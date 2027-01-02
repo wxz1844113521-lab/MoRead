@@ -20,6 +20,7 @@ internal fun PlannedShot.toIllustrationUi(
     val active = versions.firstOrNull { it.id == activeVersionId }
     val selected = versions.firstOrNull { it.id == selectedVersion } ?: active
     val current = liveInput != null && sessionFingerprint(liveInput) == sessionFingerprint(session.input)
+    val bodyMatches = liveInput != null && liveInput.bodyHash == session.input.bodyHash
     val shotInput = session.input
     val frozenCurrent = current && selected?.frozenPrompt?.approvedInputFingerprint == sessionFingerprint(shotInput) &&
         selected.frozenPrompt.bodyHash == shotInput.bodyHash &&
@@ -70,8 +71,13 @@ internal fun PlannedShot.toIllustrationUi(
         ) },
         selectedVersionId = selected?.id,
         positive = prompt?.positive.orEmpty(), negative = prompt?.negative.orEmpty(),
-        characterFields = prompt?.character.orEmpty().mapIndexed { index, text ->
-            (session.input.characterSnapshot.getOrNull(index)?.name ?: "${index + 1}") to text
+        characterFields = run {
+            val snapshotByKey = session.input.characterSnapshot.associateBy { it.key.trim().lowercase() }
+            prompt?.character.orEmpty().mapIndexed { index, text ->
+                val key = characterKeys.getOrNull(index)?.trim().orEmpty()
+                val matchedName = key.takeIf(String::isNotBlank)?.let { snapshotByKey[it.lowercase()]?.name }
+                (matchedName?.takeIf(String::isNotBlank) ?: "#${index + 1}") to text
+            }
         },
         recipeFingerprint = prompt?.fingerprint?.take(16).orEmpty(),
         notices = listOfNotNull(selected?.error?.takeIf(String::isNotBlank)?.let { IllustrationNotice(it) }),
@@ -81,7 +87,15 @@ internal fun PlannedShot.toIllustrationUi(
         adoptionAllowed = actionable && current && frozenCurrent && selected != null &&
             selected.status in setOf(SessionShotStatus.CANDIDATE, SessionShotStatus.ADOPTED, SessionShotStatus.PAUSED) &&
             selectedAssetAvailable && !selectedCandidateAdopted,
-        canAnalyze = actionable && current && status in setOf(SessionShotStatus.UNANALYZED, SessionShotStatus.REVIEW),
+        canAnalyze = actionable && (
+            (current && status in setOf(SessionShotStatus.UNANALYZED, SessionShotStatus.REVIEW)) ||
+            (!current && bodyMatches && prompt != null && status in setOf(
+                SessionShotStatus.REVIEW,
+                SessionShotStatus.APPROVED,
+                SessionShotStatus.PAUSED,
+                SessionShotStatus.FAILED
+            ))
+        ),
         canRedraw = actionable && current && status in setOf(SessionShotStatus.CANDIDATE, SessionShotStatus.ADOPTED, SessionShotStatus.FAILED),
         canEditPrompt = actionable && current && status == SessionShotStatus.REVIEW && selected?.id == activeVersionId,
         pendingAdoption = adoptionPendingVersionId != null,

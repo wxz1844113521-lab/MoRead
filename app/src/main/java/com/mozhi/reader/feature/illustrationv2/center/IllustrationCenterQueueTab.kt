@@ -189,7 +189,7 @@ internal fun GalleryChapterAlbum(
                     chapterTitleLabel(chapterTitles[chapterIndex])
                         ?: stringResource(R.string.i18n_cleanup_chapter_number, chapterIndex + 1)
                 } else {
-                    stringResource(R.string.iv2_center_no_book)
+                    stringResource(R.string.v142_gallery_uncategorized_chapter)
                 }
                 Text(
                     label,
@@ -220,7 +220,8 @@ internal fun GalleryChapterAlbum(
 internal fun IllustrationCenterQueueTab(
     center: IllustrationCenterState,
     viewModel: IllustrationCenterViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenChapter: ((Int) -> Unit)? = null
 ) {
     IllustrationCenterQueueContent(
         tasks = center.automationTasks,
@@ -229,6 +230,7 @@ internal fun IllustrationCenterQueueTab(
         onStopAll = viewModel::stopAllAutomationTasks,
         onRetryChapter = viewModel::retryAutomationChapter,
         onCancelTask = viewModel::cancelAutomationTask,
+        onOpenChapter = onOpenChapter,
         modifier = modifier
     )
 }
@@ -245,6 +247,7 @@ internal fun IllustrationCenterQueueContent(
     onStopAll: () -> Unit,
     onRetryChapter: (Int) -> Unit,
     onCancelTask: (String) -> Unit,
+    onOpenChapter: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val visibleTasks = remember(tasks) { queueTasks(tasks) }
@@ -310,7 +313,8 @@ internal fun IllustrationCenterQueueContent(
                                 task = task,
                                 chapterTitles = chapterTitles,
                                 onRetry = { onRetryChapter(task.chapterIndex) },
-                                onCancel = { onCancelTask(task.id) }
+                                onCancel = { onCancelTask(task.id) },
+                                onOpenChapter = onOpenChapter?.let { open -> { open(task.chapterIndex) } }
                             )
                             if (index < grouped.lastIndex) {
                                 PaperInkRowDivider(startIndent = 14.dp)

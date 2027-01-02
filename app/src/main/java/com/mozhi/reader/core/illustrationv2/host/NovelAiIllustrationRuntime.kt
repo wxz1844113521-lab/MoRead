@@ -420,7 +420,7 @@ class NovelAiIllustrationRuntime @Inject constructor(
                     styleText.takeIf { it.isNotBlank() }?.let { "正向：$it" }.orEmpty(),
                     style.negative.takeIf { it.isNotBlank() }?.let { "负面：$it" }.orEmpty()
                 ).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "（尚未设置画风标签）" }),
-            PromptLayerInput(PromptLayer.BOOK_LORE, "本书世界书", "已启用条目 $loreEntryCount 条（含变量与视觉记忆）",
+            PromptLayerInput(PromptLayer.BOOK_LORE, "视觉设定集（全局与本书）", "已启用条目 $loreEntryCount 条（含变量与视觉记忆）",
                 loreText.ifBlank { "（当前章节未命中世界书或视觉记忆）" }),
             PromptLayerInput(PromptLayer.CHARACTER_DNA, "角色 DNA", "${chapterText}生效的锁定角色 ${current.characters.size} 位",
                 characterText.ifBlank { "（当前时间线没有已锁定角色）" }),

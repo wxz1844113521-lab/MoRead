@@ -37,7 +37,7 @@ internal class ReaderImagePickState {
         val previous = ranges.takeIf { this.chapter == chapter }.orEmpty()
         ranges = if (paragraph) {
             if (range in previous) previous.filterNot { it == range }
-            else previous + listOf(range)
+            else (previous + listOf(range)).sortedWith(compareBy<IntRange> { it.first }.thenBy { it.last })
         } else {
             val existing = previous.singleOrNull()
             listOf(if (existing == null) range else
@@ -58,10 +58,32 @@ internal class ReaderImagePickState {
 
 @Composable
 internal fun ReaderImagePickOverlay(state: ReaderImagePickState, palette: ReaderPalette,
-    onIllustrateChapter: () -> Unit, complete: () -> Unit) {
+    onIllustrateChapter: () -> Unit, existingChapterIllustrations: Int = 0, complete: () -> Unit) {
+    var confirmChapterReplan by remember(state.session) { mutableStateOf(false) }
     BackHandler(enabled = state.active) { state.cancel() }
     if (state.active) Box(Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-        contentAlignment = Alignment.BottomCenter) { ReaderImagePickBar(state, complete, palette, onIllustrateChapter) }
+        contentAlignment = Alignment.BottomCenter) {
+        ReaderImagePickBar(state, complete, palette) {
+            if (existingChapterIllustrations > 0) confirmChapterReplan = true else onIllustrateChapter()
+        }
+    }
+    if (confirmChapterReplan) {
+        AlertDialog(
+            onDismissRequest = { confirmChapterReplan = false },
+            title = { Text(stringResource(R.string.v142_pick_replan_confirm_title)) },
+            text = { Text(stringResource(R.string.v142_pick_replan_confirm_desc, existingChapterIllustrations)) },
+            confirmButton = {
+                TextButton(onClick = { confirmChapterReplan = false; onIllustrateChapter() }) {
+                    Text(stringResource(R.string.v142_pick_replan_confirm_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmChapterReplan = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable

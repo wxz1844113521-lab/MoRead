@@ -255,6 +255,12 @@ class IllustrationAutomationScheduler @Inject constructor(
             IllustrationAutomationTask.Status.GENERATING
         )
         val cancelled = repository.cancelTask(taskId, now)
+        if (cancelled && existing != null) {
+            com.mozhi.reader.core.illustration.automation.IllustrationLiveProgressStore.clear(
+                existing.bookId,
+                existing.chapterIndex
+            )
+        }
         val sessionId = existing?.sessionId.orEmpty()
         if (sessionId.isNotBlank()) {
             runCatching { runtime.service.pause(sessionId) }

@@ -15,7 +15,7 @@ import org.junit.Test
 
 class ReaderImagePickStateTest {
     @Test
-    fun paragraphTapsKeepOnlyChosenParagraphsInSelectionOrderAndUseFirstAnchor() = runTest {
+    fun paragraphTapsKeepOnlyChosenParagraphsInReadingOrderAndUseFirstAnchor() = runTest {
         val body = "first paragraph\n\nsecond paragraph\n\nthird paragraph"
         val first = 0..14
         val third = 35..49
@@ -27,9 +27,9 @@ class ReaderImagePickStateTest {
 
         val entry = state.complete(viewModel)!!
 
-        assertEquals("third paragraph\n\nfirst paragraph", entry.passages.joinToString("\n\n") { it.text })
-        assertEquals(35, entry.passages.first().startOffset)
-        assertEquals("anchor:35:49", entry.passages.first().stableAnchorJson)
+        assertEquals("first paragraph\n\nthird paragraph", entry.passages.joinToString("\n\n") { it.text })
+        assertEquals(0, entry.passages.first().startOffset)
+        assertEquals("anchor:0:14", entry.passages.first().stableAnchorJson)
         assertEquals(2, entry.chapterIndex)
         coVerify(exactly = 1) { viewModel.sourceSelectionForDisplayed(2, first) }
         coVerify(exactly = 1) { viewModel.sourceSelectionForDisplayed(2, third) }

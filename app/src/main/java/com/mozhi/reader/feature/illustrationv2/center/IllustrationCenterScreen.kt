@@ -213,7 +213,14 @@ fun IllustrationCenterScreen(
                             onCancelAutomationTask = centerViewModel::cancelAutomationTask)
                     IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(
                         center, centerViewModel,
-                        onGoCreate = { section = IllustrationCenterSection.CREATE; createViewModel.reload() }
+                        onGoCreate = { section = IllustrationCenterSection.CREATE; createViewModel.reload() },
+                        onOpenChapter = { targetChapter ->
+                            centerViewModel.open(center.bookId, targetChapter)
+                            createViewModel.open(center.bookId, targetChapter)
+                            characterViewModel.open(center.bookId, targetChapter)
+                            section = IllustrationCenterSection.CREATE
+                            detailOpen = false
+                        }
                     )
                     IllustrationCenterSection.CHARACTERS -> IllustrationCenterCharacterSection(
                         center, characters, characterViewModel,

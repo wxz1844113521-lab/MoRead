@@ -338,6 +338,7 @@ private fun BookAutomationSection(
         MoReadRowDivider()
         MoReadSwitchRow(
             title = stringResource(R.string.v132_book_settings_analysis_book),
+            subtitle = stringResource(R.string.v142_book_settings_analysis_book_desc),
             checked = useOverride,
             enabled = !characterState.busy,
             onCheckedChange = { useOverride = it; onSetBookAnalysisOverride(it, bookEnabled) },
