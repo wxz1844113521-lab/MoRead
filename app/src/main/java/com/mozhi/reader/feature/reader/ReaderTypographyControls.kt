@@ -72,11 +72,10 @@ internal fun TypographySliderRow(
             modifier = Modifier.weight(1f).height(44.dp),
             shape = CircleShape,
             color = palette.glass,
-            contentColor = palette.onBackground,
-            border = BorderStroke(1.dp, palette.glassBorder)
+            contentColor = palette.onBackground
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp),
+                modifier = Modifier.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -104,7 +103,7 @@ internal fun TypographySliderRow(
                     color = palette.onBackground,
                     textAlign = TextAlign.End,
                     maxLines = 1,
-                    modifier = Modifier.padding(start = 10.dp).width(38.dp)
+                    modifier = Modifier.padding(start = 10.dp).width(40.dp)
                 )
             }
         }
@@ -186,12 +185,11 @@ internal fun TypographyEntryButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = Color.Transparent,
-        contentColor = palette.onBackground,
-        border = BorderStroke(1.dp, palette.glassBorder)
+        color = palette.glass,
+        contentColor = palette.onBackground
     ) {
         Row(
-            modifier = Modifier.height(44.dp).padding(start = 14.dp, end = 9.dp),
+            modifier = Modifier.height(44.dp).padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
@@ -218,12 +216,9 @@ internal fun TypographyToggleButton(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = if (selected) palette.accentContainer else Color.Transparent,
+        color = if (selected) palette.accentContainer else palette.glass,
         contentColor = if (selected) palette.accent else palette.muted,
-        border = BorderStroke(
-            1.dp,
-            if (selected) palette.accent.copy(alpha = 0.35f) else palette.glassBorder
-        )
+        border = if (selected) BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)) else null
     ) {
         Box(
             modifier = Modifier.height(44.dp).padding(horizontal = 16.dp),
@@ -252,11 +247,10 @@ internal fun TypographyBigCard(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
         color = palette.glass,
-        contentColor = palette.onBackground,
-        border = BorderStroke(1.dp, palette.glassBorder)
+        contentColor = palette.onBackground
     ) {
         Row(
-            modifier = Modifier.height(50.dp).padding(start = 16.dp, end = 10.dp),
+            modifier = Modifier.height(52.dp).padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -286,16 +280,15 @@ internal fun EntryChip(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = Color.Transparent,
-        contentColor = palette.onBackground,
-        border = BorderStroke(1.dp, palette.glassBorder)
+        color = palette.glass,
+        contentColor = palette.onBackground
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = palette.muted, modifier = Modifier.size(15.dp))
+            Icon(icon, contentDescription = null, tint = palette.muted, modifier = Modifier.size(16.dp))
             Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
@@ -313,7 +306,7 @@ internal fun SlotPill(slot: ReaderThemeSlot, palette: ReaderPalette, onClick: ()
         border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.3f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -344,15 +337,12 @@ internal fun TypographyChoiceRow(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) palette.accentContainer else Color.Transparent,
+        color = if (selected) palette.accentContainer else palette.glass,
         contentColor = palette.onBackground,
-        border = BorderStroke(
-            1.dp,
-            if (selected) palette.accent.copy(alpha = 0.32f) else palette.glassBorder
-        )
+        border = if (selected) BorderStroke(1.dp, palette.accent.copy(alpha = 0.32f)) else null
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -393,12 +383,11 @@ internal fun TypographyNavRow(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = Color.Transparent,
-        contentColor = palette.onBackground,
-        border = BorderStroke(1.dp, palette.glassBorder)
+        color = palette.glass,
+        contentColor = palette.onBackground
     ) {
         Row(
-            modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -440,7 +429,7 @@ internal fun TypographySecondaryHeader(title: String, onBack: () -> Unit) {
             title,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = 6.dp)
+            modifier = Modifier.padding(start = 8.dp)
         )
     }
 }
@@ -498,13 +487,10 @@ internal fun SegChip(
     Surface(
         modifier = modifier,
         onClick = onClick,
-        shape = RoundedCornerShape(11.dp),
-        color = if (selected) palette.accentContainer else Color.Transparent,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) palette.accentContainer else palette.glass,
         contentColor = if (selected) palette.accent else palette.muted,
-        border = BorderStroke(
-            1.dp,
-            if (selected) palette.accent.copy(alpha = 0.3f) else palette.glassBorder
-        )
+        border = if (selected) BorderStroke(1.dp, palette.accent.copy(alpha = 0.3f)) else null
     ) {
         Text(
             text = text,
@@ -527,10 +513,9 @@ internal fun StepButton(
     Surface(
         modifier = modifier,
         onClick = onClick,
-        shape = RoundedCornerShape(11.dp),
-        color = Color.Transparent,
-        contentColor = palette.onBackground,
-        border = BorderStroke(1.dp, palette.glassBorder)
+        shape = RoundedCornerShape(12.dp),
+        color = palette.glass,
+        contentColor = palette.onBackground
     ) {
         Text(
             text = text,

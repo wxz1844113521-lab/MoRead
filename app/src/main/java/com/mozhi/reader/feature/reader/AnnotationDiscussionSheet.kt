@@ -114,8 +114,8 @@ internal fun AnnotationStylePanel(
     var pickerOpen by remember { mutableStateOf(false) }
     val customActive = selectedColor.startsWith("#")
     Column(
-        modifier = modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -130,7 +130,7 @@ internal fun AnnotationStylePanel(
             }
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AnnotationColors.ALL.forEach { tag ->
@@ -247,14 +247,14 @@ private fun StyleSample(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) palette.accentContainer.copy(alpha = 0.5f) else Color.Transparent,
+        color = if (selected) palette.accentContainer.copy(alpha = 0.5f) else palette.glass,
         contentColor = palette.onBackground,
-        border = BorderStroke(1.dp, if (selected) palette.accent else palette.glassBorder)
+        border = if (selected) BorderStroke(1.dp, palette.accent) else null
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = "文字",
@@ -642,17 +642,14 @@ internal fun AnnotationDiscussionSheet(
                             }
                         },
                         shape = CircleShape,
-                        color = if (selected) palette.background else Color.Transparent,
+                        color = if (selected) palette.background else palette.glass,
                         contentColor = if (selected) palette.onBackground else palette.muted,
-                        border = BorderStroke(
-                            if (selected) 1.5.dp else 0.5.dp,
-                            if (selected) palette.onBackground else palette.glassBorder
-                        )
+                        border = if (selected) BorderStroke(1.5.dp, palette.onBackground) else null
                     ) {
                         Row(
                             modifier = Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PersonaAvatarImage(
                                 name = persona.name,
@@ -695,17 +692,17 @@ internal fun AnnotationDiscussionSheet(
                         modifier = Modifier.testTag("discussion-roundtable")
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 6.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
+                            modifier = Modifier.padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // 头像叠排：一眼看出这一轮谁会开口。
-                            Box(Modifier.width((22 + 13 * (speakers.size - 1)).dp).height(22.dp)) {
+                            Box(Modifier.width((22 + 12 * (speakers.size - 1)).dp).height(22.dp)) {
                                 speakers.forEachIndexed { index, id ->
                                     val persona = personas.firstOrNull { it.id == id } ?: return@forEachIndexed
                                     PersonaAvatarImage(
                                         name = persona.name,
                                         avatarPath = persona.avatarPath,
-                                        modifier = Modifier.padding(start = (13 * index).dp).size(22.dp)
+                                        modifier = Modifier.padding(start = (12 * index).dp).size(22.dp)
                                     )
                                 }
                             }
@@ -890,7 +887,7 @@ private fun QuoteExcerpt(
                         strokeWidth = 2.5.dp.toPx()
                     )
                 }
-                .padding(start = 14.dp, end = 12.dp, top = 9.dp, bottom = 9.dp)
+                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
         ) {
             StyledQuote(
                 text = text,
@@ -935,7 +932,7 @@ private fun StyleToggleChip(
             .clickable(onClick = onClick)
             .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Box(
             Modifier
@@ -983,7 +980,7 @@ private fun InlineStyleControls(
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
                 .background(palette.onBackground.copy(alpha = if (palette.isDark) 0.08f else 0.055f))
-                .padding(3.dp),
+                .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             AnnotationStyle.entries.forEach { style ->
@@ -994,7 +991,7 @@ private fun InlineStyleControls(
                         .clip(RoundedCornerShape(9.dp))
                         .background(if (selected) palette.background else Color.Transparent)
                         .clickable { onChange(style, selectedColor) }
-                        .padding(horizontal = 13.dp, vertical = 7.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
                         text = stringResource(
@@ -1011,7 +1008,7 @@ private fun InlineStyleControls(
                 }
             }
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1067,7 +1064,7 @@ private fun InkDot(color: Color, selected: Boolean, palette: ReaderPalette, onCl
             .clip(CircleShape)
             .border(if (selected) 1.5.dp else 0.dp, if (selected) color else Color.Transparent, CircleShape)
             .clickable(onClick = onClick)
-            .padding(if (selected) 4.dp else 1.dp)
+            .padding(if (selected) 4.dp else 2.dp)
             .clip(CircleShape)
             .background(color)
     )
@@ -1162,10 +1159,10 @@ private fun ThreadComment(
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.muted,
                     modifier = Modifier
-                        .padding(start = 7.dp)
+                        .padding(start = 8.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(palette.onBackground.copy(alpha = if (palette.isDark) 0.09f else 0.06f))
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
                 Text(
                     timeText,

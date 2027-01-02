@@ -301,7 +301,8 @@ internal fun DetailHero(
                 .fillMaxWidth()
                 .padding(top = 12.dp, start = 20.dp, end = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
             ReadStateChip(state = book.readState(), onSelect = onEditReadState)
             tags.forEach { tag -> TagChip(tag) }
@@ -323,11 +324,11 @@ internal fun DetailHero(
                 Row(
                     modifier = Modifier
                         .clickable(enabled = book.removedAt == 0L, onClick = onListen)
-                        .heightIn(min = 54.dp)
+                        .heightIn(min = 52.dp)
                         .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Outlined.Headphones, contentDescription = null, modifier = Modifier.size(19.dp), tint = accent)
+                    Icon(Icons.Outlined.Headphones, contentDescription = null, modifier = Modifier.size(20.dp), tint = accent)
                     Spacer(Modifier.width(8.dp))
                     Text("听书", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
@@ -343,8 +344,8 @@ internal fun DetailHero(
                 contentPadding = PaddingValues(horizontal = MoReadSpacing.l, vertical = MoReadSpacing.m),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 54.dp)
-                    .shadow(14.dp, MoReadTokens.CapsuleShape, ambientColor = accent, spotColor = accent)
+                    .heightIn(min = 52.dp)
+                    .shadow(6.dp, MoReadTokens.CapsuleShape, ambientColor = accent, spotColor = accent)
             ) {
                 Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
@@ -360,8 +361,8 @@ internal fun DetailHero(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 10.dp, start = 20.dp, end = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(top = MoReadSpacing.m, start = MoReadSpacing.xl, end = MoReadSpacing.xl),
+            horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.m)
         ) {
             DetailReadingModeEntryCard(
                 modifier = Modifier.weight(1f),
@@ -385,7 +386,7 @@ internal fun DetailHero(
         if (description.isNotBlank()) {
             BookDetailPaperCard(
                 modifier = Modifier
-                    .padding(top = 20.dp, start = 20.dp, end = 20.dp)
+                    .padding(top = MoReadSpacing.section, start = MoReadSpacing.xl, end = MoReadSpacing.xl)
                     .clickable { descriptionExpanded = !descriptionExpanded },
                 radiusDp = 18
             ) {
