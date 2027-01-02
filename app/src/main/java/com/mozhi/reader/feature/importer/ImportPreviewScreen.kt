@@ -126,7 +126,7 @@ fun ImportPreviewScreen(
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     shadowElevation = 5.dp
                 ) {
-                    Text(message, modifier = Modifier.padding(15.dp))
+                    Text(message, modifier = Modifier.padding(16.dp))
                 }
             }
 
@@ -232,7 +232,7 @@ private fun ImportTopBar(onBack: () -> Unit) {
                 )
             }
         }
-        Column(modifier = Modifier.padding(start = 13.dp)) {
+        Column(modifier = Modifier.padding(start = 12.dp)) {
             Text(
                 "整理书籍",
                 style = MaterialTheme.typography.titleLarge
@@ -241,7 +241,7 @@ private fun ImportTopBar(onBack: () -> Unit) {
                 "确认书籍信息与章节结构",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 1.dp)
+                modifier = Modifier.padding(top = 2.dp)
             )
         }
     }
@@ -291,7 +291,7 @@ private fun BottomImportDock(
                     shape = RoundedCornerShape(18.dp)
                 ) {
                     Icon(Icons.Outlined.Check, contentDescription = null)
-                    Text("加入书架", modifier = Modifier.padding(start = 7.dp))
+                    Text("加入书架", modifier = Modifier.padding(start = 8.dp))
                 }
             }
         }
@@ -323,7 +323,7 @@ private fun PreviewContent(
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 20.dp, top = 10.dp, end = 20.dp, bottom = 132.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             FrostedSurface(
@@ -332,7 +332,7 @@ private fun PreviewContent(
                 shadowElevation = 6.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(17.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
@@ -373,7 +373,7 @@ private fun PreviewContent(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(start = 14.dp),
+                            .padding(start = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         TextField(
@@ -403,7 +403,7 @@ private fun PreviewContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 InfoChip("编码 ${preview.charsetName}")
                 InfoChip("${preview.chapterTitles.size} 章")
@@ -418,8 +418,8 @@ private fun PreviewContent(
                 shadowElevation = 5.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(17.dp),
-                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
@@ -430,10 +430,10 @@ private fun PreviewContent(
                             Icon(
                                 Icons.Outlined.Tune,
                                 contentDescription = null,
-                                modifier = Modifier.padding(9.dp).size(18.dp)
+                                modifier = Modifier.padding(8.dp).size(18.dp)
                             )
                         }
-                        Column(modifier = Modifier.padding(start = 11.dp)) {
+                        Column(modifier = Modifier.padding(start = 12.dp)) {
                             Text("章节识别", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "选择规则，或用正则重新识别标题行。",
@@ -453,7 +453,7 @@ private fun PreviewContent(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -531,7 +531,7 @@ private fun PreviewContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 5.dp),
+                    .padding(top = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
@@ -565,7 +565,7 @@ private fun PreviewContent(
                 shadowElevation = 1.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
@@ -628,7 +628,7 @@ private fun InfoChip(text: String) {
             text = text,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
     }
 }

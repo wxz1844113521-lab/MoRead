@@ -101,7 +101,7 @@ internal fun CompanionMediaBubble(
                 Column(
                     modifier = Modifier
                         .clickable { onOpenImage(result.path, null) }
-                        .padding(5.dp)
+                        .padding(6.dp)
                 ) {
                     // 固定高度：图片异步解码完成时气泡尺寸不变，滚动经过时不会跳一下。
                     AsyncImage(
@@ -120,12 +120,12 @@ internal fun CompanionMediaBubble(
                             color = palette.muted,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
                 }
             } else {
-                Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+                Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                     CompanionVoiceBubble(
                         text = result.message.ifBlank { "角色发来一段语音" },
                         clip = VoiceClipState(path = result.path),
@@ -385,7 +385,7 @@ internal fun CompanionChatBubble(
                 "已编辑",
                 style = MaterialTheme.typography.labelSmall,
                 color = style.content.copy(alpha = 0.65f),
-                modifier = Modifier.padding(top = 3.dp)
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
     }
@@ -425,7 +425,7 @@ internal fun CompanionChatBubble(
             // 被一条空头像栏顶着缩进；一组只在开头署一次名，中间几条直接贴着往下长。
             if (!fromUser && entry.showAvatar) {
                 Row(
-                    modifier = Modifier.padding(start = 2.dp, bottom = 5.dp),
+                    modifier = Modifier.padding(start = 2.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     PersonaAvatarImage(
@@ -440,7 +440,7 @@ internal fun CompanionChatBubble(
                             color = palette.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 7.dp)
+                            modifier = Modifier.padding(start = 8.dp)
                         )
                     }
                 }
@@ -475,7 +475,7 @@ internal fun CompanionChatBubble(
                     ) {
                         ChatTextStyling(appearance, fontFamily) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                             ) { body() }
                         }
                     }
@@ -682,10 +682,10 @@ private fun BubbleActionBar(
         shape = CircleShape,
         border = BorderStroke(1.dp, palette.glassBorder),
         shadowElevation = 0.dp,
-        modifier = Modifier.padding(top = 3.dp)
+        modifier = Modifier.padding(top = 4.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BubbleActionIcon(Icons.Outlined.ContentCopy, "复制", palette) {

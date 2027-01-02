@@ -54,7 +54,7 @@ internal fun StatsBookCover(book: BookEntity, modifier: Modifier = Modifier, com
         contentAlignment = if (compact) Alignment.CenterStart else Alignment.Center) {
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.White.copy(alpha = .16f), Color.Transparent, Color.Black.copy(alpha = .15f)))))
         Text(if (compact) book.title.take(1) else book.title.take(4).chunked(2).joinToString("\n"),
-            modifier = Modifier.padding(if (compact) 5.dp else 3.dp),
+            modifier = Modifier.padding(if (compact) 6.dp else 4.dp),
             fontSize = if (compact) 13.sp else 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = Color.White,
             textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Clip)
         if (file != null) AsyncImage(file, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -85,9 +85,9 @@ internal fun StatsCalendar(state: StatsUiState, onDay: (LocalDate) -> Unit, onMo
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val cellHeight = ((maxWidth - 24.dp) / 7 / .68f).coerceIn(58.dp, 90.dp)
             val leading = month.atDay(1).dayOfWeek.value - 1
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth()) {
-                    weekdays.forEach { Text(it, Modifier.weight(1f).padding(bottom = 3.dp), textAlign = TextAlign.Center,
+                    weekdays.forEach { Text(it, Modifier.weight(1f).padding(bottom = 4.dp), textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 repeat((leading + month.lengthOfMonth() + 6) / 7) { week ->
@@ -131,9 +131,9 @@ private fun CalendarDay(date: LocalDate, day: StatsTimelineDay?, today: Boolean,
                     .background(Color.Black.copy(alpha = .55f), RoundedCornerShape(3.dp)).padding(horizontal = 2.dp),
                     fontSize = 8.sp, lineHeight = 11.sp, color = Color.White)
             }
-            Text(date.dayOfMonth.toString(), Modifier.align(Alignment.TopStart).padding(start = 3.dp, top = 3.dp)
+            Text(date.dayOfMonth.toString(), Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 4.dp)
                 .background(if (mainBook != null) Color.Black.copy(alpha = .72f) else Color.Transparent, RoundedCornerShape(4.dp))
-                .padding(horizontal = 3.dp, vertical = 1.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
                 fontSize = 12.sp, lineHeight = 15.sp, fontWeight = if (mainBook != null || today) FontWeight.Bold else FontWeight.Normal,
                 color = when {
                     mainBook != null -> Color.White
@@ -186,9 +186,9 @@ private fun TimelineWeek(week: StatsTimelineWeek, today: LocalDate) {
                         }.joinToString("；")
                     }, verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.width(labelWidth).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             StatsBookCover(reading.book, Modifier.size(25.dp, 36.dp))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(reading.book.title, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(compactReadingDuration(reading.dailyDurations.sum()), fontSize = 9.sp, lineHeight = 11.sp, color = color)
                             }
@@ -260,7 +260,7 @@ private fun TimelineDay(day: StatsTimelineDay, continues: Boolean) {
         val x = 51.dp.toPx()
         if (continues) drawLine(line, Offset(x, 16.dp.toPx()), Offset(x, size.height + 12.dp.toPx()), 1.5.dp.toPx())
         drawCircle(accent, 3.5.dp.toPx(), Offset(x, 12.dp.toPx()))
-    }.padding(bottom = 20.dp).testTag("timeline-day-${day.epochDay}"), horizontalArrangement = Arrangement.spacedBy(17.dp)) {
+    }.padding(bottom = 20.dp).testTag("timeline-day-${day.epochDay}"), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.width(43.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(date.dayOfMonth.toString().padStart(2, '0'), style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Medium, color = accent)
@@ -268,7 +268,7 @@ private fun TimelineDay(day: StatsTimelineDay, continues: Boolean) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Surface(Modifier.weight(1f), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("周${weekdays[date.dayOfWeek.value - 1]} · ${day.books.size} 本", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)

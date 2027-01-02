@@ -150,7 +150,7 @@ internal fun ReviewDetailDialog(
         }
     }, bottomBar = {
         Column(Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background)))
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp)) {
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLowest, modifier = Modifier.weight(1f)) {
                     Row(Modifier.height(64.dp).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
@@ -174,12 +174,12 @@ internal fun ReviewDetailDialog(
             item {
                 Column(Modifier.fillMaxWidth().heightIn(min = 252.dp)) {
                 Text("“", fontFamily = FontFamily.Serif, fontSize = 52.sp, lineHeight = 44.sp, color = visual.accent.copy(alpha = .48f), modifier = Modifier.padding(start = 20.dp))
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(24.dp))
                 SelectionContainer {
                     Text(entry.quote.ifBlank { entry.title.ifBlank { "读书笔记" } },
                         style = reviewQuoteStyle(entry.book.id, MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, lineHeight = 40.sp)))
                 }
-                Spacer(Modifier.height(34.dp))
+                Spacer(Modifier.height(32.dp))
                 }
                 Text("${entry.book.title} · ${entry.locationLabel} · ${SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(entry.timestamp))}${if (entry.book.removedAt > 0) " · 正文已移除" else ""}",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = .5.sp), color = visual.caption)
@@ -209,9 +209,9 @@ internal fun ReviewDetailDialog(
                             Text(if (item.personaId != null) "${author?.name ?: "已删除角色"}的批注" else "我的想法",
                                 color = visual.accentText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = .5.sp))
                         }
-                        Box(Modifier.padding(start = 18.dp, top = 8.dp).drawBehind {
+                        Box(Modifier.padding(start = 16.dp, top = 8.dp).drawBehind {
                             drawLine(visual.accent.copy(alpha = .48f), Offset.Zero, Offset(0f, size.height), strokeWidth = 1.5.dp.toPx())
-                        }.padding(start = 28.dp)) {
+                        }.padding(start = 24.dp)) {
                             SelectionContainer { ReviewNoteText(item.contentMarkdown) }
                         }
                     }
@@ -223,7 +223,7 @@ internal fun ReviewDetailDialog(
                 } }
                 item {
                     thread.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 12.dp)) }
-                    FilledTonalButton(onClick = { writingReply = true }, shape = CircleShape, modifier = Modifier.padding(start = 46.dp),
+                    FilledTonalButton(onClick = { writingReply = true }, shape = CircleShape, modifier = Modifier.padding(start = 48.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                             contentColor = MaterialTheme.colorScheme.primary)) {
                         Text("接着聊", style = MaterialTheme.typography.labelLarge)
@@ -241,7 +241,7 @@ internal fun ReviewDetailDialog(
             Icon(MoReadIcons.Send, "发送", Modifier.size(20.dp))
         }
     }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             Text(entry.quote, style = reviewQuoteStyle(entry.book.id, MaterialTheme.typography.bodyLarge.copy(lineHeight = 30.sp)), color = palette.muted)
             ReviewWritingField(reply, { reply = it }, "顺着这句话，写一点新的想法……", Modifier.fillMaxWidth().testTag("review-reply"))
             ReviewCompanionPanel(personas, personaId, { personaId = it }, inviteAi, { invited ->
@@ -361,7 +361,7 @@ internal fun ReviewPagerDialog(entries: List<ReviewEntry>, onDismiss: () -> Unit
                         translationX = card.translationX * size.width; translationY = verticalDrag * .16f
                         transformOrigin = TransformOrigin(card.pivotX, .5f)
                         cameraDistance = 14f * this.density
-                    }.padding(horizontal = if (stage == ReviewFocusMotion.FLOW) 40.dp else 22.dp, vertical = 18.dp)) {
+                    }.padding(horizontal = if (stage == ReviewFocusMotion.FLOW) 40.dp else 24.dp, vertical = 16.dp)) {
                         Surface(Modifier.fillMaxSize().testTag("review-focus-card-${entry.key}"), shape = shape,
                             color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))) {
@@ -373,14 +373,14 @@ internal fun ReviewPagerDialog(entries: List<ReviewEntry>, onDismiss: () -> Unit
                                 val band = size.width * .7f
                                 drawRect(Brush.linearGradient(listOf(Color.Transparent, sheen, Color.Transparent),
                                     start = Offset(centre - band, 0f), end = Offset(centre + band, size.height)))
-                            }.padding(horizontal = 26.dp, vertical = 30.dp)) {
+                            }.padding(horizontal = 24.dp, vertical = 32.dp)) {
                                 ReviewFocusQuote(entry, maxWidth, maxHeight)
                             }
                         }
                     }
                 }
             }
-            Column(Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val firstDot = (pager.currentPage - 3).coerceIn(0, (entries.size - 7).coerceAtLeast(0))
                 (firstDot until minOf(firstDot + 7, entries.size)).forEach { index ->
                     val active = pager.currentPage == index
@@ -392,7 +392,7 @@ internal fun ReviewPagerDialog(entries: List<ReviewEntry>, onDismiss: () -> Unit
             }
             val entry = entries[pager.currentPage.coerceIn(entries.indices)]
             Text("左右翻页 · 上滑查看 · 下滑返回", style = MaterialTheme.typography.labelMedium, color = LocalReadingReviewStyle.current.caption,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 18.dp))
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp))
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(onClick = { onLocate(entry) }, enabled = entry.canLocate, shape = CircleShape, modifier = Modifier.size(64.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -436,7 +436,7 @@ private fun ReviewFocusQuote(entry: ReviewEntry, maxWidth: Dp, maxHeight: Dp) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
         Text(entry.book.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 18.dp))
+            modifier = Modifier.padding(top = 16.dp))
         val date = SimpleDateFormat("MM-dd", Locale.getDefault()).format(Date(entry.timestamp))
         Text("${entry.locationLabel} · $date ${if (entry.annotation != null) "划下" else "写下"}" +
             if (entry.annotation != null && entry.body.isNotBlank()) " · ${if (entry.personaId == null) "有一条笔记" else entry.author}" else "",
@@ -517,7 +517,7 @@ internal fun ReviewExportDialog(entry: ReviewEntry, onDismiss: () -> Unit, onMar
             FilledTonalIconButton(onClick = onMarkdown, shape = CircleShape, modifier = Modifier.size(56.dp)) { Icon(Icons.Outlined.Description, "导出 Markdown") }
         }
     }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().height(350.dp), contentAlignment = Alignment.Center) {
                 preview?.getOrNull()?.let { bitmap ->
                     Image(bitmap.asImageBitmap(), "导出图片预览", Modifier.height(350.dp).aspectRatio(bitmap.width.toFloat() / bitmap.height)
@@ -569,7 +569,7 @@ private fun ReviewExportOption(label: String, icon: ImageVector, selected: Boole
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
         Box(Modifier.height(76.dp).fillMaxWidth()) {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(icon, null, Modifier.size(20.dp))
                 Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
             }

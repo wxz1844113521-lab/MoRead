@@ -153,7 +153,7 @@ internal fun CompanionProcessCard(
                         onUserToggle()
                         expanded = !expanded
                     }
-                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (isLive) {
@@ -178,7 +178,7 @@ internal fun CompanionProcessCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 7.dp)
+                        .padding(start = 8.dp)
                 )
                 Icon(
                     Icons.Outlined.ExpandMore,
@@ -215,8 +215,8 @@ internal fun CompanionProcessCard(
                                 Modifier
                             }
                         )
-                        .padding(start = 11.dp, end = 11.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     shownReasoning?.let {
                         ReasoningBlock(
@@ -307,14 +307,14 @@ private fun StepRail(steps: List<AgentExecutionStep>, palette: ReaderPalette, di
     Row(modifier = Modifier.height(IntrinsicSize.Min)) {
         Box(
             modifier = Modifier
-                .padding(start = 2.dp, top = 3.dp, bottom = 3.dp)
+                .padding(start = 2.dp, top = 4.dp, bottom = 4.dp)
                 .width(1.dp)
                 .fillMaxHeight()
                 .background(palette.glassBorder)
         )
         Column(
-            modifier = Modifier.padding(start = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            modifier = Modifier.padding(start = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             steps.forEach { step -> StepRow(step, palette, display) }
         }
@@ -369,7 +369,7 @@ private fun StepRow(step: AgentExecutionStep, palette: ReaderPalette, display: C
                 color = palette.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 1.dp)
+                modifier = Modifier.padding(top = 2.dp)
             )
             if (display.showArguments && summary.isNotBlank()) {
                 Text(
@@ -403,12 +403,12 @@ private fun DetailedStepList(steps: List<AgentExecutionStep>, palette: ReaderPal
                         text = stringResource(R.string.process_parallel_group, group.size),
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.accent,
-                        modifier = Modifier.padding(bottom = 3.dp)
+                        modifier = Modifier.padding(bottom = 4.dp)
                     )
                     Row(modifier = Modifier.height(IntrinsicSize.Min)) {
                         Box(
                             modifier = Modifier
-                                .padding(start = 5.dp, top = 2.dp, bottom = 2.dp)
+                                .padding(start = 6.dp, top = 2.dp, bottom = 2.dp)
                                 .width(2.dp)
                                 .fillMaxHeight()
                                 .background(palette.accent.copy(alpha = 0.35f), RoundedCornerShape(1.dp))
@@ -458,7 +458,7 @@ private fun DetailedStepLine(step: AgentExecutionStep, palette: ReaderPalette, d
                 modifier = Modifier.padding(start = 6.dp)
             )
         }
-        Box(modifier = Modifier.padding(start = 34.dp)) {
+        Box(modifier = Modifier.padding(start = 32.dp)) {
             StepResult(step, palette, display, maxLines = 6, monospace = true)
         }
     }
@@ -699,7 +699,7 @@ internal fun EmbeddingProgressCapsule(
                             .padding(start = 4.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onRetry)
-                            .padding(horizontal = 10.dp, vertical = 9.dp)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
                     )
                 }
                 // 问题态才展开第二行说清原因；进行中只留一条细进度。

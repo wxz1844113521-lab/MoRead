@@ -309,7 +309,7 @@ internal fun ReaderIllustrationCompareOverlay(
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.56f), Color.Transparent)))
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Surface(
                 onClick = onExit,
@@ -318,7 +318,7 @@ internal fun ReaderIllustrationCompareOverlay(
                 modifier = Modifier.align(Alignment.CenterStart).testTag("reader-compare-exit")
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+                    modifier = Modifier.padding(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -340,7 +340,7 @@ internal fun ReaderIllustrationCompareOverlay(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
-                .padding(start = 14.dp, top = 58.dp)
+                .padding(start = 16.dp, top = 64.dp)
         ) {
             CornerCompareBadge(leftLabel, "reader-compare-badge-left")
         }
@@ -351,7 +351,7 @@ internal fun ReaderIllustrationCompareOverlay(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(end = 14.dp, top = 58.dp)
+                .padding(end = 16.dp, top = 64.dp)
         ) {
             CornerCompareBadge(rightLabel, "reader-compare-badge-right")
         }
@@ -364,7 +364,7 @@ internal fun ReaderIllustrationCompareOverlay(
                 .onSizeChanged { decisionBarHeightPx = it.height }
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))))
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
@@ -417,7 +417,7 @@ internal fun ReaderIllustrationCompareOverlay(
                         modifier = Modifier.testTag("reader-compare-delete-btn")
                     ) {
                         Icon(Icons.Outlined.DeleteOutline, null, tint = deleteTint, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             stringResource(R.string.sw_compare_delete_new),
                             color = deleteTint,

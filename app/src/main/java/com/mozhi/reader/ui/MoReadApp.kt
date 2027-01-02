@@ -865,7 +865,7 @@ internal fun AdaptiveNavDock(
         return
     }
     if (vertical) {
-        Box(modifier = modifier.padding(start = 14.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = modifier.padding(start = 16.dp), contentAlignment = Alignment.Center) {
             BlurredGlassSurface(
                 hazeState = hazeState,
                 shape = MoReadTokens.CapsuleShape,
@@ -909,7 +909,7 @@ internal fun AdaptiveNavDock(
                     1f to bg
                 )
             )
-            .padding(top = 28.dp)
+            .padding(top = 24.dp)
     ) {
         FloatingRootDock(
             hazeState = hazeState,
@@ -920,7 +920,7 @@ internal fun AdaptiveNavDock(
             onSelect = onSelect,
             modifier = Modifier
                 .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                .padding(start = 18.dp, end = 18.dp, bottom = 12.dp)
+                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
         )
     }
 }
@@ -976,10 +976,10 @@ private fun NavDockItem(
             modifier = Modifier
                 .animateContentSize(animationSpec = tween(240))
                 .padding(
-                    start = if (selected && !compact) 16.dp else 11.dp,
-                    end = if (selected && !compact) 18.dp else 11.dp,
-                    top = 11.dp,
-                    bottom = 11.dp
+                    start = if (selected && !compact) 16.dp else 12.dp,
+                    end = if (selected && !compact) 16.dp else 12.dp,
+                    top = 12.dp,
+                    bottom = 12.dp
                 ),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
@@ -994,7 +994,7 @@ private fun NavDockItem(
                     text = item.label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 7.dp)
+                    modifier = Modifier.padding(start = 8.dp)
                 )
             }
         }

@@ -196,7 +196,7 @@ private fun BookHero(
         border = BorderStroke(1.dp, palette.glassBorder)
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             DetailBookCover(
@@ -229,10 +229,10 @@ private fun BookHero(
                     text = book?.author?.ifBlank { "未知作者" } ?: "未知作者",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.muted,
-                    modifier = Modifier.padding(top = 3.dp)
+                    modifier = Modifier.padding(top = 4.dp)
                 )
                 Row(
-                    modifier = Modifier.padding(top = 14.dp),
+                    modifier = Modifier.padding(top = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ProgressRing(progress = progress, palette = palette)
@@ -285,7 +285,7 @@ private fun DetailBookCover(book: BookEntity?, palette: ReaderPalette, modifier:
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(14.dp)
+                    .padding(16.dp)
             )
             Text(
                 text = book?.author?.ifBlank { "佚名" } ?: "佚名",
@@ -294,7 +294,7 @@ private fun DetailBookCover(book: BookEntity?, palette: ReaderPalette, modifier:
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .background(Color(0x33FFFFFF), RoundedCornerShape(topEnd = 8.dp))
-                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             )
         }
     }
@@ -335,7 +335,7 @@ private fun ReadingStatsRow(
     palette: ReaderPalette,
     modifier: Modifier = Modifier
 ) {
-    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ReadingStatCell(formatDuration(statistics.totalDurationMs), "阅读时长", palette, Modifier.weight(1f))
         ReadingStatCell(statistics.readingDays.toString(), "阅读天数", palette, Modifier.weight(1f))
         ReadingStatCell(statistics.streakDays.toString(), "连续阅读", palette, Modifier.weight(1f))
@@ -352,7 +352,7 @@ private fun ReadingStatCell(value: String, label: String, palette: ReaderPalette
         border = BorderStroke(1.dp, palette.glassBorder)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(value, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -361,7 +361,7 @@ private fun ReadingStatCell(value: String, label: String, palette: ReaderPalette
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.muted,
                 maxLines = 1,
-                modifier = Modifier.padding(top = 3.dp)
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
     }
@@ -384,7 +384,7 @@ private fun WeeklyReadingChart(
         shape = RoundedCornerShape(22.dp),
         border = BorderStroke(1.dp, palette.glassBorder)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("近 7 日阅读", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                 Text(

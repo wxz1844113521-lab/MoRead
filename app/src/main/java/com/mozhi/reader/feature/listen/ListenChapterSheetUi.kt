@@ -66,8 +66,8 @@ internal fun ListenChapterSheet(
         state = listState,
         modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 18.dp,
-            end = 18.dp,
+            start = 16.dp,
+            end = 16.dp,
             bottom = 24.dp
         )
     ) {
@@ -80,18 +80,18 @@ internal fun ListenChapterSheet(
                     } else {
                         MaterialTheme.colorScheme.surfaceContainer
                     },
-                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp)
                 ) {
                     Text(
                         text = row.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
                 is ListenChapterRow.Chapter -> Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -122,7 +122,7 @@ internal fun ListenChapterSheet(
                             },
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                         )
                     }
                 }
@@ -160,8 +160,8 @@ internal fun ListenSpeedSheet(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 22.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
@@ -191,7 +191,7 @@ internal fun ListenSpeedSheet(
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 13.dp)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Text(label, style = MaterialTheme.typography.titleSmall)
                             Text(
                                 stringResource(
@@ -211,7 +211,7 @@ internal fun ListenSpeedSheet(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -258,7 +258,7 @@ internal fun ListenSpeedSheet(
                                 "${preset}×",
                                 textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(vertical = 9.dp)
+                                modifier = Modifier.padding(vertical = 8.dp)
                             )
                         }
                     }

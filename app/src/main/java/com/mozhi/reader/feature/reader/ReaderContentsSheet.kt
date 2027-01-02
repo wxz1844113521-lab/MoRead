@@ -139,7 +139,7 @@ internal fun ContentsSheet(
                         flash.animateTo(0f, tween(FLASH_FADE_MS))
                     }
                 },
-                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 2.dp, bottom = 10.dp)
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 10.dp)
             )
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -149,7 +149,7 @@ internal fun ContentsSheet(
                     .fillMaxSize()
                     .blockSheetDrag(listState)
                     .testTag("contents-list"),
-                contentPadding = PaddingValues(start = 12.dp, end = 30.dp, bottom = 96.dp)
+                contentPadding = PaddingValues(start = 12.dp, end = 32.dp, bottom = 96.dp)
             ) {
                 itemsIndexed(displayItems, key = { _, item -> item.key }) { index, item ->
                     if (item.hasChildren) {
@@ -204,7 +204,7 @@ internal fun ContentsSheet(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 14.dp)
+                    .padding(bottom = 16.dp)
             )
         }
     }
@@ -296,7 +296,7 @@ private fun ChapterRhythmBar(
                 }
             }
             if (volumes.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(top = 7.dp)) {
+                Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     volumes.forEachIndexed { volumeIndex, volume ->
                         val indices = segments.indices.filter { segments[it].volume == volumeIndex }
                         if (indices.isNotEmpty()) {
@@ -338,7 +338,7 @@ private fun VolumeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp)
+            .padding(top = 16.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = if (item.chapterIndex != null) onOpen else onToggle)
             .padding(start = (10 + item.depth.coerceAtMost(4) * 14).dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
@@ -583,7 +583,7 @@ private fun TocScrubber(
                         color = palette.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                 }
             }
@@ -616,8 +616,8 @@ private fun TocFloatingBar(
             TocBarAction(Icons.Outlined.MyLocation, stringResource(R.string.toc_locate_current), onLocate)
             Spacer(
                 Modifier
-                    .width(0.5.dp)
-                    .height(22.dp)
+                    .width(0.5.dp) // layout-exception: hairline divider
+                    .height(24.dp)
                     .background(palette.glassBorder)
             )
             TocBarAction(
