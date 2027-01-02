@@ -364,15 +364,14 @@ internal suspend fun runAutomationPipeline(
     }
 }
 
-/** Resets interrupted/unknown task statuses to a runnable attempt while preserving session history. */
+/** Resets process-interrupted active tasks to a runnable attempt; never auto-resets UNKNOWN_RESULT. */
 internal suspend fun prepareRunnableAutomationTask(
     task: IllustrationAutomationTask,
     repository: IllustrationAutomationRepository
 ): IllustrationAutomationTask {
     val needsReset = task.status in setOf(
         IllustrationAutomationTask.Status.ANALYZING,
-        IllustrationAutomationTask.Status.GENERATING,
-        IllustrationAutomationTask.Status.UNKNOWN_RESULT
+        IllustrationAutomationTask.Status.GENERATING
     )
     if (!needsReset) return task
     val reset = task.copy(

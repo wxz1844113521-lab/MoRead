@@ -77,6 +77,7 @@ internal fun ReaderIllustrationQuickPanel(
     onStartBatch: (Int) -> Unit = {},
     onRetryUnfinished: () -> Unit = {},
     onRetryChapter: (Int) -> Unit = { onRetryUnfinished() },
+    onReviewChapter: ((Int) -> Unit)? = null,
     stylePresets: List<StylePreset> = emptyList(),
     activeStyleId: String? = null,
     onSelectStylePreset: (String?) -> Unit = {},
@@ -129,6 +130,7 @@ internal fun ReaderIllustrationQuickPanel(
             onStartBatch = onStartBatch,
             onRetryUnfinished = onRetryUnfinished,
             onRetryChapter = onRetryChapter,
+            onReviewChapter = onReviewChapter,
             stylePresets = stylePresets,
             activeStyleId = activeStyleId,
             onSelectStylePreset = onSelectStylePreset,
@@ -171,6 +173,7 @@ internal fun ReaderIllustrationQuickPanelContent(
     onStartBatch: (Int) -> Unit = {},
     onRetryUnfinished: () -> Unit = {},
     onRetryChapter: (Int) -> Unit = { onRetryUnfinished() },
+    onReviewChapter: ((Int) -> Unit)? = null,
     stylePresets: List<StylePreset> = emptyList(),
     activeStyleId: String? = null,
     onSelectStylePreset: (String?) -> Unit = {},
@@ -318,17 +321,10 @@ internal fun ReaderIllustrationQuickPanelContent(
 
         // 2. Active tasks + Live Chapter Shot List right above the fold
         QuickPanelActiveTasksStrip(
-            tasks = tasks,
-            ink = ink,
-            muted = muted,
-            accent = accent,
-            surfaceColor = groupColor,
-            hairline = hairline,
-            onCancelTask = onCancelTask,
-            chapterTitles = chapterTitles,
-            bookId = bookId,
-            liveProgressMap = liveProgressMap,
-            onRetryChapter = onRetryChapter
+            tasks = tasks, ink = ink, muted = muted, accent = accent,
+            surfaceColor = groupColor, hairline = hairline, onCancelTask = onCancelTask,
+            chapterTitles = chapterTitles, bookId = bookId, liveProgressMap = liveProgressMap,
+            onRetryChapter = onRetryChapter, onReviewChapter = onReviewChapter ?: { onDismiss(); onOpenStudio() }
         )
 
         ReaderQuickPanelShotList(
@@ -350,12 +346,8 @@ internal fun ReaderIllustrationQuickPanelContent(
             stringResource(R.string.v1394_quick_auto_summary_off)
         }
         QuickPanelFoldSection(
-            title = stringResource(R.string.v1394_quick_fold_auto_batch),
-            summary = autoSummary,
-            testTag = "reader-illustration-batch-section",
-            ink = ink,
-            muted = muted,
-            hairline = hairline
+            title = stringResource(R.string.v1394_quick_fold_auto_batch), summary = autoSummary,
+            testTag = "reader-illustration-batch-section", ink = ink, muted = muted, hairline = hairline, surfaceColor = groupColor
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -444,12 +436,8 @@ internal fun ReaderIllustrationQuickPanelContent(
         // 4. Collapsed Group B: Display & Layout Settings
         val displayLabel = stringResource(illustrationDisplayLabel(illustrationDisplayMode))
         QuickPanelFoldSection(
-            title = stringResource(R.string.v139_quick_fold_display),
-            summary = displayLabel,
-            testTag = "reader-illustration-policy-section",
-            ink = ink,
-            muted = muted,
-            hairline = hairline
+            title = stringResource(R.string.v139_quick_fold_display), summary = displayLabel,
+            testTag = "reader-illustration-policy-section", ink = ink, muted = muted, hairline = hairline, surfaceColor = groupColor
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(

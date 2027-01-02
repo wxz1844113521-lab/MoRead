@@ -265,12 +265,7 @@ internal fun ReaderScreenArtQuickSheetHost(
     var versions by remember(bookId, art?.id) { mutableStateOf(listOfNotNull(art)) }
     var stylePrefixes by remember(bookId, art?.id) { mutableStateOf<List<String>>(emptyList()) }
     var activePicker by remember(bookId, art?.id) { mutableStateOf<ReaderArtSubPicker?>(null) }
-    val stageStatus by viewModel.novelStageStatus.collectAsStateWithLifecycle()
-    val (orderedWardrobe, matchedCharacterKeys) = remember(
-        stageStatus?.wardrobeCharacters, art?.id, art?.recipeJson, art?.castKeys, art?.sourceText, art?.prompt
-    ) {
-        WardrobeInlineArtBridge.orderWardrobeEntriesForArt(stageStatus?.wardrobeCharacters.orEmpty(), art)
-    }
+    val (orderedWardrobe, matchedCharacterKeys) = rememberMergedWardrobeForArt(bookId, art, viewModel)
     LaunchedEffect(art?.id) {
         art?.let { current -> versions = viewModel.readerArtVersions(current).ifEmpty { listOf(current) } }
     }

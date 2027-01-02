@@ -194,7 +194,10 @@ private suspend fun IllustrationSessionService.generateApprovedShot(
                             if (latest.status == SessionStatus.PAUSED) throw SessionPausedException()
                             validate(latest)
                             val latestVersion = latest.shots.first { it.id == shotId }.activeVersion()
-                            require(latestVersion.status == ShotStatus.QUEUED)
+                            require(
+                                latestVersion.status == ShotStatus.QUEUED ||
+                                    (sending && latestVersion.status == ShotStatus.REQUESTING)
+                            )
                             val checkPrompt = latestVersion.frozenPrompt
                             require(checkPrompt.recipe.encode() == step.version.frozenPrompt.recipe.encode()) {
                                 "审核内容已变化，请重新审核。"
@@ -202,27 +205,35 @@ private suspend fun IllustrationSessionService.generateApprovedShot(
                             gateway.validateReview(latest.input, checkPrompt)
                         },
                         onSending = {
-                            beforeImageRequest(step.requestKey, 1)
-                            requestStarted = true
+                            val firstAttemptInShot = !requestStarted
+                            if (firstAttemptInShot) {
+                                beforeImageRequest(step.requestKey, 1)
+                                requestStarted = true
+                            }
                             sessionLock(sessionId).withLock {
                                 val latest = repository.get(sessionId)
                                 if (latest.status == SessionStatus.PAUSED) throw SessionPausedException()
                                 validate(latest)
                                 val latestVersion = latest.shots.first { it.id == shotId }.activeVersion()
-                                require(latestVersion.status == ShotStatus.QUEUED)
+                                require(
+                                    latestVersion.status == ShotStatus.QUEUED ||
+                                        (sending && latestVersion.status == ShotStatus.REQUESTING)
+                                )
                                 val checkPrompt = latestVersion.frozenPrompt
                                 require(checkPrompt.recipe.encode() == step.version.frozenPrompt.recipe.encode()) {
                                     "审核内容已变化，请重新审核。"
                                 }
                                 gateway.validateReview(latest.input, checkPrompt)
-                                repository.update(sessionId) { current ->
-                                    if (current.status == SessionStatus.PAUSED) throw SessionPausedException()
-                                    current.copy(currentShotId = shotId, shots = current.shots.map {
-                                        if (it.id == shotId) it.replaceVersion(latestVersion.copy(status = ShotStatus.REQUESTING)) else it
-                                    })
+                                if (!sending) {
+                                    repository.update(sessionId) { current ->
+                                        if (current.status == SessionStatus.PAUSED) throw SessionPausedException()
+                                        current.copy(currentShotId = shotId, shots = current.shots.map {
+                                            if (it.id == shotId) it.replaceVersion(latestVersion.copy(status = ShotStatus.REQUESTING)) else it
+                                        })
+                                    }
+                                    sending = true
+                                    shotSent = true
                                 }
-                                sending = true
-                                shotSent = true
                             }
                         }
                     )

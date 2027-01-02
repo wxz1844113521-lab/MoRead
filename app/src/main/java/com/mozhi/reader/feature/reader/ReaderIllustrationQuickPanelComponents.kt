@@ -55,12 +55,14 @@ internal fun QuickPanelFoldSection(
     ink: Color,
     muted: Color,
     hairline: Color,
+    surfaceColor: Color = MaterialTheme.colorScheme.surface,
     content: @Composable ColumnScope.() -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = surfaceColor,
+        contentColor = ink,
         border = BorderStroke(1.dp, hairline),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -183,23 +185,30 @@ internal fun QuickPanelActiveTasksStrip(
     bookId: Long = 0L,
     liveProgressMap: Map<Pair<Long, Int>, ChapterIllustrationLiveProgress> = emptyMap(),
     nowMsOverride: Long? = null,
-    onRetryChapter: ((Int) -> Unit)? = null
+    onRetryChapter: ((Int) -> Unit)? = null,
+    onReviewChapter: ((Int) -> Unit)? = null
 ) {
+    val statusPlanned = com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED
+    val modeReview = com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode.SMART_ASSISTED
     val running = tasks.filter { task ->
         val live = liveProgressMap[(if (bookId > 0L) bookId else task.bookId) to task.chapterIndex]
         task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.QUEUED ||
             task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.ANALYZING ||
             task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.GENERATING ||
-            (task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED && live != null)
+            (task.status == statusPlanned && live != null)
+    }
+    val pendingReview = tasks.filter { task ->
+        val live = liveProgressMap[(if (bookId > 0L) bookId else task.bookId) to task.chapterIndex]
+        task.status == statusPlanned && live == null && task.mode == modeReview
     }
     val unfinished = tasks.filter { task ->
         val live = liveProgressMap[(if (bookId > 0L) bookId else task.bookId) to task.chapterIndex]
         task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.FAILED ||
             task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PAUSED ||
             task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.UNKNOWN_RESULT ||
-            (task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED && live == null)
+            (task.status == statusPlanned && live == null && task.mode != modeReview)
     }
-    if (running.isEmpty() && unfinished.isEmpty()) return
+    if (running.isEmpty() && pendingReview.isEmpty() && unfinished.isEmpty()) return
     var liveNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(running.isNotEmpty(), liveProgressMap.isNotEmpty(), nowMsOverride) {
         if (nowMsOverride != null || running.isEmpty()) return@LaunchedEffect
@@ -239,7 +248,30 @@ internal fun QuickPanelActiveTasksStrip(
                     )
                 }
             }
-            if (running.isNotEmpty() && unfinished.isNotEmpty()) {
+            if (running.isNotEmpty() && pendingReview.isNotEmpty()) HorizontalDivider(color = hairline)
+            if (pendingReview.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.v146_quick_tasks_review, pendingReview.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = muted,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.testTag("reader-illustration-review-header")
+                )
+                pendingReview.take(3).forEach { task ->
+                    QuickPanelUnfinishedTaskRow(
+                        task = task,
+                        chapterLabel = chapterTitles[task.chapterIndex]?.trim()?.takeIf(String::isNotBlank)
+                            ?: stringResource(R.string.v139_quick_task_chapter, task.chapterIndex + 1),
+                        ink = ink,
+                        muted = muted,
+                        accent = accent,
+                        onRetryChapter = onRetryChapter,
+                        onReviewChapter = onReviewChapter,
+                        onCancelTask = onCancelTask
+                    )
+                }
+            }
+            if ((running.isNotEmpty() || pendingReview.isNotEmpty()) && unfinished.isNotEmpty()) {
                 HorizontalDivider(color = hairline)
             }
             if (unfinished.isNotEmpty()) {
@@ -259,6 +291,7 @@ internal fun QuickPanelActiveTasksStrip(
                         muted = muted,
                         accent = accent,
                         onRetryChapter = onRetryChapter,
+                        onReviewChapter = null,
                         onCancelTask = onCancelTask
                     )
                 }
@@ -392,58 +425,53 @@ private fun QuickPanelUnfinishedTaskRow(
     muted: Color,
     accent: Color,
     onRetryChapter: ((Int) -> Unit)?,
+    onReviewChapter: ((Int) -> Unit)?,
     onCancelTask: (com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask) -> Unit
 ) {
-    val subtitle = when (task.status) {
-        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED -> if (task.expectedImages > 0) {
-            stringResource(R.string.v13911_quick_task_partial, task.generatedImages, task.expectedImages)
-        } else {
-            stringResource(R.string.v13911_quick_task_partial_empty)
-        }
-        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.FAILED -> localizedAutomationError(task.error).trim().takeIf(String::isNotBlank)
-            ?: stringResource(R.string.v13911_quick_task_failed)
-        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PAUSED -> localizedAutomationError(task.error).trim().takeIf(String::isNotBlank)
-            ?: stringResource(R.string.v13911_quick_task_paused)
-        com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.UNKNOWN_RESULT -> stringResource(R.string.v13911_quick_task_unknown)
+    val isPendingReview = task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED &&
+        task.mode == com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode.SMART_ASSISTED
+    val subtitle = when {
+        isPendingReview -> if (task.expectedImages > 0) stringResource(R.string.v146_quick_task_review_sub, task.expectedImages)
+        else stringResource(R.string.v146_quick_task_review_empty)
+        task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED ->
+            if (task.expectedImages > 0) stringResource(R.string.v13911_quick_task_partial, task.generatedImages, task.expectedImages)
+            else stringResource(R.string.v13911_quick_task_partial_empty)
+        task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.FAILED ->
+            localizedAutomationError(task.error).trim().takeIf(String::isNotBlank) ?: stringResource(R.string.v13911_quick_task_failed)
+        task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PAUSED ->
+            localizedAutomationError(task.error).trim().takeIf(String::isNotBlank) ?: stringResource(R.string.v13911_quick_task_paused)
+        task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.UNKNOWN_RESULT ->
+            stringResource(R.string.v13911_quick_task_unknown)
         else -> ""
     }
     Row(
-        Modifier.fillMaxWidth().testTag("reader-illustration-unfinished-row-${task.id}"),
+        Modifier.fillMaxWidth().testTag(if (isPendingReview) "reader-illustration-review-row-${task.id}" else "reader-illustration-unfinished-row-${task.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                chapterLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(chapterLabel, style = MaterialTheme.typography.bodySmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {
                 Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    subtitle, style = MaterialTheme.typography.labelSmall,
                     color = if (task.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.FAILED) MaterialTheme.colorScheme.error else muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("reader-illustration-task-subtitle-${task.id}")
                 )
             }
         }
-        if (onRetryChapter != null) {
+        val primaryClick = if (isPendingReview) onReviewChapter else onRetryChapter
+        if (primaryClick != null) {
             Surface(
-                onClick = { onRetryChapter(task.chapterIndex) },
+                onClick = { primaryClick(task.chapterIndex) },
                 shape = RoundedCornerShape(999.dp),
                 color = accent.copy(alpha = 0.14f),
                 contentColor = accent,
-                modifier = Modifier.testTag("reader-illustration-retry-task-${task.id}")
+                modifier = Modifier.testTag(if (isPendingReview) "reader-illustration-review-task-${task.id}" else "reader-illustration-retry-task-${task.id}")
             ) {
                 Text(
-                    stringResource(R.string.v13911_quick_task_retry),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    stringResource(if (isPendingReview) R.string.v146_queue_go_review else R.string.v13911_quick_task_retry),
+                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }

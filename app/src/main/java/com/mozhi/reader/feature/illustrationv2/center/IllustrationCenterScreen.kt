@@ -217,7 +217,14 @@ fun IllustrationCenterScreen(
                     IllustrationCenterSection.GALLERY -> IllustrationCenterGallerySection(
                         center, centerViewModel,
                         onGoCreate = { section = IllustrationCenterSection.CREATE; createViewModel.reload() },
-                        openQueueSignal = galleryQueueRequest
+                        openQueueSignal = galleryQueueRequest,
+                        onReviewChapter = { targetChapter ->
+                            if (center.bookId > 0L) {
+                                centerViewModel.open(center.bookId, targetChapter)
+                                createViewModel.open(center.bookId, targetChapter)
+                            }
+                            section = IllustrationCenterSection.CREATE
+                        }
                     )
                     IllustrationCenterSection.CHARACTERS -> IllustrationCenterCharacterSection(
                         center, characters, characterViewModel,

@@ -241,6 +241,7 @@ internal fun ReaderIllustrationFlowHost(
     onIllustrationDisplayModeChange: (IllustrationDisplayMode) -> Unit,
     onStartBatch: (Int) -> Unit,
     onRetryChapter: (Int) -> Unit,
+    onReviewChapter: ((Int) -> Unit)? = null,
     onJumpToOffset: (Int, Int) -> Unit,
     visibleIllustrationsCount: Int,
     palette: ReaderPalette?,
@@ -290,6 +291,10 @@ internal fun ReaderIllustrationFlowHost(
             onRetryChapter = { idx ->
                 onDismissQuickPanel()
                 onRetryChapter(idx)
+            },
+            onReviewChapter = { idx ->
+                onDismissQuickPanel()
+                onReviewChapter?.invoke(idx) ?: onOpenStudio()
             },
             stylePresets = readerStyleControl.presets,
             activeStyleId = readerStyleControl.activeStyleId,

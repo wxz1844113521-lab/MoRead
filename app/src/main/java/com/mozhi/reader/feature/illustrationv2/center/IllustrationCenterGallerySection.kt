@@ -66,7 +66,8 @@ internal fun IllustrationCenterGallerySection(
     center: IllustrationCenterState,
     viewModel: IllustrationCenterViewModel,
     onGoCreate: () -> Unit = {},
-    openQueueSignal: Int = 0
+    openQueueSignal: Int = 0,
+    onReviewChapter: ((Int) -> Unit)? = null
 ) {
     if (!center.hasBook) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -194,7 +195,10 @@ internal fun IllustrationCenterGallerySection(
             }
         }
         if (viewTab == GalleryViewTab.QUEUE) {
-            IllustrationCenterQueueTab(center, viewModel, Modifier.fillMaxWidth().weight(1f))
+            IllustrationCenterQueueTab(
+                center, viewModel, Modifier.fillMaxWidth().weight(1f),
+                onReviewChapter = onReviewChapter
+            )
         } else if (filtered.isEmpty() && effectiveGallery.isEmpty()) {
             GalleryEmptyState(
                 onGoCreate = onGoCreate,

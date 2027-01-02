@@ -374,6 +374,10 @@ internal fun ReaderArtQuickSheet(
                 initiallyExpanded = false,
                 bordered = true,
                 testTag = "reader-art-more-section",
+                containerColor = palette.onBackground.copy(alpha = 0.05f),
+                contentColor = palette.onBackground,
+                mutedColor = palette.muted,
+                borderColor = palette.glassBorder,
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
             ) {
                 Column {
@@ -381,14 +385,18 @@ internal fun ReaderArtQuickSheet(
                         stringResource(R.string.i18n_cleanup_share),
                         Icons.Outlined.Share,
                         { export.shareImage() },
-                        "reader-art-compact-share"
+                        "reader-art-compact-share",
+                        contentColor = palette.onBackground,
+                        mutedColor = palette.muted
                     )
                     onSetCover?.let { cover ->
                         QuickActionRow(
                             stringResource(R.string.i18n_cleanup_set_as_cover),
                             Icons.Outlined.Image,
                             { onDismiss(); cover() },
-                            "reader-art-set-cover"
+                            "reader-art-set-cover",
+                            contentColor = palette.onBackground,
+                            mutedColor = palette.muted
                         )
                     }
                 }

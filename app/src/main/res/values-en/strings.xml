@@ -1463,4 +1463,14 @@
     <string name="v145_gallery_export_album">Export album</string>
     <string name="v145_gallery_export_album_failed">Failed to export album, please retry</string>
     <string name="v145_wardrobe_studio_group">Library outfits</string>
+    <string name="v146_queue_section_review">Ready to review</string>
+    <string name="v146_queue_status_review">Review</string>
+    <string name="v146_queue_go_review">Review</string>
+    <string name="v146_quick_tasks_review">Ready to review (%1$d)</string>
+    <string name="v146_quick_task_review_sub">%1$d shots planned, review to generate</string>
+    <string name="v146_quick_task_review_empty">Plan ready, open to review</string>
+    <string name="v146_reader_strip_review_short">Review</string>
+    <string name="v146_viewer_current_inline">Shown in text</string>
+    <string name="v146_wardrobe_studio_badge">Library</string>
+    <string name="v146_wardrobe_empty_hint">No saved outfits yet. Use AI free swap above, or add outfits in the Illustration Library.</string>
 </resources>

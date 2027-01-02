@@ -366,7 +366,9 @@ internal fun automationQueuePlan(
 
 internal val AUTOMATION_BARRIER_STATUSES = setOf(
     IllustrationAutomationTask.Status.FAILED,
-    IllustrationAutomationTask.Status.WAITING_FOR_READER
+    IllustrationAutomationTask.Status.WAITING_FOR_READER,
+    IllustrationAutomationTask.Status.UNKNOWN_RESULT,
+    IllustrationAutomationTask.Status.PAUSED
 )
 
 /**
@@ -439,8 +441,10 @@ internal suspend fun shouldRescheduleAfterExit(
 ): Boolean {
     val policy = repository.policy(bookId)
     if (!policy.isEnabled()) return false
+    // Only newly queued tasks should re-enqueue after exit; PLANNED/PAUSED/UNKNOWN_RESULT/FAILED
+    // require explicit user action and must never loop the worker.
     return orderedAutomationTasks(repository.scheduledTasks(bookId)).any {
-        it.status.isResumable() && it.status !in AUTOMATION_BARRIER_STATUSES
+        it.status == IllustrationAutomationTask.Status.QUEUED
     }
 }
 

@@ -133,6 +133,8 @@ internal fun imageHttpError(code: Int, detail: String?): AiClientException {
             "提示词过长，超过该服务的单侧 token 上限（如 512 token）；已尝试按 token 预算精简，若仍失败请减少固定正面词或画风 tag"
         "prompt 必填" in raw || "prompt is required" in lower || "missing prompt" in lower ->
             "该中转没有收到提示词，可能不支持当前请求格式；请把服务商切换为「OpenAI 兼容 · 生图端点」后重试"
+        code == 504 ->
+            "生图网关超时（HTTP 504），上游可能已开始处理；为防重复扣费已停止自动重试，请稍后核对后再手动重试"
         code in TRANSIENT_IMAGE_CODES ->
             "生图服务暂时不可用（HTTP $code），已自动重试仍失败；这通常是上游渠道波动，请稍后重试或切换模型/渠道"
         else -> null
@@ -196,7 +198,8 @@ internal fun String.containsHan(): Boolean {
     return false
 }
 
-internal val TRANSIENT_IMAGE_CODES = setOf(500, 502, 503, 504)
+// 504 网关超时可能已在服务端开始处理并计费，禁止自动重试以防重复扣费。
+internal val TRANSIENT_IMAGE_CODES = setOf(500, 502, 503)
 
 private val HAN_REJECTION_PATTERNS = listOf(
     Regex("""\bhan\b""", RegexOption.IGNORE_CASE),

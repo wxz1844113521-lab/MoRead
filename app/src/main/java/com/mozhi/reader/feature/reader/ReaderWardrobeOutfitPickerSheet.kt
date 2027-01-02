@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.UnifiedOutfitReader
 import com.mozhi.reader.ai.novel.CharacterWardrobeEntry
 import com.mozhi.reader.ai.novel.CharacterWardrobeItem
 import com.mozhi.reader.ui.components.MoReadBottomSheet
@@ -147,20 +148,32 @@ internal fun ReaderWardrobeOutfitPickerContent(
             onClick = onAiFreeSwap
         )
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 420.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(entries, key = { it.characterKey }) { entry ->
-                WardrobePickerCharacterSection(
-                    entry = entry,
-                    matched = entry.characterKey in matchedCharacterKeys,
-                    palette = palette,
-                    enabled = !busy,
-                    onSelectOutfit = onSelectOutfit
-                )
+        if (entries.isEmpty()) {
+            Text(
+                text = stringResource(R.string.v146_wardrobe_empty_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                    .testTag("reader-wardrobe-empty-hint")
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(entries, key = { it.characterKey }) { entry ->
+                    WardrobePickerCharacterSection(
+                        entry = entry,
+                        matched = entry.characterKey in matchedCharacterKeys,
+                        palette = palette,
+                        enabled = !busy,
+                        onSelectOutfit = onSelectOutfit
+                    )
+                }
             }
         }
     }
@@ -287,13 +300,15 @@ private fun WardrobePickerOutfitRow(
     onClick: () -> Unit
 ) {
     val active = item.isPreferred
+    val isStudio = item.characterKey == UnifiedOutfitReader.STUDIO_CHARACTER_KEY
     val imageFile = item.imagePath?.takeIf(String::isNotBlank)?.let(::File)?.takeIf(File::isFile)
-    val title = if (item.isBase) {
-        stringResource(R.string.wardrobe_picker_base_label)
-    } else {
-        stringResource(R.string.wardrobe_picker_chapter_source, item.chapterIndex + 1)
+    val title = when {
+        isStudio -> item.title.ifBlank { item.summary.ifBlank { item.outfit } }
+        item.isBase -> stringResource(R.string.wardrobe_picker_base_label)
+        else -> stringResource(R.string.wardrobe_picker_chapter_source, item.chapterIndex + 1)
     }
     val description = when {
+        isStudio -> item.summary.takeIf { it.isNotBlank() && it != title } ?: item.outfit
         item.summary.isNotBlank() -> item.summary
         item.isBase && item.outfit.isBlank() -> stringResource(R.string.wardrobe_picker_base_desc)
         else -> item.outfit
@@ -338,9 +353,9 @@ private fun WardrobePickerOutfitRow(
                     )
                 } else {
                     Icon(
-                        imageVector = if (item.isDrawn) Icons.Outlined.Checkroom else Icons.Outlined.Description,
+                        imageVector = if (isStudio || item.isDrawn) Icons.Outlined.Checkroom else Icons.Outlined.Description,
                         contentDescription = null,
-                        tint = if (item.isDrawn) palette.accent.copy(alpha = 0.85f) else palette.muted,
+                        tint = if (isStudio || item.isDrawn) palette.accent.copy(alpha = 0.85f) else palette.muted,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -375,6 +390,19 @@ private fun WardrobePickerOutfitRow(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.accent,
                                 maxLines = 1
+                            )
+                        }
+                    } else if (isStudio) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = palette.accent.copy(alpha = if (palette.isDark) 0.18f else 0.12f)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.v146_wardrobe_studio_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.accent,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                             )
                         }
                     } else if (!item.isDrawn) {

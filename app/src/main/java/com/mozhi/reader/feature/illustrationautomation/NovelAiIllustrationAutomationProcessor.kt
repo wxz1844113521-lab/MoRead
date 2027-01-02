@@ -393,6 +393,7 @@ class NovelAiIllustrationAutomationProcessor private constructor(
             progress.analysisPrepared(builtinSession.id, builtinSession.shots.size)
             return builtinSession
         }
+        progress.resetTextAnalysisForFallback()
         val passages = try {
             throttle.plan(planningConcurrency) {
                 runtime.pickChapter(

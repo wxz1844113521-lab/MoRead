@@ -5,6 +5,8 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -45,10 +47,12 @@ internal class KeyPermitPool(initialLimit: Int) {
             try {
                 waiter.await()
             } catch (cancelled: CancellationException) {
-                guard.withLock {
-                    if (!waiters.remove(waiter)) {
-                        active = (active - 1).coerceAtLeast(0)
-                        wakeWaiters()
+                withContext(NonCancellable) {
+                    guard.withLock {
+                        if (!waiters.remove(waiter)) {
+                            active = (active - 1).coerceAtLeast(0)
+                            wakeWaiters()
+                        }
                     }
                 }
                 throw cancelled
@@ -57,9 +61,11 @@ internal class KeyPermitPool(initialLimit: Int) {
         return try {
             block()
         } finally {
-            guard.withLock {
-                active = (active - 1).coerceAtLeast(0)
-                wakeWaiters()
+            withContext(NonCancellable) {
+                guard.withLock {
+                    active = (active - 1).coerceAtLeast(0)
+                    wakeWaiters()
+                }
             }
         }
     }

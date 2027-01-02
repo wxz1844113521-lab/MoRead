@@ -40,11 +40,12 @@ import com.mozhi.reader.ui.theme.sectionHairline
 
 internal enum class GalleryViewTab { ALL, CHAPTERS, QUEUE }
 
-internal enum class IllustrationQueueGroup { ACTIVE, FAILED }
+internal enum class IllustrationQueueGroup { ACTIVE, REVIEW, FAILED }
 
 private enum class QueueVisualSection(@StringRes val titleRes: Int, val tag: String) {
     DRAWING(R.string.v140_queue_section_drawing, "queue-group-drawing"),
     WAITING(R.string.v140_queue_section_waiting, "queue-group-waiting"),
+    REVIEW(R.string.v146_queue_section_review, "queue-group-review"),
     FAILED(R.string.v140_queue_section_failed, "queue-group-failed")
 }
 
@@ -52,12 +53,15 @@ private val QUEUE_STATUSES = setOf(
     IllustrationAutomationTask.Status.ANALYZING,
     IllustrationAutomationTask.Status.GENERATING,
     IllustrationAutomationTask.Status.QUEUED,
+    IllustrationAutomationTask.Status.PLANNED,
+    IllustrationAutomationTask.Status.WAITING_FOR_READER,
     IllustrationAutomationTask.Status.PAUSED,
     IllustrationAutomationTask.Status.FAILED,
     IllustrationAutomationTask.Status.UNKNOWN_RESULT
 )
 
 internal fun queueGroup(status: IllustrationAutomationTask.Status): IllustrationQueueGroup = when (status) {
+    IllustrationAutomationTask.Status.PLANNED -> IllustrationQueueGroup.REVIEW
     IllustrationAutomationTask.Status.PAUSED,
     IllustrationAutomationTask.Status.FAILED,
     IllustrationAutomationTask.Status.UNKNOWN_RESULT -> IllustrationQueueGroup.FAILED
@@ -67,7 +71,9 @@ internal fun queueGroup(status: IllustrationAutomationTask.Status): Illustration
 private fun queueVisualSection(status: IllustrationAutomationTask.Status): QueueVisualSection = when (status) {
     IllustrationAutomationTask.Status.GENERATING,
     IllustrationAutomationTask.Status.ANALYZING -> QueueVisualSection.DRAWING
-    IllustrationAutomationTask.Status.QUEUED -> QueueVisualSection.WAITING
+    IllustrationAutomationTask.Status.QUEUED,
+    IllustrationAutomationTask.Status.WAITING_FOR_READER -> QueueVisualSection.WAITING
+    IllustrationAutomationTask.Status.PLANNED -> QueueVisualSection.REVIEW
     else -> QueueVisualSection.FAILED
 }
 
@@ -92,7 +98,9 @@ internal fun queueFailedCount(tasks: List<IllustrationAutomationTask>): Int =
 internal fun queueStatusLabelRes(status: IllustrationAutomationTask.Status): Int = when (status) {
     IllustrationAutomationTask.Status.GENERATING -> R.string.v132_queue_status_drawing
     IllustrationAutomationTask.Status.ANALYZING -> R.string.v132_queue_status_planning
-    IllustrationAutomationTask.Status.QUEUED -> R.string.v132_queue_status_queued
+    IllustrationAutomationTask.Status.QUEUED,
+    IllustrationAutomationTask.Status.WAITING_FOR_READER -> R.string.v132_queue_status_queued
+    IllustrationAutomationTask.Status.PLANNED -> R.string.v146_queue_status_review
     else -> R.string.v132_queue_status_failed
 }
 
@@ -220,7 +228,8 @@ internal fun GalleryChapterAlbum(
 internal fun IllustrationCenterQueueTab(
     center: IllustrationCenterState,
     viewModel: IllustrationCenterViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onReviewChapter: ((Int) -> Unit)? = null
 ) {
     IllustrationCenterQueueContent(
         tasks = center.automationTasks,
@@ -229,13 +238,14 @@ internal fun IllustrationCenterQueueTab(
         onStopAll = viewModel::stopAllAutomationTasks,
         onRetryChapter = viewModel::retryAutomationChapter,
         onCancelTask = viewModel::cancelAutomationTask,
+        onReviewChapter = onReviewChapter,
         modifier = modifier
     )
 }
 
 /**
- * Clean paper-ink queue view with a compact summary bar and three clear grouped sections:
- * Drawing / Waiting / Failed & Retry.
+ * Clean paper-ink queue view with a compact summary bar and grouped sections:
+ * Drawing / Waiting / Ready to review / Failed & Retry.
  */
 @Composable
 internal fun IllustrationCenterQueueContent(
@@ -245,7 +255,8 @@ internal fun IllustrationCenterQueueContent(
     onStopAll: () -> Unit,
     onRetryChapter: (Int) -> Unit,
     onCancelTask: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onReviewChapter: ((Int) -> Unit)? = null
 ) {
     val visibleTasks = remember(tasks) { queueTasks(tasks) }
     val activeCount = remember(visibleTasks) { queueActiveCount(visibleTasks) }
@@ -310,7 +321,8 @@ internal fun IllustrationCenterQueueContent(
                                 task = task,
                                 chapterTitles = chapterTitles,
                                 onRetry = { onRetryChapter(task.chapterIndex) },
-                                onCancel = { onCancelTask(task.id) }
+                                onCancel = { onCancelTask(task.id) },
+                                onReview = onReviewChapter?.let { cb -> { cb(task.chapterIndex) } }
                             )
                             if (index < grouped.lastIndex) {
                                 PaperInkRowDivider(startIndent = 14.dp)

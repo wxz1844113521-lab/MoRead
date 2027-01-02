@@ -395,39 +395,41 @@ internal fun ReaderIllustrationViewerContent(
             )
         }
 
-        AnimatedVisibility(
-            visible = newReadyPillVisible && compareVersions.size >= 2,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = if (chromeVisible) 118.dp else 28.dp)
-        ) {
-            ViewerNewReadyComparePill(onClick = {
-                newReadyPillVisible = false
-                compareState = ReaderIllustrationCompareLogic.initialState(compareVersions)
-            })
-        }
-
         val adoptedForSlot = currentSlot?.imageId?.let { adoptedVersionIds[it] }
-    var localAdoptedByImage by remember(plan.slots) { mutableStateOf<Map<String, String>>(emptyMap()) }
-    val effectiveAdoptedVersion = currentSlot?.imageId?.let { localAdoptedByImage[it] ?: adoptedForSlot }
-    val isCurrentAdopted = currentSlot == null || effectiveAdoptedVersion == null || effectiveAdoptedVersion == currentSlot.versionId
+        var localAdoptedByImage by remember(plan.slots) { mutableStateOf<Map<String, String>>(emptyMap()) }
+        val effectiveAdoptedVersion = currentSlot?.imageId?.let { localAdoptedByImage[it] ?: adoptedForSlot }
+        val isCurrentAdopted = currentSlot == null || effectiveAdoptedVersion == null || effectiveAdoptedVersion == currentSlot.versionId
 
-    ViewerBottomChrome(
-            visible = chromeVisible,
-            currentSlot = currentSlot,
-            export = export,
-            onStep = { delta -> goTo(index + delta) },
-            isCurrentAdopted = isCurrentAdopted,
-            onAdoptCurrent = currentSlot?.let { slot ->
-                {
-                    localAdoptedByImage = localAdoptedByImage + (slot.imageId to slot.versionId)
-                    currentOnSwitchVersion(slot.imageId, slot.versionId)
+        Column(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AnimatedVisibility(
+                visible = newReadyPillVisible && compareVersions.size >= 2,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = if (chromeVisible) Modifier else Modifier.navigationBarsPadding().padding(bottom = 28.dp)
+            ) {
+                ViewerNewReadyComparePill(onClick = {
+                    newReadyPillVisible = false
+                    compareState = ReaderIllustrationCompareLogic.initialState(compareVersions)
+                })
+            }
+
+            ViewerBottomChrome(
+                visible = chromeVisible,
+                currentSlot = currentSlot,
+                export = export,
+                onStep = { delta -> goTo(index + delta) },
+                isCurrentAdopted = isCurrentAdopted,
+                onAdoptCurrent = currentSlot?.let { slot ->
+                    {
+                        localAdoptedByImage = localAdoptedByImage + (slot.imageId to slot.versionId)
+                        currentOnSwitchVersion(slot.imageId, slot.versionId)
+                    }
                 }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter)
-        )
+            )
+        }
     }
 }

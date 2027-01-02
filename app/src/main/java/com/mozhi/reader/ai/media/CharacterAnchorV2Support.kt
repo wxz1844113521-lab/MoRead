@@ -144,15 +144,15 @@ object CharacterAnchorV2Support {
     }
 
     /**
-     * Validates that [references] in a V2 session input are backed by cast/style selections or
-     * valid `anchor://` character face-lock overrides (including mutually exclusive style omission).
+     * Validates that [references] in a V2 session input are a valid subset backed by cast/style
+     * selections or valid `anchor://` character face-lock overrides (allowing model-capability
+     * trimming such as zero references, single-character cap, or mutually exclusive style omission).
      */
     fun hasValidInputReferences(recipe: ImageRecipe): Boolean {
         val references = recipe.references
         val referenceIds = references.map { it.assetId }
         if (referenceIds.any(String::isBlank) || referenceIds.distinct().size != referenceIds.size) return false
         val castKeys = recipe.cast.map { it.characterKey }.toSet()
-        val defaultCastRefIds = recipe.cast.flatMap { it.referenceIds.take(1) }.toSet()
         val styleRefIds = recipe.style.referenceIds.take(3).toSet()
         val anchorRefs = references.filter {
             it.kind == ReferenceKind.CHARACTER && CharacterAnchorResolver.isAnchorAssetId(it.assetId)
@@ -162,25 +162,20 @@ object CharacterAnchorV2Support {
             .filter { it.characterKey !in overriddenCastKeys }
             .flatMap { it.referenceIds.take(1) }
             .toSet()
-        val hasAnchorCharRef = anchorRefs.isNotEmpty()
         val actualIds = referenceIds.toSet()
         val allowedIds = buildSet {
             addAll(allowedCastRefIds)
             addAll(anchorRefs.map { it.assetId })
             addAll(styleRefIds)
         }
-        val exactDefaultMatch = actualIds == (defaultCastRefIds + styleRefIds)
-        val anchorOverrideMatch = hasAnchorCharRef &&
-            actualIds.all { it in allowedIds } &&
-            (actualIds.containsAll(allowedCastRefIds + anchorRefs.map { it.assetId })) &&
-            (actualIds.containsAll(styleRefIds) || references.none { it.kind == ReferenceKind.STYLE })
-        if (!exactDefaultMatch && !anchorOverrideMatch) return false
+        if (!actualIds.all { it in allowedIds }) return false
         if (references.any { ref ->
                 ref.strength !in 0f..1f || ref.informationExtracted !in 0f..1f || ref.fidelity !in 0f..1f ||
                     (ref.kind == ReferenceKind.CHARACTER &&
                         (ref.characterKey == null || ref.characterKey !in castKeys)) ||
+                    (ref.kind == ReferenceKind.STYLE && ref.assetId !in styleRefIds) ||
                     (CharacterAnchorResolver.isAnchorAssetId(ref.assetId) &&
-                        characterKeyFromAssetId(ref.assetId) != ref.characterKey)
+                        (ref.kind != ReferenceKind.CHARACTER || characterKeyFromAssetId(ref.assetId) != ref.characterKey))
             }) return false
         if (referenceIds.isNotEmpty() && recipe.referenceVersions.keys != actualIds) return false
         return recipe.referenceVersions.values.all { it.matches(SHA256_REGEX) }

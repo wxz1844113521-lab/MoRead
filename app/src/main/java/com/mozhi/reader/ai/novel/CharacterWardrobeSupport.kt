@@ -22,7 +22,8 @@ data class CharacterWardrobeItem(
     val illustrationId: Long? = null,
     val isDrawn: Boolean = false,
     val isPreferred: Boolean = false,
-    val isBase: Boolean = false
+    val isBase: Boolean = false,
+    val title: String = ""
 ) {
     fun toPendingOutfit(): NovelPendingOutfit = NovelPendingOutfit(
         characterKey = characterKey,

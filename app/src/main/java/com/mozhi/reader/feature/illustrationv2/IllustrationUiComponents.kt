@@ -107,6 +107,10 @@ internal fun FoldSection(
     bordered: Boolean = true,
     modifier: Modifier = Modifier,
     testTag: String? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    mutedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f),
     content: @Composable ColumnScope.() -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -122,38 +126,38 @@ internal fun FoldSection(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = contentColor)
                     if (count != null) {
                         Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                             Text("$count", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = mutedColor,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
                         }
                     }
                 }
                 if (summary.isNotBlank()) {
                     Text(summary, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        color = mutedColor, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
             }
             Icon(
                 if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                 contentDescription = stringResource(if (expanded) R.string.i18n_cleanup_collapse else R.string.i18n_cleanup_expand),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = mutedColor
             )
         }
     }
     val body: @Composable () -> Unit = {
         if (expanded) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            HorizontalDivider(color = borderColor)
             Column(Modifier.fillMaxWidth().padding(if (bordered) 12.dp else 2.dp), content = content)
         }
     }
     if (bordered) {
         Surface(
-            shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)),
+            shape = RoundedCornerShape(14.dp), color = containerColor, contentColor = contentColor,
+            border = BorderStroke(1.dp, borderColor),
             modifier = modifier.fillMaxWidth()
         ) {
             Column(Modifier.fillMaxWidth()) { header(); body() }

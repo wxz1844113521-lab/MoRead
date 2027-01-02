@@ -308,6 +308,7 @@ internal fun IllustrationCenterCreateSection(
             }
         },
         onDeleteShot = { shotId -> viewModel.deleteShot(shotId) },
+        embedded = embedded,
         onPrimaryAction = {
             when (primaryAction.kind) {
                 StoryboardPrimaryActionKind.PAUSE -> viewModel.pause()

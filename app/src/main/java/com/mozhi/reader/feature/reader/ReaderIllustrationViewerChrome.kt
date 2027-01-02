@@ -133,8 +133,8 @@ internal fun ViewerBottomChrome(
                 Surface(
                     onClick = onAdoptCurrent,
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    color = Color(0xFFEDE7DC),
+                    contentColor = Color(0xFF1A1917),
                     modifier = Modifier.testTag("reader-viewer-adopt-version")
                 ) {
                     Text(
@@ -142,6 +142,20 @@ internal fun ViewerBottomChrome(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                    )
+                }
+            } else if (currentSlot != null && currentSlot.versionCount >= 2 && isCurrentAdopted) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.White.copy(alpha = 0.16f),
+                    contentColor = Color(0xFFEDE7DC),
+                    modifier = Modifier.testTag("reader-viewer-current-inline-badge")
+                ) {
+                    Text(
+                        stringResource(R.string.v146_viewer_current_inline),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
             }

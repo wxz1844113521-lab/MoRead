@@ -187,6 +187,39 @@ internal fun ReaderArtSubPickerHost(
 }
 
 /**
+ * Shared read-only merged wardrobe loader for both the inline edit sheet and the long-press
+ * quick art sheet so Studio Library outfits and VN wardrobe stay identical across both entries.
+ */
+@Composable
+internal fun rememberMergedWardrobeForArt(
+    bookId: Long,
+    art: IllustrationEntity?,
+    viewModel: ReaderViewModel
+): Pair<List<CharacterWardrobeEntry>, Set<String>> {
+    val stageStatus by viewModel.novelStageStatus.collectAsStateWithLifecycle()
+    val studioGroupTitle = stringResource(R.string.v145_wardrobe_studio_group)
+    var studioMaterials by remember(bookId) {
+        mutableStateOf<List<com.mozhi.reader.core.database.entity.StudioMaterialEntity>>(emptyList())
+    }
+    androidx.compose.runtime.LaunchedEffect(bookId) {
+        studioMaterials = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { viewModel.illustrationRuntime().database.studioLibraryDao().allMaterials() }
+                .getOrDefault(emptyList())
+                .filter { it.bookId == null || it.bookId == bookId }
+        }
+    }
+    return remember(
+        stageStatus?.wardrobeCharacters, studioMaterials, studioGroupTitle,
+        art?.id, art?.recipeJson, art?.castKeys, art?.sourceText, art?.prompt
+    ) {
+        val merged = com.mozhi.reader.ai.media.UnifiedOutfitReader.merge(
+            stageStatus?.wardrobeCharacters.orEmpty(), studioMaterials, studioGroupTitle
+        )
+        WardrobeInlineArtBridge.orderWardrobeEntriesForArt(merged, art)
+    }
+}
+
+/**
  * Coordinates the inline art edit sheet together with the 4 layered quick-tweak sub-pickers
  * and direct one-tap refine action.
  */
@@ -202,24 +235,7 @@ internal fun ReaderScreenInlineEditHost(
     context: Context,
     onDismiss: () -> Unit
 ) {
-    val stageStatus by viewModel.novelStageStatus.collectAsStateWithLifecycle()
-    val studioGroupTitle = stringResource(R.string.v145_wardrobe_studio_group)
-    var studioMaterials by remember(bookId) { mutableStateOf<List<com.mozhi.reader.core.database.entity.StudioMaterialEntity>>(emptyList()) }
-    androidx.compose.runtime.LaunchedEffect(bookId) {
-        studioMaterials = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { viewModel.illustrationRuntime().database.studioLibraryDao().allMaterials() }
-                .getOrDefault(emptyList())
-                .filter { it.bookId == null || it.bookId == bookId }
-        }
-    }
-    val (orderedWardrobe, matchedCharacterKeys) = remember(
-        stageStatus?.wardrobeCharacters, studioMaterials, studioGroupTitle, art.id, art.recipeJson, art.castKeys, art.sourceText, art.prompt
-    ) {
-        val merged = com.mozhi.reader.ai.media.UnifiedOutfitReader.merge(
-            stageStatus?.wardrobeCharacters.orEmpty(), studioMaterials, studioGroupTitle
-        )
-        WardrobeInlineArtBridge.orderWardrobeEntriesForArt(merged, art)
-    }
+    val (orderedWardrobe, matchedCharacterKeys) = rememberMergedWardrobeForArt(bookId, art, viewModel)
     var activePicker by remember(art.id) { mutableStateOf<ReaderArtSubPicker?>(null) }
     var activePanelMode by remember(art.id) { mutableStateOf(ComicPanelMode.SINGLE) }
     val refineHint = stringResource(R.string.reader_art_inline_quick_fidelity_inst)

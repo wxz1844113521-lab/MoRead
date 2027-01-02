@@ -161,7 +161,7 @@ class NovelAiImageClient(
                     throw AiClientException.Http(400, "提示词超出服务端 token 上限（已按约 ${budgets.base} token 预算自动精简并重试一次仍被拒绝）。请减少固定正面词/画风 tag，或精简当前提示词后重试。原始错误：${error.detail.orEmpty()}")
                 }
                 if (allowCharacterFallback && input.characterPrompts.isNotEmpty() &&
-                    error is AiClientException.Http && error.code in 500..504) {
+                    error is AiClientException.Http && error.code in setOf(500, 502, 503)) {
                     val merged = input.copy(
                         prompt = NovelAiPromptGuard.mergeCharacterPrompts(input.prompt, input.characterPrompts),
                         characterPrompts = emptyList(), characterCenters = emptyList()

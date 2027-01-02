@@ -23,6 +23,12 @@ interface IllustrationAutomationProgress {
 
     suspend fun analysisPrepared(sessionId: String, expectedImages: Int)
 
+    /** Updates expected image count while already generating without overwriting status or activeRequests. */
+    suspend fun updateExpectedImages(sessionId: String, expectedImages: Int) = Unit
+
+    /** Releases a text-analysis slot and restores QUEUED before falling back to a secondary planner. */
+    suspend fun resetTextAnalysisForFallback() = Unit
+
     suspend fun beforeImageRequest(requestKey: String, count: Int)
 
     suspend fun imageRequestFinished(requestKey: String) = Unit

@@ -97,9 +97,11 @@ internal fun QueueTaskRow(
     task: IllustrationAutomationTask,
     chapterTitles: Map<Int, String>,
     onRetry: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onReview: (() -> Unit)? = null
 ) {
     val isFailed = queueGroup(task.status) == IllustrationQueueGroup.FAILED
+    val isReview = queueGroup(task.status) == IllustrationQueueGroup.REVIEW
     val isDrawing = task.status == IllustrationAutomationTask.Status.GENERATING ||
         task.status == IllustrationAutomationTask.Status.ANALYZING
     val title = chapterTitles[task.chapterIndex]?.trim().orEmpty()
@@ -137,12 +139,16 @@ internal fun QueueTaskRow(
                 )
                 PaperInkTinyBadge(
                     label = stringResource(queueStatusLabelRes(task.status)),
-                    containerColor = if (isFailed) MaterialTheme.colorScheme.errorContainer
-                    else if (isDrawing) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = if (isFailed) MaterialTheme.colorScheme.onErrorContainer
-                    else if (isDrawing) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    containerColor = when {
+                        isFailed -> MaterialTheme.colorScheme.errorContainer
+                        isDrawing || isReview -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = when {
+                        isFailed -> MaterialTheme.colorScheme.onErrorContainer
+                        isDrawing || isReview -> MaterialTheme.colorScheme.onPrimaryContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     modifier = Modifier.testTag("queue-task-status-${task.id}")
                 )
             }
@@ -190,6 +196,20 @@ internal fun QueueTaskRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            if (isReview && onReview != null) {
+                TextButton(
+                    onClick = onReview,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(32.dp).testTag("queue-task-review-${task.id}")
+                ) {
+                    Text(
+                        stringResource(R.string.v146_queue_go_review),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
             if (isFailed) {
                 TextButton(
                     onClick = {

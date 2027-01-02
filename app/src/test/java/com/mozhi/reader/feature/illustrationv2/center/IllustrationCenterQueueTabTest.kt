@@ -56,7 +56,7 @@ class IllustrationCenterQueueTabTest {
         error = error, createdAt = 1L, updatedAt = updatedAt
     )
 
-    @Test fun queueHelpersFilterByStatusAndSortActiveThenFailedByChapter() {
+    @Test fun queueHelpersFilterByStatusAndSortActiveReviewThenFailedByChapter() {
         val tasks = listOf(
             task("done", 1, IllustrationAutomationTask.Status.COMPLETED),
             task("cancel", 2, IllustrationAutomationTask.Status.CANCELLED),
@@ -67,11 +67,12 @@ class IllustrationCenterQueueTabTest {
             task("queued", 3, IllustrationAutomationTask.Status.QUEUED)
         )
         val queue = queueTasks(tasks)
-        assertEquals(listOf("queued", "gen", "failed", "paused"), queue.map { it.id })
-        assertEquals(4, queueBadgeCount(tasks))
+        assertEquals(listOf("queued", "gen", "planned", "failed", "paused"), queue.map { it.id })
+        assertEquals(5, queueBadgeCount(tasks))
         assertEquals(2, queueActiveCount(tasks))
         assertEquals(2, queueFailedCount(tasks))
         assertEquals(IllustrationQueueGroup.ACTIVE, queueGroup(IllustrationAutomationTask.Status.QUEUED))
+        assertEquals(IllustrationQueueGroup.REVIEW, queueGroup(IllustrationAutomationTask.Status.PLANNED))
         assertEquals(IllustrationQueueGroup.FAILED, queueGroup(IllustrationAutomationTask.Status.UNKNOWN_RESULT))
         assertEquals(R.string.v132_queue_status_drawing,
             queueStatusLabelRes(IllustrationAutomationTask.Status.GENERATING))
@@ -79,6 +80,8 @@ class IllustrationCenterQueueTabTest {
             queueStatusLabelRes(IllustrationAutomationTask.Status.ANALYZING))
         assertEquals(R.string.v132_queue_status_queued,
             queueStatusLabelRes(IllustrationAutomationTask.Status.QUEUED))
+        assertEquals(R.string.v146_queue_status_review,
+            queueStatusLabelRes(IllustrationAutomationTask.Status.PLANNED))
         assertEquals(R.string.v132_queue_status_failed,
             queueStatusLabelRes(IllustrationAutomationTask.Status.UNKNOWN_RESULT))
     }

@@ -80,16 +80,22 @@ internal fun CompactToolCell(
 }
 
 @Composable
-internal fun QuickActionRow(label: String, icon: ImageVector, onClick: () -> Unit, tag: String) {
-    Surface(onClick = onClick, color = Color.Transparent,
+internal fun QuickActionRow(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    tag: String,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    mutedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    Surface(onClick = onClick, color = Color.Transparent, contentColor = contentColor,
         modifier = Modifier.fillMaxWidth().testTag(tag)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = mutedColor)
             Spacer(Modifier.width(12.dp))
-            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = contentColor, modifier = Modifier.weight(1f))
+            Text("›", style = MaterialTheme.typography.titleMedium, color = mutedColor)
         }
     }
 }

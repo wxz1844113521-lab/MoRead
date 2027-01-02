@@ -1055,6 +1055,7 @@ fun ReaderScreen(
             inPlaceRedrawing = inPlaceRedrawingIds.isNotEmpty(),
             inPlaceRedrawingCount = inPlaceRedrawingIds.size,
             onRetryChapter = viewModel::retryIllustrationForChapter,
+            onReviewChapter = { ch -> screenState.chromeVisible = false; onOpenIllustrationSection(bookId, ch, "create") },
             onCancelTask = viewModel::cancelIllustrationAutomationTask,
             onStopAll = {
                 inlineArtController.cancelAll()
@@ -1119,6 +1120,7 @@ fun ReaderScreen(
             onIllustrationDisplayModeChange = { illustrationDisplayMode = it; illustrationPrefs.save(it) },
             onStartBatch = { viewModel.startIllustrationBatch(state.currentChapterIndex, it); screenState.chromeVisible = false },
             onRetryChapter = viewModel::retryIllustrationForChapter,
+            onReviewChapter = { ch -> screenState.illustrationQuickPanelVisible = false; screenState.chromeVisible = false; onOpenIllustrationSection(bookId, ch, "create") },
             onJumpToOffset = { ch, offset -> viewModel.goToPosition(ch, offset) },
             visibleIllustrationsCount = visibleIllustrations.size,
             palette = palette,

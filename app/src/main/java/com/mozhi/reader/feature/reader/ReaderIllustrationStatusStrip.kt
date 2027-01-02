@@ -55,7 +55,7 @@ import com.mozhi.reader.feature.reader.render.ReaderPageStyle
 import com.mozhi.reader.ui.components.MoReadBottomSheet
 import kotlinx.coroutines.delay
 
-internal enum class ReaderArtStripCurrentKind { PLANNING, DRAWING, FAILED, INCOMPLETE, REDRAWING }
+internal enum class ReaderArtStripCurrentKind { PLANNING, DRAWING, REVIEW, FAILED, INCOMPLETE, REDRAWING }
 
 internal data class ReaderArtStripCurrent(
     val kind: ReaderArtStripCurrentKind,
@@ -96,6 +96,12 @@ internal fun buildReaderArtStripModel(
         currentTask.status == IllustrationAutomationTask.Status.PAUSED ||
             currentTask.status == IllustrationAutomationTask.Status.UNKNOWN_RESULT ->
             ReaderArtStripCurrent(ReaderArtStripCurrentKind.INCOMPLETE, currentChapterIndex, canRetry = true)
+        currentTask.status == IllustrationAutomationTask.Status.PLANNED &&
+            currentTask.mode == com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode.SMART_ASSISTED ->
+            ReaderArtStripCurrent(
+                ReaderArtStripCurrentKind.REVIEW, currentChapterIndex,
+                currentTask.generatedImages, currentTask.expectedImages
+            )
         currentTask.status.isResumable() -> if (currentTask.expectedImages > 0) {
             ReaderArtStripCurrent(
                 ReaderArtStripCurrentKind.DRAWING, currentChapterIndex,
@@ -143,7 +149,8 @@ internal fun ReaderIllustrationStatusStripHost(
     bookId: Long = 0L,
     liveProgress: ChapterIllustrationLiveProgress? = null,
     nowMsOverride: Long? = null,
-    inPlaceRedrawingCount: Int = if (inPlaceRedrawing) 1 else 0
+    inPlaceRedrawingCount: Int = if (inPlaceRedrawing) 1 else 0,
+    onReviewChapter: ((Int) -> Unit)? = null
 ) {
     val liveMap by IllustrationLiveProgressStore.state.collectAsStateWithLifecycle()
     val effectiveLive = liveProgress ?: if (bookId > 0L) liveMap[bookId to currentChapterIndex] else null
@@ -266,15 +273,10 @@ internal fun ReaderIllustrationStatusStripHost(
             palette = palette,
             chapterTitles = chapterTitles,
             onDismiss = { showQueue = false },
-            onRetryChapter = { chapter ->
-                showQueue = false
-                onRetryChapter(chapter)
-            },
+            onRetryChapter = { chapter -> showQueue = false; onRetryChapter(chapter) },
+            onReviewChapter = onReviewChapter?.let { cb -> { ch -> showQueue = false; cb(ch) } },
             onCancelTask = onCancelTask,
-            onStopAll = {
-                showQueue = false
-                onStopAll()
-            }
+            onStopAll = { showQueue = false; onStopAll() }
         )
     }
 }
@@ -288,6 +290,7 @@ private fun ReaderIllustrationQueueSheet(
     chapterTitles: Map<Int, String>,
     onDismiss: () -> Unit,
     onRetryChapter: (Int) -> Unit,
+    onReviewChapter: ((Int) -> Unit)? = null,
     onCancelTask: (String) -> Unit,
     onStopAll: () -> Unit
 ) {
@@ -362,6 +365,13 @@ private fun ReaderIllustrationQueueSheet(
                         palette = palette,
                         modifier = Modifier.testTag("reader-illustration-status-capsule-${task.chapterIndex}")
                     )
+                    if (task.status == IllustrationAutomationTask.Status.PLANNED && onReviewChapter != null) {
+                        TextButton(
+                            onClick = { onReviewChapter(task.chapterIndex) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.testTag("reader-illustration-status-review-${task.chapterIndex}")
+                        ) { Text(stringResource(R.string.v146_queue_go_review)) }
+                    }
                     if (task.status == IllustrationAutomationTask.Status.FAILED ||
                         task.status == IllustrationAutomationTask.Status.PAUSED ||
                         task.status == IllustrationAutomationTask.Status.UNKNOWN_RESULT
@@ -424,6 +434,7 @@ private fun currentStripLabel(
             else -> stringResource(R.string.v139_reader_strip_drawing_indeterminate)
         }
     }
+    ReaderArtStripCurrentKind.REVIEW -> stringResource(R.string.v146_reader_strip_review_short)
     ReaderArtStripCurrentKind.FAILED -> stringResource(R.string.v139_reader_strip_failed_short)
     ReaderArtStripCurrentKind.INCOMPLETE -> stringResource(R.string.v139_reader_strip_incomplete_short)
     ReaderArtStripCurrentKind.REDRAWING -> stringResource(R.string.v139_reader_strip_redrawing_short)
@@ -431,24 +442,15 @@ private fun currentStripLabel(
 
 @Composable
 private fun taskProgressSubtitle(task: IllustrationAutomationTask): String = when {
-    task.expectedImages > 0 || task.generatedImages > 0 ->
-        stringResource(R.string.v139_queue_progress_detail, task.generatedImages, task.expectedImages)
-    task.status == IllustrationAutomationTask.Status.QUEUED ->
-        stringResource(R.string.v139_queue_sub_waiting_schedule)
-    task.status == IllustrationAutomationTask.Status.ANALYZING ->
-        stringResource(R.string.v139_queue_sub_analyzing)
-    task.status == IllustrationAutomationTask.Status.PLANNED ->
-        stringResource(R.string.v139_queue_sub_planned)
-    task.status == IllustrationAutomationTask.Status.WAITING_FOR_READER ->
-        stringResource(R.string.v139_queue_sub_waiting_reader)
+    task.expectedImages > 0 || task.generatedImages > 0 -> stringResource(R.string.v139_queue_progress_detail, task.generatedImages, task.expectedImages)
+    task.status == IllustrationAutomationTask.Status.QUEUED -> stringResource(R.string.v139_queue_sub_waiting_schedule)
+    task.status == IllustrationAutomationTask.Status.ANALYZING -> stringResource(R.string.v139_queue_sub_analyzing)
+    task.status == IllustrationAutomationTask.Status.PLANNED -> stringResource(R.string.v139_queue_sub_planned)
+    task.status == IllustrationAutomationTask.Status.WAITING_FOR_READER -> stringResource(R.string.v139_queue_sub_waiting_reader)
     else -> ""
 }
 
-internal data class TaskStatusCapsule(
-    @StringRes val labelRes: Int,
-    val isError: Boolean = false,
-    val isQueued: Boolean = false
-)
+internal data class TaskStatusCapsule(@StringRes val labelRes: Int, val isError: Boolean = false, val isQueued: Boolean = false)
 
 internal fun taskStatusCapsule(task: IllustrationAutomationTask): TaskStatusCapsule = when (task.status) {
     IllustrationAutomationTask.Status.QUEUED -> TaskStatusCapsule(R.string.reader_illustration_strip_status_queued, isQueued = true)
@@ -464,11 +466,7 @@ internal fun taskStatusCapsule(task: IllustrationAutomationTask): TaskStatusCaps
 }
 
 @Composable
-private fun TaskStatusCapsuleLabel(
-    capsule: TaskStatusCapsule,
-    palette: ReaderPalette,
-    modifier: Modifier = Modifier
-) {
+private fun TaskStatusCapsuleLabel(capsule: TaskStatusCapsule, palette: ReaderPalette, modifier: Modifier = Modifier) {
     val background = when {
         capsule.isError -> MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
         capsule.isQueued -> palette.onBackground.copy(alpha = 0.07f)
@@ -479,18 +477,10 @@ private fun TaskStatusCapsuleLabel(
         capsule.isQueued -> palette.onBackground.copy(alpha = 0.65f)
         else -> palette.accent
     }
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = background,
-        contentColor = foreground,
-        modifier = modifier
-    ) {
+    Surface(shape = RoundedCornerShape(999.dp), color = background, contentColor = foreground, modifier = modifier) {
         Text(
-            stringResource(capsule.labelRes),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            stringResource(capsule.labelRes), style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }

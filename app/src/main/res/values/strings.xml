@@ -1460,4 +1460,14 @@
     <string name="v145_gallery_export_album">导出画册</string>
     <string name="v145_gallery_export_album_failed">画册导出失败，请重试</string>
     <string name="v145_wardrobe_studio_group">素材库服装</string>
+    <string name="v146_queue_section_review">待审词确认</string>
+    <string name="v146_queue_status_review">待审词</string>
+    <string name="v146_queue_go_review">去审词</string>
+    <string name="v146_quick_tasks_review">待审词确认（%1$d）</string>
+    <string name="v146_quick_task_review_sub">已规划 %1$d 镜，请审词确认后出图</string>
+    <string name="v146_quick_task_review_empty">已规划完成，前往审词确认</string>
+    <string name="v146_reader_strip_review_short">待审词</string>
+    <string name="v146_viewer_current_inline">当前正文</string>
+    <string name="v146_wardrobe_studio_badge">素材库</string>
+    <string name="v146_wardrobe_empty_hint">暂无已保存的服装，可直接点上方由 AI 自由换装，或在智绘素材库中添加常用服装。</string>
 </resources>

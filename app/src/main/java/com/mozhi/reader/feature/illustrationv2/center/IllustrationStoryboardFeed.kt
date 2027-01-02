@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -91,7 +92,8 @@ fun IllustrationStoryboardFeed(
     onDeleteShot: (String) -> Unit = {},
     liveHeader: (@Composable () -> Unit)? = null,
     planning: Boolean = false,
-    chapterLoading: Boolean = false
+    chapterLoading: Boolean = false,
+    embedded: Boolean = false
 ) {
     Column(modifier = modifier.fillMaxSize().testTag("studio-storyboard-feed")) {
         Row(
@@ -257,7 +259,11 @@ fun IllustrationStoryboardFeed(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .then(if (!embedded) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
                 val showSpinner = chapterLoading || planning
                 val ctaLabel = when {
                     chapterLoading -> stringResource(R.string.v144_studio_cta_loading_chapter)

@@ -30,17 +30,19 @@ object UnifiedOutfitReader {
                     .filter(String::isNotEmpty)
                     .joinToString(", ")
                     .ifBlank { material.description.trim() }
-                val summary = material.description.trim().ifBlank { material.name.trim() }
+                val name = material.name.trim()
+                val description = material.description.trim()
                 CharacterWardrobeItem(
                     signature = "studio_${material.id}",
                     characterKey = STUDIO_CHARACTER_KEY,
                     characterName = studioGroupTitle,
                     chapterIndex = 0,
                     outfit = prompt,
-                    summary = summary.ifBlank { material.name },
+                    summary = description.ifBlank { prompt },
                     isDrawn = false,
                     isPreferred = false,
-                    isBase = false
+                    isBase = false,
+                    title = name.ifBlank { description.ifBlank { prompt } }
                 )
             }
             .filter { it.outfit.isNotBlank() }

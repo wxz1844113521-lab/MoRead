@@ -225,9 +225,11 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                 producer.join()
                 if (hasStPreset && producerError != null) throw producerError
                 if (!hasStPreset && producerError != null) {
-                    // Let caller handle builtin fallback / transient error preservation.
+                    // Release ANALYZING slot before caller attempts fallback pickChapter.
+                    progress.resetTextAnalysisForFallback()
                     throw producerError
                 }
+                progress.resetTextAnalysisForFallback()
                 return@coroutineScope null
             }
 
@@ -308,7 +310,7 @@ class StreamingChapterIllustrationPipeline @Inject constructor(
                             task.bookId, task.chapterIndex, totalImages = knownTotalHint
                         )
                         callbackMutex.withLock {
-                            progress.analysisPrepared(session.id, knownTotalHint)
+                            progress.updateExpectedImages(session.id, knownTotalHint)
                         }
                     }
                     addedIds.forEach(::launchShotWorker)
