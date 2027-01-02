@@ -78,7 +78,7 @@ class ChapterNsfwAndCompositionUpgradeTest {
         assertTrue(naturalMessages.first().content.contains("avoid repetitive front-facing standing portraits"))
 
         val builtInDirectors = DirectorPresets.builtIn()
-        assertEquals(2, builtInDirectors.size)
+        assertEquals(3, builtInDirectors.size)
         builtInDirectors.forEach { preset ->
             assertTrue(preset.systemPrompt.contains("Dynamic composition"))
             assertTrue(preset.systemPrompt.contains("Avoid default front-facing standing poses"))

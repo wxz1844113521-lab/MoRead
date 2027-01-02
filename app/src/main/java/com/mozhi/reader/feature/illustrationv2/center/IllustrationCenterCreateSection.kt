@@ -92,10 +92,11 @@ internal fun IllustrationCenterCreateSection(
     val uiShots = session?.shots?.sortedBy { it.order }?.map { shot ->
         val passage = session.input.passages.firstOrNull { it.id in shot.passageIds }
         shot.toIllustrationUi(
-            session, selectedVersions[shot.id], state.liveInput.takeUnless { changed }, state.busy,
+            session, selectedVersions[shot.id], state.liveInput, state.busy,
             context.getString(R.string.iv2_host_shot_number, shot.order + 1),
             context.getString(R.string.iv2_host_anchor, passage?.startOffset ?: 0, passage?.endOffset ?: 0),
-            candidateLabel = { number -> context.getString(R.string.iv2_candidate_label, number) }
+            candidateLabel = { number -> context.getString(R.string.iv2_candidate_label, number) },
+            forceStale = changed
         ).let {
             val notices = if (shot.status == SessionShotStatus.PAUSED) {
                 it.notices.map { notice -> notice.copy(blocking = false) }

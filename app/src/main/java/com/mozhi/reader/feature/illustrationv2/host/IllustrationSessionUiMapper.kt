@@ -15,11 +15,12 @@ internal fun PlannedShot.toIllustrationUi(
     busy: Boolean = false,
     title: String,
     anchorLabel: String,
-    candidateLabel: (Int) -> String = { it.toString() }
+    candidateLabel: (Int) -> String = { it.toString() },
+    forceStale: Boolean = false
 ): IllustrationShotUi {
     val active = versions.firstOrNull { it.id == activeVersionId }
     val selected = versions.firstOrNull { it.id == selectedVersion } ?: active
-    val current = liveInput != null && sessionFingerprint(liveInput) == sessionFingerprint(session.input)
+    val current = !forceStale && liveInput != null && sessionFingerprint(liveInput) == sessionFingerprint(session.input)
     val bodyMatches = liveInput != null && liveInput.bodyHash == session.input.bodyHash
     val shotInput = session.input
     val frozenCurrent = current && selected?.frozenPrompt?.approvedInputFingerprint == sessionFingerprint(shotInput) &&

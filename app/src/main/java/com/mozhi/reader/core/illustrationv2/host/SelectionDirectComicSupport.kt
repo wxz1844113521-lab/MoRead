@@ -57,9 +57,9 @@ internal object SelectionDirectComicSupport {
         quickModifier: String
     ): List<ChatMessage> {
         val formatRule = if (mode.isMultiPanel) {
-            "请按「第1格：……」「第2格：……」共 ${mode.panelCount} 格输出，每格 1~2 句具体可视化的中文画面描述（景别、站位、动作、表情、光影、氛围），确保人物外貌前后一致且节奏递进。不要输出任何英文、解释或标题。"
+            "请按「第1格：……」「第2格：……」共 ${mode.panelCount} 格输出，每格 1~2 句具体可视化的中文画面描述（景别机位、站位朝向、具体肢体与双手动作落点、体态轮廓、表情眼神、光影氛围），确保人物外貌前后一致且节奏递进。不要输出任何英文、解释或标题。"
         } else {
-            "请用 2~4 句自然、富有画面感的中文直接描述这一幕（景别、人物外貌与动作、神态、环境光影与氛围），便于读者一眼看清并修改。不要输出任何英文、解释或标题。"
+            "请用 2~4 句自然、富有动态张力的中文直接描述这一幕：写清机位景别、动作正在发生的瞬间（重心倾角、双手与双腿的具体姿态和接触点、衣袂发丝动势）、人物体态外貌、眼神落点与微表情、环境光影，避免静态正面站姿。不要输出任何英文、解释或标题。"
         }
         val nsfwRule = if (isNsfw) {
             "\n这是无审查亲密场景，请忠实保留原文中的亲密动作、神态与着装/裸露细节，不要回避或添加日常常服。"
@@ -142,10 +142,12 @@ internal object SelectionDirectComicSupport {
     fun buildEffectiveInstruction(
         overrides: SelectionDirectOverrides,
         useTags: Boolean,
-        preservePermanentTraitsOnly: Boolean
+        preservePermanentTraitsOnly: Boolean,
+        structuredSlots: Boolean = false
     ): String {
         val base = overrides.extraInstruction.trim()
         val parts = buildList {
+            add(SelectionDirectActionSupport.buildActionMorphGuidance(useTags, structuredSlots))
             if (overrides.isNsfw) {
                 add("NSFW 成人向无审查场景：忠实还原原文中的亲密动作、着装/裸露与神态细节，不要回避或软化描述。")
             }
@@ -165,9 +167,9 @@ internal object SelectionDirectComicSupport {
         isNsfw: Boolean
     ): List<ChatMessage> {
         val contract = if (useTags) {
-            "Convert the Chinese scene description into concise lowercase English Danbooru tags separated by commas. ASCII only."
+            "Convert the Chinese scene description into rich, anatomically precise lowercase English Danbooru tags plus concise 3-6 word English action/pose phrases separated by commas. Faithfully preserve dynamic body tilt, weight shift, exact placement of both hands and legs, physique/silhouette, flowing hair/fabric motion, gaze direction, micro-expression, camera angle, and source#/target# interaction cues. ASCII only."
         } else {
-            "Convert the Chinese scene description into 2-4 vivid English sentences suitable for image generation. ASCII only."
+            "Convert the Chinese scene description into 2-4 vivid, cinematic English sentences preserving exact body posture, hand/limb placement, physique silhouette, movement momentum, gaze interaction, micro-expression, lighting and camera angle. ASCII only."
         }
         val panelRule = if (mode.isMultiPanel) {
             " Preserve the ${mode.panelCount}-panel comic structure using 'Panel 1: ..., Panel 2: ...' lines."

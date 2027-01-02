@@ -55,7 +55,10 @@ class DirectorPromptBuilderTest {
 
     @Test fun builtInPresetsContainTheThreeHardConstraints() {
         val presets = DirectorPresets.builtIn()
-        assertEquals(setOf(DirectorPresets.TAG_ID, DirectorPresets.NATURAL_ID), presets.map { it.id }.toSet())
+        assertEquals(
+            setOf(DirectorPresets.TAG_ID, DirectorPresets.NATURAL_ID, DirectorPresets.ACTION_MULTICHAR_ID),
+            presets.map { it.id }.toSet()
+        )
         presets.forEach { preset ->
             assertTrue(preset.builtIn)
             assertTrue(preset.systemPrompt.contains("1. Visual distillation:"))

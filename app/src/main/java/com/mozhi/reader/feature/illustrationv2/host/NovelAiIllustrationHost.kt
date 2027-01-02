@@ -76,10 +76,11 @@ fun NovelAiIllustrationHost(
     val changed = state.needsSnapshotUpdate()
     val uiShots = session?.shots?.sortedBy { it.order }?.map { shot ->
         val passage = session.input.passages.firstOrNull { it.id in shot.passageIds }
-        shot.toIllustrationUi(session, selectedVersions[shot.id], state.liveInput.takeUnless { changed }, state.busy,
+        shot.toIllustrationUi(session, selectedVersions[shot.id], state.liveInput, state.busy,
             stringResource(R.string.iv2_host_shot_number, shot.order + 1),
             stringResource(R.string.iv2_host_anchor, passage?.startOffset ?: 0, passage?.endOffset ?: 0),
-            candidateLabel = { number -> context.getString(R.string.iv2_candidate_label, number) }).let {
+            candidateLabel = { number -> context.getString(R.string.iv2_candidate_label, number) },
+            forceStale = changed).let {
                 it.copy(notices = it.notices + listOfNotNull(state.error?.let { error -> IllustrationNotice(error) }))
             }
     }.orEmpty()

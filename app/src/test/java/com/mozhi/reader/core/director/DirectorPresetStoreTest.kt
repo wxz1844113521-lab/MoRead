@@ -20,7 +20,10 @@ class DirectorPresetStoreTest {
 
         val file = store.load()
 
-        assertEquals(setOf(DirectorPresets.TAG_ID, DirectorPresets.NATURAL_ID), file.presets.map { it.id }.toSet())
+        assertEquals(
+            setOf(DirectorPresets.TAG_ID, DirectorPresets.NATURAL_ID, DirectorPresets.ACTION_MULTICHAR_ID),
+            file.presets.map { it.id }.toSet()
+        )
         assertTrue(file.followModelType)
         assertTrue(File(directory, "director-presets-v1.json").isFile)
         assertEquals(DirectorPresets.TAG_ID, store.resolve(file, imageModelSupportsTags = true).id)
@@ -78,7 +81,10 @@ class DirectorPresetStoreTest {
         val store = DirectorPresetStore(directory)
         val loaded = store.load()
 
-        assertEquals(setOf(DirectorPresets.TAG_ID, DirectorPresets.NATURAL_ID, custom.id), loaded.presets.map { it.id }.toSet())
+        assertEquals(
+            setOf(DirectorPresets.TAG_ID, DirectorPresets.NATURAL_ID, DirectorPresets.ACTION_MULTICHAR_ID, custom.id),
+            loaded.presets.map { it.id }.toSet()
+        )
         assertEquals(custom.id, loaded.activePresetId)
         assertFalse(loaded.followModelType)
         assertEquals(loaded, DirectorPresetStore(directory).load())
@@ -89,10 +95,11 @@ class DirectorPresetStoreTest {
         val store = DirectorPresetStore(directory)
 
         val initial = store.load()
-        assertEquals(2, initial.presets.size)
+        assertEquals(3, initial.presets.size)
 
-        // Manually select TAG preset, then hide it -> should auto-switch activePresetId to remaining preset.
+        // Manually select TAG preset, then hide TAG and ACTION_MULTICHAR -> should auto-switch activePresetId to remaining preset.
         store.setActivePreset(DirectorPresets.TAG_ID)
+        store.hideBuiltInPreset(DirectorPresets.ACTION_MULTICHAR_ID)
         val afterHide = store.hideBuiltInPreset(DirectorPresets.TAG_ID)
         assertEquals(listOf(DirectorPresets.NATURAL_ID), afterHide.presets.map { it.id })
         assertEquals(DirectorPresets.NATURAL_ID, afterHide.activePresetId)
@@ -111,7 +118,10 @@ class DirectorPresetStoreTest {
 
         // Restore brings all built-ins back and clears hiddenBuiltInIds.
         val restored = store.restoreBuiltInPresets()
-        assertEquals(setOf(DirectorPresets.TAG_ID, DirectorPresets.NATURAL_ID), restored.presets.map { it.id }.toSet())
+        assertEquals(
+            setOf(DirectorPresets.TAG_ID, DirectorPresets.NATURAL_ID, DirectorPresets.ACTION_MULTICHAR_ID),
+            restored.presets.map { it.id }.toSet()
+        )
         assertTrue(restored.hiddenBuiltInIds.isEmpty())
     }
 
