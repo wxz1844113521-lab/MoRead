@@ -81,6 +81,7 @@ import com.mozhi.reader.ui.MoReadLayoutPolicy
 import com.mozhi.reader.ui.MoReadWindowWidth
 import com.mozhi.reader.ui.rememberMoReadWindowWidth
 import com.mozhi.reader.ui.components.FrostedSurface
+import com.mozhi.reader.ui.theme.MoReadSpacing
 import com.mozhi.reader.ui.theme.MoReadTokens
 import com.mozhi.reader.ui.theme.NavStyle
 import com.mozhi.reader.ui.theme.navStyle
@@ -157,11 +158,11 @@ internal fun BookGrid(
                 motion = motion
             ),
         contentPadding = PaddingValues(
-            start = horizontalPadding, top = if (tablet) 30.dp else 18.dp, end = horizontalPadding,
+            start = horizontalPadding, top = if (tablet) MoReadSpacing.xxl else MoReadSpacing.l, end = horizontalPadding,
             bottom = MoReadLayoutPolicy.rootBottomPaddingDp(windowWidth).dp
         ),
-        horizontalArrangement = Arrangement.spacedBy(if (tablet) 24.dp else 14.dp),
-        verticalArrangement = Arrangement.spacedBy(if (tablet) 26.dp else 20.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (tablet) MoReadSpacing.section else MoReadSpacing.l),
+        verticalArrangement = Arrangement.spacedBy(if (tablet) MoReadSpacing.section else MoReadSpacing.xl)
     ) {
         item(key = "shelf-top", span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -298,10 +299,10 @@ internal fun BookList(
                 motion = motion
             ),
         contentPadding = PaddingValues(
-            start = if (tablet) 48.dp else 20.dp, top = if (tablet) 30.dp else 18.dp, end = if (tablet) 48.dp else 20.dp,
+            start = if (tablet) 48.dp else 20.dp, top = if (tablet) MoReadSpacing.xxl else MoReadSpacing.l, end = if (tablet) 48.dp else 20.dp,
             bottom = MoReadLayoutPolicy.rootBottomPaddingDp(rememberMoReadWindowWidth()).dp
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(MoReadSpacing.m)
     ) {
         item(key = "shelf-top") {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -442,7 +443,7 @@ internal fun GridBookItem(
                     contentDescription = if (selected) "已选择" else "未选择",
                     tint = if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(7.dp).size(24.dp)
+                    modifier = Modifier.align(Alignment.TopEnd).padding(MoReadSpacing.s).size(24.dp)
                 )
             }
         }
@@ -451,7 +452,7 @@ internal fun GridBookItem(
             style = MaterialTheme.typography.titleSmall,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 9.dp)
+            modifier = Modifier.padding(top = MoReadSpacing.s)
         )
         Text(
             text = book.author.ifBlank { "未知作者" },
@@ -549,7 +550,7 @@ internal fun ListBookItem(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = MoReadSpacing.l)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (book.isPinned) {
@@ -557,11 +558,9 @@ internal fun ListBookItem(
                             imageVector = Icons.Outlined.PushPin,
                             contentDescription = "已置顶",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .size(13.dp)
-                                .padding(end = 1.dp)
+                            modifier = Modifier.size(14.dp)
                         )
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                     }
                     Text(
                         book.title,
@@ -583,13 +582,13 @@ internal fun ListBookItem(
                     progressText(book, readSpan),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 9.dp)
+                    modifier = Modifier.padding(top = MoReadSpacing.s)
                 )
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 9.dp)
+                        .padding(top = MoReadSpacing.s)
                         .height(4.dp)
                         .clip(CircleShape),
                     color = MaterialTheme.colorScheme.primary,
@@ -608,7 +607,7 @@ internal fun ListBookItem(
                 }
             }
         }
-        androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 82.dp),
+        androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 84.dp),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
     }
 }
@@ -620,7 +619,7 @@ private fun NoShelfResults(query: String, filter: ShelfFilter) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 44.dp),
+            .padding(vertical = MoReadSpacing.xxxl),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
@@ -662,7 +661,7 @@ private fun EmptyBookshelf(onImport: () -> Unit) {
         shadowElevation = 10.dp
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 26.dp, vertical = 30.dp),
+            modifier = Modifier.padding(horizontal = MoReadSpacing.section, vertical = MoReadSpacing.xxl),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(modifier = Modifier.size(width = 166.dp, height = 144.dp)) {
@@ -728,7 +727,7 @@ private fun EmptyBookshelf(onImport: () -> Unit) {
             Button(
                 onClick = onImport,
                 shape = MoReadTokens.CapsuleShape,
-                modifier = Modifier.padding(top = 22.dp)
+                modifier = Modifier.padding(top = MoReadSpacing.section)
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = null)
                 Text("导入第一本书", modifier = Modifier.padding(start = 8.dp))

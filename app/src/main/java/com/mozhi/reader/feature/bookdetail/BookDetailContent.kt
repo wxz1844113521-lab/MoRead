@@ -147,6 +147,7 @@ import com.mozhi.reader.ui.components.MoReadMenuDivider
 import com.mozhi.reader.ui.components.MoReadMenuItem
 import com.mozhi.reader.ui.components.MoReadStableDropdownMenu
 import com.mozhi.reader.ui.components.safeTopPadding
+import com.mozhi.reader.ui.theme.MoReadSpacing
 import com.mozhi.reader.ui.theme.MoReadTokens
 import com.mozhi.reader.ui.theme.sealColor
 import com.mozhi.reader.ui.theme.isDarkTheme
@@ -287,7 +288,7 @@ internal fun DetailHero(
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 26.dp, start = 24.dp, end = 24.dp)
+            modifier = Modifier.padding(top = MoReadSpacing.section, start = MoReadSpacing.section, end = MoReadSpacing.section)
         )
         Text(
             text = "${book.author.ifBlank { "未知作者" }} · ${book.totalChapters} 章",
@@ -309,12 +310,12 @@ internal fun DetailHero(
             book = book,
             progress = progress,
             chapterTitle = chapterTitle,
-            modifier = Modifier.padding(top = 22.dp, start = 28.dp, end = 28.dp)
+            modifier = Modifier.padding(top = MoReadSpacing.section, start = MoReadSpacing.xxl, end = MoReadSpacing.xxl)
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 18.dp, start = 20.dp, end = 20.dp),
+                .padding(top = MoReadSpacing.l, start = MoReadSpacing.xl, end = MoReadSpacing.xl),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -339,7 +340,7 @@ internal fun DetailHero(
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 shape = MoReadTokens.CapsuleShape,
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(horizontal = MoReadSpacing.l, vertical = MoReadSpacing.m),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 54.dp)
@@ -388,7 +389,7 @@ internal fun DetailHero(
                     .clickable { descriptionExpanded = !descriptionExpanded },
                 radiusDp = 18
             ) {
-                Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp)) {
+                Column(Modifier.padding(horizontal = MoReadSpacing.l, vertical = MoReadSpacing.m)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "“",
@@ -481,7 +482,7 @@ internal fun ReadStateChip(state: BookReadState, onSelect: (BookReadState?) -> U
             contentColor = MaterialTheme.colorScheme.primary
         ) {
             Row(
-                modifier = Modifier.padding(start = 10.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
+                modifier = Modifier.padding(start = 10.dp, end = MoReadSpacing.s, top = MoReadSpacing.xs, bottom = MoReadSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(text = state.label(), style = MaterialTheme.typography.labelSmall)
@@ -528,7 +529,7 @@ internal fun TagChip(tag: String) {
         Text(
             text = tag,
             style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = MoReadSpacing.xs)
         )
     }
 }
@@ -582,8 +583,8 @@ internal fun HeroCover(
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 14.dp, end = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            .padding(top = MoReadSpacing.m, end = MoReadSpacing.m),
+                        horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.xs)
                     ) {
                         display.chunked(8).asReversed().forEach { column ->
                             Text(
@@ -622,7 +623,7 @@ internal fun BookAnnotationLimitsCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onOpen)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = MoReadSpacing.l, vertical = MoReadSpacing.m),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -640,7 +641,7 @@ internal fun BookAnnotationLimitsCard(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 3.dp)
+                    modifier = Modifier.padding(top = MoReadSpacing.xs)
                 )
             }
             Icon(
@@ -666,7 +667,7 @@ internal fun DetailGlance(
         radiusDp = 18
     ) {
         Row(
-            modifier = Modifier.padding(vertical = 14.dp),
+            modifier = Modifier.padding(vertical = MoReadSpacing.l),
             verticalAlignment = Alignment.CenterVertically
         ) {
             GlanceMetric(formatDuration(totalDurationMs), stringResource(R.string.detail_glance_time), Modifier.weight(1f))
@@ -688,7 +689,7 @@ private fun GlanceMetric(value: String, label: String, modifier: Modifier, dot: 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-            dot?.let { Box(Modifier.padding(end = 5.dp).size(6.dp).clip(CircleShape).background(it)) }
+            dot?.let { Box(Modifier.padding(end = 6.dp).size(6.dp).clip(CircleShape).background(it)) }
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -706,7 +707,7 @@ internal fun MoreBookDetailsEntry(onClick: () -> Unit, modifier: Modifier = Modi
         radiusDp = 16
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = MoReadSpacing.l, vertical = MoReadSpacing.m),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -822,7 +823,7 @@ internal fun NoteCard(note: NoteEntity, onClick: () -> Unit) {
         modifier = Modifier.clickable(onClick = onClick),
         radiusDp = 16
     ) {
-        Row(modifier = Modifier.padding(14.dp)) {
+        Row(modifier = Modifier.padding(MoReadSpacing.l)) {
             Box(
                 modifier = Modifier
                     .width(3.dp)
@@ -849,7 +850,7 @@ internal fun NoteCard(note: NoteEntity, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 3.dp)
+                    modifier = Modifier.padding(top = MoReadSpacing.xs)
                 )
                 Text(
                     text = buildString {
@@ -879,7 +880,7 @@ internal fun BookmarkEntryRow(
         shadowElevation = 4.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = MoReadSpacing.xl, vertical = MoReadSpacing.m),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
