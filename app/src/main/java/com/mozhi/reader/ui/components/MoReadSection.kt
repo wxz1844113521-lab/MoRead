@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.mozhi.reader.ui.theme.ColorSchemePreset
 import com.mozhi.reader.ui.theme.LocalMoReadColors
 import com.mozhi.reader.ui.theme.MoReadRadius
+import com.mozhi.reader.ui.theme.MoReadSpacing
 import com.mozhi.reader.ui.theme.MoReadTokens
 import com.mozhi.reader.ui.theme.SemanticHarmony
 import com.mozhi.reader.ui.theme.SemanticSlot
@@ -97,7 +98,7 @@ private fun MoReadSectionBody(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, end = 4.dp, bottom = 9.dp),
+                    .padding(start = MoReadSpacing.xs, end = MoReadSpacing.xs, bottom = MoReadSpacing.s),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (icon != null) {
@@ -105,7 +106,7 @@ private fun MoReadSectionBody(
                         imageVector = icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
                 Text(
@@ -113,7 +114,7 @@ private fun MoReadSectionBody(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = if (icon != null) 7.dp else 0.dp)
+                    modifier = Modifier.padding(start = if (icon != null) MoReadSpacing.s else 0.dp)
                 )
             }
         }
@@ -131,7 +132,7 @@ private fun MoReadSectionBody(
                 text = footer,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 9.dp)
+                modifier = Modifier.padding(start = MoReadSpacing.xs, end = MoReadSpacing.xs, top = MoReadSpacing.s)
             )
         }
     }
@@ -165,7 +166,7 @@ fun MoReadRow(
             .fillMaxWidth()
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
             .defaultMinSize(minHeight = metrics.rowMinHeight)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = MoReadSpacing.l, vertical = MoReadSpacing.m),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
@@ -194,7 +195,7 @@ fun MoReadRow(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(start = if (icon != null) 14.dp else 0.dp, end = 10.dp)
+                .padding(start = if (icon != null) MoReadSpacing.m else 0.dp, end = MoReadSpacing.s)
         ) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             if (subtitle != null) {
@@ -204,7 +205,7 @@ fun MoReadRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = MoReadSpacing.xxs)
                 )
             }
         }
@@ -313,8 +314,8 @@ fun MoReadBlock(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = MoReadSpacing.l, vertical = MoReadSpacing.m),
+        verticalArrangement = Arrangement.spacedBy(MoReadSpacing.m)
     ) {
         if (title != null) {
             Column {
@@ -324,7 +325,7 @@ fun MoReadBlock(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp)
+                        modifier = Modifier.padding(top = MoReadSpacing.xxs)
                     )
                 }
             }
@@ -368,10 +369,10 @@ fun MoReadDisclosureRow(
                 .fillMaxWidth()
                 .clickable(onClick = onToggle)
                 .defaultMinSize(minHeight = moReadMetrics().rowMinHeight)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = MoReadSpacing.l, vertical = MoReadSpacing.m),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Column(modifier = Modifier.weight(1f).padding(end = MoReadSpacing.s)) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(
                     text = summary,
@@ -379,7 +380,7 @@ fun MoReadDisclosureRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = MoReadSpacing.xxs)
                 )
             }
             trailing?.invoke(this)
@@ -389,7 +390,7 @@ fun MoReadDisclosureRow(
                 contentDescription = if (expanded) "收起$title" else "展开$title",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .padding(start = 6.dp)
+                    .padding(start = MoReadSpacing.s)
                     .rotate(rotation)
             )
         }
@@ -410,10 +411,10 @@ fun MoReadDisclosureRow(
 @Composable
 private fun DisclosureBody(body: @Composable ColumnScope.() -> Unit) {
     Column {
-        MoReadRowDivider(inset = 16.dp)
+        MoReadRowDivider(inset = MoReadSpacing.l)
         Column(
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(start = MoReadSpacing.l, end = MoReadSpacing.l, top = MoReadSpacing.m, bottom = MoReadSpacing.l),
+            verticalArrangement = Arrangement.spacedBy(MoReadSpacing.m),
             content = body
         )
     }

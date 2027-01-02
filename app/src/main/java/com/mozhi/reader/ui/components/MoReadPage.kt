@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.ui.MoReadLayoutPolicy
 import com.mozhi.reader.ui.rememberMoReadWindowWidth
+import com.mozhi.reader.ui.theme.MoReadSpacing
 import com.mozhi.reader.ui.theme.MoReadTokens
 import com.mozhi.reader.ui.theme.moReadMetrics
 import com.mozhi.reader.ui.theme.sectionDivider
@@ -125,8 +126,8 @@ fun MoReadSecondaryPage(
                         contentPadding = PaddingValues(
                             start = gutter,
                             end = gutter,
-                            top = if (scrollingTopBar) 0.dp else 4.dp,
-                            bottom = if (bottomBar == null) 32.dp else 12.dp
+                            top = if (scrollingTopBar) 0.dp else MoReadSpacing.xs,
+                            bottom = if (bottomBar == null) MoReadSpacing.xxl else MoReadSpacing.m
                         ),
                         verticalArrangement = Arrangement.spacedBy(itemSpacing)
                     ) {
@@ -144,7 +145,7 @@ fun MoReadSecondaryPage(
                                         showBack = !detailRoot,
                                         modifier = Modifier.bleedHorizontally(gutter)
                                     )
-                                    Box(Modifier.padding(top = 4.dp)) { PageHeroTitle(title = title, subtitle = subtitle) }
+                                    Box(Modifier.padding(top = MoReadSpacing.xs)) { PageHeroTitle(title = title, subtitle = subtitle) }
                                 }
                             } else {
                                 PageHeroTitle(title = title, subtitle = subtitle)
@@ -192,7 +193,7 @@ fun MoReadRootPage(
             contentPadding = PaddingValues(
                 start = MoReadTokens.PageGutter,
                 end = MoReadTokens.PageGutter,
-                top = 18.dp,
+                top = MoReadSpacing.l,
                 // 底部玻璃导航舱要压在内容上，留出它的高度否则最后一组永远被挡。
                 bottom = MoReadLayoutPolicy.rootBottomPaddingDp(windowWidth).dp
             ),
@@ -206,7 +207,7 @@ fun MoReadRootPage(
                             text = trailing,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 10.dp, bottom = 6.dp)
+                            modifier = Modifier.padding(start = MoReadSpacing.m, bottom = MoReadSpacing.xs)
                         )
                     }
                 }
@@ -232,7 +233,7 @@ private fun MoReadTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(moReadMetrics().topBarHeight)
-                .padding(horizontal = MoReadSpacingSmall),
+                .padding(horizontal = MoReadSpacing.s),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (showBack) IconButton(onClick = onBack, modifier = Modifier.size(moReadMetrics().touchTarget)) {
@@ -248,11 +249,11 @@ private fun MoReadTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 4.dp)
+                    .padding(start = MoReadSpacing.xs)
                     .alpha(titleAlpha)
             )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(MoReadSpacing.xxs),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions
             )
@@ -277,20 +278,19 @@ private fun Modifier.bleedHorizontally(amount: Dp): Modifier = layout { measurab
 /** 大标题：衬线，作为列表首项跟着内容一起滚。 */
 @Composable
 private fun PageHeroTitle(title: String, subtitle: String?) {
-    Column(modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)) {
+    Column(modifier = Modifier.padding(top = MoReadSpacing.xs, bottom = MoReadSpacing.xxs)) {
         Text(text = title, style = MaterialTheme.typography.headlineMedium)
         if (!subtitle.isNullOrBlank()) {
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp)
+                modifier = Modifier.padding(top = MoReadSpacing.s)
             )
         }
     }
 }
 
-private val MoReadSpacingSmall = 8.dp
 // 顶栏高与触达区随形状密度变化，取值见 MoReadMetrics。
 
 /** 大标题滚出多少像素后紧凑标题完全显现。约等于大标题自身的高度。 */

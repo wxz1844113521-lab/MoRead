@@ -23,32 +23,35 @@ object MoReadTokens {
     val PageGutter = 20.dp
 
     /** 分组之间的纵向留白。层级靠它建立，不靠给每张卡加发光边。 */
-    val SectionGap = 22.dp
+    val SectionGap = MoReadSpacing.section
 
     /** 设置行的最小高度：单行 56、带副标题时自然撑高。 */
     val RowMinHeight = 56.dp
 
     /** 行首圆角色底图标的边长。 */
-    val IconTile = 34.dp
+    val IconTile = 36.dp
 
     /** 行首图标内的图形边长。 */
-    val IconGlyph = 19.dp
+    val IconGlyph = 20.dp
 
-    /** 组内分隔线缩进量 = PageGutter 之外再让过图标列，使图标成为一条连续视觉轴。 */
-    val RowDividerInset = 62.dp
+    /** 组内分隔线缩进量 = 行左右留白(16) + 图标底(36) + 图文间距(12) = 64dp，使图标成为连续视觉轴。 */
+    val RowDividerInset = 64.dp
 }
 
 /**
- * 间距刻度。散落的 13/17/18/21dp 一律向这几档收敛 —— 「差不多的间距」比「明显不同的间距」
- * 更伤观感，因为眼睛看得出差异却找不到规律。
+ * 间距刻度（对齐 4/8dp 基准与 2dp 图标微调例外）。散落的 13/14/18/22dp 一律向这几档收敛 ——
+ * 「差不多的间距」比「明显不同的间距」更伤观感，因为眼睛看得出差异却找不到规律。
  */
 object MoReadSpacing {
+    val xxs = 2.dp
     val xs = 4.dp
     val s = 8.dp
     val m = 12.dp
     val l = 16.dp
     val xl = 20.dp
-    val xxl = 28.dp
+    val section = 24.dp
+    val xxl = 32.dp
+    val xxxl = 48.dp
 }
 
 /** 圆角刻度。控件越小圆角越小，避免小胶囊被圆角吃掉内容区。 */

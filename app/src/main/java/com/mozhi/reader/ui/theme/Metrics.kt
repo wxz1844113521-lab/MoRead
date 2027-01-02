@@ -50,8 +50,8 @@ data class MoReadMetrics(
             rowMinHeight = MoReadTokens.RowMinHeight,
             iconTile = MoReadTokens.IconTile,
             iconGlyph = MoReadTokens.IconGlyph,
-            segmentedVerticalPadding = 9.dp,
-            sliderHeight = 38.dp,
+            segmentedVerticalPadding = MoReadSpacing.s,
+            sliderHeight = 40.dp,
             topBarHeight = 52.dp,
             touchTarget = 44.dp,
             buttonHeight = 44.dp
