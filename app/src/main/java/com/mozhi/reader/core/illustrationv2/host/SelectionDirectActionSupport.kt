@@ -26,7 +26,6 @@ import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.lorebook.LoreHits
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.NsfwPromptSanitizer
-import com.mozhi.reader.ai.media.promptTags
 import com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt
 
 /** One parsed `<char>` slot returned by a structured single-shot action director. */
@@ -207,7 +206,7 @@ internal object SelectionDirectActionSupport {
         val finalCenters = if (finalChars.isEmpty()) emptyList()
         else StPresetFrozenPrompt.parseCenters(refined.centers)
         val isDraft = positive.isBlank() ||
-            (!capabilities.multilingual && (containsHan(positive) || containsHan(negative))) ||
+            (!capabilities.multilingual && (positive.containsHan() || negative.containsHan())) ||
             (capabilities.maxPromptChars != null && positive.length > capabilities.maxPromptChars) ||
             (capabilities.maxNegativePromptChars != null && negative.length > capabilities.maxNegativePromptChars)
 
@@ -256,7 +255,7 @@ internal object SelectionDirectActionSupport {
         characters: List<String>
     ): List<FrozenPromptSource> = buildList {
         fun add(id: String, kind: PromptSourceKind, label: String, field: PromptSourceField, text: String) {
-            val tags = promptTags(text).take(48)
+            val tags = text.split(',', '\n').map(String::trim).filter(String::isNotBlank).take(48)
             if (tags.isNotEmpty()) add(FrozenPromptSource(id, kind, label, field, tags))
         }
         add("preset:quality", PromptSourceKind.QUALITY_PREFIX, "导演预设画质前缀", PromptSourceField.POSITIVE, preset.qualityPrefix)
