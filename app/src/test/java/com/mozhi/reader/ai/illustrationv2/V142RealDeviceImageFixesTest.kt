@@ -57,8 +57,9 @@ class V142RealDeviceImageFixesTest {
     @Test
     fun resolveReaderIllustrationSelectionSortsReversePickedPassagesByStartOffset() = runTest {
         val body = "第一段宫装女子抱起李清卿。\n\n第二段她跃上层层叠叠的屋檐之外。"
-        val secondRange = 15..32
-        val firstRange = 0..12
+        val secondStart = body.indexOf("第二段")
+        val secondRange = secondStart until body.length
+        val firstRange = 0 until body.indexOf("\n\n")
         val req = resolveReaderIllustrationSelection(
             bookId = 9L,
             chapterIndex = 20,

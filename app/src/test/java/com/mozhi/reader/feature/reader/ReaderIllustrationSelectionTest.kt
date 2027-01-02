@@ -14,7 +14,7 @@ import org.junit.Test
 
 class ReaderIllustrationSelectionTest {
     @Test
-    fun manualOrderAndUtf16RangesRemainDiscreteAndAnchorsUseOriginalText() = runTest {
+    fun readingOrderAndUtf16RangesRemainDiscreteAndAnchorsUseOriginalText() = runTest {
         val body = "甲🙂乙\n未选内容\n第三段"
         val state = ReaderImagePickState().apply {
             start(paragraph = true)
@@ -27,9 +27,9 @@ class ReaderIllustrationSelectionTest {
                     body.substring(range.first, range.last + 1), "display-converted-anchor")
             }
         }!!
-        assertEquals(listOf("第三段", "甲🙂乙"), request.passages.map { it.text })
-        assertEquals(listOf(10, 0), request.passages.map { it.startOffset })
-        assertEquals(listOf(13, 4), request.passages.map { it.endOffset })
+        assertEquals(listOf("甲🙂乙", "第三段"), request.passages.map { it.text })
+        assertEquals(listOf(0, 10), request.passages.map { it.startOffset })
+        assertEquals(listOf(4, 13), request.passages.map { it.endOffset })
         assertTrue(request.passages.map { it.id }.distinct().size == 2)
         request.passages.forEach { passage ->
             val anchor = ReaderTextAnchorCodec.decode(passage.stableAnchorJson)!!
@@ -70,12 +70,12 @@ class ReaderIllustrationSelectionTest {
     }
 
     @Test
-    fun removingAndReaddingAParagraphMovesItToTheEndOfTheChosenOrder() {
+    fun removingAndReaddingAParagraphPreservesReadingOrder() {
         val state = ReaderImagePickState().apply { start(paragraph = true) }
         state.select(0, 0..2)
         state.select(0, 7..9)
         state.select(0, 0..2)
         state.select(0, 0..2)
-        assertEquals(listOf(7..9, 0..2), state.ranges)
+        assertEquals(listOf(0..2, 7..9), state.ranges)
     }
 }
