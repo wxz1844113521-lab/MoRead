@@ -34,8 +34,6 @@ class SelectionDirectActionSupportTest {
     private val naiCaps = ImageCapabilities(
         tags = true,
         perCharacterPrompt = true,
-        characterCoordinates = true,
-        negativePrompt = true,
         seed = true
     )
 
@@ -140,6 +138,7 @@ class SelectionDirectActionSupportTest {
                 recipe = input.recipe,
                 positive = "1girl",
                 negative = "lowres",
+                character = emptyList(),
                 loreFingerprint = input.lore.fingerprint,
                 configFingerprint = input.configFingerprint,
                 bodyHash = input.bodyHash,
