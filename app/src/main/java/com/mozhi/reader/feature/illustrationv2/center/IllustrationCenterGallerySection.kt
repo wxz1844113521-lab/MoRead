@@ -316,12 +316,24 @@ internal fun IllustrationCenterGallerySection(
         }
     }
     fullscreenIndex?.let { startIdx ->
-        val validPaths = filtered.map { it.imagePath }.filter { it.isNotBlank() }
-        if (validPaths.isNotEmpty()) {
+        val validItems = filtered.filter { it.imagePath.isNotBlank() }
+        val targetItem = validItems.getOrNull(startIdx.coerceIn(0, (validItems.size - 1).coerceAtLeast(0)))
+        if (targetItem != null) {
+            val viewerImages = validItems.map { entity ->
+                com.mozhi.reader.feature.reader.ReaderIllustrationViewerImage(
+                    id = entity.id.toString(),
+                    versions = listOf(
+                        com.mozhi.reader.feature.reader.ReaderIllustrationViewerVersion(
+                            id = entity.id.toString(),
+                            path = entity.imagePath
+                        )
+                    )
+                )
+            }
             com.mozhi.reader.feature.reader.ReaderIllustrationViewer(
                 state = com.mozhi.reader.feature.reader.ReaderIllustrationViewerState(
-                    paths = validPaths,
-                    initialIndex = startIdx.coerceIn(0, validPaths.lastIndex)
+                    images = viewerImages,
+                    initialImageId = targetItem.id.toString()
                 ),
                 onDismiss = { fullscreenIndex = null }
             )
