@@ -607,7 +607,7 @@ internal fun ListBookItem(
                 }
             }
         }
-        androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 84.dp),
+        androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 84.dp), // layout-exception: 68dp cover + 16dp gap
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
     }
 }
