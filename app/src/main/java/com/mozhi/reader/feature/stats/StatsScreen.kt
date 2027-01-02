@@ -59,19 +59,27 @@ internal fun StatsDashboard(
     var calendarDay by rememberSaveable { mutableStateOf<Long?>(null) }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-    val columns = if (maxWidth >= 880.dp) 2 else 1
-    val tablet = com.mozhi.reader.ui.rememberMoReadWindowWidth() == com.mozhi.reader.ui.MoReadWindowWidth.EXPANDED
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val columns = when {
+        maxWidth >= com.mozhi.reader.ui.MoReadLayoutPolicy.LargeWidthDp.dp -> 3
+        maxWidth >= 880.dp -> 2
+        else -> 1
+    }
+    val tier = com.mozhi.reader.ui.rememberMoReadWindowSizeTier()
+    val horizontalPad = com.mozhi.reader.ui.MoReadLayoutPolicy.contentHorizontalPaddingDp(tier).dp
+    val gridGutter = com.mozhi.reader.ui.MoReadLayoutPolicy.gridGutterDp(tier).dp
+    val compact = tier == com.mozhi.reader.ui.MoReadWindowSizeTier.COMPACT
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(contentPadding).testTag("stats-list"),
-        contentPadding = PaddingValues(start = if (tablet) 40.dp else 20.dp, top = if (tablet) 28.dp else 18.dp,
-            end = if (tablet) 40.dp else 20.dp, bottom = if (tablet) 32.dp else 124.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        horizontalArrangement = Arrangement.spacedBy(gridGutter),
+        modifier = Modifier.widthIn(max = com.mozhi.reader.ui.MoReadLayoutPolicy.StatsMaxWidthDp.dp)
+            .fillMaxSize().background(MaterialTheme.colorScheme.background).padding(contentPadding).testTag("stats-list"),
+        contentPadding = PaddingValues(start = horizontalPad, top = if (compact) 16.dp else 32.dp,
+            end = horizontalPad, bottom = if (compact) 124.dp else 32.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("统计", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f))
@@ -99,7 +107,7 @@ internal fun StatsDashboard(
                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.background) {
                         Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(8.dp))
                             Text(state.periodLabel, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -211,16 +212,19 @@ internal fun IllustrationCenterGallerySection(
                     onToggleFavorite = toggleFavorite,
                     modifier = Modifier.fillMaxWidth().weight(1f))
             } else {
-                val galleryWidth = com.mozhi.reader.ui.rememberMoReadWindowWidth()
-                val gutter = when (galleryWidth) { com.mozhi.reader.ui.MoReadWindowWidth.EXPANDED -> 24.dp; com.mozhi.reader.ui.MoReadWindowWidth.MEDIUM -> 16.dp; else -> 12.dp }
-                val cols = when (galleryWidth) { com.mozhi.reader.ui.MoReadWindowWidth.EXPANDED -> GridCells.Adaptive(200.dp); com.mozhi.reader.ui.MoReadWindowWidth.MEDIUM -> GridCells.Fixed(3); else -> GridCells.Fixed(2) }
-                LazyVerticalGrid(columns = cols, contentPadding = PaddingValues(if (galleryWidth == com.mozhi.reader.ui.MoReadWindowWidth.COMPACT) 16.dp else gutter), horizontalArrangement = Arrangement.spacedBy(gutter), verticalArrangement = Arrangement.spacedBy(gutter), modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    items(filtered, key = { it.id }) { item ->
-                        GalleryCard(item, busy = center.galleryBusyId == item.id, chapterTitles = center.chapterTitles, selectable = manageMode, selected = item.id in selectedIds,
-                            isAnchor = item.imagePath.isNotBlank() && CharacterAnchorStore.normalizePath(item.imagePath) in activeAnchorPaths,
-                            onClick = { if (manageMode) selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id else detailId = item.id },
-                            onSelectChange = { selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
-                            onToggleFavorite = { toggleFavorite(item) })
+                val tier = com.mozhi.reader.ui.rememberMoReadWindowSizeTier()
+                val gutter = com.mozhi.reader.ui.MoReadLayoutPolicy.gridGutterDp(tier).dp
+                val hPad = if (tier == com.mozhi.reader.ui.MoReadWindowSizeTier.COMPACT) 16.dp else com.mozhi.reader.ui.MoReadLayoutPolicy.contentHorizontalPaddingDp(tier).dp
+                val cols = GridCells.Fixed(com.mozhi.reader.ui.MoReadLayoutPolicy.galleryColumnCount(tier))
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+                    LazyVerticalGrid(columns = cols, contentPadding = PaddingValues(horizontal = hPad, vertical = gutter), horizontalArrangement = Arrangement.spacedBy(gutter), verticalArrangement = Arrangement.spacedBy(gutter), modifier = Modifier.fillMaxSize().widthIn(max = com.mozhi.reader.ui.MoReadLayoutPolicy.GalleryMaxWidthDp.dp)) {
+                        items(filtered, key = { it.id }) { item ->
+                            GalleryCard(item, busy = center.galleryBusyId == item.id, chapterTitles = center.chapterTitles, selectable = manageMode, selected = item.id in selectedIds,
+                                isAnchor = item.imagePath.isNotBlank() && CharacterAnchorStore.normalizePath(item.imagePath) in activeAnchorPaths,
+                                onClick = { if (manageMode) selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id else detailId = item.id },
+                                onSelectChange = { selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
+                                onToggleFavorite = { toggleFavorite(item) })
+                        }
                     }
                 }
             }
