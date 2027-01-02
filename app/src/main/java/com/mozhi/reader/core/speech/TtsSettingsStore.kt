@@ -40,6 +40,39 @@ fun TtsApiProvider.defaultModel(): String = when (this) {
     TtsApiProvider.ELEVENLABS -> "eleven_multilingual_v2"
 }
 
+/** Capability tier for Fish Audio speech models. */
+enum class FishModelTier {
+    /** drama-3 / s3-pro: native bilingual [tone] + inline [tag] cues with half-width punctuation. */
+    DRAMA_OR_S3,
+    /** s2.1-pro / s2-pro / s2*: prefers English [tag] inline cues. */
+    S2,
+    /** s1 / speech-*: legacy safe English (keyword) whitelist only. */
+    LEGACY_S1
+}
+
+/** Known Fish Audio model presets in recommended order (keeps defaultModel() backwards-compatible). */
+object FishTtsModels {
+    const val DRAMA_3 = "drama-3"
+    const val S3_PRO = "s3-pro"
+    const val S2_1_PRO = "s2.1-pro"
+    const val S2_PRO = "s2-pro"
+    const val S1 = "s1"
+
+    val ALL: List<String> = listOf(DRAMA_3, S3_PRO, S2_1_PRO, S2_PRO, S1)
+
+    fun tier(modelName: String): FishModelTier {
+        val normalized = modelName.trim().lowercase().substringAfterLast('/')
+        return when {
+            normalized.startsWith("drama-3") || normalized.startsWith("s3") -> FishModelTier.DRAMA_OR_S3
+            normalized == "s1" ||
+                normalized.startsWith("s1-") ||
+                normalized.startsWith("speech-") ||
+                normalized.contains("fish-speech-1") -> FishModelTier.LEGACY_S1
+            else -> FishModelTier.S2
+        }
+    }
+}
+
 /** 语音朗读配置：引擎切换 + 各云端协议参数，替代散落在 extraJson 里的手写字段。 */
 data class TtsSettings(
     val engineMode: TtsEngineMode = TtsEngineMode.SYSTEM,
@@ -77,7 +110,7 @@ data class TtsSettings(
     val aiIsMimo: Boolean get() = aiProvider == TtsApiProvider.XIAOMI_MIMO
     val aiIsFish: Boolean get() = aiProvider == TtsApiProvider.FISH_AUDIO
     val aiIsElevenLabs: Boolean get() = aiProvider == TtsApiProvider.ELEVENLABS
-    val aiSupportsSpeed: Boolean get() = !aiIsElevenLabs || !aiModel.trim().equals("eleven_v3", ignoreCase = true)
+    val aiSupportsSpeed: Boolean get() = !aiIsElevenLabs || !aiModel.trim().lowercase().let { it.contains("v3") || it.contains("v4") }
     val aiSpeedRange: ClosedFloatingPointRange<Float> get() = if (aiIsElevenLabs) 0.7f..1.2f else 0.5f..2f
     val aiUsesStyleControls: Boolean get() = aiIsGemini || aiIsMimo
     val aiSupportsVolume: Boolean get() = aiUsesStyleControls || aiIsMiniMax || aiIsGmiCloud || aiIsFish

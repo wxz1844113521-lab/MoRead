@@ -64,7 +64,7 @@ fun AudiobookScriptScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var applyNext by remember { mutableStateOf(false) }
-    var tuningSegment by remember { mutableStateOf<AudiobookSegmentEntity?>(null) }
+    var tuningSegmentId by remember { mutableStateOf<Long?>(null) }
     PlayGeneratedPreview(state.previewPath, viewModel::consumePreview)
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -187,7 +187,7 @@ fun AudiobookScriptScreen(
                     onPreview = { viewModel.preview(segment) },
                     onTune = {
                         viewModel.loadTakesForSegment(segment)
-                        tuningSegment = segment
+                        tuningSegmentId = segment.id
                     }
                 )
             }
@@ -236,16 +236,16 @@ fun AudiobookScriptScreen(
         }
     }
 
-    tuningSegment?.let { segment ->
+    tuningSegmentId?.let { id -> state.segments.firstOrNull { it.id == id } }?.let { segment ->
         val lineText = state.body.safeSubstring(segment.startCharOffset, segment.endCharOffset)
         SegmentTuneSheet(
             originalText = lineText,
             roles = state.roles,
             initialRoleId = segment.roleId,
-            initialInstruction = segment.instruction.orEmpty(),
+            initialInstruction = com.mozhi.reader.ai.audiobook.PerformanceDirector.stripStylePrefix(segment.instruction),
             isWorking = state.tuneWorking,
             progressLabel = state.tuneProgressLabel,
-            onDismiss = { tuningSegment = null },
+            onDismiss = { tuningSegmentId = null },
             onRevoice = { roleId, instruction ->
                 viewModel.revoiceSegment(segment, roleId, instruction)
             },
@@ -389,10 +389,11 @@ private fun SegmentCard(
                 .fillMaxWidth()
                 .clickable(onClick = onTune)
         )
-        if (!segment.instruction.isNullOrBlank()) {
+        val displayInstruction = com.mozhi.reader.ai.audiobook.PerformanceDirector.stripStylePrefix(segment.instruction)
+        if (displayInstruction.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = segment.instruction.orEmpty(),
+                text = displayInstruction,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 2,

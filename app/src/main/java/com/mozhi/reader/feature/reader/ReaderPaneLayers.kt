@@ -104,3 +104,63 @@ internal fun PaneBackgroundLayer(backgroundVersion: () -> Int, holder: ReaderPan
                 }
         )
 }
+
+@Composable
+internal fun PaneDialogueCompanionEffect(
+    holder: ReaderPaneHolder,
+    binding: DialogueCompanionUiBinding?,
+    frameTick: Int
+) {
+    val activeBinding = binding ?: return
+    val mode = activeBinding.snapshot.mode
+    val pageMode = activeBinding.snapshot.pageMode
+    val pages = holder.visiblePages()
+    val pageKey = pages.joinToString("|") { (laid, _) ->
+        "${laid.chapterIndex}:${laid.pageIndex}:${laid.page.chapterPosition}"
+    }
+    val unitsOnPage = DialogueCompanionPolicy.deduplicateSharedAudioUnits(
+        pages.flatMap { (laid, _) -> activeBinding.unitsIntersectingPage(laid.chapterIndex, laid.page) }
+    )
+    val unitSignature = unitsOnPage.joinToString(",") { it.id }
+    val latestBinding by androidx.compose.runtime.rememberUpdatedState(activeBinding)
+    LaunchedEffect(mode, pageMode, pageKey, unitSignature) {
+        if (mode == com.mozhi.reader.core.speech.DialogueCompanionMode.AUTO_FOLLOW &&
+            pageMode == com.mozhi.reader.core.datastore.PageMode.PAGINATED &&
+            pageKey.isNotEmpty()
+        ) {
+            pages.map { it.first.chapterIndex }.distinct().forEach(latestBinding.onEnsureChapter)
+            latestBinding.onPageEntered(pageKey, unitsOnPage)
+        }
+    }
+}
+
+internal fun DialogueCompanionUiBinding.hitTestAndTapPaged(
+    holder: ReaderPaneHolder,
+    position: Offset
+): Boolean {
+    if (!snapshot.showDottedUnderlines) return false
+    val (chapter, offset) = holder.textOffsetAt(position) ?: return false
+    val hitUnit = unitsForChapter(chapter).firstOrNull { it.containsOffset(offset) } ?: return false
+    val pageUnits = DialogueCompanionPolicy.deduplicateSharedAudioUnits(
+        holder.visiblePages().flatMap { (laid, _) -> unitsIntersectingPage(laid.chapterIndex, laid.page) }
+    )
+    onUnitTapped(hitUnit, pageUnits)
+    return true
+}
+
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPagedDialogueCompanion(
+    holder: ReaderPaneHolder,
+    binding: DialogueCompanionUiBinding?,
+    palette: ReaderPalette
+) {
+    val active = binding?.takeIf { it.snapshot.showDottedUnderlines } ?: return
+    holder.visiblePages().forEach { (laid, origin) ->
+        drawPageDialogueUnderlines(
+            page = laid.page,
+            origin = origin,
+            units = active.unitsForChapter(laid.chapterIndex),
+            activeUnitId = active.snapshot.activeUnitId,
+            palette = palette
+        )
+    }
+}

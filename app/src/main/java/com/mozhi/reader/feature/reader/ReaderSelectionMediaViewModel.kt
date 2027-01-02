@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.reader
 
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
@@ -128,6 +129,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         eventChannel.send(SelectionMediaEvent.Message(it))
     } }
     private var player: MediaPlayer? = null
+    private val voiceEffects = com.mozhi.reader.core.speech.VoiceAudioEffectBinder()
     /** 点句朗读的当前句，换音色后就地重播，不必让读者再点一次。 */
     private var lastTapSentence: TapSpeakState? = null
 
@@ -246,8 +248,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
 
     private fun launchQueue() {
         queueJob?.cancel()
-        player?.release()
-        player = null
+        voiceEffects.release(); player?.release(); player = null
         mutableState.value = mutableState.value.copy(
             readingPaused = false,
             hasReadingQueue = readingQueue != null
@@ -347,8 +348,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
     private fun stopPlaybackOnly() {
         ownsSystemSpeech = false
         systemTtsSpeaker.stop()
-        player?.runCatching { stop() }
-        player?.release()
+        voiceEffects.release(); player?.runCatching { stop() }; player?.release()
         player = null
     }
 
@@ -632,8 +632,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         )
         try {
             // Cold-start tap-to-speak must read persisted Natural/Theater style before encoding.
-            val narrationStyle = theaterSettingsStore.current().narrationStyle
-                .also { ActiveNarrationStyle.current = it }
+            val narrationStyle = theaterSettingsStore.current().also { ActiveNarrationStyle.current = it.narrationStyle; com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(it) }.narrationStyle
             val speech = mediaService.synthesizeSpeech(
                 bookId = bookId,
                 text = text,
@@ -698,8 +697,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             ownsSystemSpeech = false
             systemTtsSpeaker.stop()
         }
-        player?.runCatching { stop() }
-        player?.release()
+        voiceEffects.release(); player?.runCatching { stop() }; player?.release()
         player = null
         lastTapSentence = null
         mutableState.value = mutableState.value.copy(
@@ -764,7 +762,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         stopAudio()
         mutableState.value = mutableState.value.copy(
             status = UiText.of(R.string.reader_speak_status_loading), isWorking = true)
-        play(file)
+        operationJob = viewModelScope.launch { runCatching { theaterSettingsStore.current() }; play(file) }
     }
 
     fun showSavedImage(image: IllustrationEntity) = images.showSaved(image)
@@ -785,13 +783,13 @@ class ReaderSelectionMediaViewModel @Inject constructor(
     }
 
     private fun play(file: File) {
-        val next = MediaPlayer()
+        val next = MediaPlayer().apply { setAudioAttributes(speechAudioAttributes()) }
         player = next
+        var attachedSession = 0
         var isPrepared = false
-        next.setDataSource(file.absolutePath)
         next.setOnPreparedListener { prepared ->
-            isPrepared = true
-            prepared.start()
+            if (player !== prepared) { prepared.runCatching { release() }; return@setOnPreparedListener }
+            isPrepared = true; attachedSession = prepared.audioSessionId; voiceEffects.attach(attachedSession); prepared.start()
             mutableState.value = mutableState.value.copy(
                 status = UiText.of(R.string.reader_speak_status_reading_selection),
                 isWorking = false,
@@ -799,7 +797,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             )
         }
         next.setOnCompletionListener {
-            it.release()
+            voiceEffects.release(attachedSession); it.release()
             if (player === it) player = null
             mutableState.value = mutableState.value.copy(
                 status = null,
@@ -807,7 +805,7 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             )
         }
         next.setOnErrorListener { mediaPlayer, _, _ ->
-            mediaPlayer.release()
+            voiceEffects.release(attachedSession); mediaPlayer.release()
             if (player === mediaPlayer) player = null
             mutableState.value = mutableState.value.copy(
                 status = null,
@@ -820,12 +818,15 @@ class ReaderSelectionMediaViewModel @Inject constructor(
             }
             true
         }
-        next.prepareAsync()
+        runCatching { next.setDataSource(file.absolutePath); next.prepareAsync() }.onFailure {
+            voiceEffects.release(attachedSession); if (player === next) player = null; next.runCatching { release() }
+            mutableState.value = mutableState.value.copy(status = null, isWorking = false, isPlaying = false)
+            viewModelScope.launch { eventChannel.send(SelectionMediaEvent.Message(UiText.of(R.string.reader_speak_audio_unplayable))) }; return
+        }
         viewModelScope.launch {
             delay(MEDIA_PLAYER_PREPARE_TIMEOUT_MS)
             if (!isPrepared && player === next) {
-                next.runCatching { reset() }
-                next.release()
+                voiceEffects.release(attachedSession); next.runCatching { reset() }; next.release()
                 player = null
                 mutableState.value = mutableState.value.copy(
                     status = null,
@@ -842,15 +843,14 @@ class ReaderSelectionMediaViewModel @Inject constructor(
     private suspend fun playAndWait(file: File): Boolean {
         if (queuePaused) return false
         return kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
-            val next = MediaPlayer()
+            val next = MediaPlayer().apply { setAudioAttributes(speechAudioAttributes()) }
             player = next
+            var attachedSession = 0
             var preparedAlready = false
             var watchdog: Job? = null
-            next.setDataSource(file.absolutePath)
             next.setOnPreparedListener { prepared ->
-                preparedAlready = true
-                watchdog?.cancel()
-                prepared.start()
+                if (player !== prepared || !continuation.isActive) { prepared.runCatching { release() }; return@setOnPreparedListener }
+                preparedAlready = true; watchdog?.cancel(); attachedSession = prepared.audioSessionId; voiceEffects.attach(attachedSession); prepared.start()
                 mutableState.value = mutableState.value.copy(
                     status = UiText.of(R.string.reader_speak_status_reading),
                     isWorking = false,
@@ -858,41 +858,42 @@ class ReaderSelectionMediaViewModel @Inject constructor(
                 )
             }
             next.setOnCompletionListener {
-                watchdog?.cancel()
-                it.release()
+                watchdog?.cancel(); voiceEffects.release(attachedSession); it.release()
                 if (player === it) player = null
                 if (continuation.isActive) continuation.resume(true)
             }
             next.setOnErrorListener { mediaPlayer, _, _ ->
-                watchdog?.cancel()
-                mediaPlayer.release()
+                watchdog?.cancel(); voiceEffects.release(attachedSession); mediaPlayer.release()
                 if (player === mediaPlayer) player = null
                 if (continuation.isActive) continuation.resume(false)
                 true
             }
             continuation.invokeOnCancellation {
-                watchdog?.cancel()
-                next.runCatching { stop() }
-                next.release()
+                watchdog?.cancel(); voiceEffects.release(attachedSession); next.runCatching { stop() }; next.release()
                 if (player === next) player = null
             }
             watchdog = viewModelScope.launch {
                 delay(MEDIA_PLAYER_PREPARE_TIMEOUT_MS)
                 if (!preparedAlready && continuation.isActive) {
-                    next.runCatching { reset() }
-                    next.release()
+                    voiceEffects.release(attachedSession); next.runCatching { reset() }; next.release()
                     if (player === next) player = null
                     continuation.resume(false)
                 }
             }
-            next.prepareAsync()
+            runCatching { next.setDataSource(file.absolutePath); next.prepareAsync() }.onFailure {
+                watchdog?.cancel(); voiceEffects.release(attachedSession); if (player === next) player = null; next.runCatching { release() }
+                if (continuation.isActive) continuation.resume(false)
+            }
         }
     }
+
+    private fun speechAudioAttributes(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
 
     override fun onCleared() {
         operationJob?.cancel()
         images.close()
-        player?.release()
+        voiceEffects.release(); player?.release()
         player = null
     }
 

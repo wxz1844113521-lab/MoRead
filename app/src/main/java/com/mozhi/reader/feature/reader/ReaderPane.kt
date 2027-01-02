@@ -113,7 +113,8 @@ internal fun ReaderPane(
     bookTitle: String = "",
     /** 双击正文空白处：快速打开配图面板。 */
     onBlankDoubleTap: (() -> Unit)? = null,
-    onArtPlaceholderClick: (ReaderPageImage) -> Unit = {}
+    onArtPlaceholderClick: (ReaderPageImage) -> Unit = {},
+    dialogueCompanion: DialogueCompanionUiBinding? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -129,6 +130,7 @@ internal fun ReaderPane(
     val latestIllustrationClick by androidx.compose.runtime.rememberUpdatedState(onIllustrationClick)
     val latestEpubImageLongPress by androidx.compose.runtime.rememberUpdatedState(onEpubImageLongPress)
     val latestArtPlaceholderClick by androidx.compose.runtime.rememberUpdatedState(onArtPlaceholderClick)
+    val latestDialogueCompanion by androidx.compose.runtime.rememberUpdatedState(dialogueCompanion)
     val clipboard = LocalClipboardManager.current
     val safeInsets = readerSafeInsets()
     val statusBarPx = safeInsets.topPx
@@ -388,6 +390,7 @@ internal fun ReaderPane(
     }
 
     PaneClockBatteryEffect(context, holder) { refreshSafely(0) }
+    PaneDialogueCompanionEffect(holder, dialogueCompanion, frameTick)
 
     Box(modifier = modifier.fillMaxSize()) {
         // 静态背景是独立兄弟层；翻页/滚动帧只让内容层失效，不再重录背景绘制。
@@ -481,9 +484,10 @@ internal fun ReaderPane(
                             com.mozhi.reader.core.datastore.ReaderTapAction.NONE -> Unit
                             else -> if (!fromAbort) {
                                 val isMenu = customAction == com.mozhi.reader.core.datastore.ReaderTapAction.MENU
-                                val speakHandled = isMenu && latestSettings.tapSentenceReadingEnabled &&
+                                val companionHandled = isMenu && latestDialogueCompanion?.hitTestAndTapPaged(holder, position) == true
+                                val speakHandled = !companionHandled && isMenu && latestSettings.tapSentenceReadingEnabled &&
                                     holder.textOffsetAt(position)?.let { (chapter, offset) -> onSentenceTap(chapter, offset) } == true
-                                if (!speakHandled) {
+                                if (!companionHandled && !speakHandled) {
                                     if (isMenu) blankTapHandler.onTap(latestBlankDoubleTap) { onTapAction(customAction) }
                                     else onTapAction(customAction)
                                 }
@@ -496,13 +500,13 @@ internal fun ReaderPane(
                         holder.viewWidth.toFloat(), holder.spread,
                         minimumChromeWidthPx = with(density) { SpreadLayoutPolicy.CHROME_TOUCH_DP.dp.toPx() }
                     )
+                    val safeVoiceZone = holder.spread == null && readerSentenceTapAllowed(
+                        if (rightToLeft()) holder.viewWidth - position.x else position.x,
+                        holder.viewWidth.toFloat()
+                    )
+                    if (!fromAbort && safeVoiceZone && latestDialogueCompanion?.hitTestAndTapPaged(holder, position) == true) return@readerPageTouch
                     // 点读开启时把中间正文让给点句，只在最外侧窄边保留翻页。
-                    val sentenceZone = latestSettings.tapSentenceReadingEnabled && holder.spread == null &&
-                        readerSentenceTapAllowed(
-                            if (rightToLeft()) holder.viewWidth - position.x else position.x,
-                            holder.viewWidth.toFloat()
-                        )
-                    val speakHandled = sentenceZone &&
+                    val speakHandled = latestSettings.tapSentenceReadingEnabled && safeVoiceZone &&
                         holder.textOffsetAt(position)?.let { (chapter, offset) ->
                             onSentenceTap(chapter, offset)
                         } == true
@@ -560,6 +564,7 @@ internal fun ReaderPane(
                                 )
                             }
                         }
+                        drawPagedDialogueCompanion(holder, latestDialogueCompanion, controlsPalette)
                         if (imagePick.active) imagePick.drawHighlight(this, controlsPalette, holder) else selection.drawHighlight(this, controlsPalette)
                     }
                 }

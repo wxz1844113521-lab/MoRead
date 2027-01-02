@@ -188,8 +188,10 @@ class AudiobookScriptViewModel @Inject constructor(
         viewModelScope.launch {
             working.value = true
             runCatching {
-                val style = theaterSettingsStore.current().narrationStyle
+                val theater = theaterSettingsStore.current()
+                val style = theater.narrationStyle
                 ActiveNarrationStyle.current = style
+                com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(theater)
                 if (role.engine == AudiobookEngine.SYSTEM.name) {
                     check(systemTtsSpeaker.speak(text, ttsSettingsStore.current().withSystemVoiceId(role.voiceId))) {
                         "本地音色不可用，请重新选择音色"
@@ -228,10 +230,11 @@ class AudiobookScriptViewModel @Inject constructor(
             val key = SegmentVoiceTakeStore.scriptKey(bookId, chapterIndex, segment.id)
             val chosen = takeStore.selectTake(key, index) ?: return@launch
             tuneAdoptedTakeIndex.value = index
+            val preserved = preserveInlineEvents(segment.instruction, chosen.instruction.ifBlank { null })
             audiobookRepository.updateProducedSegment(
                 segment.copy(
                     roleId = chosen.roleId ?: segment.roleId,
-                    instruction = chosen.instruction.ifBlank { null },
+                    instruction = preserved,
                     audioPath = chosen.audioPath
                 )
             )
@@ -247,6 +250,7 @@ class AudiobookScriptViewModel @Inject constructor(
     fun revoiceSegment(segment: AudiobookSegmentEntity, roleId: Long?, rawInstruction: String) {
         cancelTune()
         val cleanInstruction = rawInstruction.trim().takeIf(String::isNotEmpty)
+        val mergedInstruction = preserveInlineEvents(segment.instruction, cleanInstruction)
         val takeKey = SegmentVoiceTakeStore.scriptKey(bookId, chapterIndex, segment.id)
         tuneJob = viewModelScope.launch {
             tuneWorking.value = true
@@ -258,7 +262,7 @@ class AudiobookScriptViewModel @Inject constructor(
                     audiobookRepository.updateSegment(
                         segment.copy(
                             roleId = null,
-                            instruction = cleanInstruction,
+                            instruction = mergedInstruction,
                             audioPath = null,
                             audioMillis = 0
                         )
@@ -272,11 +276,13 @@ class AudiobookScriptViewModel @Inject constructor(
                     segment.endCharOffset.coerceIn(0, currentBody.length)
                 ).trim()
                 if (text.isEmpty()) return@launch
-                val style = theaterSettingsStore.current().narrationStyle
+                val theater = theaterSettingsStore.current()
+                val style = theater.narrationStyle
                 ActiveNarrationStyle.current = style
+                com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(theater)
                 if (role.engine == AudiobookEngine.SYSTEM.name) {
                     audiobookRepository.updateSegment(
-                        segment.copy(roleId = roleId, instruction = cleanInstruction)
+                        segment.copy(roleId = roleId, instruction = mergedInstruction)
                     )
                     tuneProgressLabel.value = context.getString(R.string.theater_tune_progress_system)
                     systemTtsSpeaker.speak(text, ttsSettingsStore.current().withSystemVoiceId(role.voiceId))
@@ -287,7 +293,7 @@ class AudiobookScriptViewModel @Inject constructor(
                         text = text,
                         voiceId = role.voiceId.takeIf(String::isNotBlank),
                         emotion = segment.emotion,
-                        instruction = PerformanceDirector.encodeWithStyle(cleanInstruction, style)
+                        instruction = PerformanceDirector.encodeWithStyle(mergedInstruction, style)
                     )
                     val oldPath = segment.audioPath?.takeIf(String::isNotBlank)
                     val oldRoleName = uiState.value.roles.firstOrNull { it.id == segment.roleId }?.name.orEmpty()
@@ -297,7 +303,7 @@ class AudiobookScriptViewModel @Inject constructor(
                             audioPath = path,
                             speakerName = oldRoleName.ifBlank { role.name },
                             roleId = segment.roleId,
-                            instruction = segment.instruction.orEmpty()
+                            instruction = PerformanceDirector.stripStylePrefix(segment.instruction)
                         )
                     }
                     val newTake = SegmentVoiceTake(
@@ -313,7 +319,7 @@ class AudiobookScriptViewModel @Inject constructor(
                     audiobookRepository.updateProducedSegment(
                         segment.copy(
                             roleId = roleId,
-                            instruction = cleanInstruction,
+                            instruction = mergedInstruction,
                             audioPath = speech.path
                         )
                     )
@@ -366,6 +372,15 @@ class AudiobookScriptViewModel @Inject constructor(
 
     fun consumePreview() { previewPath.value = null }
     fun clearMessage() { message.value = null }
+
+    private fun preserveInlineEvents(existingInstruction: String?, editedInstruction: String?): String? {
+        val editedEvents = com.mozhi.reader.ai.audiobook.InlineVoiceEventCodec.decode(editedInstruction)
+        val events = editedEvents.ifEmpty {
+            com.mozhi.reader.ai.audiobook.InlineVoiceEventCodec.decode(existingInstruction)
+        }
+        val cleanCue = PerformanceDirector.stripStylePrefix(editedInstruction).takeIf(String::isNotEmpty)
+        return com.mozhi.reader.ai.audiobook.InlineVoiceEventCodec.encode(cleanCue, events)
+    }
 
     companion object {
         val EMOTIONS = listOf("中性", "开心", "悲伤", "愤怒", "恐惧", "厌恶", "惊讶")

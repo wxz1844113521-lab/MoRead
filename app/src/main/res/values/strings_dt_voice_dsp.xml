@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dt_voice_row_label">人声听感</string>
+    <string name="dt_voice_sheet_title">人声听感润色</string>
+    <string name="dt_voice_sheet_subtitle">仅在手机本地实时生效，不改动已缓存音频，零二次费用</string>
+    <string name="dt_voice_profile_original">原声</string>
+    <string name="dt_voice_profile_original_desc">保留原始人声，不施加音色染色</string>
+    <string name="dt_voice_profile_warm">温润</string>
+    <string name="dt_voice_profile_warm_desc">柔和中低频与齿音，长篇听书久听不累</string>
+    <string name="dt_voice_profile_crisp">清透</string>
+    <string name="dt_voice_profile_crisp_desc">减弱低频闷感，咬字与对白更清晰</string>
+    <string name="dt_voice_profile_near_ear">近耳</string>
+    <string name="dt_voice_profile_near_ear_desc">贴近细腻质感与柔和高频，适合夜读</string>
+    <string name="dt_voice_leveling_suffix">均衡</string>
+    <string name="dt_voice_leveling_title">响度均衡</string>
+    <string name="dt_voice_leveling_desc">默认开启，平滑多角色音量起伏并软限幅防破音</string>
+    <string name="dt_voice_blocklist_title">标签禁词</string>
+    <string name="dt_voice_blocklist_empty">未设置（可选）</string>
+    <string name="dt_voice_blocklist_count">已设 %1$d 项</string>
+    <string name="dt_voice_blocklist_hint">用逗号、顿号或换行分隔，过滤不需要的情绪标签</string>
+    <string name="dt_voice_blocklist_placeholder">例如：大笑, 嘶吼, 抽泣</string>
+    <string name="dt_voice_blocklist_save">保存</string>
+    <string name="dt_voice_blocklist_saved">已保存标签禁词</string>
+</resources>

@@ -1,40 +1,65 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.ai.audiobook.ActiveVoiceDeliveryPrefs
+import com.mozhi.reader.ai.audiobook.InlineVoiceEvent
+import com.mozhi.reader.ai.audiobook.InlineVoiceEventCodec
 import com.mozhi.reader.ai.audiobook.PerformanceDirector
+import com.mozhi.reader.ai.audiobook.TtsDeliverySanitizer
 import java.util.Locale
 
 internal data class MiniMaxSpeechPerformance(
     val speedMultiplier: Float = 1f,
     val volumeMultiplier: Float = 1f,
     val pitchOffset: Int = 0,
-    val pauseSeconds: Float? = null
+    val pauseSeconds: Float? = null,
+    val inlineEvents: List<InlineVoiceEvent> = emptyList(),
+    val bannedTags: Set<String> = emptySet()
 ) {
-    fun applyToText(text: String): String {
-        val pause = pauseSeconds ?: return text
-        if ("<#" in text) return text
+    fun applyToText(text: String, supportsInlineEvents: Boolean = false): String {
+        var processed = PerformanceDirector.sanitizeSpokenText(text)
+        if (supportsInlineEvents && inlineEvents.isNotEmpty()) {
+            processed = InlineVoiceEventCodec.applyInlineEvents(processed, inlineEvents) { event ->
+                val mapped = TtsDeliverySanitizer.toMiniMax28Event(event.tag)
+                    ?: return@applyInlineEvents null
+                if (TtsDeliverySanitizer.isTagBanned(mapped, bannedTags)) return@applyInlineEvents null
+                "($mapped)"
+            }
+        }
+        val pause = pauseSeconds ?: return processed
+        if ("<#" in processed) return processed
         val marker = "<#${String.format(Locale.ROOT, "%.2f", pause)}#>"
-        val lastContent = text.indexOfLast { !it.isWhitespace() }
-        if (lastContent < 0) return text
-        return if (text[lastContent] in TRAILING_QUOTES) {
-            text.substring(0, lastContent) + marker + text.substring(lastContent)
+        val lastContent = processed.indexOfLast { !it.isWhitespace() }
+        if (lastContent < 0) return processed
+        return if (processed[lastContent] in TRAILING_QUOTES) {
+            processed.substring(0, lastContent) + marker + processed.substring(lastContent)
         } else {
-            text.substring(0, lastContent + 1) + marker + text.substring(lastContent + 1)
+            processed.substring(0, lastContent + 1) + marker + processed.substring(lastContent + 1)
         }
     }
 
-    private companion object {
-        val TRAILING_QUOTES = setOf('”', '’', '」', '』', '"', '\'')
+    companion object {
+        private val TRAILING_QUOTES = setOf('”', '’', '」', '』', '"', '\'')
+
+        /** Only MiniMax 2.8 models accept inline `(chuckle)` / `(sigh)` interjection tags reliably. */
+        fun supportsInlineEvents(modelName: String): Boolean =
+            modelName.contains("2.8", ignoreCase = true)
     }
 }
 
 internal object MiniMaxSpeechPerformanceMapper {
-    fun map(emotion: String?, instruction: String?): MiniMaxSpeechPerformance {
+    fun map(
+        emotion: String?,
+        instruction: String?,
+        bannedTags: Set<String> = ActiveVoiceDeliveryPrefs.bannedTags()
+    ): MiniMaxSpeechPerformance {
         val style = PerformanceDirector.decodeStyle(instruction)
+        val allowedEmotion = TtsDeliverySanitizer.filterTone(emotion, bannedTags)
+        val inlineEvents = PerformanceDirector.decodeEvents(instruction, bannedTags)
         var speed = 1f
         var volume = 1f
         var pitch = 0
 
-        when (emotion?.trim()) {
+        when (allowedEmotion) {
             "开心" -> { speed *= 1.04f; volume *= 1.03f; pitch += 1 }
             "悲伤" -> { speed *= 0.90f; volume *= 0.92f; pitch -= 1 }
             "愤怒" -> { speed *= 1.06f; volume *= 1.12f; pitch += 1 }
@@ -43,7 +68,8 @@ internal object MiniMaxSpeechPerformanceMapper {
             "惊讶" -> { speed *= 1.08f; volume *= 1.05f; pitch += 2 }
         }
 
-        val cue = PerformanceDirector.stripStylePrefix(instruction)
+        val rawCue = PerformanceDirector.stripStylePrefix(instruction)
+        val cue = if (rawCue.isNotBlank() && !TtsDeliverySanitizer.isTagBanned(rawCue, bannedTags)) rawCue else ""
         if (cue.containsAny("轻声", "低声", "耳语", "呢喃", "柔和", "气声")) {
             speed *= 0.94f
             volume *= 0.82f
@@ -83,7 +109,9 @@ internal object MiniMaxSpeechPerformanceMapper {
             speedMultiplier = scaledSpeed.coerceIn(0.75f, 1.25f),
             volumeMultiplier = scaledVolume.coerceIn(0.70f, 1.32f),
             pitchOffset = scaledPitch.coerceIn(-4, 4),
-            pauseSeconds = PerformanceDirector.scaleMiniMaxPause(rawPause, style)
+            pauseSeconds = PerformanceDirector.scaleMiniMaxPause(rawPause, style),
+            inlineEvents = inlineEvents,
+            bannedTags = bannedTags
         )
     }
 }

@@ -398,7 +398,7 @@ fun ReaderScreen(
     // 目录弹层默认打开「目录」页；从人物进度球进来时打开「人物」页，弹层关掉后复位。
     var contentsInitialTab by remember(bookId) { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(screenState.activeSheet) { if (screenState.activeSheet != ReaderSheet.CONTENTS) contentsInitialTab = 0 }
-    val speechActive = listenState?.isPlaying == true || selectionMediaState.isPlaying || selectionMediaState.isWorking
+    var companionSpeechActive by remember { mutableStateOf(false) }; val speechActive = listenState?.isPlaying == true || selectionMediaState.isPlaying || selectionMediaState.isWorking || companionSpeechActive
     val generatedImageVisible = selectionMediaState.imagePath != null || selectionMediaState.imageGeneration != null || selectionMediaState.isImageWorking
     val autoReadBlockedByUi = screenState.blocksAutoRead(companionPaneVisible, generatedImageVisible)
     val pageInputAllowed = screenState.allowsPageInput(contentVisible, generatedImageVisible)
@@ -767,6 +767,7 @@ fun ReaderScreen(
             )
             readerReady -> {
                 val paneEnabled = pageInputAllowed
+                val dialogueCompanion = rememberReaderDialogueCompanionBinding(bookId, state.currentChapterIndex, state.settings.pageMode, state.contentRevision, viewModel.contentController, pageInputAllowed && readerResumed, externalSpeechActive = listenState?.isPlaying == true || selectionMediaState.isPlaying || selectionMediaState.isWorking, onBeforeTapPlay = selectionMediaViewModel::stopAudio, onCompanionSpeechChanged = { companionSpeechActive = it })
                 // 同一章正文只切一次句；点击只做下标查找，「仅对白」也复用这份结果。
                 val sentenceSessions = remember(bookId, state.contentRevision) {
                     mutableMapOf<Int, Pair<String, TapSentenceSession>>()
@@ -990,6 +991,7 @@ fun ReaderScreen(
                         },
                         onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
                         onArtPlaceholderClick = onArtPlaceholderClick,
+                        dialogueCompanion = dialogueCompanion,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -1036,6 +1038,7 @@ fun ReaderScreen(
                         onBoundary = viewModel::onBoundaryHit,
                         onBlankDoubleTap = { screenState.illustrationQuickPanelVisible = true },
                         onArtPlaceholderClick = onArtPlaceholderClick,
+                        dialogueCompanion = dialogueCompanion,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

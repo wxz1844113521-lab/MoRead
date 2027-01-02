@@ -57,7 +57,9 @@ fun SegmentTuneTakeBar(
     val isAdopted = safeIndex == adoptedIndex
     val hasPrev = safeIndex > 0
     val hasNext = safeIndex < takes.lastIndex
-    val directionSummary = take.instruction.trim().ifBlank { stringResource(R.string.sw3_take_no_direction) }
+    val directionSummary = com.mozhi.reader.ai.audiobook.PerformanceDirector
+        .stripStylePrefix(take.instruction)
+        .ifBlank { stringResource(R.string.sw3_take_no_direction) }
 
     Surface(
         shape = RoundedCornerShape(14.dp),

@@ -48,6 +48,13 @@ class AiMediaGenerationService @Inject constructor(
     private val sharedSpeechGenerations =
         SharedGenerationRegistry<String, CachedSpeech>(applicationScope)
     private val automaticRotation = SharedImageChannelRotation.instance
+
+    @Inject lateinit var theaterSettingsStore: com.mozhi.reader.core.speech.TheaterSettingsStore
+    private suspend fun syncTheaterPrefs() {
+        if (::theaterSettingsStore.isInitialized) theaterSettingsStore.current().also {
+            com.mozhi.reader.core.speech.ActiveNarrationStyle.current = it.narrationStyle
+        }
+    }
     internal suspend fun currentDispatchSettings() = imageApiSettings.currentGenerationDispatchSettings()
     internal suspend fun currentImageConcurrency() = executionSettings.current().imageConcurrency
     internal fun imageSettingsStore() = imageApiSettings
@@ -373,6 +380,7 @@ class AiMediaGenerationService @Inject constructor(
     ): CachedSpeech {
         val cleanText = text.trim().take(MAX_SPEECH_CHARS)
         require(cleanText.isNotEmpty()) { "朗读文本不能为空" }
+        syncTheaterPrefs()
         val resolved = clientFactory.mediaForRole(ModelRole.TTS)
         val key = speechCacheKey(
             resolved = resolved,
@@ -394,7 +402,7 @@ class AiMediaGenerationService @Inject constructor(
                     it.setLastModified(System.currentTimeMillis())
                     return@withContext CachedSpeech(
                         it.absolutePath,
-                        mediaTypeForExtension(it.extension),
+                        SpeechCacheKey.mediaTypeForExtension(it.extension),
                         true
                     )
                 }
@@ -420,7 +428,7 @@ class AiMediaGenerationService @Inject constructor(
                 require(generated.bytes.size <= MAX_MEDIA_BYTES) { "生成语音超过 30 MB，已取消缓存" }
                 withContext(Dispatchers.IO) {
                     val directory = speechCache.directoryFor(bookId)
-                    val output = File(directory, "$key.${audioExtension(generated.mediaType, format)}")
+                    val output = File(directory, "$key.${SpeechCacheKey.audioExtension(generated.mediaType, format)}")
                     output.writeBytes(generated.bytes)
                     // 淘汰按全局容量而不是每本书的文件数：听一章长篇就能把文件名额用光，
                     // 而「60 个文件」到底占多少空间用户也无从判断。
@@ -445,6 +453,7 @@ class AiMediaGenerationService @Inject constructor(
     ): CachedSpeech? {
         val cleanText = text.trim().take(MAX_SPEECH_CHARS)
         if (cleanText.isEmpty()) return null
+        syncTheaterPrefs()
         val resolved = clientFactory.mediaForRole(ModelRole.TTS)
         val key = speechCacheKey(
             resolved = resolved,
@@ -461,7 +470,7 @@ class AiMediaGenerationService @Inject constructor(
             speechCache.directoryFor(bookId)
                 .listFiles()
                 ?.firstOrNull { it.nameWithoutExtension == key }
-                ?.let { CachedSpeech(it.absolutePath, mediaTypeForExtension(it.extension), true) }
+                ?.let { CachedSpeech(it.absolutePath, SpeechCacheKey.mediaTypeForExtension(it.extension), true) }
         }
     }
 
@@ -473,22 +482,6 @@ class AiMediaGenerationService @Inject constructor(
         resolved.model.id, resolved.model.modelName, resolved.model.extraJson,
         text, voiceId, speed, volume, pitch, format, emotion, instruction
     )
-
-    private fun audioExtension(mediaType: String?, requested: String?): String = when {
-        mediaType?.contains("ogg", true) == true || mediaType?.contains("opus", true) == true -> "ogg"
-        mediaType?.contains("wav", true) == true || requested == "wav" -> "wav"
-        mediaType?.contains("flac", true) == true || requested == "flac" -> "flac"
-        mediaType?.contains("aac", true) == true || requested == "aac" -> "aac"
-        else -> "mp3"
-    }
-
-    private fun mediaTypeForExtension(extension: String): String = when (extension.lowercase()) {
-        "ogg", "opus" -> "audio/ogg"
-        "wav" -> "audio/wav"
-        "flac" -> "audio/flac"
-        "aac" -> "audio/aac"
-        else -> "audio/mpeg"
-    }
 
     private companion object {
         const val MAX_SPEECH_CHARS = 8_000

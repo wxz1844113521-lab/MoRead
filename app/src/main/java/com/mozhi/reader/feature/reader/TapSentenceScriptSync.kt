@@ -31,9 +31,17 @@ internal suspend fun syncTapTuneToScriptSegment(
             ).trim()
             raw == needle || (needle.length >= 4 && raw.contains(needle))
         } ?: return
+        val existingEvents = com.mozhi.reader.ai.audiobook.InlineVoiceEventCodec.decode(matched.instruction)
+        val editedEvents = com.mozhi.reader.ai.audiobook.InlineVoiceEventCodec.decode(instruction)
+        val cleanCue = com.mozhi.reader.ai.audiobook.PerformanceDirector.stripStylePrefix(instruction)
+            .takeIf(String::isNotEmpty)
+        val preservedInstruction = com.mozhi.reader.ai.audiobook.InlineVoiceEventCodec.encode(
+            cleanCue,
+            editedEvents.ifEmpty { existingEvents }
+        )
         val next = matched.copy(
             roleId = roleId ?: matched.roleId,
-            instruction = instruction,
+            instruction = preservedInstruction,
             audioPath = newAudioPath ?: matched.audioPath
         )
         if (newAudioPath != null) audiobookRepository.updateProducedSegment(next)

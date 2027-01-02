@@ -1,5 +1,8 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.ai.audiobook.PerformanceDirector
+import com.mozhi.reader.ai.audiobook.TtsDeliverySanitizer
+
 enum class TtsEmotionDialect { MINIMAX, GMI, OPENAI, MIMO, AZURE }
 
 data class EmotionDialectValue(
@@ -32,26 +35,27 @@ object EmotionDialectMapper {
         instruction: String?,
         dialect: TtsEmotionDialect
     ): EmotionDialectValue? {
-        val normalized = emotion?.trim().orEmpty()
-        val freeform = instruction?.trim().orEmpty()
+        val normalized = TtsDeliverySanitizer.filterTone(emotion).orEmpty()
+        val rawCue = PerformanceDirector.stripStylePrefix(instruction)
+        val freeform = if (rawCue.isNotBlank() && !TtsDeliverySanitizer.isTagBanned(rawCue)) rawCue else ""
         return when (dialect) {
-            TtsEmotionDialect.MINIMAX -> EmotionDialectValue(
-                "emotion",
-                miniMax[normalized] ?: "neutral"
-            )
-            TtsEmotionDialect.GMI -> EmotionDialectValue(
-                "emotion",
-                miniMax[normalized] ?: "auto"
-            )
+            TtsEmotionDialect.MINIMAX -> {
+                val mapped = miniMax[normalized]?.takeUnless { TtsDeliverySanitizer.isTagBanned(it) } ?: "neutral"
+                EmotionDialectValue("emotion", mapped)
+            }
+            TtsEmotionDialect.GMI -> {
+                val mapped = miniMax[normalized]?.takeUnless { TtsDeliverySanitizer.isTagBanned(it) } ?: "auto"
+                EmotionDialectValue("emotion", mapped)
+            }
             TtsEmotionDialect.OPENAI -> (freeform.ifBlank {
                 normalized.takeIf(String::isNotBlank)?.let { "请用${it}的语气朗读。" }.orEmpty()
             }).takeIf(String::isNotBlank)?.let { EmotionDialectValue("instructions", it) }
             TtsEmotionDialect.MIMO -> (freeform.ifBlank { normalized })
                 .takeIf(String::isNotBlank)?.let { EmotionDialectValue("voice_prompt", it) }
-            TtsEmotionDialect.AZURE -> EmotionDialectValue(
-                "style",
-                azure[normalized] ?: "general"
-            )
+            TtsEmotionDialect.AZURE -> {
+                val mapped = azure[normalized]?.takeUnless { TtsDeliverySanitizer.isTagBanned(it) } ?: "general"
+                EmotionDialectValue("style", mapped)
+            }
         }
     }
 }

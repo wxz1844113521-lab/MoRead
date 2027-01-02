@@ -97,7 +97,9 @@ class SystemTtsSpeaker @Inject constructor(
             if (!configure(instance, settings)) return@withLock false
             val maxChunk = TextToSpeech.getMaxSpeechInputLength().coerceIn(1, 3_500)
             val chunks = utterances.flatMapIndexed { index, text ->
-                TtsPlaybackGuard.chunkPreservingSurrogates(text, maxChunk).map { index to it }
+                val clean = stripDirectionMetadata(text)
+                if (clean.isEmpty()) emptyList()
+                else TtsPlaybackGuard.chunkPreservingSurrogates(clean, maxChunk).map { index to it }
             }
             if (chunks.isEmpty()) return@withLock true
             val prefix = UUID.randomUUID().toString() + ":"
@@ -180,4 +182,16 @@ class SystemTtsSpeaker @Inject constructor(
         }
     }
 
+    companion object {
+        private val DIRECTION_METADATA_REGEX = Regex("\\s*(?:\\[style:(?:NATURAL|THEATER)]|\\[events:[^\\]]*])\\s*", RegexOption.IGNORE_CASE)
+        private val MULTI_SPACE_REGEX = Regex("[ \\t]{2,}")
+
+        /** Defense-in-depth guard so `[style:...]` or `[events:...]` metadata is never spoken aloud. */
+        fun stripDirectionMetadata(text: String): String =
+            text.replace(DIRECTION_METADATA_REGEX) { match ->
+                if (match.range.first == 0 || match.range.last == text.lastIndex) ""
+                else if (match.value.first().isWhitespace() || match.value.last().isWhitespace()) " "
+                else ""
+            }.replace(MULTI_SPACE_REGEX, " ").trim()
+    }
 }

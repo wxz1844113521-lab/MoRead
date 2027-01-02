@@ -41,26 +41,53 @@ internal object SpeechCacheKey {
         pitch: Int?,
         format: String?,
         emotion: String?,
-        instruction: String?
-    ): String = MessageDigest.getInstance("SHA-256")
-        .digest(
-            listOf(
-                providerId,
-                providerBaseUrl,
-                providerExtraJson,
-                modelId,
-                modelName,
-                modelExtraJson,
-                text,
-                voiceId.orEmpty(),
-                speed,
-                volume,
-                pitch,
-                format.orEmpty(),
-                emotion.orEmpty(),
-                instruction.orEmpty()
-            ).joinToString("\u0000").toByteArray()
-        )
-        .joinToString("") { "%02x".format(it) }
+        instruction: String?,
+        deliverySignature: String = deliverySignatureFor(providerBaseUrl, modelName)
+    ): String {
+        val parts = buildList {
+            add(providerId)
+            add(providerBaseUrl)
+            add(providerExtraJson)
+            add(modelId)
+            add(modelName)
+            add(modelExtraJson)
+            add(text)
+            add(voiceId.orEmpty())
+            add(speed)
+            add(volume)
+            add(pitch)
+            add(format.orEmpty())
+            add(emotion.orEmpty())
+            add(instruction.orEmpty())
+            if (deliverySignature.isNotEmpty()) add(deliverySignature)
+        }
+        return MessageDigest.getInstance("SHA-256")
+            .digest(parts.joinToString("\u0000").toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    fun deliverySignatureFor(providerBaseUrl: String, modelName: String): String {
+        val lower = modelName.trim().lowercase().substringAfterLast('/')
+        val isFish = providerBaseUrl.contains("fish.audio", ignoreCase = true) ||
+            lower.startsWith("drama-3") || lower.startsWith("s3") || lower.startsWith("s2") ||
+            lower == "s1" || lower.startsWith("fish-speech")
+        return com.mozhi.reader.ai.audiobook.ActiveVoiceDeliveryPrefs.cacheSignature(isFish)
+    }
+
+    fun audioExtension(mediaType: String?, requested: String?): String = when {
+        mediaType?.contains("ogg", true) == true || mediaType?.contains("opus", true) == true -> "ogg"
+        mediaType?.contains("wav", true) == true || requested == "wav" -> "wav"
+        mediaType?.contains("flac", true) == true || requested == "flac" -> "flac"
+        mediaType?.contains("aac", true) == true || requested == "aac" -> "aac"
+        else -> "mp3"
+    }
+
+    fun mediaTypeForExtension(extension: String): String = when (extension.lowercase()) {
+        "ogg", "opus" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        "flac" -> "audio/flac"
+        "aac" -> "audio/aac"
+        else -> "audio/mpeg"
+    }
 }
 

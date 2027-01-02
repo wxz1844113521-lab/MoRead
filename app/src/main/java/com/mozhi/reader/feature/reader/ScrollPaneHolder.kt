@@ -98,8 +98,8 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
     private var lastSyncedOffset = -1
 
     val viewportHeight: Float get() = style?.contentHeight ?: 1f
-    private val contentTop: Float get() = style?.contentTop ?: 0f
-    private val contentBottom: Float get() = style?.contentBottom ?: viewHeight.toFloat()
+    val contentTop: Float get() = style?.contentTop ?: 0f
+    val contentBottom: Float get() = style?.contentBottom ?: viewHeight.toFloat()
     private val placeholderHeight: Float get() = style?.contentHeight ?: 1f
 
     fun setViewport(width: Int, height: Int): Boolean {
@@ -321,6 +321,9 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
 
     // ---- 命中与几何 ----
 
+    fun visibleChapterIndices(): List<Int> = visibleBlocks().map(ChapterBlock::chapterIndex)
+    fun isAtScrollBottom(): Boolean = controller.chapterIndex >= controller.chapterCount - 1 &&
+        stripFor(controller.chapterIndex)?.let { anchorY >= it.maxAnchor(viewportHeight) - 2f } == true
     private fun visibleBlocks(): List<ChapterBlock> {
         val blocks = ArrayList<ChapterBlock>(3)
         var chapter = controller.chapterIndex
@@ -375,6 +378,10 @@ internal class ScrollPaneHolder(private val controller: ReaderContentController)
         return hit.chapterIndex to hit.page.charOffsetOf(pos)
     }
 
+    fun visibleViewportPages(chapterIndex: Int): List<VisibleScrollPage> = visibleBlocks().firstOrNull { it.chapterIndex == chapterIndex }?.let { block ->
+        val strip = block.strip ?: return emptyList(); val pad = style?.paddingLeft ?: return emptyList()
+        strip.chapter.pages.mapIndexedNotNull { i, p -> val top = contentTop + block.originY + strip.pageTops[i]; val end = top + (if (i + 1 < strip.pageTops.size) strip.pageTops[i + 1] - strip.pageTops[i] else strip.totalHeight - strip.pageTops[i]); if (top >= contentBottom || end <= contentTop) null else VisibleScrollPage(i, p, Offset(pad, top)) }
+    }.orEmpty()
     fun visiblePages(chapterIndex: Int): List<VisibleScrollPage> {
         val currentStyle = style ?: return emptyList()
         val block = visibleBlocks().firstOrNull { it.chapterIndex == chapterIndex } ?: return emptyList()

@@ -158,7 +158,7 @@ class ListenEngine @Inject constructor(
     private var prefetchJob: Job? = null
     private var progressPersistJob: Job? = null
     private var sleepTimerJob: Job? = null
-    private var player: MediaPlayer? = null
+    private var player: MediaPlayer? = null; private val voiceEffects = com.mozhi.reader.core.speech.VoiceAudioEffectBinder()
 
     @Volatile
     private var pendingSeek: PendingSeek? = null
@@ -384,7 +384,7 @@ class ListenEngine @Inject constructor(
             val body = libraryRepository.readChapterText(bookId, chapter)
             // 每章开头重读一次设置：切引擎/换音色/切换演播风格在下一章/新合成句生效。
             settings = ttsSettingsStore.current()
-            ActiveNarrationStyle.current = theaterSettingsStore.current().narrationStyle
+            theaterSettingsStore.current().let { ActiveNarrationStyle.current = it.narrationStyle; com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(it) }
             ambientController.onChapterEntered(chapter.title, body)
             ambientController.updatePlaybackContext(active = true, speaking = !paused.value, paused = paused.value)
             configureAudioFocus(settings.allowAudioMixing)
@@ -770,7 +770,7 @@ class ListenEngine @Inject constructor(
                     emotion = utterance.emotion,
                     instruction = PerformanceDirector.encodeWithStyle(
                         utterance.instruction,
-                        theaterSettingsStore.current().narrationStyle.also { ActiveNarrationStyle.current = it }
+                        theaterSettingsStore.current().also { ActiveNarrationStyle.current = it.narrationStyle; com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(it) }.narrationStyle
                     )
                 )
             } catch (error: Throwable) {
@@ -837,27 +837,28 @@ class ListenEngine @Inject constructor(
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         )
         mediaPlayer.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-        mediaPlayer.setOnPreparedListener { it.start() }
+        var attachedSession = 0
+        mediaPlayer.setOnPreparedListener { mp -> if (player !== mp || !continuation.isActive) mp.runCatching { release() } else { attachedSession = mp.audioSessionId; voiceEffects.attach(attachedSession); mp.start() } }
         mediaPlayer.setOnCompletionListener {
-            it.release()
+            voiceEffects.release(attachedSession); it.release()
             if (player === it) player = null
             if (continuation.isActive) continuation.resume(Unit)
         }
         mediaPlayer.setOnErrorListener { failed, _, _ ->
-            failed.release()
+            voiceEffects.release(attachedSession); failed.release()
             if (player === failed) player = null
             if (continuation.isActive) continuation.resumeWithException(IllegalStateException("无法播放合成语音"))
             true
         }
         continuation.invokeOnCancellation {
-            mediaPlayer.runCatching { release() }
+            voiceEffects.release(attachedSession); mediaPlayer.runCatching { release() }
             if (player === mediaPlayer) player = null
         }
         try {
             mediaPlayer.setDataSource(path)
             mediaPlayer.prepareAsync()
         } catch (error: Throwable) {
-            mediaPlayer.runCatching { release() }
+            voiceEffects.release(attachedSession); mediaPlayer.runCatching { release() }
             if (player === mediaPlayer) player = null
             if (continuation.isActive) continuation.resumeWithException(error)
         }
@@ -927,7 +928,7 @@ class ListenEngine @Inject constructor(
         utteranceJob?.cancel()
         utteranceJob = null
         systemTtsSpeaker.stop()
-        player?.runCatching { release() }
+        voiceEffects.release(); player?.runCatching { release() }
         player = null
         releaseWakeLock()
         wakeLock = null

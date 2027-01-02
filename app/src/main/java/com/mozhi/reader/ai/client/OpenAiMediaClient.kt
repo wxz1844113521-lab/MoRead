@@ -1,4 +1,5 @@
 package com.mozhi.reader.ai.client
+import com.mozhi.reader.ai.audiobook.PerformanceDirector
 import com.mozhi.reader.core.database.entity.AiModelEntity
 import com.mozhi.reader.core.database.entity.AiProviderAdapter
 import com.mozhi.reader.core.database.entity.AiProviderEntity
@@ -322,11 +323,12 @@ class OpenAiMediaClient(
         emotion: String? = null,
         instruction: String? = null
     ): SynthesizedSpeech {
-        require(text.isNotBlank()) { "朗读文本不能为空" }
+        val cleanInput = PerformanceDirector.sanitizeSpokenText(text)
+        require(cleanInput.isNotBlank()) { "朗读文本不能为空" }
         if (ttsProvider == TtsApiProvider.ELEVENLABS ||
             (ttsProvider == null && provider.baseUrl.toHttpUrlOrNull()?.host == "api.elevenlabs.io")) {
             return ElevenLabsTtsClient(provider, model, apiKey, httpClient)
-                .synthesizeSpeech(text, voice, responseFormat, speed)
+                .synthesizeSpeech(text, voice, responseFormat, speed, emotion, instruction)
         }
         if (ttsProvider == TtsApiProvider.XIAOMI_MIMO ||
             (ttsProvider == null && (provider.baseUrl.toHttpUrlOrNull()?.host == "api.xiaomimimo.com" ||
@@ -351,7 +353,7 @@ class OpenAiMediaClient(
         } else {
             val fields = overrides.body.toMutableMap()
             fields["model"] = JsonPrimitive(model.modelName)
-            fields["input"] = JsonPrimitive(text)
+            fields["input"] = JsonPrimitive(PerformanceDirector.sanitizeSpokenText(text))
             if (voice != null || "voice" !in fields) {
                 fields["voice"] = JsonPrimitive(voice?.trim()?.ifBlank { "alloy" } ?: "alloy")
             }
@@ -385,7 +387,15 @@ class OpenAiMediaClient(
             ?: defaultPayload["format"]?.jsonPrimitive?.contentOrNull
             ?: "mp3"
         val payloadFields = defaultPayload.toMutableMap().apply {
-            put("text", JsonPrimitive(performance.applyToText(text)))
+            put(
+                "text",
+                JsonPrimitive(
+                    performance.applyToText(
+                        text,
+                        supportsInlineEvents = MiniMaxSpeechPerformance.supportsInlineEvents(model.modelName)
+                    )
+                )
+            )
             if (voice != null || "voice_id" !in this) {
                 put(
                     "voice_id",
@@ -626,7 +636,15 @@ class OpenAiMediaClient(
                 "response_format"
             ).forEach(::remove)
             put("model", JsonPrimitive(model.modelName))
-            put("text", JsonPrimitive(performance.applyToText(text)))
+            put(
+                "text",
+                JsonPrimitive(
+                    performance.applyToText(
+                        text,
+                        supportsInlineEvents = MiniMaxSpeechPerformance.supportsInlineEvents(model.modelName)
+                    )
+                )
+            )
             put("stream", JsonPrimitive(false))
             put("voice_setting", JsonObject(voiceFields))
             put("audio_setting", JsonObject(audioFields))

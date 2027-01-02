@@ -204,6 +204,7 @@ fun ListenPlayerScreen(
     var showSpeed by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
     var showAmbient by remember { mutableStateOf(false) }
+    var showVoiceTone by remember { mutableStateOf(false) }
     var sliderValue by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     LaunchedEffect(current?.chapterProgress, dragging) {
@@ -435,12 +436,13 @@ fun ListenPlayerScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                // ── 演播风格双态切换（自然 / 剧场）+ 本地氛围音轨单行入口
+                // ── 演播风格双态切换（自然 / 剧场）+ 人声听感 + 本地氛围音轨单行入口
                 TheaterListenBottomRows(
                     settings = theaterSettings,
                     activeAmbientScene = activeAmbientScene,
                     onStyleChange = theaterViewModel::setNarrationStyle,
-                    onOpenAmbient = { showAmbient = true }
+                    onOpenAmbient = { showAmbient = true },
+                    onOpenVoiceTone = { showVoiceTone = true }
                 )
 
                 Spacer(Modifier.height(8.dp))
@@ -517,6 +519,15 @@ fun ListenPlayerScreen(
                 }
             )
         }
+    }
+    if (showVoiceTone) {
+        TheaterVoiceEnhancementSheet(
+            settings = theaterSettings,
+            onDismiss = { showVoiceTone = false },
+            onSelectProfile = theaterViewModel::setVoiceProfile,
+            onToggleLoudnessLeveling = theaterViewModel::setVoiceLoudnessLeveling,
+            onSaveTagBlocklist = theaterViewModel::setTtsTagBlocklist
+        )
     }
     if (showAmbient) {
         val context = androidx.compose.ui.platform.LocalContext.current

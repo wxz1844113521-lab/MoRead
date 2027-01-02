@@ -60,13 +60,14 @@ internal class FishTtsClient(
 
     private fun styledText(text: String, emotion: String?, instruction: String?): String {
         val cleanText = PerformanceDirector.sanitizeSpokenText(text)
-        val legacy = model.modelName.equals("s1", true) || model.modelName.startsWith("speech-", true)
-        val tags = PerformanceDirector.toFishTags(emotion, instruction, legacy, EMOTIONS)
-        if (tags.isEmpty()) return cleanText
-        return tags.joinToString("") { tag ->
-            val clean = tag.replace(Regex("[\\[\\]()]"), " ").trim()
-            if (legacy) "($clean)" else "[$clean]"
-        } + cleanText
+        require(cleanText.isNotBlank()) { "朗读文本不能为空" }
+        return PerformanceDirector.toFishStyledText(
+            text = cleanText,
+            modelName = model.modelName,
+            emotion = emotion,
+            instruction = instruction,
+            emotionMap = EMOTIONS
+        )
     }
 
     private companion object {

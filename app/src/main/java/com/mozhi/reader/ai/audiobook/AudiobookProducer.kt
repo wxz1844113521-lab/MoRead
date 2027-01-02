@@ -51,8 +51,9 @@ class AudiobookProducer @Inject constructor(
         val roles = audiobookRepository.getRoles(bookId).associateBy(AudiobookRoleEntity::id)
         val rules = readerSettingsRepository.settings.first().textReplacementRules
         val settings = ttsSettingsStore.current()
-        val narrationStyle = theaterSettingsStore.current().narrationStyle
-        com.mozhi.reader.core.speech.ActiveNarrationStyle.current = narrationStyle
+        val theaterSettings = theaterSettingsStore.current()
+        com.mozhi.reader.core.speech.ActiveNarrationStyle.current = theaterSettings.narrationStyle
+        com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(theaterSettings)
         val selected = chapterIndices.distinct().sorted().mapNotNull(chapterMap::get)
         val totalAiSegments = selected.sumOf { chapter ->
             audiobookRepository.getSegments(bookId, chapter.chapterIndex)
@@ -191,6 +192,9 @@ class AudiobookProducer @Inject constructor(
         var lastError: Throwable? = null
         for (attempt in 0..retryCount.coerceIn(0, 5)) {
             try {
+                val latestTheater = theaterSettingsStore.current()
+                com.mozhi.reader.core.speech.ActiveNarrationStyle.current = latestTheater.narrationStyle
+                com.mozhi.reader.core.speech.ActiveTheaterVoicePrefs.syncFrom(latestTheater)
                 return mediaService.synthesizeSpeech(
                     bookId = bookId,
                     text = text,
@@ -199,7 +203,7 @@ class AudiobookProducer @Inject constructor(
                     volume = volume.takeIf { it != 1f },
                     pitch = pitch.takeIf { it != 0 },
                     emotion = segment.emotion,
-                    instruction = PerformanceDirector.encodeWithStyle(segment.instruction)
+                    instruction = PerformanceDirector.encodeWithStyle(segment.instruction, latestTheater.narrationStyle)
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
