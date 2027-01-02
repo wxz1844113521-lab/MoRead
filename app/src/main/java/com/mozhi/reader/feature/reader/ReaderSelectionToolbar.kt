@@ -5,6 +5,7 @@ import com.mozhi.reader.R
 import androidx.compose.ui.res.stringResource
 import com.mozhi.reader.core.datastore.SelectionToolbarItems
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,9 +14,12 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -42,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.IntOffset
@@ -91,45 +96,57 @@ internal fun BoxScope.SelectionToolbar(
         }
     )
     androidx.activity.compose.BackHandler(onBack = onDismiss)
+    val scrollState = rememberScrollState()
     Surface(
         modifier = Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth(0.96f)
             .offset { IntOffset(0, topPx) }
             .testTag("reader-selection-toolbar"),
-        shape = RoundedCornerShape(17.dp),
+        shape = RoundedCornerShape(16.dp),
         color = palette.glassStrong,
         contentColor = palette.onBackground,
         border = BorderStroke(1.dp, palette.glassBorder),
         shadowElevation = 0.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            primary.forEach { id ->
-                SelectionToolItem(selectionToolIcon(id), selectionToolLabel(id),
-                    if (id == SelectionToolbarItems.COPY) palette.onBackground else palette.accent, palette, actions.getValue(id))
-            }
-            if (overflow.isNotEmpty()) Box {
-                SelectionToolItem(Icons.Outlined.MoreHoriz, stringResource(R.string.selection_more), palette.muted, palette) { moreOpen = true }
-                com.mozhi.reader.ui.components.MoReadDropdownMenu(
-                    expanded = moreOpen,
-                    onDismissRequest = { moreOpen = false },
-                    containerColor = palette.glassStrong,
-                    contentColor = palette.onBackground,
-                    borderColor = palette.glassBorder,
-                    minWidth = 180.dp,
-                    maxWidth = 240.dp
-                ) {
-                    overflow.forEach { id ->
-                        com.mozhi.reader.ui.components.MoReadMenuItem(text = selectionToolLabel(id), icon = selectionToolIcon(id),
-                            onClick = { moreOpen = false; actions.getValue(id)() })
+        Box(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                primary.forEach { id ->
+                    SelectionToolItem(selectionToolIcon(id), selectionToolLabel(id),
+                        if (id == SelectionToolbarItems.COPY) palette.onBackground else palette.accent, palette, actions.getValue(id))
+                }
+                if (overflow.isNotEmpty()) Box {
+                    SelectionToolItem(Icons.Outlined.MoreHoriz, stringResource(R.string.selection_more), palette.muted, palette) { moreOpen = true }
+                    com.mozhi.reader.ui.components.MoReadDropdownMenu(
+                        expanded = moreOpen,
+                        onDismissRequest = { moreOpen = false },
+                        containerColor = palette.glassStrong,
+                        contentColor = palette.onBackground,
+                        borderColor = palette.glassBorder,
+                        minWidth = 180.dp,
+                        maxWidth = 240.dp
+                    ) {
+                        overflow.forEach { id ->
+                            com.mozhi.reader.ui.components.MoReadMenuItem(text = selectionToolLabel(id), icon = selectionToolIcon(id),
+                                onClick = { moreOpen = false; actions.getValue(id)() })
+                        }
                     }
                 }
+            }
+            if (scrollState.canScrollForward) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(24.dp)
+                        .height(52.dp)
+                        .background(Brush.horizontalGradient(listOf(Color.Transparent, palette.glassStrong)))
+                )
             }
         }
     }
@@ -175,11 +192,12 @@ private fun SelectionToolItem(
 ) {
     Column(
         modifier = Modifier
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon(
             imageVector = icon,

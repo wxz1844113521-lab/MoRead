@@ -72,4 +72,10 @@ class WindowLayoutTest {
         assertEquals(5, MoReadLayoutPolicy.galleryColumnCount(MoReadWindowSizeTier.LARGE))
         assertEquals(6, MoReadLayoutPolicy.galleryColumnCount(MoReadWindowSizeTier.EXTRA_LARGE))
     }
+
+    @Test
+    fun tabletSettingsIncludesImageGenDestination() {
+        assertEquals(SettingsDestination.IMAGE_GEN, settingsDestination("image-gen-settings"))
+        assertTrue(SettingsDestination.entries.contains(SettingsDestination.IMAGE_GEN))
+    }
 }

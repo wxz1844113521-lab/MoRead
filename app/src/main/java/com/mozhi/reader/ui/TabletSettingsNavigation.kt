@@ -44,6 +44,7 @@ internal enum class SettingsDestination(
     VOCABULARY("settings-vocabulary", R.string.settings_vocabulary, Icons.Outlined.Bookmarks, R.string.settings_section_reading),
     SERVICES("ai-services", R.string.settings_ai_services, Icons.Outlined.Hub, R.string.settings_section_ai),
     COMPANION("settings-ai", R.string.settings_companion, Icons.Outlined.AutoAwesome, R.string.settings_section_ai),
+    IMAGE_GEN("image-gen-settings", R.string.v132_image_gen_settings_title, Icons.Outlined.Brush, R.string.settings_section_ai),
     BACKUP("backup-settings", R.string.settings_backup, Icons.Outlined.CloudSync, R.string.settings_group_data_app),
     STORAGE("settings-data", R.string.settings_storage, Icons.Outlined.Storage, R.string.settings_group_data_app),
     ABOUT("settings-about", R.string.settings_about, Icons.Outlined.Info, R.string.settings_group_data_app)
@@ -59,6 +60,7 @@ internal fun settingsDestination(route: String?): SettingsDestination? = when (r
     "settings-ai", "annotation-limits", "annotation-prompts", "web-search-settings",
     "global-presets", "user-masks",
     "settings-chat-display", "settings-proactive", "settings-memory" -> SettingsDestination.COMPANION
+    "image-gen-settings" -> SettingsDestination.IMAGE_GEN
     "backup-settings" -> SettingsDestination.BACKUP
     "settings-data" -> SettingsDestination.STORAGE
     "settings-about", "api-log" -> SettingsDestination.ABOUT
@@ -122,11 +124,11 @@ internal fun TabletSettingsSidebar(
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.sidebar_library))
         }
-        Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 20.dp))
+        Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 20.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             SettingsDestination.entries.groupBy { it.groupRes }.forEach { (group, destinations) ->
                 Text(stringResource(group), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp, top = 18.dp, bottom = 10.dp))
+                    modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp))
                 destinations.forEach { destination ->
                     val active = destination == selected
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))

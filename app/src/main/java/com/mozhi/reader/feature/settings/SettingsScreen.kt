@@ -222,28 +222,26 @@ fun AiAndCompanionSettingsScreen(
     onOpenCompanion: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    // 一级只放入口与一行状态摘要；开关都收进二级页，第一次打开不必读完二十行。
+    // 一级只放入口与一行状态摘要；高频伴读入口置顶，不再重复首页已有的「AI 服务」。
     MoReadSecondaryPage(title = stringResource(R.string.settings_ai_companion_title), onBack = onBack) {
         item {
-            MoReadSection(title = stringResource(R.string.settings_ai_services), icon = Icons.Outlined.AutoAwesome, tone = SemanticSlot.AI) {
-                MoReadRow(icon = Icons.Outlined.Hub, title = stringResource(R.string.settings_ai_services), subtitle = aiServiceSummary(state.providers.size, state.models.size), onClick = onOpenAiServices)
+            MoReadSection(title = stringResource(R.string.settings_section_companion_behavior), icon = Icons.Outlined.Psychology, tone = SemanticSlot.READING) {
+                MoReadRow(icon = Icons.Outlined.AutoAwesome, title = stringResource(R.string.nav_companion), subtitle = stringResource(R.string.settings_companion_summary), onClick = onOpenCompanion)
                 MoReadRowDivider()
+                MoReadRow(icon = Icons.Outlined.ChatBubbleOutline, title = stringResource(R.string.settings_chat_display), subtitle = stringResource(R.string.settings_chat_display_summary), onClick = onOpenChatDisplay)
+                MoReadRowDivider()
+                MoReadRow(icon = Icons.Outlined.Bolt, title = stringResource(R.string.settings_section_proactive), subtitle = proactiveSummary(state), onClick = onOpenProactive)
+                MoReadRowDivider()
+                MoReadRow(icon = Icons.Outlined.Bookmarks, title = stringResource(R.string.settings_section_memory), subtitle = memorySummary(state), onClick = onOpenMemory)
+            }
+        }
+        item {
+            MoReadSection(title = stringResource(R.string.settings_ai_services), icon = Icons.Outlined.AutoAwesome, tone = SemanticSlot.AI) {
                 MoReadRow(icon = Icons.Outlined.Language, title = stringResource(R.string.settings_web_search), subtitle = stringResource(R.string.settings_web_search_summary), onClick = onOpenWebSearch)
                 MoReadRowDivider()
                 MoReadRow(icon = Icons.Outlined.Tune, title = stringResource(R.string.settings_global_presets), subtitle = stringResource(R.string.settings_global_presets_summary), onClick = onOpenGlobalPresets)
                 MoReadRowDivider()
                 MoReadRow(icon = Icons.Outlined.PersonOutline, title = stringResource(R.string.settings_user_masks), subtitle = stringResource(R.string.settings_user_masks_summary), onClick = onOpenUserMasks)
-            }
-        }
-        item {
-            MoReadSection(title = stringResource(R.string.settings_section_companion_behavior), icon = Icons.Outlined.Psychology, tone = SemanticSlot.READING) {
-                MoReadRow(icon = Icons.Outlined.ChatBubbleOutline, title = stringResource(R.string.settings_chat_display), subtitle = stringResource(R.string.settings_chat_display_summary), onClick = onOpenChatDisplay)
-                MoReadRowDivider()
-                MoReadRow(icon = Icons.Outlined.AutoAwesome, title = stringResource(R.string.nav_companion), subtitle = stringResource(R.string.settings_companion_summary), onClick = onOpenCompanion)
-                MoReadRowDivider()
-                MoReadRow(icon = Icons.Outlined.Bolt, title = stringResource(R.string.settings_section_proactive), subtitle = proactiveSummary(state), onClick = onOpenProactive)
-                MoReadRowDivider()
-                MoReadRow(icon = Icons.Outlined.Bookmarks, title = stringResource(R.string.settings_section_memory), subtitle = memorySummary(state), onClick = onOpenMemory)
             }
         }
     }

@@ -175,7 +175,7 @@ internal fun DetailTopBar(
     onPickTags: () -> Unit,
     groupName: String,
     tagCount: Int,
-    onBookmarks: () -> Unit
+    onBookmarks: () -> Unit = {}
 ) {
     var editMenu by remember { mutableStateOf(false) }
     Row(
@@ -234,11 +234,6 @@ internal fun DetailTopBar(
                         trailingText = if (tagCount == 0) "未设置" else "$tagCount 个",
                         onClick = { editMenu = false; onPickTags() }
                     )
-                }
-            }
-            FrostedSurface(shape = CircleShape, shadowElevation = 6.dp) {
-                IconButton(onClick = onBookmarks) {
-                    Icon(Icons.Outlined.Bookmarks, contentDescription = "书签")
                 }
             }
         }

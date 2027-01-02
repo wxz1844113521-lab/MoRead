@@ -53,11 +53,11 @@ internal fun MoReadTabletSidebar(
         .width(MoReadLayoutPolicy.TabletSidebarWidthDp.dp).fillMaxHeight().testTag("tablet-sidebar")) {
         Column(Modifier.windowInsetsPadding(stableNavigationInsets().only(WindowInsetsSides.Vertical))
             .padding(horizontal = 16.dp)) {
-            Column(Modifier.padding(start = 12.dp, top = 30.dp, bottom = 30.dp)) {
+            Column(Modifier.padding(start = 12.dp, top = 32.dp, bottom = 32.dp)) {
                 Text("MoRead", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
                     fontSize = 29.sp, color = colors.onSurface)
                 Text(stringResource(R.string.sidebar_tagline), style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 5.dp))
+                    color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("tablet-sidebar-scroll")) {
                 listOf(RootDestination.Bookshelf, RootDestination.Stats).forEach { destination ->
@@ -72,7 +72,7 @@ internal fun MoReadTabletSidebar(
                         onClick = { onSelect(destination) }
                     )
                 }
-                HorizontalDivider(Modifier.padding(vertical = 18.dp), color = colors.outlineVariant.copy(alpha = .5f))
+                HorizontalDivider(Modifier.padding(vertical = 16.dp), color = colors.outlineVariant.copy(alpha = .5f))
                 Text(stringResource(R.string.sidebar_library), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
                 SidebarItem(stringResource(R.string.sidebar_all_books), Icons.AutoMirrored.Outlined.LibraryBooks, inLibrary && !shelf.filter.isActive,
@@ -124,7 +124,7 @@ internal fun MoReadTabletSidebar(
 
 @Composable
 private fun SidebarSection(title: String, expanded: Boolean, onToggle: () -> Unit, onManage: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = onToggle, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -143,10 +143,10 @@ private fun SidebarItem(
     tag: String = "tablet-item-$label", onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag(tag).clip(RoundedCornerShape(12.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag).clip(RoundedCornerShape(12.dp))
         .background(if (selected) colors.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
         .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-        .padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
+        .padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
         Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))

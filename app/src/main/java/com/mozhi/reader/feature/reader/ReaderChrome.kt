@@ -436,7 +436,7 @@ private fun ReaderTopBar(
             .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(
                 WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             ))
-            .padding(horizontal = if (tablet && showTabletTitle) 28.dp else if (tablet) 16.dp else 14.dp, vertical = 8.dp),
+            .padding(horizontal = if (tablet && showTabletTitle) 32.dp else 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -452,12 +452,12 @@ private fun ReaderTopBar(
         } else Surface(
             modifier = (if (tablet) Modifier.widthIn(max = 240.dp).heightIn(min = 48.dp) else Modifier.weight(1f))
                 .clickable(onClick = onOpenDetails),
-            shape = if (tablet) CircleShape else RoundedCornerShape(17.dp),
+            shape = if (tablet) CircleShape else RoundedCornerShape(16.dp),
             color = palette.glass,
             border = BorderStroke(1.dp, palette.glassBorder)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
@@ -509,15 +509,19 @@ private fun ReaderTopBar(
                 containerColor = palette.glass,
                 contentColor = palette.onBackground,
                 borderColor = palette.glassBorder,
-                offset = androidx.compose.ui.unit.DpOffset(0.dp, 11.dp),
+                offset = androidx.compose.ui.unit.DpOffset(0.dp, 12.dp),
                 minWidth = 220.dp,
                 maxWidth = 260.dp
             ) {
-                // 一级只放最常用的四项；样式类与整理类工具收进「更多」，第一次打开不必读完一长串。
+                // 一级保持 5 项核心阅读操作 + 更多；外语辅助、设定提取与整理工具收进二级菜单。
                 key(moreTools) {
                     if (moreTools) {
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_back), icon = Icons.AutoMirrored.Outlined.ArrowBack,
                             onClick = { moreTools = false })
+                        MoReadMenuItem(text = stringResource(R.string.language_aids_title), icon = Icons.Outlined.Translate,
+                            onClick = { menuExpanded = false; onEnglishLearning() })
+                        MoReadMenuItem(text = stringResource(R.string.extract_lore_menu_entry), icon = Icons.Outlined.AutoAwesome,
+                            onClick = { menuExpanded = false; onExtractLore() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_title_style), icon = Icons.Outlined.Title,
                             onClick = { menuExpanded = false; onTitleStyle() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_syntax), icon = Icons.Outlined.FormatColorText,
@@ -539,16 +543,12 @@ private fun ReaderTopBar(
                             onClick = { menuExpanded = false; onToggleBookmark() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_search), icon = Icons.Outlined.Search,
                             onClick = { menuExpanded = false; onSearch() })
-                        MoReadMenuItem(text = stringResource(R.string.extract_lore_menu_entry), icon = Icons.Outlined.AutoAwesome,
-                            onClick = { menuExpanded = false; onExtractLore() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_auto_read), icon = Icons.Outlined.PlayCircleOutline,
                             onClick = { menuExpanded = false; onAutoRead() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_stage_mode), icon = Icons.Outlined.Theaters,
                             onClick = { menuExpanded = false; onStageMode() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_visual_novel_mode), icon = Icons.Outlined.AutoStories,
                             onClick = { menuExpanded = false; onVisualNovelMode() })
-                        MoReadMenuItem(text = stringResource(R.string.language_aids_title), icon = Icons.Outlined.Translate,
-                            onClick = { menuExpanded = false; onEnglishLearning() })
                         MoReadMenuItem(text = stringResource(R.string.reader_menu_more), icon = Icons.Outlined.ChevronRight,
                             onClick = { moreTools = true })
                     }
@@ -573,8 +573,8 @@ private fun GlassIconButton(
 ) {
     Surface(
         modifier = Modifier
-            .size(42.dp),
-        shape = RoundedCornerShape(15.dp),
+            .size(44.dp),
+        shape = RoundedCornerShape(16.dp),
         color = palette.glass,
         border = BorderStroke(1.dp, palette.glassBorder)
     ) {

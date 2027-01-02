@@ -47,7 +47,7 @@ internal fun NavHostController.openReaderIllustration(request: ReaderIllustratio
 internal fun NavGraphBuilder.readerIllustrationNavigation(
     navController: NavHostController
 ) {
-    pushComposable(route = "image-gen-settings") {
+    settingsComposable(route = "image-gen-settings", navController = navController) {
         ReaderAppearanceScope {
             ImageGenSettingsScreen(
                 onBack = { navController.popBackStack() },

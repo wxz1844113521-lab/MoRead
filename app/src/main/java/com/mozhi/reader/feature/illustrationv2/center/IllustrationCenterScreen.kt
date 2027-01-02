@@ -360,13 +360,22 @@ internal fun CenterTopBar(
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (center.hasBook) {
+            val hasBookOverride = center.automationPolicy != null
             IconButton(
                 onClick = onOpenBookSettings,
-                modifier = Modifier.testTag("center-open-book-settings")
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (hasBookOverride) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                        else Color.Transparent
+                    )
+                    .testTag("center-open-book-settings")
             ) {
                 Icon(Icons.Outlined.Settings,
                     contentDescription = stringResource(R.string.v132_center_book_settings_open),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    tint = if (hasBookOverride) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -435,7 +444,7 @@ private fun androidx.compose.foundation.layout.RowScope.CenterTabItem(
         modifier = Modifier.weight(1f).clickable(onClick = onClick).padding(top = 10.dp)
             .testTag("center-tab-${section.routeArg}"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
@@ -443,7 +452,7 @@ private fun androidx.compose.foundation.layout.RowScope.CenterTabItem(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
         }
         Box(
-            Modifier.padding(top = 5.dp).fillMaxWidth(0.42f).height(2.dp)
+            Modifier.padding(top = 6.dp).fillMaxWidth(0.42f).height(2.dp)
                 .clip(RoundedCornerShape(1.dp))
                 .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
         )
