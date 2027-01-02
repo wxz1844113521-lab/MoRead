@@ -413,8 +413,7 @@ class NovelAiIllustrationViewModel @Inject constructor(
     fun analyzeShot(id: String, redraw: Boolean = false) = execute {
         val current = mutable.value
         val session = current.session ?: return@execute
-        if (current.needsSnapshotUpdate()) runtime.refreshInput(session.id, current.selections, current.schemeId, current.instruction)
-        val latest = runtime.service.get(session.id) ?: session
+        val latest = if (current.needsSnapshotUpdate()) runtime.refreshInput(session.id, current.selections, current.schemeId, current.instruction) else session
         if (redraw) runtime.service.redraw(latest.id, id, latest.input) else runtime.service.analyze(latest.id, id)
         refresh()
     }
