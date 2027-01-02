@@ -2,7 +2,7 @@
 feature/bookdetail/AnnotationIndex.kt	21
 feature/bookdetail/BookDescriptionExtractor.kt	12
 feature/bookdetail/BookDetailAssets.kt	25
-feature/bookdetail/BookDetailContent.kt	30
+feature/bookdetail/BookDetailContent.kt	29
 feature/bookdetail/BookDetailCover.kt	42
 feature/bookdetail/BookDetailMetadata.kt	20
 feature/bookdetail/BookDetailScreen.kt	29
