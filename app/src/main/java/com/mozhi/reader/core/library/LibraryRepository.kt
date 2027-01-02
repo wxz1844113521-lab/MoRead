@@ -629,8 +629,8 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun deleteBook(book: BookEntity) = removeBookData(book, deleteRecords = true)
-
     suspend fun removeBookKeepingRecords(book: BookEntity) = removeBookData(book, deleteRecords = false)
+    suspend fun clearBookIllustrations(bookId: Long): Long = BookIllustrationCleanupSupport.clear(context, database, bookId)
 
     private suspend fun removeBookData(book: BookEntity, deleteRecords: Boolean) =
         BookContentMutation.withBook(book.id) { removeBookDataLocked(book, deleteRecords) }

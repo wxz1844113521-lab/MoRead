@@ -186,7 +186,8 @@ internal fun QuickPanelActiveTasksStrip(
     liveProgressMap: Map<Pair<Long, Int>, ChapterIllustrationLiveProgress> = emptyMap(),
     nowMsOverride: Long? = null,
     onRetryChapter: ((Int) -> Unit)? = null,
-    onReviewChapter: ((Int) -> Unit)? = null
+    onReviewChapter: ((Int) -> Unit)? = null,
+    onOpenQueue: (() -> Unit)? = null
 ) {
     val statusPlanned = com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED
     val modeReview = com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode.SMART_ASSISTED
@@ -287,13 +288,20 @@ internal fun QuickPanelActiveTasksStrip(
                         task = task,
                         chapterLabel = chapterTitles[task.chapterIndex]?.trim()?.takeIf(String::isNotBlank)
                             ?: stringResource(R.string.v139_quick_task_chapter, task.chapterIndex + 1),
-                        ink = ink,
-                        muted = muted,
-                        accent = accent,
-                        onRetryChapter = onRetryChapter,
-                        onReviewChapter = null,
-                        onCancelTask = onCancelTask
+                        ink = ink, muted = muted, accent = accent,
+                        onRetryChapter = onRetryChapter, onReviewChapter = null, onCancelTask = onCancelTask
                     )
+                }
+            }
+            val totalVisibleTasks = running.size + pendingReview.size + unfinished.size
+            if (onOpenQueue != null && (running.size > 3 || pendingReview.size > 3 || unfinished.size > 3)) {
+                HorizontalDivider(color = hairline)
+                androidx.compose.material3.TextButton(
+                    onClick = onOpenQueue,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("reader-illustration-open-full-queue")
+                ) {
+                    Text(stringResource(R.string.v146_quick_tasks_open_queue, totalVisibleTasks), style = MaterialTheme.typography.labelMedium, color = accent)
                 }
             }
         }

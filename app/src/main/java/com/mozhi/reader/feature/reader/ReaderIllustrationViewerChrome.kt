@@ -22,8 +22,10 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -117,6 +119,7 @@ internal fun ViewerBottomChrome(
     onStep: (Int) -> Unit,
     isCurrentAdopted: Boolean = true,
     onAdoptCurrent: (() -> Unit)? = null,
+    onOpenActions: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier.fillMaxWidth()) {
@@ -184,6 +187,28 @@ internal fun ViewerBottomChrome(
                     }
                 }
             }
+            val exportToast = export.message?.takeIf(String::isNotBlank)
+            if (export.working || exportToast != null) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xFF1C1C1E).copy(alpha = 0.85f),
+                    contentColor = Color.White,
+                    modifier = Modifier.testTag("reader-viewer-export-status")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (export.working) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(14.dp))
+                        }
+                        if (exportToast != null) {
+                            Text(exportToast, style = MaterialTheme.typography.labelMedium, color = Color.White)
+                        }
+                    }
+                }
+            }
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = Color(0xFF1C1C1E).copy(alpha = 0.72f),
@@ -201,6 +226,14 @@ internal fun ViewerBottomChrome(
                     }
                     ViewerPillAction(Icons.Outlined.FolderOpen, stringResource(R.string.v1394_viewer_export), export.enabled, export.saveDocument)
                     ViewerPillAction(Icons.Outlined.Share, stringResource(R.string.v1394_viewer_share), export.enabled, export.shareImage)
+                    if (onOpenActions != null) {
+                        ViewerPillAction(
+                            Icons.Outlined.Tune,
+                            stringResource(R.string.v146_viewer_more_edit),
+                            true,
+                            onOpenActions
+                        )
+                    }
                 }
             }
         }

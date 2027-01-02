@@ -58,6 +58,7 @@ class IllustrationAutomationWorker(
         val preGenRegistry = BookPreGenSessionRegistry.shared
         val foregroundArbiter = AutomationForegroundArbiter()
         val bookTitle = resolveBookTitle(bookId)
+        val batchStartedAt = System.currentTimeMillis()
         val currentChapterActive = java.util.concurrent.atomic.AtomicBoolean(false)
         val pipelineResult = runAutomationPipeline(
             bookId = bookId,
@@ -130,6 +131,12 @@ class IllustrationAutomationWorker(
         // Close the ExistingWorkPolicy.KEEP exit window if a new task arrived right before exit.
         if (runCatching { shouldRescheduleAfterExit(bookId, repository) }.getOrDefault(false)) {
             runCatching { dependencies.automationScheduler().enqueueFollowUpAfterExit(bookId) }
+        } else {
+            runCatching {
+                IllustrationAutomationNotification.notifyBatchSummaryIfFinished(
+                    applicationContext, bookId, bookTitle, repository, batchStartedAt
+                )
+            }
         }
         return Result.success()
     }

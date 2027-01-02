@@ -134,7 +134,7 @@
     <string name="v139_exec_shot_unlimited">Unlimited</string>
 
     <!-- v1.39.2 Studio Status / Delete / Clear -->
-    <string name="v139_studio_status_not_started">Planned</string>
+    <string name="v139_studio_status_not_started">Not planned</string>
     <string name="v139_studio_status_analyzing">Planning</string>
     <string name="v139_studio_status_review">Review</string>
     <string name="v139_studio_status_reviewed">Approved</string>

@@ -31,12 +31,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.BookEntity
 import com.mozhi.reader.core.storage.BookStorageUsage
 import com.mozhi.reader.core.storage.StorageCleanup
@@ -62,6 +64,7 @@ fun DataSettingsScreen(
     val snackbar = remember { SnackbarHostState() }
     var cleanup by remember { mutableStateOf<StorageCleanup?>(null) }
     var speechTarget by remember { mutableStateOf<BookStorageUsage?>(null) }
+    var illustrationsTarget by remember { mutableStateOf<BookStorageUsage?>(null) }
     var indexTarget by remember { mutableStateOf<BookEntity?>(null) }
     var removeTarget by remember { mutableStateOf<BookEntity?>(null) }
     var eraseTarget by remember { mutableStateOf<BookEntity?>(null) }
@@ -128,7 +131,7 @@ fun DataSettingsScreen(
             }
             items(active, key = { "book-${it.book.id}" }) { row ->
                 BookStorageCard(row, working, { onOpenBook(row.book.id) },
-                    { speechTarget = row }, { indexTarget = row.book }, { removeTarget = row.book })
+                    { speechTarget = row }, { illustrationsTarget = row }, { indexTarget = row.book }, { removeTarget = row.book })
             }
             if (removed.isNotEmpty()) {
                 item {
@@ -137,7 +140,7 @@ fun DataSettingsScreen(
                 }
                 items(removed, key = { "removed-${it.book.id}" }) { row ->
                     BookStorageCard(row, working, { onOpenBook(row.book.id) },
-                        { speechTarget = row }, {}, { eraseTarget = row.book })
+                        { speechTarget = row }, { illustrationsTarget = row }, {}, { eraseTarget = row.book })
                     if (row.originals + row.text + row.media + row.layout > 0) {
                         TextButton(onClick = { removeTarget = row.book }, enabled = !working) { Text("重新清理残留正文，保留记录") }
                     }
@@ -156,6 +159,20 @@ fun DataSettingsScreen(
         StorageConfirmation("清理《${row.book.title}》的语音？", "预计 ${formatBytes(row.speech)}。原文、进度和个人记录保留；再次朗读可能需要重新付费合成。",
             { speechTarget = null }, { speechTarget = null; viewModel.clearSpeech(row.book.id) })
     }
+    illustrationsTarget?.let { row ->
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        StorageConfirmation(
+            stringResource(R.string.v146_storage_clear_illustrations_title, row.book.title),
+            stringResource(R.string.v146_storage_clear_illustrations_desc, formatBytes(row.illustrations)),
+            { illustrationsTarget = null },
+            {
+                illustrationsTarget = null
+                viewModel.clearIllustrations(row.book.id) { bytes ->
+                    ctx.getString(R.string.v146_storage_clear_illustrations_done, bytes)
+                }
+            }
+        )
+    }
     indexTarget?.let { book ->
         StorageConfirmation("停用《${book.title}》的 AI 索引？", "取消后台索引并删除现有向量，之后使用本地关键词检索。重新启用需重新生成向量，可能产生费用；数据库文件不一定立即缩小。",
             { indexTarget = null }, { indexTarget = null; viewModel.disableIndex(book.id) })
@@ -173,7 +190,7 @@ fun DataSettingsScreen(
 
 @Composable
 private fun BookStorageCard(row: BookStorageUsage, working: Boolean, onOpen: () -> Unit,
-    onSpeech: () -> Unit, onIndex: () -> Unit, onRemove: () -> Unit) {
+    onSpeech: () -> Unit, onIllustrations: () -> Unit, onIndex: () -> Unit, onRemove: () -> Unit) {
     MoReadSection(title = row.book.title, icon = Icons.Outlined.Storage) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(formatBytes(row.total), style = MaterialTheme.typography.titleLarge)
@@ -184,6 +201,9 @@ private fun BookStorageCard(row: BookStorageUsage, working: Boolean, onOpen: () 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpen, enabled = !working) { Text("查看记录与插图") }
                 if (row.speech > 0) TextButton(onClick = onSpeech, enabled = !working) { Text("清理语音") }
+                if (row.illustrations > 0) TextButton(onClick = onIllustrations, enabled = !working) {
+                    Text(stringResource(R.string.v146_storage_clear_illustrations))
+                }
                 if (row.indexEnabled && row.book.removedAt == 0L) TextButton(onClick = onIndex, enabled = !working) { Text("停用 AI 索引") }
                 TextButton(onClick = onRemove, enabled = !working) {
                     Text(if (row.book.removedAt == 0L) "移除书籍" else "彻底删除记录", color = MaterialTheme.colorScheme.error)

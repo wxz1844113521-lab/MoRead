@@ -314,15 +314,20 @@ internal fun ReaderArtInlineEditSheet(
                 testTag = "inline-edit-panel-format-row"
             )
 
-            // Primary action: One-sentence AI tweak -> quick chip -> Chinese edit
+            // Primary action: combine AI tweak + Chinese edits so neither is silently dropped
             Button(
                 onClick = {
                     val aiInstruction = aiTweakDraft.trim()
                     val quick = quickInstruction.trim()
                     val zh = chineseDraft.trim()
+                    val zhEdited = zh.isNotEmpty() && zh != initialChineseDraft.trim()
+                    val combinedInstruction = listOf(aiInstruction, quick).filter(String::isNotEmpty).joinToString("；")
                     when {
-                        aiInstruction.isNotEmpty() -> onSubmitAi(aiInstruction, panelMode)
-                        quick.isNotEmpty() -> onSubmitAi(quick, panelMode)
+                        combinedInstruction.isNotEmpty() && zhEdited && onSubmitChineseWithBaseline != null ->
+                            onSubmitChineseWithBaseline(initialChineseDraft.trim(), "$zh\n$combinedInstruction", negative, panelMode)
+                        combinedInstruction.isNotEmpty() && zhEdited && onSubmitChinese != null ->
+                            onSubmitChinese("$zh\n$combinedInstruction", negative, panelMode)
+                        combinedInstruction.isNotEmpty() -> onSubmitAi(combinedInstruction, panelMode)
                         zh.isNotEmpty() && onSubmitChineseWithBaseline != null ->
                             onSubmitChineseWithBaseline(initialChineseDraft.trim(), zh, negative, panelMode)
                         zh.isNotEmpty() && onSubmitChinese != null -> onSubmitChinese(zh, negative, panelMode)

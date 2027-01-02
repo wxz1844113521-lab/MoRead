@@ -136,6 +136,7 @@ enum class PageTurnDirection {
 sealed interface ReaderEvent {
     data class ShowMessage(val message: String) : ReaderEvent
     data class ShowLocalizedMessage(val text: UiText) : ReaderEvent
+    data class ShowImageConfigAction(val text: UiText) : ReaderEvent
     data class ConfirmFontImport(val pending: PendingReaderFont) : ReaderEvent
     data class TextReplacementRuleSuggested(val rule: ReaderTextReplacementRule) : ReaderEvent
 }

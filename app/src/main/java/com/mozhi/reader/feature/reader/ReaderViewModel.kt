@@ -364,13 +364,13 @@ class ReaderViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 val result = illustrationAutomationScheduler.enqueueChapterBatch(bookId, chapterIndex, chapterCount)
-                val issue = result.issue
-                val message = when {
-                    issue != null -> UiText.of(issue.messageResource())
-                    result.queuedCount == 0 -> UiText.of(R.string.reader_illustration_batch_nothing)
-                    else -> UiText.of(R.string.reader_illustration_batch_queued, result.queuedCount)
-                }
-                eventChannel.send(ReaderEvent.ShowLocalizedMessage(message))
+                eventChannel.send(
+                    result.issue?.let { ReaderEvent.ShowImageConfigAction(UiText.of(it.messageResource())) }
+                        ?: ReaderEvent.ShowLocalizedMessage(
+                            if (result.queuedCount == 0) UiText.of(R.string.reader_illustration_batch_nothing)
+                            else UiText.of(R.string.reader_illustration_batch_queued, result.queuedCount)
+                        )
+                )
                 mutableState.update { it.copy(illustrationAutomationPolicy = illustrationAutomationRepository.policy(bookId)) }
             }.onFailure { error ->
                 eventChannel.send(ReaderEvent.ShowLocalizedMessage(UiText.of(R.string.reader_illustration_batch_failed)))

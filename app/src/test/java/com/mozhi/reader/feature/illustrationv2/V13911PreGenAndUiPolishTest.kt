@@ -242,7 +242,7 @@ class V13911PreGenAndUiPolishTest {
         compose.runOnIdle { assertEquals(4, retriedChapter) }
     }
 
-    @Test fun quickPanelBatchRowRemovesDuplicateAndStartsDirectly() {
+    @Test fun quickPanelBatchRowRemovesDuplicateAndConfirmsBeforeStarting() {
         val batches = mutableListOf<Int>()
         var dismissed = 0
         compose.setContent {
@@ -259,7 +259,12 @@ class V13911PreGenAndUiPolishTest {
         compose.waitForIdle()
         compose.onAllNodesWithText("连画 3 章").assertCountEquals(0)
         compose.onNodeWithTag("reader-illustration-batch-next-3").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("reader-illustration-batch-confirm-start").performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("reader-illustration-batch-next-5").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("reader-illustration-batch-confirm-start").performClick()
         compose.runOnIdle {
             assertEquals(listOf(3, 5), batches)
             assertEquals(2, dismissed)

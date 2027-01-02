@@ -40,6 +40,10 @@ class DataSettingsViewModel @Inject constructor(private val storage: StorageRepo
         messages.send("已释放 ${formatBytes(storage.clearBookSpeech(bookId))} 语音文件，原文与记录保留")
     }
 
+    fun clearIllustrations(bookId: Long, formatMessage: (String) -> String) = run {
+        messages.send(formatMessage(formatBytes(storage.clearBookIllustrations(bookId))))
+    }
+
     fun disableIndex(bookId: Long) = run {
         storage.disableBookIndex(bookId)
         messages.send("已停用并删除本书索引；数据库空闲空间可供后续复用，不一定立即缩小")

@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,8 +62,18 @@ internal fun ApiSettingsCard(
     onShowMessage: ((String) -> Unit)? = null
 ) {
     var editingPresetId by remember { mutableStateOf<String?>(null) }
+    var pendingAutoEditPreviousIds by remember { mutableStateOf<Set<String>?>(null) }
     var showProviderChooser by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ImageApiPreset?>(null) }
+
+    LaunchedEffect(state.presets, pendingAutoEditPreviousIds) {
+        val prevIds = pendingAutoEditPreviousIds ?: return@LaunchedEffect
+        val created = state.presets.firstOrNull { it.id !in prevIds }
+        if (created != null) {
+            pendingAutoEditPreviousIds = null
+            editingPresetId = created.id
+        }
+    }
 
     val editingPreset = editingPresetId?.let { id -> state.presets.firstOrNull { it.id == id } }
     if (editingPreset != null) {
@@ -240,6 +251,7 @@ internal fun ApiSettingsCard(
             onDismiss = { showProviderChooser = false },
             onPick = { chosen, suggestedName ->
                 showProviderChooser = false
+                pendingAutoEditPreviousIds = state.presets.map { it.id }.toSet()
                 viewModel.newPreset(chosen, suggestedName)
             }
         )

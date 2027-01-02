@@ -54,4 +54,9 @@ class BookRemovalCoordinator @Inject constructor(
             runCatching { com.mozhi.reader.core.media.IllustrationThumbnailCache.clearBookThumbnails(context.filesDir, book.id) }
         } else library.removeBookKeepingRecords(current)
     }
+
+    suspend fun clearBookIllustrations(bookId: Long): Long = mutex.withLock {
+        requireIdle(bookId)
+        library.clearBookIllustrations(bookId)
+    }
 }

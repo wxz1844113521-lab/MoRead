@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.work.ForegroundInfo
 import com.mozhi.reader.MainActivity
 import com.mozhi.reader.R
+import kotlinx.coroutines.flow.first
 
 internal enum class AutomationForegroundStage {
     PREPARING,
@@ -28,7 +29,10 @@ internal data class AutomationForegroundState(
 
 internal object IllustrationAutomationNotification {
     private const val CHANNEL_ID = "illustration_automation"
+    private const val RESULT_CHANNEL_ID = "illustration_automation_result"
     private const val NOTIFICATION_ID = 7400
+    private const val RESULT_NOTIFICATION_BASE_ID = 7410
+    const val EXTRA_OPEN_BOOK_ID = "moread_automation_book_id"
 
     fun buildForegroundInfo(context: Context, state: AutomationForegroundState): ForegroundInfo {
         ensureNotificationChannel(context)
@@ -64,7 +68,9 @@ internal object IllustrationAutomationNotification {
         val intent = PendingIntent.getActivity(
             context,
             0,
-            Intent(context, MainActivity::class.java),
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -143,5 +149,73 @@ internal object IllustrationAutomationNotification {
                 chapterTitle = chapterTitle
             )
         )
+    }
+
+    /** Posts a non-ongoing summary notification when a book's automation batch finishes or hits failures. */
+    internal suspend fun notifyBatchSummaryIfFinished(
+        context: Context,
+        bookId: Long,
+        bookTitle: String,
+        repository: com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepository,
+        startedAtMs: Long
+    ) {
+        val tasks = runCatching { repository.observeTasks(bookId).first() }.getOrDefault(emptyList())
+        val touched = tasks.filter { it.updatedAt >= startedAtMs }
+        if (touched.isEmpty()) return
+        val completed = touched.count { it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.COMPLETED }
+        val failed = touched.count {
+            it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.FAILED ||
+                it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.UNKNOWN_RESULT
+        }
+        val review = touched.count {
+            it.status == com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask.Status.PLANNED &&
+                it.mode == com.mozhi.reader.core.illustration.automation.IllustrationAutomationMode.SMART_ASSISTED
+        }
+        val summary = formatBatchSummaryMessage(context, bookTitle, completed, failed, review) ?: return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(
+            NotificationChannel(
+                RESULT_CHANNEL_ID,
+                context.getString(R.string.illustration_automation_notification_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = context.getString(R.string.illustration_automation_notification_channel_description)
+            }
+        )
+        val openIntent = PendingIntent.getActivity(
+            context,
+            (bookId.toInt() and 0x7FFF) + 100,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_BOOK_ID, bookId)
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(context, RESULT_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(context.getString(R.string.v146_notif_batch_done_title))
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
+            .setContentIntent(openIntent)
+            .setAutoCancel(true)
+            .build()
+        runCatching { manager.notify(RESULT_NOTIFICATION_BASE_ID + (bookId % 50).toInt(), notification) }
+    }
+
+    internal fun formatBatchSummaryMessage(
+        context: Context,
+        bookTitle: String,
+        completed: Int,
+        failed: Int,
+        review: Int
+    ): String? {
+        val label = bookTitle.trim().ifBlank { context.getString(R.string.app_name) }
+        return when {
+            completed > 0 && failed > 0 -> context.getString(R.string.v146_notif_batch_done_mixed, label, completed, failed)
+            failed > 0 -> context.getString(R.string.v146_notif_batch_done_fail, label, failed)
+            review > 0 -> context.getString(R.string.v146_notif_batch_done_review, label, review)
+            completed > 0 -> context.getString(R.string.v146_notif_batch_done_ok, label, completed)
+            else -> null
+        }
     }
 }

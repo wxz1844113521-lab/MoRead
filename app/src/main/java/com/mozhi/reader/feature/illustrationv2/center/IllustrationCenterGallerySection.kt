@@ -91,6 +91,7 @@ internal fun IllustrationCenterGallerySection(
     }
     val activeAnchorPaths = remember(bookAnchors) { activeAnchorNormalizedPaths(bookAnchors) }
     var detailId by remember { mutableStateOf<Long?>(null) }; var filter by remember { mutableStateOf(GalleryFilterState()) }
+    var fullscreenIndex by remember { mutableStateOf<Int?>(null) }
     var manageMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingBatchDelete by remember { mutableStateOf(false) }
@@ -218,6 +219,7 @@ internal fun IllustrationCenterGallerySection(
                     },
                     onSelectChange = { item -> selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id },
                     onToggleFavorite = toggleFavorite,
+                    activeAnchorPaths = activeAnchorPaths,
                     modifier = Modifier.fillMaxWidth().weight(1f))
             } else LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -240,11 +242,18 @@ internal fun IllustrationCenterGallerySection(
             }
             if (manageMode) {
                 val targets = effectiveGallery.filter { it.id in selectedIds }
+                val filteredIds = filtered.map { it.id }.toSet()
+                val allSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedIds }
                 Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding()
                         .padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = { selectedIds = if (allSelected) selectedIds - filteredIds else selectedIds + filteredIds },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier.testTag("gallery-batch-select-all")
+                        ) { Text(stringResource(if (allSelected) R.string.v146_gallery_clear_selection else R.string.v146_gallery_select_all)) }
                         Text(stringResource(R.string.i18n_cleanup_selected_count, selectedIds.size), style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.weight(1f))
                         TextButton(enabled = targets.isNotEmpty(), onClick = {
@@ -298,10 +307,26 @@ internal fun IllustrationCenterGallerySection(
     detailId?.let { id ->
         val item = effectiveGallery.firstOrNull { it.id == id }
         if (item != null) {
+            val idxInFiltered = filtered.indexOfFirst { it.id == id }.takeIf { it >= 0 }
             GalleryDetailDialog(item, busy = center.galleryBusyId == id, viewModel = viewModel,
                 chapterTitles = center.chapterTitles, onToggleFavorite = { toggleFavorite(item) },
                 onSetAnchor = { anchorTarget = item },
+                onOpenFullscreen = idxInFiltered?.let { idx -> { detailId = null; fullscreenIndex = idx } },
                 onDeleted = { removeFavoritesFor(listOf(id)) }, onDismiss = { detailId = null })
+        }
+    }
+    fullscreenIndex?.let { startIdx ->
+        val validPaths = filtered.map { it.imagePath }.filter { it.isNotBlank() }
+        if (validPaths.isNotEmpty()) {
+            com.mozhi.reader.feature.reader.ReaderIllustrationViewer(
+                state = com.mozhi.reader.feature.reader.ReaderIllustrationViewerState(
+                    paths = validPaths,
+                    initialIndex = startIdx.coerceIn(0, validPaths.lastIndex)
+                ),
+                onDismiss = { fullscreenIndex = null }
+            )
+        } else {
+            fullscreenIndex = null
         }
     }
     anchorTarget?.let { target ->
@@ -379,103 +404,4 @@ internal fun GalleryCard(item: IllustrationEntity, busy: Boolean, onClick: () ->
             }
         }
     }
-}
-
-@Composable
-private fun GalleryDetailDialog(
-    item: IllustrationEntity, busy: Boolean, viewModel: IllustrationCenterViewModel,
-    chapterTitles: Map<Int, String> = emptyMap(), onToggleFavorite: () -> Unit = { viewModel.toggleGalleryFavorite(item) },
-    onSetAnchor: () -> Unit = {}, onDeleted: () -> Unit = {}, onDismiss: () -> Unit
-) {
-    var confirmRepaint by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    if (confirmRepaint) {
-        AlertDialog(onDismissRequest = { if (!busy) confirmRepaint = false },
-            title = { Text(stringResource(R.string.i18n_cleanup_redraw_local)) },
-            text = { Text(stringResource(R.string.i18n_cleanup_gallery_redraw_confirm_message)) },
-            confirmButton = {
-                TextButton(enabled = !busy, onClick = {
-                    confirmRepaint = false
-                    viewModel.repaintGalleryItem(item)
-                    onDismiss()
-                }) { Text(stringResource(R.string.i18n_cleanup_start_redraw)) }
-            },
-            dismissButton = { TextButton(enabled = !busy, onClick = { confirmRepaint = false }) { Text(stringResource(R.string.i18n_cleanup_cancel)) } })
-    }
-    if (confirmDelete) {
-        AlertDialog(onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.i18n_cleanup_delete_illustration)) },
-            text = { Text(stringResource(R.string.i18n_cleanup_gallery_delete_one_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDeleted()
-                    viewModel.deleteGalleryItem(item)
-                    onDismiss()
-                }) { Text(stringResource(R.string.i18n_cleanup_delete), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.i18n_cleanup_cancel)) } })
-    }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
-        title = {
-            Column {
-                Text(item.displayName.ifBlank { stringResource(R.string.i18n_cleanup_gallery_item_chapter_illustration, (item.chapterIndex ?: 0) + 1) },
-                    style = MaterialTheme.typography.titleMedium)
-                if (item.displayName.isNotBlank()) {
-                    item.chapterIndex?.let {
-                        Text(chapterTitleLabel(chapterTitles[it])
-                            ?: stringResource(R.string.i18n_cleanup_chapter_number, it + 1), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        },
-        text = {
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val file = File(item.imagePath)
-                if (file.isFile) {
-                    AsyncImage(model = file, contentDescription = item.displayName.ifBlank { stringResource(R.string.i18n_cleanup_label_illustration) },
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)))
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DetailActionButton(
-                            label = stringResource(if (item.favorite) R.string.i18n_cleanup_gallery_favorited_badge else R.string.i18n_cleanup_gallery_favorite_badge),
-                            selected = item.favorite,
-                            modifier = Modifier.weight(1f).testTag("gallery-detail-favorite")
-                        ) { onToggleFavorite() }
-                        DetailActionButton(
-                            label = stringResource(R.string.i18n_cleanup_set_as_cover),
-                            modifier = Modifier.weight(1f).testTag("gallery-detail-cover")
-                        ) { viewModel.setGalleryCover(item); onDismiss() }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DetailActionButton(label = stringResource(if (busy) R.string.i18n_cleanup_redrawing else R.string.i18n_cleanup_redraw_local),
-                            modifier = Modifier.weight(1f).testTag("gallery-detail-repaint")) { if (!busy) confirmRepaint = true }
-                        DetailActionButton(label = stringResource(R.string.i18n_cleanup_delete), danger = true,
-                            modifier = Modifier.weight(1f).testTag("gallery-detail-delete")) { confirmDelete = true }
-                    }
-                    DetailActionButton(label = stringResource(R.string.v141_anchor_gallery_action),
-                        modifier = Modifier.fillMaxWidth().testTag("gallery-detail-set-anchor")) { onSetAnchor() }
-                    GalleryDetailExportRow(item.imagePath)
-                }
-                val cast = extractGalleryCastLabels(item)
-                if (cast.isNotEmpty()) {
-                    Text(stringResource(R.string.i18n_cleanup_gallery_cast_line, cast.joinToString("、")), style = MaterialTheme.typography.bodySmall)
-                }
-                if (item.sourceText.isNotBlank()) {
-                    Text(stringResource(R.string.iv2_center_gallery_source), style = MaterialTheme.typography.titleSmall)
-                    Text(item.sourceText, style = MaterialTheme.typography.bodySmall, maxLines = 4,
-                        overflow = TextOverflow.Ellipsis)
-                }
-                if (item.prompt.isNotBlank()) {
-                    Text(stringResource(R.string.iv2_center_gallery_prompt), style = MaterialTheme.typography.titleSmall)
-                    Text(item.prompt, style = MaterialTheme.typography.bodySmall, maxLines = 3,
-                        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.iv2_center_close)) } })
 }

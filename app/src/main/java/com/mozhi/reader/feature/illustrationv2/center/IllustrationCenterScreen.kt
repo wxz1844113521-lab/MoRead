@@ -201,10 +201,7 @@ fun IllustrationCenterScreen(
                                     // 方案设置与视觉设定集都已外移到全局「生图设置」。
                                     IllustrationCenterSection.SETTINGS,
                                     IllustrationCenterSection.LORE -> onOpenGlobalSettings()
-                                    IllustrationCenterSection.CHARACTERS -> {
-                                        characterAnalysisRequest++
-                                        section = target
-                                    }
+                                    IllustrationCenterSection.CHARACTERS -> section = target
                                     else -> section = target
                                 }
                             },

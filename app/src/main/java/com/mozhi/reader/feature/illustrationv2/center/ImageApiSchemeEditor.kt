@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,11 +41,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.mozhi.reader.R
+import java.io.File
 import com.mozhi.reader.ai.stpreset.StPresetDocument
 import com.mozhi.reader.core.illustration.vision.StylePreset
 import com.mozhi.reader.core.media.ImageApiPreset
@@ -74,7 +80,6 @@ internal fun ImageApiSchemeEditor(
     stPresets: List<StPresetDocument>,
     onBack: () -> Unit
 ) {
-    BackHandler { onBack() }
     val initialSettings = state.settings
     var name by remember(preset?.id) { mutableStateOf(preset?.name.orEmpty()) }
     var provider by remember(preset?.id) { mutableStateOf(initialSettings.provider) }
@@ -107,9 +112,34 @@ internal fun ImageApiSchemeEditor(
     var showScaleWheel by remember { mutableStateOf(false) }
     var showSamplerWheel by remember { mutableStateOf(false) }
     var showDeleteKeyConfirm by remember { mutableStateOf(false) }
+    var showUnsavedDialog by remember { mutableStateOf(false) }
     var lowFreqExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.settings.model) { if (state.settings.activePresetId == preset?.id) model = state.settings.model }
+
+    val hasUnsavedChanges = name.trim() != preset?.name.orEmpty().trim() ||
+        provider != initialSettings.provider ||
+        baseUrl.trim() != initialSettings.baseUrl.trim() ||
+        model.trim() != initialSettings.model.trim() ||
+        size.trim() != initialSettings.effectiveSize.trim() ||
+        aspectRatio.trim() != initialSettings.aspectRatio.trim() ||
+        steps != initialSettings.steps.coerceIn(1, 50) ||
+        scale != initialSettings.scale.coerceIn(1f, 10f) ||
+        sampler.trim() != initialSettings.sampler.ifBlank { "k_euler_ancestral" }.trim() ||
+        freeTierOnly != initialSettings.freeTierOnly ||
+        nativeProtocol != initialSettings.novelAiNativeProtocol ||
+        sfwOnly != initialSettings.sfwOnly ||
+        workflow != initialSettings.workflow ||
+        linkedStyleId != initialSettings.linkedStylePresetId ||
+        linkedDirectorMode != initialSettings.linkedDirectorMode ||
+        linkedStId != initialSettings.linkedStPresetId ||
+        apiKey.isNotBlank() ||
+        clearKeyPending
+
+    val handleBack: () -> Unit = {
+        if (hasUnsavedChanges) showUnsavedDialog = true else onBack()
+    }
+    BackHandler { handleBack() }
 
     fun buildDraftSettings(): ImageApiSettings = state.settings.copy(
         provider = provider,
@@ -146,7 +176,7 @@ internal fun ImageApiSchemeEditor(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("scheme-editor-back")) {
+            IconButton(onClick = handleBack, modifier = Modifier.testTag("scheme-editor-back")) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.image_service_back))
             }
             Text(
@@ -340,6 +370,30 @@ internal fun ImageApiSchemeEditor(
         }
         }
 
+        val testFile = state.testImagePath?.takeIf(String::isNotBlank)?.let(::File)?.takeIf(File::isFile)
+        if (testFile != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth().testTag("scheme-editor-test-preview")
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(R.string.v146_scheme_test_preview_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    AsyncImage(
+                        model = testFile,
+                        contentDescription = stringResource(R.string.v146_scheme_test_preview_title),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp))
+                    )
+                }
+            }
+        }
+
         // Sticky bottom action bar: Test + Save Scheme
         Surface(
             shape = RoundedCornerShape(18.dp),
@@ -351,12 +405,17 @@ internal fun ImageApiSchemeEditor(
                 OutlinedButton(
                     onClick = {
                         viewModel.saveSchemeDraft(preset?.id, name, buildDraftSettings(), apiKey.takeIf(String::isNotBlank), clearKeyPending)
+                        apiKey = ""
+                        clearKeyPending = false
                         viewModel.testGenerate()
                     },
                     enabled = !state.isTesting,
                     modifier = Modifier.weight(1f).testTag("center-settings-test")
                 ) {
-                    Text(stringResource(if (state.isTesting) R.string.multiprovider_center_testing else R.string.multiprovider_center_test_connection))
+                    Text(
+                        stringResource(if (state.isTesting) R.string.multiprovider_center_testing else R.string.v146_scheme_test_generate_paid),
+                        maxLines = 1
+                    )
                 }
                 Button(
                     onClick = {
@@ -395,22 +454,36 @@ internal fun ImageApiSchemeEditor(
             linkedDirectorMode = mode; linkedStId = stId; showDirectorPicker = false
         }
     }
+    if (showUnsavedDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedDialog = false },
+            title = { Text(stringResource(R.string.v146_scheme_unsaved_title)) },
+            text = { Text(stringResource(R.string.v146_scheme_unsaved_desc)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showUnsavedDialog = false
+                        viewModel.saveSchemeDraft(preset?.id, name, buildDraftSettings(), apiKey.takeIf(String::isNotBlank), clearKeyPending)
+                        apiKey = ""; clearKeyPending = false; onBack()
+                    },
+                    modifier = Modifier.testTag("scheme-editor-unsaved-save")
+                ) { Text(stringResource(R.string.v146_scheme_unsaved_save)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showUnsavedDialog = false; onBack() },
+                    modifier = Modifier.testTag("scheme-editor-unsaved-discard")
+                ) { Text(stringResource(R.string.v146_scheme_unsaved_discard), color = MaterialTheme.colorScheme.error) }
+            }
+        )
+    }
     SchemeEditorWheelsAndDialogs(
-        provider = provider,
-        freeTierOnly = freeTierOnly,
-        steps = steps,
-        scale = scale,
-        sampler = sampler,
-        showStepsWheel = showStepsWheel,
-        showScaleWheel = showScaleWheel,
-        showSamplerWheel = showSamplerWheel,
+        provider = provider, freeTierOnly = freeTierOnly, steps = steps, scale = scale, sampler = sampler,
+        showStepsWheel = showStepsWheel, showScaleWheel = showScaleWheel, showSamplerWheel = showSamplerWheel,
         showDeleteKeyConfirm = showDeleteKeyConfirm,
-        onStepsDismiss = { showStepsWheel = false },
-        onStepsConfirm = { steps = it; showStepsWheel = false },
-        onScaleDismiss = { showScaleWheel = false },
-        onScaleConfirm = { scale = it; showScaleWheel = false },
-        onSamplerDismiss = { showSamplerWheel = false },
-        onSamplerConfirm = { sampler = it; showSamplerWheel = false },
+        onStepsDismiss = { showStepsWheel = false }, onStepsConfirm = { steps = it; showStepsWheel = false },
+        onScaleDismiss = { showScaleWheel = false }, onScaleConfirm = { scale = it; showScaleWheel = false },
+        onSamplerDismiss = { showSamplerWheel = false }, onSamplerConfirm = { sampler = it; showSamplerWheel = false },
         onDeleteKeyDismiss = { showDeleteKeyConfirm = false },
         onDeleteKeyConfirm = { showDeleteKeyConfirm = false; clearKeyPending = true; viewModel.clearApiKey() }
     )

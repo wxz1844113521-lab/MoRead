@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -96,6 +97,7 @@ internal fun ReaderIllustrationQuickPanel(
     onClickScheme: (() -> Unit)? = null,
     onClickMode: (() -> Unit)? = null,
     onClickCharacters: (() -> Unit)? = null,
+    onOpenQueue: (() -> Unit)? = null,
     autoComicStrategy: Int = 0,
     onAutoComicStrategyChange: (Int) -> Unit = {}
 ) {
@@ -147,7 +149,7 @@ internal fun ReaderIllustrationQuickPanel(
             bookId = bookId,
             liveProgressMap = liveProgressMap,
             onClickScheme = onClickScheme,
-            onClickMode = onClickMode, onClickCharacters = onClickCharacters,
+            onClickMode = onClickMode, onClickCharacters = onClickCharacters, onOpenQueue = onOpenQueue,
             autoComicStrategy = autoComicStrategy, onAutoComicStrategyChange = onAutoComicStrategyChange,
             ink = ink, muted = muted, accent = accent, onAccent = onAccent, hairline = hairline
         )
@@ -192,6 +194,7 @@ internal fun ReaderIllustrationQuickPanelContent(
     onClickScheme: (() -> Unit)? = null,
     onClickMode: (() -> Unit)? = null,
     onClickCharacters: (() -> Unit)? = null,
+    onOpenQueue: (() -> Unit)? = null,
     autoComicStrategy: Int = 0,
     onAutoComicStrategyChange: (Int) -> Unit = {},
     ink: Color = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface,
@@ -202,6 +205,7 @@ internal fun ReaderIllustrationQuickPanelContent(
 ) {
     var showStyleRow by remember { mutableStateOf(false) }
     var showPrefetchPicker by remember { mutableStateOf(false) }
+    var pendingBatchChapters by remember { mutableStateOf<Int?>(null) }
     val simple = policy.toSimpleState()
     val groupColor = if (palette != null) palette.onBackground.copy(alpha = 0.05f)
     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
@@ -324,7 +328,8 @@ internal fun ReaderIllustrationQuickPanelContent(
             tasks = tasks, ink = ink, muted = muted, accent = accent,
             surfaceColor = groupColor, hairline = hairline, onCancelTask = onCancelTask,
             chapterTitles = chapterTitles, bookId = bookId, liveProgressMap = liveProgressMap,
-            onRetryChapter = onRetryChapter, onReviewChapter = onReviewChapter ?: { onDismiss(); onOpenStudio() }
+            onRetryChapter = onRetryChapter, onReviewChapter = onReviewChapter ?: { onDismiss(); onOpenStudio() },
+            onOpenQueue = onOpenQueue?.let { cb -> { onDismiss(); cb() } }
         )
 
         ReaderQuickPanelShotList(
@@ -352,31 +357,22 @@ internal fun ReaderIllustrationQuickPanelContent(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { onStartBatch(3); onDismiss() },
+                        onClick = { pendingBatchChapters = 3 },
                         border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 40.dp).testTag("reader-illustration-batch-next-3")
                     ) {
-                        Text(
-                            stringResource(R.string.v13911_quick_draw_next_batch, 3),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = accent,
-                            maxLines = 1
-                        )
+                        Text(stringResource(R.string.v13911_quick_draw_next_batch, 3), style = MaterialTheme.typography.labelLarge, color = accent, maxLines = 1)
                     }
-                    Button(
-                        onClick = { onStartBatch(5); onDismiss() },
-                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
+                    OutlinedButton(
+                        onClick = { pendingBatchChapters = 5 },
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 40.dp).testTag("reader-illustration-batch-next-5")
                     ) {
-                        Text(
-                            stringResource(R.string.v13911_quick_draw_next_batch, 5),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1
-                        )
+                        Text(stringResource(R.string.v13911_quick_draw_next_batch, 5), style = MaterialTheme.typography.labelLarge, color = accent, maxLines = 1)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -465,6 +461,24 @@ internal fun ReaderIllustrationQuickPanelContent(
                 IllustrationDisplayModeChips(illustrationDisplayMode, onIllustrationDisplayModeChange)
             }
         }
+    }
+    pendingBatchChapters?.let { chapters ->
+        val perChapterCap = if (maxShotsPerChapter > 0) maxShotsPerChapter else 4
+        AlertDialog(
+            onDismissRequest = { pendingBatchChapters = null },
+            title = { Text(stringResource(R.string.v146_batch_confirm_title)) },
+            text = { Text(stringResource(R.string.v146_batch_confirm_desc, chapters, chapters * perChapterCap)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { pendingBatchChapters = null; onStartBatch(chapters); onDismiss() },
+                    modifier = Modifier.testTag("reader-illustration-batch-confirm-start")
+                ) { Text(stringResource(R.string.v146_batch_confirm_start)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBatchChapters = null }) { Text(stringResource(R.string.action_cancel)) }
+            },
+            modifier = Modifier.testTag("reader-illustration-batch-confirm-dialog")
+        )
     }
     if (showPrefetchPicker) {
         MoReadWheelPickerSheet(

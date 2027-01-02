@@ -207,6 +207,12 @@ class StorageRepository @Inject constructor(
         freed
     }
 
+    suspend fun clearBookIllustrations(bookId: Long): Long = mutex.withLock {
+        val freed = removal.clearBookIllustrations(bookId)
+        refreshLocked()
+        freed
+    }
+
     suspend fun disableBookIndex(bookId: Long) = mutex.withLock {
         removal.requireIdle(bookId)
         embedding.disable(bookId)

@@ -21,7 +21,9 @@ import com.mozhi.reader.core.illustration.automation.IllustrationAutomationRepos
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.core.media.MaterialParts
 import com.mozhi.reader.feature.illustrationautomation.AUTOMATION_BARRIER_STATUSES
+import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationNotification
 import com.mozhi.reader.feature.illustrationautomation.IllustrationAutomationWorker
+import com.mozhi.reader.feature.illustrationautomation.localizedAutomationErrorRes
 import com.mozhi.reader.feature.illustrationautomation.prepareRunnableAutomationTask
 import com.mozhi.reader.feature.illustrationautomation.shouldRescheduleAfterExit
 import com.mozhi.reader.feature.illustrationv2.center.IllustrationQueueGroup
@@ -235,5 +237,31 @@ class Phase4P0HotfixTest {
         assertEquals(UnifiedOutfitReader.STUDIO_CHARACTER_KEY, item.characterKey)
         assertEquals("暗红礼服", item.title)
         assertEquals("丝绒暗红长礼服", item.summary)
+    }
+
+    @Test fun localizedAutomationErrorClassifiesCommonEnglishFailuresAndPreservesChineseCopy() {
+        assertEquals(R.string.v146_auto_err_auth, localizedAutomationErrorRes("HTTP 401 unauthorized"))
+        assertEquals(R.string.v146_auto_err_budget, localizedAutomationErrorRes("402 Payment Required"))
+        assertEquals(R.string.v146_auto_err_rate_limit, localizedAutomationErrorRes("HTTP 429 Too Many Requests"))
+        assertEquals(R.string.v146_auto_err_timeout, localizedAutomationErrorRes("SocketTimeoutException: read timed out"))
+        assertEquals(R.string.v146_auto_err_server, localizedAutomationErrorRes("502 Bad Gateway"))
+        assertEquals(R.string.v146_auto_err_filter, localizedAutomationErrorRes("Blocked by safety content filter"))
+        assertEquals(R.string.v146_auto_err_network, localizedAutomationErrorRes("Unable to resolve host api.example.com"))
+        // Existing Chinese messages should pass through unchanged (null resource override).
+        assertEquals(null, localizedAutomationErrorRes("模型超时"))
+    }
+
+    @Test fun batchSummaryNotificationFormatsCompletedMixedFailedAndReviewStates() {
+        val ctx = mockk<Context>()
+        io.mockk.every { ctx.getString(R.string.v146_notif_batch_done_ok, "雪中悍刀行", 3) } returns "ok:3"
+        io.mockk.every { ctx.getString(R.string.v146_notif_batch_done_mixed, "雪中悍刀行", 2, 1) } returns "mixed:2:1"
+        io.mockk.every { ctx.getString(R.string.v146_notif_batch_done_fail, "雪中悍刀行", 2) } returns "fail:2"
+        io.mockk.every { ctx.getString(R.string.v146_notif_batch_done_review, "雪中悍刀行", 1) } returns "review:1"
+
+        assertEquals("ok:3", IllustrationAutomationNotification.formatBatchSummaryMessage(ctx, "雪中悍刀行", 3, 0, 0))
+        assertEquals("mixed:2:1", IllustrationAutomationNotification.formatBatchSummaryMessage(ctx, "雪中悍刀行", 2, 1, 0))
+        assertEquals("fail:2", IllustrationAutomationNotification.formatBatchSummaryMessage(ctx, "雪中悍刀行", 0, 2, 0))
+        assertEquals("review:1", IllustrationAutomationNotification.formatBatchSummaryMessage(ctx, "雪中悍刀行", 0, 0, 1))
+        assertEquals(null, IllustrationAutomationNotification.formatBatchSummaryMessage(ctx, "雪中悍刀行", 0, 0, 0))
     }
 }

@@ -428,6 +428,12 @@ internal fun ReaderIllustrationViewerContent(
                         localAdoptedByImage = localAdoptedByImage + (slot.imageId to slot.versionId)
                         currentOnSwitchVersion(slot.imageId, slot.versionId)
                     }
+                },
+                onOpenActions = currentOnLongPress?.let { handler ->
+                    {
+                        val activePath = plan.paths.getOrNull(index).orEmpty()
+                        handler(currentSlot?.imageId.orEmpty(), currentSlot?.versionId.orEmpty(), activePath)
+                    }
                 }
             )
         }

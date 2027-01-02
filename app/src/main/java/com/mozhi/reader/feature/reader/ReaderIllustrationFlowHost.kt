@@ -177,24 +177,47 @@ internal fun ReaderSelectionDirectDialogHost(
             onDismissRequest = directViewModel::dismissSchemePicker,
             title = { Text(stringResource(R.string.v139_direct_pick_scheme_title)) },
             text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    state.availableSchemes.forEach { preset ->
-                        PickerRow(
-                            label = preset.name,
-                            selected = state.selectedSchemeId == preset.id,
-                            onClick = { directViewModel.selectScheme(preset.id) }
-                        )
+                if (state.availableSchemes.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.v146_direct_scheme_empty_desc),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        state.availableSchemes.forEach { preset ->
+                            PickerRow(
+                                label = preset.name,
+                                selected = state.selectedSchemeId == preset.id,
+                                onClick = { directViewModel.selectScheme(preset.id) }
+                            )
+                        }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = directViewModel::dismissSchemePicker) {
-                    Text(stringResource(R.string.action_cancel))
+                if (state.availableSchemes.isEmpty()) {
+                    TextButton(onClick = {
+                        directViewModel.dismissSchemePicker()
+                        onOpenImageGenSettings()
+                    }) {
+                        Text(stringResource(R.string.v146_go_config_image_api))
+                    }
+                } else {
+                    TextButton(onClick = directViewModel::dismissSchemePicker) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
                 }
-            }
+            },
+            dismissButton = if (state.availableSchemes.isEmpty()) {
+                {
+                    TextButton(onClick = directViewModel::dismissSchemePicker) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            } else null
         )
     }
 
@@ -231,6 +254,7 @@ internal fun ReaderIllustrationFlowHost(
     onIllustrateChapter: () -> Unit,
     onOpenStudio: () -> Unit,
     onOpenCharacters: () -> Unit = onOpenStudio,
+    onOpenQueue: (() -> Unit)? = null,
     onOpenImageGenSettings: () -> Unit,
     onArtEmbeddedChange: () -> Unit,
     policy: IllustrationAutomationPolicy,
@@ -350,7 +374,8 @@ internal fun ReaderIllustrationFlowHost(
             onClickCharacters = {
                 onDismissQuickPanel()
                 onOpenCharacters()
-            }
+            },
+            onOpenQueue = onOpenQueue
         )
     }
 
@@ -435,4 +460,18 @@ private fun PickerRow(label: String, selected: Boolean, onClick: () -> Unit) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         if (selected) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary)
     }
+}
+
+internal suspend fun showImageConfigActionSnackbar(
+    snackbarHostState: SnackbarHostState,
+    context: android.content.Context,
+    message: String,
+    onOpenImageGenSettings: () -> Unit
+) {
+    val outcome = snackbarHostState.showSnackbar(
+        message = message,
+        actionLabel = context.getString(R.string.v146_go_config_image_api),
+        duration = androidx.compose.material3.SnackbarDuration.Long
+    )
+    if (outcome == androidx.compose.material3.SnackbarResult.ActionPerformed) onOpenImageGenSettings()
 }

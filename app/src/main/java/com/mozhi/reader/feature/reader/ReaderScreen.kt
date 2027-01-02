@@ -539,6 +539,7 @@ fun ReaderScreen(
             when (event) {
                 is ReaderEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
                 is ReaderEvent.ShowLocalizedMessage -> snackbarHostState.showSnackbar(event.text.resolve(context))
+                is ReaderEvent.ShowImageConfigAction -> showImageConfigActionSnackbar(snackbarHostState, context, event.text.resolve(context), onOpenImageGenSettings)
                 is ReaderEvent.ConfirmFontImport -> {
                     screenState.pendingFont = event.pending
                     screenState.pendingFontName = event.pending.detectedName
@@ -1110,6 +1111,7 @@ fun ReaderScreen(
             onIllustrateChapter = { screenState.illustrationQuickPanelVisible = false; illustrateChapter() },
             onOpenStudio = { screenState.illustrationQuickPanelVisible = false; screenState.chromeVisible = false; onOpenIllustrationSection(bookId, state.currentChapterIndex, "create") },
             onOpenCharacters = { screenState.illustrationQuickPanelVisible = false; screenState.chromeVisible = false; onOpenIllustrationSection(bookId, state.currentChapterIndex, "characters") },
+            onOpenQueue = { screenState.illustrationQuickPanelVisible = false; screenState.chromeVisible = false; onOpenIllustrationSection(bookId, state.currentChapterIndex, "gallery") },
             onOpenImageGenSettings = onOpenImageGenSettings,
             onArtEmbeddedChange = viewModel::toggleArtEmbedded,
             policy = state.illustrationAutomationPolicy,

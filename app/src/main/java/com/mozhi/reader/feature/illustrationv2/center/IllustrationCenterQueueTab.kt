@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.R
+import com.mozhi.reader.ai.media.CharacterAnchorStore
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.illustration.automation.IllustrationAutomationTask
 import com.mozhi.reader.ui.theme.isDarkTheme
@@ -179,7 +180,8 @@ internal fun GalleryChapterAlbum(
     onCardClick: (IllustrationEntity) -> Unit,
     onSelectChange: (IllustrationEntity) -> Unit,
     onToggleFavorite: (IllustrationEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeAnchorPaths: Set<String> = emptySet()
 ) {
     val groups = remember(items) {
         items.groupBy { it.chapterIndex ?: -1 }.toList().sortedBy { it.first }
@@ -214,6 +216,8 @@ internal fun GalleryChapterAlbum(
                     chapterTitles = chapterTitles,
                     selectable = manageMode,
                     selected = item.id in selectedIds,
+                    isAnchor = item.imagePath.isNotBlank() &&
+                        CharacterAnchorStore.normalizePath(item.imagePath) in activeAnchorPaths,
                     onClick = { onCardClick(item) },
                     onSelectChange = { onSelectChange(item) },
                     onToggleFavorite = { onToggleFavorite(item) }
