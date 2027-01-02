@@ -83,9 +83,9 @@ internal fun ReaderSelectionDirectDialogHost(
             snackbarHostState?.showSnackbar(context.getString(R.string.v139_direct_embed_done))
         }
     }
-    LaunchedEffect(state.errorMessage) {
+    LaunchedEffect(state.errorMessage, state.visible, state.sheet.draftConfirmOpen) {
         val msg = state.errorMessage
-        if (!msg.isNullOrBlank() && !state.uncensoredMissingDialog) {
+        if (!msg.isNullOrBlank() && !state.uncensoredMissingDialog && (!state.visible || state.sheet.draftConfirmOpen)) {
             snackbarHostState?.showSnackbar(msg)
             directViewModel.clearError()
         }
@@ -111,7 +111,8 @@ internal fun ReaderSelectionDirectDialogHost(
             onClickScheme = directViewModel::openSchemePicker,
             onSelectGateMode = directViewModel::setGateMode,
             onSelectPanelMode = directViewModel::setPanelMode,
-            onCancelBusy = directViewModel::cancelBusy
+            onCancelBusy = directViewModel::cancelBusy,
+            errorMessage = state.errorMessage?.takeUnless { state.uncensoredMissingDialog }
         )
     }
 

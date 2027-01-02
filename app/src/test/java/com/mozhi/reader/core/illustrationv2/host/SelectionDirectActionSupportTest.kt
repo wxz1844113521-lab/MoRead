@@ -18,6 +18,7 @@ import com.mozhi.reader.ai.lorebook.LoreHits
 import com.mozhi.reader.ai.lorebook.LoreSnapshot
 import com.mozhi.reader.ai.media.ImageCapabilities
 import com.mozhi.reader.ai.media.ImageRecipe
+import com.mozhi.reader.ai.media.RecipeAssembler
 import com.mozhi.reader.ai.media.ShotSpec
 import com.mozhi.reader.ai.media.StyleSpec
 import com.mozhi.reader.feature.illustrationv2.ReviewStatus
@@ -89,6 +90,12 @@ class SelectionDirectActionSupportTest {
         assertEquals(2, frozen.recipe.frozenCharacterPrompts?.size)
         assertEquals(2, frozen.recipe.characterCenters.size)
         assertEquals(2, frozen.characterNegativePrompts.size)
+        val assembled = RecipeAssembler.assemble(frozen.recipe, naiCaps)
+        assertEquals(frozen.positive, assembled.prompt)
+        assertEquals(frozen.negative, assembled.negative)
+        assertEquals(frozen.character, assembled.characterPrompts)
+        assertEquals(frozen.characterNegativePrompts, assembled.characterNegativePrompts)
+        assertEquals(frozen.recipe.characterCenters, assembled.characterCenters)
         assertTrue(frozen.positive.contains("masterpiece"))
         assertTrue(frozen.positive.contains("1girl"))
         assertTrue(frozen.positive.contains("1boy"))
@@ -96,6 +103,51 @@ class SelectionDirectActionSupportTest {
         assertFalse("Sanitized frozen prompt should not stay draft", frozen.draft)
         validateDirectedFields(frozen.positive, frozen.negative, frozen.targetModelType, naiCaps)
         assertTrue(frozen.recipe.exactRequest)
+    }
+
+    @Test
+    fun singleCharacterWithoutPerSlotNegativeMatchesRecipeAssemblerAudit() {
+        val raw = """
+            <scene>
+            1boy, dynamic low angle, leaping onto moonlit rooftop eaves, flying sleeves, wind
+            </scene>
+            <char center="0.52,0.46">
+            boy, young man, slim athletic build, dark robes, knees bent mid-leap, right hand steadying waist, cold glare
+            </char>
+        """.trimIndent()
+        val parsed = SelectionDirectActionSupport.parseStructuredReply(raw)!!
+        val actionPreset = DirectorPresets.builtIn().first { it.id == DirectorPresets.ACTION_MULTICHAR_ID }
+        val input = GenerationSessionInput(
+            bookId = 7L,
+            chapterIndex = 20,
+            stableAnchor = "anchor",
+            passages = listOf(SelectedPassage("p1", 20, 0, 12, "谢盛脚下发力跃上屋檐。", "anchor")),
+            bodyHash = "body-1",
+            authorizedChapterIndexes = setOf(20),
+            authorizedEndOffsets = mapOf(20 to 12),
+            characterSnapshot = listOf(CharacterSnapshot("xie", "谢盛", "black hair", "dark robes", 0, 20)),
+            lore = LoreSnapshot(bookId = 7L, libraryVersion = 1, fingerprint = "lore-1"),
+            recipe = ImageRecipe(style = StyleSpec(tags = "anime"), shot = ShotSpec()),
+            schemeId = "nai45",
+            configFingerprint = "cfg-1",
+            director = DirectorPresetSnapshot.from(actionPreset)
+        )
+        val frozen = SelectionDirectActionSupport.freezeStructuredReply(
+            input = input,
+            parsed = parsed,
+            hits = LoreHits(),
+            selectionText = "谢盛脚下发力跃上屋檐。",
+            capabilities = naiCaps
+        )
+        assertEquals(1, frozen.character.size)
+        assertTrue("Blank single-slot uc must normalize to emptyList to match RecipeAssembler", frozen.characterNegativePrompts.isEmpty())
+        val assembled = RecipeAssembler.assemble(frozen.recipe, naiCaps)
+        assertEquals(frozen.positive, assembled.prompt)
+        assertEquals(frozen.negative, assembled.negative)
+        assertEquals(frozen.character, assembled.characterPrompts)
+        assertEquals(frozen.characterNegativePrompts, assembled.characterNegativePrompts)
+        assertEquals(frozen.recipe.characterCenters, assembled.characterCenters)
+        validateDirectedFields(frozen.positive, frozen.negative, frozen.targetModelType, naiCaps)
     }
 
     @Test

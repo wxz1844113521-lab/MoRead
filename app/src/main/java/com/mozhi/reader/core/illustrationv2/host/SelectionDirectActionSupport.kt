@@ -25,6 +25,7 @@ import com.mozhi.reader.ai.illustrationv2.fingerprint
 import com.mozhi.reader.ai.illustrationv2.sessionFingerprint
 import com.mozhi.reader.ai.lorebook.LoreHits
 import com.mozhi.reader.ai.media.ImageCapabilities
+import com.mozhi.reader.ai.media.ImagePromptQuality
 import com.mozhi.reader.ai.media.NsfwPromptSanitizer
 import com.mozhi.reader.ai.stpreset.StPresetFrozenPrompt
 
@@ -197,14 +198,20 @@ internal object SelectionDirectActionSupport {
                 if (shouldSanitizeAsciiTags) ImageClientSupport.sanitizeEnglishTags(slot) else slot.trim()
             }
         } else emptyList()
-        val finalCharNegs = if (capabilities.perCharacterPrompt && finalChars.isNotEmpty()) {
+        val sanitizedCharNegs = if (capabilities.perCharacterPrompt && finalChars.isNotEmpty()) {
             List(finalChars.size) { idx ->
                 val rawNeg = refined.characterNegatives.getOrNull(idx).orEmpty()
-                if (shouldSanitizeAsciiTags) ImageClientSupport.sanitizeEnglishTags(rawNeg) else rawNeg.trim()
+                if (rawNeg.isBlank()) ""
+                else if (shouldSanitizeAsciiTags) ImageClientSupport.sanitizeEnglishTags(rawNeg)
+                else rawNeg.trim()
             }
         } else emptyList()
+        val finalCharNegs = if (sanitizedCharNegs.any { it.isNotBlank() }) sanitizedCharNegs else emptyList()
         val finalCenters = if (finalChars.isEmpty()) emptyList()
-        else StPresetFrozenPrompt.parseCenters(refined.centers)
+        else StPresetFrozenPrompt.parseCenters(refined.centers).ifEmpty {
+            if (finalChars.size > 1) ImagePromptQuality.defaultCentersFor(finalChars.size).map { listOf(it) }
+            else emptyList()
+        }
         val isDraft = positive.isBlank() ||
             (!capabilities.multilingual && (positive.containsHan() || negative.containsHan())) ||
             (capabilities.maxPromptChars != null && positive.length > capabilities.maxPromptChars) ||

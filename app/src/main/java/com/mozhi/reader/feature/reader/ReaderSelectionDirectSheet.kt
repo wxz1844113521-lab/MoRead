@@ -80,7 +80,8 @@ fun ReaderSelectionDirectSheet(
     onClickScheme: () -> Unit = {},
     onSelectGateMode: (SelectionDirectGateMode) -> Unit = {},
     onSelectPanelMode: (com.mozhi.reader.ai.media.ComicPanelMode) -> Unit = {},
-    onCancelBusy: () -> Unit = {}
+    onCancelBusy: () -> Unit = {},
+    errorMessage: String? = null
 ) {
     MoReadBottomSheet(
         onDismissRequest = onDismiss,
@@ -98,7 +99,8 @@ fun ReaderSelectionDirectSheet(
             onClearDraft = onClearDraft, onClickDraftPrompt = onClickDraftPrompt,
             onClickGenerate = onClickGenerate, onClickMode = onClickMode,
             onClickStyle = onClickStyle, onClickScheme = onClickScheme,
-            onSelectGateMode = onSelectGateMode, onSelectPanelMode = onSelectPanelMode, onCancelBusy = onCancelBusy
+            onSelectGateMode = onSelectGateMode, onSelectPanelMode = onSelectPanelMode, onCancelBusy = onCancelBusy,
+            errorMessage = errorMessage
         )
     }
 }
@@ -125,7 +127,8 @@ fun ReaderSelectionDirectContent(
     onClickScheme: () -> Unit = {},
     onSelectGateMode: (SelectionDirectGateMode) -> Unit = {},
     onSelectPanelMode: (com.mozhi.reader.ai.media.ComicPanelMode) -> Unit = {},
-    onCancelBusy: () -> Unit = {}
+    onCancelBusy: () -> Unit = {},
+    errorMessage: String? = null
 ) {
     var excerptExpanded by remember { mutableStateOf(false) }
     val ink = palette?.onBackground ?: MaterialTheme.colorScheme.onSurface
@@ -407,6 +410,24 @@ fun ReaderSelectionDirectContent(
                     onClearDraft = onClearDraft,
                     onRedraft = onClickDraftPrompt
                 )
+            }
+        }
+
+        if (!errorMessage.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = warningColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, warningColor.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth().testTag("selection-direct-error-banner")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.WarningAmber, null, tint = warningColor, modifier = Modifier.size(16.dp))
+                    Text(errorMessage, style = MaterialTheme.typography.bodySmall, color = warningColor, modifier = Modifier.weight(1f))
+                }
             }
         }
 
