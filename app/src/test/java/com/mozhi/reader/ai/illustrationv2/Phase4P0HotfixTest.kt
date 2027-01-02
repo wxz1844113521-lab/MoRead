@@ -113,7 +113,7 @@ class Phase4P0HotfixTest {
     }
 
     @Test fun keyPermitPoolReleasesPermitCleanlyWhenHolderOrWaiterIsCancelled() = runBlocking {
-        val pool = KeyPermitPool(limit = 1)
+        val pool = KeyPermitPool(initialLimit = 1)
         val entered = CompletableDeferred<Unit>()
         val holder = launch {
             pool.withPermit {
