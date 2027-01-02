@@ -69,7 +69,7 @@ class V142RealDeviceImageFixesTest {
                     start = range.first,
                     end = range.last + 1,
                     text = body.substring(range.first, range.last + 1),
-                    anchorJson = "anchor:${range.first}:${range.last + 1}"
+                    textAnchorJson = "anchor:${range.first}:${range.last + 1}"
                 )
             }
         )!!
